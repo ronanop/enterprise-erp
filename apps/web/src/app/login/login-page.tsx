@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { AppLogo } from "@/components/brand/app-logo";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { authService } from "@/services/api-client";
 import { env } from "@/utils/env";
 
@@ -20,9 +22,17 @@ function MicrosoftIcon({ className }: { className?: string }) {
 }
 
 export default function LoginPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [microsoftEnabled, setMicrosoftEnabled] = useState<boolean | null>(null);
+  const [email, setEmail] = useState(env.demoEmail);
+  const [password, setPassword] = useState(env.demoPassword);
+  const [submitting, setSubmitting] = useState(false);
+
+  const returnTo = searchParams.get("next")?.startsWith("/")
+    ? searchParams.get("next")!
+    : "/home";
 
   useEffect(() => {
     const oauthError = searchParams.get("error");
@@ -37,11 +47,9 @@ export default function LoginPage() {
       .microsoftConfig()
       .then((res) => {
         setMicrosoftEnabled(Boolean(res.data?.enabled));
-        // Keep OAuth callback errors from the URL; clear connection errors only.
         if (!searchParams.get("error")) setError(null);
       })
       .catch((err) => {
-        // Network / proxy failures are not the same as SSO being disabled.
         setMicrosoftEnabled(null);
         setError(
           err instanceof Error
@@ -55,9 +63,19 @@ export default function LoginPage() {
     loadMicrosoftConfig();
   }, []);
 
-  const returnTo = searchParams.get("next")?.startsWith("/")
-    ? searchParams.get("next")!
-    : "/home";
+  async function handlePasswordLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      await authService.login(email.trim(), password);
+      router.replace(returnTo);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sign-in failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-10">
@@ -73,29 +91,67 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl font-medium tracking-tight">{env.appName}</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Sign in with your organization Microsoft account. ERP admins assign module access under
-            Organization → Users.
+            Sign in with email and password, or your organization Microsoft account.
           </p>
         </div>
 
         <div className="rounded-2xl border border-border/80 bg-card/95 p-6 shadow-lg backdrop-blur-sm">
           {error ? (
-            <div className="mb-4 space-y-3">
+            <div className="mb-4 space-y-2">
               <p className="text-sm text-destructive">{error}</p>
-              <p className="text-xs text-muted-foreground">
-                Usually the API on port 8000 is still starting or was restarting. Confirm uvicorn is
-                running, then retry.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 w-full cursor-pointer transition-colors duration-200"
-                onClick={loadMicrosoftConfig}
-              >
-                Retry connection
-              </Button>
+              {searchParams.get("error") ? (
+                <p className="text-xs text-muted-foreground">
+                  Microsoft SSO needs a valid Entra app registration in tenant Cache Digitech. Use
+                  email sign-in below for local access, or ask an admin to register the app and
+                  update <code className="rounded bg-muted px-1">MICROSOFT_CLIENT_ID</code>.
+                </p>
+              ) : null}
             </div>
           ) : null}
+
+          <form className="space-y-4" onSubmit={handlePasswordLogin}>
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="h-10 cursor-text transition-colors duration-200"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-10 cursor-text transition-colors duration-200"
+              />
+            </div>
+            <Button
+              type="submit"
+              className="h-11 w-full cursor-pointer font-medium transition-colors duration-200"
+              disabled={submitting}
+            >
+              {submitting ? "Signing in…" : "Sign in"}
+            </Button>
+          </form>
+
+          <div className="relative my-5">
+            <div className="absolute inset-0 flex items-center" aria-hidden>
+              <div className="w-full border-t border-border/80" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase tracking-wide">
+              <span className="bg-card px-2 text-muted-foreground">or</span>
+            </div>
+          </div>
 
           {microsoftEnabled === false ? (
             <p className="text-sm text-muted-foreground">
@@ -106,6 +162,7 @@ export default function LoginPage() {
           ) : (
             <Button
               type="button"
+              variant="outline"
               className="h-11 w-full cursor-pointer gap-2 font-medium transition-colors duration-200"
               disabled={microsoftEnabled !== true}
               onClick={() => {
@@ -114,7 +171,7 @@ export default function LoginPage() {
             >
               <MicrosoftIcon className="size-4" />
               {microsoftEnabled === null && !error
-                ? "Checking sign-in…"
+                ? "Checking Microsoft…"
                 : "Sign in with Microsoft"}
             </Button>
           )}
