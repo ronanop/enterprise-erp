@@ -258,6 +258,10 @@ export type HrIntegrationCatalog = {
   fields: HrIntegrationCatalogItem[];
 };
 
+export const ATTENDANCE_LIMIT_MIN = 1;
+export const ATTENDANCE_LIMIT_MAX = 5000;
+export const ATTENDANCE_LIMIT_DEFAULT = 500;
+
 /** Always available in UI even if catalog API is down / API not restarted. */
 export const FALLBACK_INTEGRATION_CATALOG: HrIntegrationCatalog = {
   endpoints: [
@@ -267,6 +271,13 @@ export const FALLBACK_INTEGRATION_CATALOG: HrIntegrationCatalog = {
       method: "GET",
       path: "/api/v1/hr/integration/employees",
       description: "List employees with the selected fields",
+    },
+    {
+      id: "attendance",
+      label: "Attendance",
+      method: "GET",
+      path: "/api/v1/hr/integration/attendance",
+      description: "List attendance rows (date range + row limit)",
     },
   ],
   fields: [
@@ -312,6 +323,7 @@ export type HrIntegrationApiKeyRecord = {
   created_at: string | null;
   last_used_at: string | null;
   expires_at: string | null;
+  attendance_limit?: number | null;
   api_key?: string;
 };
 
@@ -338,6 +350,8 @@ export async function listIntegrationApiKeys(): Promise<HrIntegrationApiKeyRecor
     endpoints: Array.isArray(row.endpoints) ? row.endpoints.map(String) : [],
     fields: Array.isArray(row.fields) ? row.fields.map(String) : [],
     company_ids: Array.isArray(row.company_ids) ? row.company_ids.map(String) : [],
+    attendance_limit:
+      row.attendance_limit != null ? Number(row.attendance_limit) : null,
   }));
 }
 
@@ -349,6 +363,7 @@ export async function createIntegrationApiKey(input: {
   notes?: string;
   expiresAt?: string | null;
   ttlDays?: number | null;
+  attendanceLimit?: number | null;
 }): Promise<HrIntegrationApiKeyRecord> {
   const body: Record<string, unknown> = {
     name: input.name,
@@ -359,6 +374,7 @@ export async function createIntegrationApiKey(input: {
   };
   if (input.expiresAt) body.expires_at = input.expiresAt;
   else if (input.ttlDays != null && input.ttlDays > 0) body.ttl_days = input.ttlDays;
+  if (input.attendanceLimit != null) body.attendance_limit = input.attendanceLimit;
 
   const res = await apiClient<HrIntegrationApiKeyRecord>("/hr/superadmin/api-keys", {
     method: "POST",
@@ -371,6 +387,8 @@ export async function createIntegrationApiKey(input: {
     endpoints: Array.isArray(res.data.endpoints) ? res.data.endpoints.map(String) : [],
     fields: Array.isArray(res.data.fields) ? res.data.fields.map(String) : [],
     company_ids: Array.isArray(res.data.company_ids) ? res.data.company_ids.map(String) : [],
+    attendance_limit:
+      res.data.attendance_limit != null ? Number(res.data.attendance_limit) : null,
   };
 }
 

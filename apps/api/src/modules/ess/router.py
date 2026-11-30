@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from modules.ess.dependencies import get_db, get_tenant_context
+from modules.foundation.dependencies import require_permission
 from modules.ess.schemas import (
     EssAnnouncementItem,
     EssApprovalItem,
@@ -988,3 +989,17 @@ def ess_change_password(
     EssService(db).change_password(ctx, body)
     db.commit()
     return APIResponse(message="Password updated", data={"ok": True})
+
+
+@ess_router.post("/integration/jobs/pull-now", response_model=APIResponse[dict])
+def ess_integration_pull_now(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
+    db: Annotated[Session, Depends(get_db)],
+    force_full: bool = False,
+):
+    """Manually pull attendance + leave from remote ESS Integration API (ops)."""
+    _ = ctx
+    from modules.ess.integration.pull_service import EssIntegrationPullService
+
+    data = EssIntegrationPullService(db).pull(force_full=force_full)
+    return APIResponse(message="OK", data=data)

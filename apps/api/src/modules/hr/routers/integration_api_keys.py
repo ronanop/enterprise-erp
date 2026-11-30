@@ -1,5 +1,6 @@
 """Superadmin + public integration API key routes."""
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from modules.hr.schemas import (
     HrIntegrationApiKeyCreateRequest,
     HrIntegrationApiKeyCreated,
     HrIntegrationApiKeyRecord,
+    HrIntegrationAttendanceResponse,
     HrIntegrationCatalog,
     HrIntegrationEmployeesResponse,
 )
@@ -62,6 +64,7 @@ def create_integration_api_key(
         notes=body.notes,
         expires_at=body.expires_at,
         ttl_days=body.ttl_days,
+        attendance_limit=body.attendance_limit,
     )
     return APIResponse(message="API key created — copy it now; it will not be shown again", data=data)
 
@@ -93,6 +96,40 @@ def integration_list_employees(
             page=page,
             page_size=page_size,
             fields=list(key.fields or []),
+            rows=rows,
+        ),
+    )
+
+
+@integration_public_router.get("/attendance", response_model=APIResponse[HrIntegrationAttendanceResponse])
+def integration_list_attendance(
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int | None, Query(ge=1, le=5000)] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+):
+    service = HrIntegrationApiKeyService(db)
+    key = service.resolve_key(x_hrms_api_key)
+    rows, total, limit = service.list_attendance(
+        key,
+        page=page,
+        page_size=page_size,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    effective_page_size = page_size if page_size is not None else limit
+    effective_page_size = max(1, min(int(effective_page_size), limit))
+    return APIResponse(
+        message="OK",
+        data=HrIntegrationAttendanceResponse(
+            total=total,
+            page=page,
+            page_size=effective_page_size,
+            limit=limit,
+            date_from=date_from.isoformat() if date_from else None,
+            date_to=date_to.isoformat() if date_to else None,
             rows=rows,
         ),
     )

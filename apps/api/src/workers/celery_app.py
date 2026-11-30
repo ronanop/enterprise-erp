@@ -35,6 +35,10 @@ celery_app.conf.update(
             "task": "hr.attendance_auto_lock",
             "schedule": 3600.0,
         },
+        "ess-integration-pull": {
+            "task": "ess.integration_pull",
+            "schedule": float(settings.ess_integration_interval_seconds or 5),
+        },
         "platform.outbox_drain": {
             "task": "platform.outbox_drain",
             "schedule": 15.0,
@@ -58,6 +62,7 @@ celery_app.autodiscover_tasks(
         "modules.foundation",
         "modules.platform",
         "modules.hr",
+        "modules.ess",
         "modules.payroll",
         "modules.recruitment",
     ],

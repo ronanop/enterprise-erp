@@ -10,7 +10,19 @@ INTEGRATION_ENDPOINTS: list[dict[str, str]] = [
         "path": "/api/v1/hr/integration/employees",
         "description": "List employees with the selected fields",
     },
+    {
+        "id": "attendance",
+        "label": "Attendance",
+        "method": "GET",
+        "path": "/api/v1/hr/integration/attendance",
+        "description": "List attendance rows (date range + row limit)",
+    },
 ]
+
+# Hard cap for attendance_limit on a key (safety).
+ATTENDANCE_LIMIT_MIN = 1
+ATTENDANCE_LIMIT_MAX = 5000
+ATTENDANCE_LIMIT_DEFAULT = 500
 
 INTEGRATION_EMPLOYEE_FIELDS: list[dict[str, str]] = [
     {"id": "employee_code", "label": "Employee ID"},

@@ -26,6 +26,9 @@ import {
 import { AccessRolesPanel } from "@/components/hr/superadmin/access-roles-panel";
 import {
   assignHrAdmin,
+  ATTENDANCE_LIMIT_DEFAULT,
+  ATTENDANCE_LIMIT_MAX,
+  ATTENDANCE_LIMIT_MIN,
   createIntegrationApiKey,
   FALLBACK_INTEGRATION_CATALOG,
   getIntegrationApiKeyCatalog,
@@ -84,9 +87,13 @@ function formatWhen(iso: string): string {
   return d.toLocaleString();
 }
 
-function buildIntegrationSnippets(apiKey: string, path: string): { curl: string; powershell: string; url: string } {
+function buildIntegrationSnippets(
+  apiKey: string,
+  path: string,
+  query = "page=1&page_size=100",
+): { curl: string; powershell: string; url: string } {
   const base = getShareableApiBase().replace(/\/+$/, "");
-  const url = `${base}${path.startsWith("/") ? path : `/${path}`}?page=1&page_size=100`;
+  const url = `${base}${path.startsWith("/") ? path : `/${path}`}?${query}`;
   const curl = `curl -s -H "X-HRMS-Api-Key: ${apiKey}" "${url}"`;
   const powershell = `Invoke-RestMethod -Uri "${url}" -Headers @{ "X-HRMS-Api-Key" = "${apiKey}" }`;
   return { curl, powershell, url };
@@ -222,6 +229,10 @@ export function HrSuperadminPage() {
   const [createdKeyPath, setCreatedKeyPath] = useState("/hr/integration/employees");
   const [apiKeyTtl, setApiKeyTtl] = useState("30");
   const [apiKeyCustomExpiry, setApiKeyCustomExpiry] = useState("");
+  const [attendanceLimit, setAttendanceLimit] = useState(String(ATTENDANCE_LIMIT_DEFAULT));
+  const [createdKeyQuery, setCreatedKeyQuery] = useState("page=1&page_size=100");
+  const wantsAttendance = selectedEndpoints.includes("attendance");
+  const wantsEmployees = selectedEndpoints.includes("employees");
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -493,9 +504,22 @@ export function HrSuperadminPage() {
       toast("Select at least one endpoint", "error");
       return;
     }
-    if (!selectedFields.length) {
-      toast("Select at least one data field", "error");
+    if (wantsEmployees && !selectedFields.length) {
+      toast("Select at least one employee data field", "error");
       return;
+    }
+
+    let resolvedAttendanceLimit: number | null = null;
+    if (wantsAttendance) {
+      const n = Number(attendanceLimit);
+      if (!Number.isFinite(n) || n < ATTENDANCE_LIMIT_MIN || n > ATTENDANCE_LIMIT_MAX) {
+        toast(
+          `Attendance limit must be between ${ATTENDANCE_LIMIT_MIN} and ${ATTENDANCE_LIMIT_MAX}`,
+          "error",
+        );
+        return;
+      }
+      resolvedAttendanceLimit = Math.floor(n);
     }
 
     let ttlDays: number | null = null;
@@ -520,29 +544,40 @@ export function HrSuperadminPage() {
       ttlDays = days;
     }
 
+    const snippetEpId = wantsAttendance
+      ? "attendance"
+      : selectedEndpoints[0] || "employees";
     const primaryEp =
+      apiCatalog.endpoints.find((ep) => ep.id === snippetEpId) ??
       apiCatalog.endpoints.find((ep) => selectedEndpoints.includes(ep.id)) ??
       apiCatalog.endpoints[0];
     const path =
       primaryEp?.path?.replace(/^\/api\/v1/, "") ||
-      `/hr/integration/${selectedEndpoints[0] || "employees"}`;
+      `/hr/integration/${snippetEpId}`;
+    const snippetQuery =
+      snippetEpId === "attendance"
+        ? `page=1&page_size=${resolvedAttendanceLimit ?? ATTENDANCE_LIMIT_DEFAULT}`
+        : "page=1&page_size=100";
 
     setCreatingKey(true);
     try {
       const created = await createIntegrationApiKey({
         name: apiKeyName.trim(),
         endpoints: selectedEndpoints,
-        fields: selectedFields,
+        fields: wantsEmployees ? selectedFields : [],
         companyIds: selectedApiCompanies,
         notes: apiKeyNotes.trim() || undefined,
         expiresAt,
         ttlDays,
+        attendanceLimit: resolvedAttendanceLimit,
       });
       setCreatedPlainKey(created.api_key ?? null);
       setCreatedKeyExpiresAt(created.expires_at ?? expiresAt);
       setCreatedKeyPath(path.startsWith("/") ? path : `/${path}`);
+      setCreatedKeyQuery(snippetQuery);
       setApiKeyName("");
       setApiKeyNotes("");
+      setAttendanceLimit(String(ATTENDANCE_LIMIT_DEFAULT));
       toast("API key created — copy the snippet now");
       await reloadApiKeys();
     } catch (err) {
@@ -571,8 +606,8 @@ export function HrSuperadminPage() {
 
   const createdSnippets = useMemo(() => {
     if (!createdPlainKey) return null;
-    return buildIntegrationSnippets(createdPlainKey, createdKeyPath);
-  }, [createdPlainKey, createdKeyPath]);
+    return buildIntegrationSnippets(createdPlainKey, createdKeyPath, createdKeyQuery);
+  }, [createdPlainKey, createdKeyPath, createdKeyQuery]);
 
   if (!isAuthenticated()) return <HrAuthBanner />;
   if (permLoading) return <HrLoadingBlock label="Checking access…" />;
@@ -883,7 +918,7 @@ export function HrSuperadminPage() {
               <PanelHeader
                 icon={Webhook}
                 title="Integration API keys"
-                caption="Create a key, pick the endpoint and employee fields to expose (name, department, manager, …). Callers send header X-HRMS-Api-Key."
+                caption="Create a key, pick endpoints (employees and/or attendance) and fields. Set an attendance send limit when attendance is enabled. Callers send header X-HRMS-Api-Key."
               >
                 <Button
                   type="button"
@@ -1084,60 +1119,82 @@ export function HrSuperadminPage() {
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <p className="text-xs font-medium text-foreground">
-                      Data fields to send
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="cursor-pointer text-[11px] font-medium text-primary transition-opacity duration-200 hover:opacity-80"
-                        onClick={() =>
-                          setSelectedFields(apiCatalog.fields.map((f) => f.id))
-                        }
-                      >
-                        Select all
-                      </button>
-                      <span className="text-[11px] text-muted-foreground">·</span>
-                      <button
-                        type="button"
-                        className="cursor-pointer text-[11px] font-medium text-muted-foreground transition-opacity duration-200 hover:opacity-80"
-                        onClick={() => setSelectedFields([])}
-                      >
-                        Clear
-                      </button>
+                {wantsAttendance ? (
+                  <label className="block max-w-xs space-y-1 text-xs">
+                    <span className="font-medium text-foreground">
+                      Attendance send limit
+                    </span>
+                    <Input
+                      type="number"
+                      min={ATTENDANCE_LIMIT_MIN}
+                      max={ATTENDANCE_LIMIT_MAX}
+                      value={attendanceLimit}
+                      onChange={(e) => setAttendanceLimit(e.target.value)}
+                      className="h-9"
+                    />
+                    <span className="text-[11px] text-muted-foreground">
+                      Max rows returned per attendance request ({ATTENDANCE_LIMIT_MIN}–
+                      {ATTENDANCE_LIMIT_MAX}). Default {ATTENDANCE_LIMIT_DEFAULT}.
+                    </span>
+                  </label>
+                ) : null}
+
+                {wantsEmployees ? (
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-foreground">
+                        Employee data fields to send
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="cursor-pointer text-[11px] font-medium text-primary transition-opacity duration-200 hover:opacity-80"
+                          onClick={() =>
+                            setSelectedFields(apiCatalog.fields.map((f) => f.id))
+                          }
+                        >
+                          Select all
+                        </button>
+                        <span className="text-[11px] text-muted-foreground">·</span>
+                        <button
+                          type="button"
+                          className="cursor-pointer text-[11px] font-medium text-muted-foreground transition-opacity duration-200 hover:opacity-80"
+                          onClick={() => setSelectedFields([])}
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
+                      {apiCatalog.fields.map((field) => {
+                        const checked = selectedFields.includes(field.id);
+                        return (
+                          <label
+                            key={field.id}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors duration-200",
+                              checked
+                                ? "border-primary/40 bg-primary/5 font-medium"
+                                : "border-border/70 hover:bg-muted/40",
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              className="size-3.5 cursor-pointer accent-primary"
+                              checked={checked}
+                              onChange={(e) =>
+                                setSelectedFields((prev) =>
+                                  toggleSelected(prev, field.id, e.target.checked),
+                                )
+                              }
+                            />
+                            {field.label}
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
-                    {apiCatalog.fields.map((field) => {
-                      const checked = selectedFields.includes(field.id);
-                      return (
-                        <label
-                          key={field.id}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-xs transition-colors duration-200",
-                            checked
-                              ? "border-primary/40 bg-primary/5 font-medium"
-                              : "border-border/70 hover:bg-muted/40",
-                          )}
-                        >
-                          <input
-                            type="checkbox"
-                            className="size-3.5 cursor-pointer accent-primary"
-                            checked={checked}
-                            onChange={(e) =>
-                              setSelectedFields((prev) =>
-                                toggleSelected(prev, field.id, e.target.checked),
-                              )
-                            }
-                          />
-                          {field.label}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                ) : null}
 
                 {entities.length ? (
                   <div>
@@ -1192,7 +1249,7 @@ export function HrSuperadminPage() {
               ) : apiKeys.length === 0 ? (
                 <HrEmptyState
                   title="No API keys yet"
-                  description="Create a key above, choose the employees endpoint and fields such as name, department, leaves, and manager."
+                  description="Create a key above, choose employees and/or attendance, and set the attendance send limit if needed."
                 />
               ) : (
                 <div className="overflow-auto rounded-xl border border-border/70">
@@ -1202,7 +1259,7 @@ export function HrSuperadminPage() {
                         <th className="px-3 py-2.5 font-medium">Name</th>
                         <th className="px-3 py-2.5 font-medium">Prefix</th>
                         <th className="px-3 py-2.5 font-medium">Endpoint</th>
-                        <th className="px-3 py-2.5 font-medium">Fields</th>
+                        <th className="px-3 py-2.5 font-medium">Fields / limit</th>
                         <th className="px-3 py-2.5 font-medium">Expires</th>
                         <th className="px-3 py-2.5 font-medium">Created</th>
                         <th className="px-3 py-2.5 font-medium text-right">Actions</th>
@@ -1212,6 +1269,16 @@ export function HrSuperadminPage() {
                       {apiKeys.map((row) => {
                         const expired =
                           !!row.expires_at && new Date(row.expires_at).getTime() <= Date.now();
+                        const fieldSummary = [
+                          row.fields.length ? row.fields.join(", ") : null,
+                          row.endpoints.includes("attendance") && row.attendance_limit != null
+                            ? `att limit ${row.attendance_limit}`
+                            : row.endpoints.includes("attendance")
+                              ? "att limit —"
+                              : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
                         return (
                         <tr key={row.id} className="border-b border-border/50 last:border-b-0">
                           <td className="px-3 py-2.5 align-middle">
@@ -1228,9 +1295,9 @@ export function HrSuperadminPage() {
                           </td>
                           <td
                             className="max-w-[14rem] truncate px-3 py-2.5 align-middle text-muted-foreground"
-                            title={row.fields.join(", ")}
+                            title={fieldSummary || undefined}
                           >
-                            {row.fields.join(", ") || "—"}
+                            {fieldSummary || "—"}
                           </td>
                           <td
                             className={cn(

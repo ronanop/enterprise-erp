@@ -2051,11 +2051,13 @@ class HrIntegrationCatalog(BaseModel):
 class HrIntegrationApiKeyCreateRequest(BaseModel):
     name: str
     endpoints: list[str]
-    fields: list[str]
+    fields: list[str] = []
     company_ids: list[UUID] = []
     notes: str | None = None
     expires_at: datetime | None = None
     ttl_days: int | None = None
+    # Max attendance rows returned per request (when attendance endpoint is enabled).
+    attendance_limit: int | None = None
 
 
 class HrIntegrationApiKeyRecord(BaseModel):
@@ -2070,6 +2072,7 @@ class HrIntegrationApiKeyRecord(BaseModel):
     created_at: datetime | None = None
     last_used_at: datetime | None = None
     expires_at: datetime | None = None
+    attendance_limit: int | None = None
 
 
 class HrIntegrationApiKeyCreated(HrIntegrationApiKeyRecord):
@@ -2089,4 +2092,29 @@ class HrIntegrationEmployeesResponse(BaseModel):
     page_size: int
     fields: list[str]
     rows: list[HrIntegrationEmployeeRow]
+
+
+class HrIntegrationAttendanceRow(BaseModel):
+    id: str
+    employee_code: str
+    employee_name: str
+    attendance_date: str
+    attendance_status: str
+    check_in_at: str | None = None
+    check_out_at: str | None = None
+    total_hours: float | None = None
+    late_minutes: int | None = None
+    overtime_minutes: int | None = None
+    source: str | None = None
+    company: str | None = None
+
+
+class HrIntegrationAttendanceResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    limit: int
+    date_from: str | None = None
+    date_to: str | None = None
+    rows: list[HrIntegrationAttendanceRow]
 

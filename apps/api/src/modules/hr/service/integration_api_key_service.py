@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,11 +13,15 @@ from core.exceptions import AppException, ForbiddenException, NotFoundException,
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.base import hash_token
 from modules.hr.integration_catalog import (
+    ATTENDANCE_LIMIT_DEFAULT,
+    ATTENDANCE_LIMIT_MAX,
+    ATTENDANCE_LIMIT_MIN,
     INTEGRATION_EMPLOYEE_FIELDS,
     INTEGRATION_ENDPOINTS,
     normalize_endpoints,
     normalize_fields,
 )
+from modules.hr.models.attendance import HrAttendance
 from modules.hr.models.employee_profile import HrEmployeeProfile
 from modules.hr.models.employment import HrEmployment
 from modules.hr.models.integration_api_key import HrIntegrationApiKey
@@ -29,6 +33,7 @@ from modules.hr.repository.integration_api_key_repository import HrIntegrationAp
 from modules.hr.schemas import (
     HrIntegrationApiKeyCreated,
     HrIntegrationApiKeyRecord,
+    HrIntegrationAttendanceRow,
     HrIntegrationCatalog,
     HrIntegrationEmployeeRow,
 )
@@ -69,6 +74,7 @@ class HrIntegrationApiKeyService:
         notes: str | None = None,
         expires_at: datetime | None = None,
         ttl_days: int | None = None,
+        attendance_limit: int | None = None,
     ) -> HrIntegrationApiKeyCreated:
         label = (name or "").strip()
         if not label:
@@ -77,8 +83,22 @@ class HrIntegrationApiKeyService:
         flds = normalize_fields(fields)
         if not eps:
             raise AppException("Select at least one endpoint")
-        if not flds:
-            raise AppException("Select at least one data field")
+        if "employees" in eps and not flds:
+            raise AppException("Select at least one employee data field")
+        if "employees" not in eps and "attendance" not in eps:
+            raise AppException("Select at least one endpoint")
+
+        resolved_limit: int | None = None
+        if "attendance" in eps:
+            resolved_limit = (
+                ATTENDANCE_LIMIT_DEFAULT
+                if attendance_limit is None
+                else int(attendance_limit)
+            )
+            if resolved_limit < ATTENDANCE_LIMIT_MIN or resolved_limit > ATTENDANCE_LIMIT_MAX:
+                raise AppException(
+                    f"Attendance limit must be between {ATTENDANCE_LIMIT_MIN} and {ATTENDANCE_LIMIT_MAX}"
+                )
 
         resolved_expiry = expires_at
         if resolved_expiry is None and ttl_days is not None:
@@ -104,6 +124,7 @@ class HrIntegrationApiKeyService:
             notes=(notes or "").strip() or None,
             expires_at=resolved_expiry,
             actor_id=ctx.user_id,
+            attendance_limit=resolved_limit,
         )
         self._db.commit()
         return HrIntegrationApiKeyCreated(
@@ -512,6 +533,79 @@ class HrIntegrationApiKeyService:
             out.append(HrIntegrationEmployeeRow(id=str(emp.id), data=payload))
         return out, total
 
+    def list_attendance(
+        self,
+        row: HrIntegrationApiKey,
+        *,
+        page: int = 1,
+        page_size: int | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> tuple[list[HrIntegrationAttendanceRow], int, int]:
+        """Return attendance rows for the key's companies, capped by attendance_limit."""
+        if "attendance" not in (row.endpoints or []):
+            raise ForbiddenException("This API key cannot access the attendance endpoint")
+
+        limit = int(row.attendance_limit or ATTENDANCE_LIMIT_DEFAULT)
+        limit = max(ATTENDANCE_LIMIT_MIN, min(ATTENDANCE_LIMIT_MAX, limit))
+        requested = page_size if page_size is not None else limit
+        page_size_eff = max(1, min(int(requested), limit))
+
+        company_filter = [UUID(str(x)) for x in (row.company_ids or []) if str(x).strip()]
+        stmt = (
+            select(HrAttendance, MasterEmployee)
+            .join(MasterEmployee, MasterEmployee.id == HrAttendance.employee_id)
+            .where(
+                HrAttendance.tenant_id == row.tenant_id,
+                HrAttendance.is_deleted.is_(False),
+                MasterEmployee.is_deleted.is_(False),
+            )
+        )
+        if company_filter:
+            stmt = stmt.where(HrAttendance.company_id.in_(company_filter))
+        if date_from is not None:
+            stmt = stmt.where(HrAttendance.attendance_date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(HrAttendance.attendance_date <= date_to)
+
+        stmt = stmt.order_by(
+            HrAttendance.attendance_date.desc(),
+            MasterEmployee.employee_code.asc(),
+        )
+        pairs = list(self._db.execute(stmt).all())
+        total = len(pairs)
+        start = max(0, (page - 1) * page_size_eff)
+        page_pairs = pairs[start : start + page_size_eff]
+
+        company_ids = {att.company_id for att, _emp in page_pairs if att.company_id}
+        company_map = {
+            c.id: c.company_name
+            for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
+        } if company_ids else {}
+
+        out: list[HrIntegrationAttendanceRow] = []
+        for att, emp in page_pairs:
+            name = f"{emp.first_name or ''} {emp.last_name or ''}".strip() or emp.employee_code
+            out.append(
+                HrIntegrationAttendanceRow(
+                    id=str(att.id),
+                    employee_code=str(emp.employee_code or ""),
+                    employee_name=name,
+                    attendance_date=att.attendance_date.isoformat()
+                    if isinstance(att.attendance_date, date)
+                    else str(att.attendance_date),
+                    attendance_status=str(att.attendance_status or ""),
+                    check_in_at=att.check_in_at.isoformat() if att.check_in_at else None,
+                    check_out_at=att.check_out_at.isoformat() if att.check_out_at else None,
+                    total_hours=float(att.total_hours) if att.total_hours is not None else None,
+                    late_minutes=att.late_minutes,
+                    overtime_minutes=att.overtime_minutes,
+                    source=str(att.source or "") or None,
+                    company=company_map.get(att.company_id) if att.company_id else None,
+                )
+            )
+        return out, total, limit
+
     def _to_record(self, row: HrIntegrationApiKey) -> HrIntegrationApiKeyRecord:
         return HrIntegrationApiKeyRecord(
             id=row.id,
@@ -525,4 +619,5 @@ class HrIntegrationApiKeyService:
             created_at=row.created_at,
             last_used_at=row.last_used_at,
             expires_at=row.expires_at,
+            attendance_limit=row.attendance_limit,
         )

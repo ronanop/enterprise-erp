@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS hr.hr_integration_api_key (
 );
 ALTER TABLE hr.hr_integration_api_key
     ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NULL;
+ALTER TABLE hr.hr_integration_api_key
+    ADD COLUMN IF NOT EXISTS attendance_limit INTEGER NULL;
 CREATE INDEX IF NOT EXISTS ix_hr_integration_api_key_tenant
     ON hr.hr_integration_api_key (tenant_id);
 CREATE INDEX IF NOT EXISTS ix_hr_integration_api_key_prefix
@@ -115,6 +117,7 @@ class HrIntegrationApiKeyRepository:
         notes: str | None,
         expires_at: datetime | None,
         actor_id: UUID | None,
+        attendance_limit: int | None = None,
     ) -> HrIntegrationApiKey:
         self.ensure_table()
         now = datetime.now(timezone.utc)
@@ -130,6 +133,7 @@ class HrIntegrationApiKeyRepository:
             status="active",
             notes=notes,
             expires_at=expires_at,
+            attendance_limit=attendance_limit,
             created_by=actor_id,
             updated_by=actor_id,
             created_at=now,

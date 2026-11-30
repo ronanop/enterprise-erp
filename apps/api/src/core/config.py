@@ -171,6 +171,35 @@ class Settings(BaseSettings):
         description="Require math CAPTCHA on ESS employee code login.",
     )
 
+    # Pull client: remote ESS Integration API → local HR (attendance + leave).
+    ess_integration_enabled: bool = Field(default=False, alias="ESS_INTEGRATION_ENABLED")
+    ess_integration_base_url: str = Field(
+        default="",
+        alias="ESS_INTEGRATION_BASE_URL",
+        description="Remote ESS integration base, e.g. https://host/api/v1/ess/integration",
+    )
+    ess_integration_api_key: str = Field(default="", alias="ESS_INTEGRATION_API_KEY")
+    ess_integration_tenant_id: str = Field(
+        default="",
+        alias="ESS_INTEGRATION_TENANT_ID",
+        description="X-Tenant-Id header and local write tenant UUID",
+    )
+    ess_integration_interval_seconds: float = Field(
+        default=5.0,
+        alias="ESS_INTEGRATION_INTERVAL_SECONDS",
+    )
+    ess_integration_resources: str = Field(
+        default="health,attendance,leave-requests",
+        alias="ESS_INTEGRATION_RESOURCES",
+        description="Comma-separated resource ids to pull",
+    )
+    ess_integration_page_size: int = Field(default=200, alias="ESS_INTEGRATION_PAGE_SIZE")
+    ess_integration_ssl_verify: bool = Field(
+        default=True,
+        alias="ESS_INTEGRATION_SSL_VERIFY",
+        description="Set false for LAN/self-signed hosts (e.g. sslip.io).",
+    )
+
     opensearch_url: str = Field(
         default="http://172.16.200.26:9200",
         alias="OPENSEARCH_URL",
