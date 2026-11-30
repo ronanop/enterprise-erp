@@ -21,3 +21,5 @@ class HrAdminNavAccess(Base, AuditMixin, TenantMixin, SoftDeleteMixin, VersionMi
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
     nav_keys: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # Optional link to named access role applied from Superadmin.
+    access_role_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)

@@ -381,18 +381,32 @@ export async function resolveBgGovernmentIds(input: {
 }
 
 const BG_KIND_LABELS: Record<string, string> = {
-  aadhaar_card: "Aadhaar card",
-  pan_card: "PAN card",
+  aadhaar_card: "Aadhaar",
+  pan_card: "PAN",
+  photo: "Photo",
   marksheet_10th: "10th Marksheet",
   marksheet_12th: "12th Marksheet",
   graduation: "Graduation",
   pg_diploma: "Post Graduate / Diploma",
   cancelled_cheque: "Cancelled Cheque / Passbook",
   resume: "Resume",
-  appointment_letter: "Offer / Appointment Letter",
-  relieving_letter: "Relieving Letter",
-  salary_slips: "Salary Slip",
-  other: "Certificate",
+  appointment_letter: "Previous / Latest 3 Offer & Appointment Letters",
+  relieving_letter: "Previous / Latest 3 Relieving Letter",
+  salary_slips: "Last 3 Month Salary Slip",
+  other: "Any Certificates",
+  "DOC-AADHAAR": "Aadhaar",
+  "DOC-PAN": "PAN",
+  "DOC-PHOTO": "Photo",
+  "DOC-10TH": "10th Marksheet",
+  "DOC-12TH": "12th Marksheet",
+  "DOC-GRAD": "Graduation",
+  "DOC-PGDIP": "Post Graduate / Diploma",
+  "DOC-CHEQUE": "Cancelled Cheque / Passbook",
+  "DOC-RESUME": "Resume",
+  "DOC-REL": "Previous / Latest 3 Offer & Appointment Letters",
+  "DOC-RLV": "Previous / Latest 3 Relieving Letter",
+  "DOC-SLIPS": "Last 3 Month Salary Slip",
+  "DOC-CERT": "Any Certificates",
 };
 
 export function bgDocumentKindLabel(kind?: string | null): string {

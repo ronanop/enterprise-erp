@@ -189,15 +189,21 @@ class Settings(BaseSettings):
         alias="PII_ENCRYPTION_KEY",
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
-    # Long-lived by default so local/demo sessions are not cut short mid-work.
-    # Override via env for production hardening.
+    # Short-lived access tokens; refresh cookie renews the session.
     jwt_access_token_expire_minutes: int = Field(
-        default=10080, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES"
+        default=15, alias="JWT_ACCESS_TOKEN_EXPIRE_MINUTES"
     )
     jwt_refresh_token_expire_days: int = Field(default=30, alias="JWT_REFRESH_TOKEN_EXPIRE_DAYS")
     session_ttl_seconds: int = Field(default=604800, alias="SESSION_TTL_SECONDS")
-    login_rate_limit: int = Field(default=0, alias="LOGIN_RATE_LIMIT")
+    # Per-IP login attempts before 429 (0 disables). Applied in AuthService.
+    login_rate_limit: int = Field(default=20, alias="LOGIN_RATE_LIMIT")
     login_rate_window_seconds: int = Field(default=900, alias="LOGIN_RATE_WINDOW_SECONDS")
+    # Self-service email reset is off by default (admins issue temporary passwords).
+    password_reset_self_service_enabled: bool = Field(
+        default=False, alias="PASSWORD_RESET_SELF_SERVICE_ENABLED"
+    )
+    # DOB-derived ESS bootstrap passwords (legacy). Keep off outside controlled migrations.
+    ess_dob_password_enabled: bool = Field(default=False, alias="ESS_DOB_PASSWORD_ENABLED")
     # Global API rate limit per client IP (0 disables). Keep 0 locally — home dashboard
     # fans out many module calls; set API_RATE_LIMIT=300+ in AppScan / production.
     api_rate_limit: int = Field(default=0, alias="API_RATE_LIMIT")
@@ -227,9 +233,8 @@ class Settings(BaseSettings):
     access_bind_ip: bool = Field(default=False, alias="ACCESS_BIND_IP")
     # Refresh-token reuse detection: presenting a revoked refresh kills the session family.
     refresh_reuse_detection: bool = Field(default=True, alias="REFRESH_REUSE_DETECTION")
-    # Reject well-known demo passwords when false. Default true for local DX;
-    # production / VAPT hosts must set ALLOW_DEMO_LOGIN=false.
-    allow_demo_login: bool = Field(default=True, alias="ALLOW_DEMO_LOGIN")
+    # Reject well-known demo passwords when false. Enable only for local DX.
+    allow_demo_login: bool = Field(default=False, alias="ALLOW_DEMO_LOGIN")
     # Interactive OpenAPI /docs — off by default even in development (VAPT).
     enable_api_docs: bool = Field(default=False, alias="ENABLE_API_DOCS")
     # Bind refresh tokens to User-Agent (and optionally IP) to reduce token replay (VAPT session hijack).

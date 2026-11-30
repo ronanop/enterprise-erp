@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import string
 from uuid import UUID
@@ -20,8 +21,10 @@ from modules.foundation.repository.user_module_repository import UserModuleRepos
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
 from modules.foundation.service.user_service import UserService
+from modules.hr.domain.access_role_catalog import SYSTEM_ADMIN_ROLE_CODE
 from modules.hr.domain.hr_nav_access import default_hr_nav_keys, normalize_hr_nav_keys
 from modules.hr.permissions import HR_SUPERADMIN_PERMISSION
+from modules.hr.repository.hr_access_role_repository import HrAccessRoleRepository
 from modules.hr.repository.hr_admin_nav_access_repository import HrAdminNavAccessRepository
 from modules.hr.schemas import (
     HrActivityLogRecord,
@@ -30,6 +33,7 @@ from modules.hr.schemas import (
     HrAdminRecord,
     HrNavAccessRecord,
 )
+from modules.hr.service.access_role_service import AccessRoleService
 from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.hr.service.hr_module_admin import HrModuleAdminService
 from modules.organization.models.company import OrgCompany
@@ -66,17 +70,40 @@ def generate_hr_login_password(length: int = 12) -> str:
     return "".join(required)
 
 
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.I,
+)
+_SKIP_BRIEF_KEYS = _SENSITIVE_KEYS | {
+    "by",
+    "user_id",
+    "actor_id",
+    "tenant_id",
+    "performed_by",
+    "employee_id",
+    "entity_id",
+    "record_id",
+    "id",
+}
+
+
 def _brief_payload(value: object) -> str:
     if value is None:
         return ""
     if isinstance(value, dict):
         parts: list[str] = []
-        for key, raw in list(value.items())[:8]:
-            if str(key).lower() in _SENSITIVE_KEYS:
+        for key, raw in list(value.items())[:10]:
+            key_l = str(key).lower()
+            if key_l in _SKIP_BRIEF_KEYS:
                 continue
-            if isinstance(raw, (dict, list)):
+            if isinstance(raw, dict):
                 parts.append(str(key))
+            elif isinstance(raw, list):
+                parts.append(f"{key}={len(raw)}")
             else:
+                text = str(raw).strip()
+                if _UUID_RE.match(text):
+                    continue
                 parts.append(f"{key}={raw}")
         return ", ".join(parts)[:200]
     return str(value)[:200]
@@ -184,15 +211,26 @@ class HrSuperadminService:
         display_name: str,
         email: str,
         password: str,
+        required: bool = True,
     ) -> bool:
-        """Email HR login credentials. Returns True when SMTP accepted the message."""
+        """Email HR login credentials. Returns True when SMTP accepted the message.
+
+        When ``required=False`` (role assign path), SMTP failures are logged and
+        ignored so access is still granted — password can be resent from Passwords.
+        """
         to_addr = (email or "").strip()
         if not to_addr or "@" not in to_addr:
-            raise AppException("Employee has no email - cannot send login password")
+            if required:
+                raise AppException("Employee has no email - cannot send login password")
+            logger.warning("Skip login password email: missing/invalid address")
+            return False
         if not settings.smtp_configured:
-            raise AppException(
-                "Email is not configured (SMTP). Cannot send login password by mail."
-            )
+            if required:
+                raise AppException(
+                    "Email is not configured (SMTP). Cannot send login password by mail."
+                )
+            logger.warning("Skip login password email: SMTP not configured")
+            return False
         login_url = f"{(settings.frontend_url or 'http://localhost:3000').rstrip('/')}/login"
         body = (
             f"Hello {display_name or 'there'},\n\n"
@@ -212,9 +250,11 @@ class HrSuperadminService:
             return True
         except Exception as exc:
             logger.warning("HR login password email failed for %s: %s", to_addr, exc)
-            raise AppException(
-                f"Could not send login password email to {to_addr}. Check SMTP settings."
-            ) from exc
+            if required:
+                raise AppException(
+                    f"Could not send login password email to {to_addr}. Check SMTP settings."
+                ) from exc
+            return False
 
     def _to_record(
         self,
@@ -226,7 +266,9 @@ class HrSuperadminService:
         email_sent: bool = False,
         company_ids: list[UUID] | None = None,
     ) -> HrAdminRecord:
-        nav_keys, nav_unrestricted = self._nav_fields(emp.tenant_id, user.id)
+        nav_keys, nav_unrestricted, access_role_id, access_role_name = self._nav_fields(
+            emp.tenant_id, user.id
+        )
         return HrAdminRecord(
             employee_id=emp.id,
             employee_code=emp.employee_code,
@@ -245,13 +287,54 @@ class HrSuperadminService:
             ),
             nav_keys=nav_keys,
             nav_unrestricted=nav_unrestricted,
+            access_role_id=access_role_id,
+            access_role_name=access_role_name,
+            is_org_module_admin=self._is_org_hr_module_admin(emp.tenant_id, user.id),
         )
 
-    def _nav_fields(self, tenant_id: UUID, user_id: UUID) -> tuple[list[str], bool]:
+    def _nav_fields(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[list[str], bool, UUID | None, str | None]:
+        HrAccessRoleRepository(self._db).ensure_schema()
         row = self._nav.get(tenant_id, user_id)
+        access_role_id = getattr(row, "access_role_id", None) if row else None
+        access_role_name: str | None = None
+        if access_role_id is not None:
+            role = HrAccessRoleRepository(self._db).get(tenant_id, access_role_id)
+            if role is not None:
+                access_role_name = role.role_name
         if row is None:
-            return default_hr_nav_keys(), True
-        return normalize_hr_nav_keys(list(row.nav_keys or [])), False
+            return default_hr_nav_keys(), True, access_role_id, access_role_name
+        return (
+            normalize_hr_nav_keys(list(row.nav_keys or [])),
+            False,
+            access_role_id,
+            access_role_name,
+        )
+
+    def _default_access_role_id(self, ctx: TenantContext) -> UUID:
+        admin = AccessRoleService(self._db).ensure_system_admin_role(ctx)
+        return admin.id
+
+    def _apply_access_role(
+        self,
+        ctx: TenantContext,
+        user_id: UUID,
+        access_role_id: UUID | None,
+    ) -> tuple[list[str], UUID, str]:
+        role_id = access_role_id or self._default_access_role_id(ctx)
+        nav, rid, name = AccessRoleService(self._db).apply_to_user(
+            ctx, user_id=user_id, access_role_id=role_id
+        )
+        self._nav.upsert(
+            tenant_id=ctx.tenant_id,
+            user_id=user_id,
+            nav_keys=nav,
+            actor_id=ctx.user_id,
+            access_role_id=rid,
+            set_access_role=True,
+        )
+        return nav, rid, name
 
     def _is_unrestricted_viewer(self, ctx: TenantContext) -> bool:
         if ctx.user_id is None:
@@ -267,11 +350,17 @@ class HrSuperadminService:
             return HrNavAccessRecord(unrestricted=False, nav_keys=[])
         if self._is_unrestricted_viewer(ctx):
             return HrNavAccessRecord(unrestricted=True, nav_keys=default_hr_nav_keys())
-        # Heal older Give-access grants that only got HR_EMPLOYEE (missing payroll/recruitment).
+        # Heal older Give-access grants that only got HR_EMPLOYEE and have no access role yet.
         if self._is_hr_module_member(ctx.tenant_id, ctx.user_id):
-            self._ensure_give_access_workspace_role(ctx, ctx.user_id)
-            self._db.flush()
-        keys, unrestricted = self._nav_fields(ctx.tenant_id, ctx.user_id)
+            _keys, _unrestricted, access_role_id, _name = self._nav_fields(
+                ctx.tenant_id, ctx.user_id
+            )
+            if access_role_id is None and not self._has_role(
+                ctx.tenant_id, ctx.user_id, HR_ADMIN_ROLE_CODE
+            ):
+                self._apply_access_role(ctx, ctx.user_id, None)
+                self._db.flush()
+        keys, unrestricted, _rid, _rname = self._nav_fields(ctx.tenant_id, ctx.user_id)
         return HrNavAccessRecord(unrestricted=unrestricted, nav_keys=keys)
 
     def set_nav_keys(
@@ -282,7 +371,9 @@ class HrSuperadminService:
     ) -> HrAdminRecord:
         emp = self._employee(ctx, employee_id)
         user = self._require_hr_member(ctx, emp)
-        self._ensure_give_access_workspace_role(ctx, user.id)
+        _k, _u, access_role_id, _n = self._nav_fields(ctx.tenant_id, user.id)
+        if access_role_id is None:
+            self._apply_access_role(ctx, user.id, None)
         keys = normalize_hr_nav_keys(nav_keys)
         self._nav.upsert(
             tenant_id=ctx.tenant_id,
@@ -296,6 +387,29 @@ class HrSuperadminService:
             event_type="hr.hr_admin.nav_updated",
             user_id=user.id,
             details_json={"by": str(ctx.user_id), "employee_id": str(emp.id), "keys": keys},
+        )
+        return self._to_record(emp, user, login_created=False)
+
+    def set_access_role(
+        self,
+        ctx: TenantContext,
+        employee_id: UUID,
+        access_role_id: UUID,
+    ) -> HrAdminRecord:
+        emp = self._employee(ctx, employee_id)
+        user = self._require_hr_member(ctx, emp)
+        self._apply_access_role(ctx, user.id, access_role_id)
+        self._rbac.invalidate_user(user.id)
+        self._users.revoke_all_sessions(ctx.tenant_id, user.id, revoked_by=ctx.user_id)
+        self._audit.log_security_event(
+            tenant_id=ctx.tenant_id,
+            event_type="hr.hr_admin.access_role_updated",
+            user_id=user.id,
+            details_json={
+                "by": str(ctx.user_id),
+                "employee_id": str(emp.id),
+                "access_role_id": str(access_role_id),
+            },
         )
         return self._to_record(emp, user, login_created=False)
 
@@ -435,20 +549,6 @@ class HrSuperadminService:
             raise AppException("Employee is not assigned to the HR module")
         return user
 
-    def _ensure_give_access_workspace_role(self, ctx: TenantContext, user_id: UUID) -> None:
-        """Give-access users need HR_ADMIN workspace permissions (not HR_EMPLOYEE)."""
-        self._ensure_role_link(
-            tenant_id=ctx.tenant_id,
-            user_id=user_id,
-            role_code=HR_ADMIN_ROLE_CODE,
-            assigned_by=ctx.user_id,
-        )
-        # Drop legacy employee pack if it was attached by older Give-access grants.
-        if self._has_role(ctx.tenant_id, user_id, HR_MEMBER_ROLE_CODE):
-            self._revoke_role_link(
-                ctx.tenant_id, user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id
-            )
-
     def _apply_password(self, ctx: TenantContext, user: SecUser, password: str) -> None:
         user.password_hash = PasswordHasher.hash_password(password)
         user.must_change_password = True
@@ -466,6 +566,7 @@ class HrSuperadminService:
         ctx: TenantContext,
         employee_id: UUID,
         company_ids: list[UUID] | None = None,
+        access_role_id: UUID | None = None,
     ) -> HrAdminRecord:
         emp = self._employee(ctx, employee_id)
         login_created = False
@@ -504,11 +605,8 @@ class HrSuperadminService:
                 user.must_change_password = True
                 EmployeeCommands(self._db).link_user(emp.id, user.id, updated_by=ctx.user_id)
                 login_created = True
-                email_sent = self._send_login_password_email(
-                    display_name=f"{emp.first_name} {emp.last_name}".strip(),
-                    email=user.email,
-                    password=temporary_password,
-                )
+                # Defer email until after role/module grants so SMTP hangs/failures
+                # cannot roll back the access assignment.
 
         assert user is not None
         self._assert_not_superadmin(ctx, user)
@@ -523,7 +621,7 @@ class HrSuperadminService:
             if existing.role == MODULE_ROLE_ADMIN:
                 raise AppException("User is already an HR module admin from Organization Users")
             if existing.role == MODULE_ROLE_MEMBER:
-                self._ensure_give_access_workspace_role(ctx, user.id)
+                self._apply_access_role(ctx, user.id, access_role_id)
                 applied = self._apply_entity_scopes(
                     ctx,
                     user.id,
@@ -531,12 +629,15 @@ class HrSuperadminService:
                     default_company_id=emp.company_id,
                 )
                 self._rbac.invalidate_user(user.id)
+                # Do not SMTP here — Hostinger hangs/timeouts were rolling back
+                # the whole assign. Password is returned in the API; use Passwords
+                # tab to email later.
                 return self._to_record(
                     emp,
                     user,
                     login_created=login_created,
                     temporary_password=temporary_password,
-                    email_sent=email_sent,
+                    email_sent=False,
                     company_ids=applied,
                 )
         else:
@@ -547,7 +648,7 @@ class HrSuperadminService:
                 assigned_by=ctx.user_id,
             )
 
-        self._ensure_give_access_workspace_role(ctx, user.id)
+        self._apply_access_role(ctx, user.id, access_role_id)
 
         applied = self._apply_entity_scopes(
             ctx,
@@ -555,13 +656,6 @@ class HrSuperadminService:
             self._resolve_company_ids(ctx, emp, company_ids),
             default_company_id=emp.company_id,
         )
-        if self._nav.get(ctx.tenant_id, user.id) is None:
-            self._nav.upsert(
-                tenant_id=ctx.tenant_id,
-                user_id=user.id,
-                nav_keys=default_hr_nav_keys(),
-                actor_id=ctx.user_id,
-            )
         self._rbac.invalidate_user(user.id)
         self._audit.log_security_event(
             tenant_id=ctx.tenant_id,
@@ -574,7 +668,7 @@ class HrSuperadminService:
             user,
             login_created=login_created,
             temporary_password=temporary_password,
-            email_sent=email_sent,
+            email_sent=False,
             company_ids=applied,
         )
 
@@ -586,7 +680,9 @@ class HrSuperadminService:
     ) -> HrAdminRecord:
         emp = self._employee(ctx, employee_id)
         user = self._require_hr_member(ctx, emp)
-        self._ensure_give_access_workspace_role(ctx, user.id)
+        _k, _u, access_role_id, _n = self._nav_fields(ctx.tenant_id, user.id)
+        if access_role_id is None:
+            self._apply_access_role(ctx, user.id, None)
         ids = self._resolve_company_ids(ctx, emp, company_ids, require_nonempty=True)
         applied = self._apply_entity_scopes(
             ctx, user.id, ids, default_company_id=emp.company_id
@@ -631,6 +727,17 @@ class HrSuperadminService:
 
         self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_ADMIN_ROLE_CODE, revoked_by=ctx.user_id)
         self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id)
+        self._revoke_role_link(
+            ctx.tenant_id, emp.user_id, SYSTEM_ADMIN_ROLE_CODE, revoked_by=ctx.user_id
+        )
+        # Drop any custom HRAR_* role links for this user.
+        for role in HrAccessRoleRepository(self._db).list_rows(ctx.tenant_id):
+            if role.sec_role_id:
+                self._users.revoke_role(
+                    tenant_id=ctx.tenant_id,
+                    user_id=emp.user_id,
+                    role_id=role.sec_role_id,
+                )
         self._nav.soft_delete(ctx.tenant_id, emp.user_id, ctx.user_id)
         home = [emp.company_id] if emp.company_id else []
         self._apply_entity_scopes(

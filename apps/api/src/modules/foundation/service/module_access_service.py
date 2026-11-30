@@ -102,16 +102,15 @@ class ModuleAccessService:
         try:
             from modules.foundation.models.security import SecUser
             from modules.foundation.service.org_access_email_service import OrgAccessEmailService
-            from modules.foundation.service.user_service import DEFAULT_TEMPORARY_PASSWORD
-            from security.password import PasswordHasher
+            from security.password import PasswordHasher, generate_temporary_password
 
             row = self._db.get(SecUser, user_id)
             if row is None or row.is_deleted:
                 return
             mail = OrgAccessEmailService(self._db)
             if first_module:
-                # Ensure a known temp password and welcome the user with credentials.
-                row.password_hash = PasswordHasher.hash_password(DEFAULT_TEMPORARY_PASSWORD)
+                temporary_password = generate_temporary_password()
+                row.password_hash = PasswordHasher.hash_password(temporary_password)
                 row.must_change_password = True
                 row.failed_login_count = 0
                 row.locked_until = None
@@ -123,7 +122,7 @@ class ModuleAccessService:
                     user=row,
                     module_key=module_key,
                     role=role,
-                    temporary_password=DEFAULT_TEMPORARY_PASSWORD,
+                    temporary_password=temporary_password,
                     created_by=ctx.user_id,
                 )
             else:

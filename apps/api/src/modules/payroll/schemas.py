@@ -439,6 +439,8 @@ class PayslipResponse(OrmModel):
     company_id: UUID
     branch_id: UUID
     version: int
+    # Computed FY YTD / annual projection / tax summary (not persisted).
+    fy_summary: dict | None = None
 
 class BonusCreate(BaseModel):
     company_id: UUID | None = None

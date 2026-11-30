@@ -18,6 +18,10 @@ import {
   type BgPortalDocument,
   type BgPortalPayload,
 } from "@/services/bg-check-portal-service";
+import {
+  listBgCheckDocumentSections,
+  type BgCheckDocSection,
+} from "@/services/hr-setup-service";
 
 const STEPS = [
   { id: "personal", label: "Personal" },
@@ -27,26 +31,15 @@ const STEPS = [
 
 type StepId = (typeof STEPS)[number]["id"];
 
-/** Same catalog as onboarding Upload Documents, plus Aadhaar / PAN card scans. */
-const DOC_SECTIONS: {
-  id: string;
-  title: string;
-  hint: string;
-  fields: {
-    kind: string;
-    label: string;
-    required?: boolean;
-    multiple?: boolean;
-    maxFiles?: number;
-  }[];
-}[] = [
+/** Fallback if Document Types catalog fails to load. */
+const FALLBACK_DOC_SECTIONS: BgCheckDocSection[] = [
   {
     id: "government",
     title: "Government IDs",
     hint: "Enter Aadhaar / PAN numbers and upload clear card scans",
     fields: [
-      { kind: "aadhaar_card", label: "Aadhaar card (scan / photo)", required: true },
-      { kind: "pan_card", label: "PAN card (scan / photo)", required: true },
+      { kind: "aadhaar_card", label: "Aadhaar card (scan / photo)", code: "DOC-AADHAAR", required: true },
+      { kind: "pan_card", label: "PAN card (scan / photo)", code: "DOC-PAN", required: true },
     ],
   },
   {
@@ -54,10 +47,10 @@ const DOC_SECTIONS: {
     title: "Education",
     hint: "Upload 10th, 12th, graduation, and post graduate / diploma certificates",
     fields: [
-      { kind: "marksheet_10th", label: "10th Marksheet", required: true },
-      { kind: "marksheet_12th", label: "12th Marksheet", required: true },
-      { kind: "graduation", label: "Graduation", required: true },
-      { kind: "pg_diploma", label: "Post Graduate / Diploma" },
+      { kind: "marksheet_10th", label: "10th Marksheet", code: "DOC-10TH", required: true },
+      { kind: "marksheet_12th", label: "12th Marksheet", code: "DOC-12TH", required: true },
+      { kind: "graduation", label: "Graduation", code: "DOC-GRAD", required: true },
+      { kind: "pg_diploma", label: "Post Graduate / Diploma", code: "DOC-PGDIP" },
     ],
   },
   {
@@ -65,7 +58,12 @@ const DOC_SECTIONS: {
     title: "Bank proof",
     hint: "Cancelled cheque or passbook proof",
     fields: [
-      { kind: "cancelled_cheque", label: "Cancelled Cheque / Passbook", required: true },
+      {
+        kind: "cancelled_cheque",
+        label: "Cancelled Cheque / Passbook",
+        code: "DOC-CHEQUE",
+        required: true,
+      },
     ],
   },
   {
@@ -73,22 +71,25 @@ const DOC_SECTIONS: {
     title: "Employment Documents",
     hint: "Resume, offer & appointment letters, relieving letters & last 3 month salary slip",
     fields: [
-      { kind: "resume", label: "Resume", required: true },
+      { kind: "resume", label: "Resume", code: "DOC-RESUME", required: true },
       {
         kind: "appointment_letter",
         label: "Previous / Latest Offer & Appointment Letters",
+        code: "DOC-REL",
         multiple: true,
         maxFiles: 3,
       },
       {
         kind: "relieving_letter",
         label: "Previous / Latest Relieving Letter",
+        code: "DOC-RLV",
         multiple: true,
         maxFiles: 3,
       },
       {
         kind: "salary_slips",
         label: "Last 3 Month Salary Slip",
+        code: "DOC-SLIPS",
         multiple: true,
         maxFiles: 3,
       },
@@ -99,7 +100,7 @@ const DOC_SECTIONS: {
     title: "Certificates",
     hint: "Optional — upload any additional certificates",
     fields: [
-      { kind: "other", label: "Any Certificates", multiple: true, maxFiles: 5 },
+      { kind: "other", label: "Any Certificates", code: "DOC-CERT", multiple: true, maxFiles: 5 },
     ],
   },
 ];
@@ -144,6 +145,21 @@ export function BgCheckCandidatePortal({ token }: { token: string }) {
   const [loginEmailHint, setLoginEmailHint] = useState<string | null>(null);
   const [loginEmail, setLoginEmail] = useState("");
   const [accessCode, setAccessCode] = useState("");
+  const [docSections, setDocSections] = useState<BgCheckDocSection[]>(FALLBACK_DOC_SECTIONS);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listBgCheckDocumentSections()
+      .then((sections) => {
+        if (!cancelled && sections.length) setDocSections(sections);
+      })
+      .catch(() => {
+        if (!cancelled) setDocSections(FALLBACK_DOC_SECTIONS);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadMeta = useCallback(async () => {
     setLoading(true);
@@ -265,7 +281,7 @@ export function BgCheckCandidatePortal({ token }: { token: string }) {
     if (!isValidPan(String(gov.pan || ""))) {
       return "Enter a valid PAN (e.g. ABCDE1234F).";
     }
-    for (const section of DOC_SECTIONS) {
+    for (const section of docSections) {
       for (const field of section.fields) {
         if (!field.required) continue;
         if (docsOfKind(documents, field.kind).length === 0) {
@@ -587,7 +603,7 @@ export function BgCheckCandidatePortal({ token }: { token: string }) {
                   </Field>
                 </div>
 
-                {DOC_SECTIONS.map((section) => (
+                {docSections.map((section) => (
                   <div
                     key={section.id}
                     className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3 sm:p-4"

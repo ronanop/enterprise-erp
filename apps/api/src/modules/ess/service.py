@@ -544,7 +544,7 @@ class EssService:
                 else:
                     fields["early_leave_minutes"] = 0
 
-        # Half-day from hours + early-leave threshold (attendance rule)
+        # Absent / half-day from hours + early-leave threshold (attendance rule)
         if ctx is not None and company_id is not None:
             fields["attendance_status"] = self._att_rules.resolve_checkout_status(
                 ctx,
@@ -553,8 +553,17 @@ class EssService:
                 current_status=fields["attendance_status"],
                 early_leave_minutes=early_leave_minutes or None,
             )
-        elif early_leave_minutes >= 120 and (current_status or "present") in {"present", "late"}:
-            fields["attendance_status"] = "half_day"
+        else:
+            from modules.hr.service.engines.calendar_rules import resolve_status_from_hours
+
+            fields["attendance_status"] = resolve_status_from_hours(
+                total_hours=total_hours,
+                half_day_hours=None,
+                full_day_hours=None,
+                current_status=fields["attendance_status"],
+                early_leave_minutes=early_leave_minutes or None,
+                early_leave_half_day_minutes=120,
+            )
         return fields
 
     def punch(
@@ -955,7 +964,7 @@ class EssService:
         emp = self.resolve_employee(ctx)
         profile = self._profiles.get_orm_by_employee_id(ctx, emp.id)
         return EssBankResponse(
-            bank_account_number=getattr(profile, "bank_account_number", None),
+            bank_account_number=_mask_id(getattr(profile, "bank_account_number", None)),
             bank_ifsc=getattr(profile, "bank_ifsc", None),
             bank_name=getattr(profile, "bank_name", None),
             bank_account_holder=getattr(profile, "bank_account_holder", None),

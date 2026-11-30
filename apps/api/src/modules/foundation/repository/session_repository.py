@@ -48,6 +48,9 @@ class SessionRepository(TenantScopedRepository):
         row = self.db.get(SecSession, session_id)
         if row is None or row.revoked_at is not None:
             return None
+        expires_at = getattr(row, "expires_at", None)
+        if expires_at is not None and expires_at <= utcnow():
+            return None
         return row
 
     def revoke(self, session_id: UUID, revoked_by: UUID | None = None) -> None:
@@ -56,6 +59,7 @@ class SessionRepository(TenantScopedRepository):
             row.revoked_at = utcnow()
             row.revoked_by = revoked_by
             self.db.flush()
+            self.revoke_all_refresh_for_session(session_id, revoked_by=revoked_by)
 
     def revoke_all_for_user(
         self, tenant_id: UUID, user_id: UUID, revoked_by: UUID | None = None
@@ -65,9 +69,18 @@ class SessionRepository(TenantScopedRepository):
             SecSession.user_id == user_id,
             SecSession.revoked_at.is_(None),
         )
+        session_ids: list[UUID] = []
         for row in self.db.scalars(stmt).all():
             row.revoked_at = utcnow()
             row.revoked_by = revoked_by
+            session_ids.append(row.id)
+        if session_ids:
+            refresh_stmt = select(SecRefreshToken).where(
+                SecRefreshToken.session_id.in_(session_ids),
+                SecRefreshToken.revoked_at.is_(None),
+            )
+            for token_row in self.db.scalars(refresh_stmt).all():
+                token_row.revoked_at = utcnow()
         self.db.flush()
 
     def store_refresh_token(

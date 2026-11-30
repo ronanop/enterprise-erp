@@ -25,11 +25,19 @@ def is_encrypted(value: str | None) -> bool:
     return isinstance(value, str) and value.startswith(CIPHER_PREFIX)
 
 
+_DEFAULT_PII_KEY = "change-me-in-production"
+
+
 @lru_cache(maxsize=1)
 def _fernet() -> Fernet:
-    raw = (settings.pii_encryption_key or "").strip().encode()
-    if not raw:
+    raw_text = (settings.pii_encryption_key or "").strip()
+    if not raw_text:
         raise RuntimeError("PII_ENCRYPTION_KEY is not configured")
+    if not settings.is_development and raw_text == _DEFAULT_PII_KEY:
+        raise RuntimeError(
+            "PII_ENCRYPTION_KEY must be set to a non-default value outside development"
+        )
+    raw = raw_text.encode()
     try:
         return Fernet(raw)
     except (ValueError, TypeError):

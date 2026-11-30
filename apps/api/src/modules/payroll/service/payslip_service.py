@@ -15,7 +15,13 @@ from modules.payroll.adapters.hr_port import PayrollHrAdapter
 from modules.payroll.domain.enums import PayEntityType, PayrollRunStatus
 from modules.payroll.domain.bank_export_builder import build_bank_export_csv
 from modules.payroll.domain.payslip_document_builder import build_payslip_document, format_payslip_text
-from modules.payroll.models import PayPayslip
+from modules.payroll.domain.payslip_projection_calculator import (
+    ProjectionInput,
+    compute_fy_summary,
+    recurring_from_payslip_json,
+    snapshot_from_payslip_payload,
+)
+from modules.payroll.models import PayPayrollPeriod, PayPayslip
 from modules.payroll.repository.payroll_period_repository import PayrollPeriodRepository
 from modules.payroll.repository.payroll_run_line_repository import PayrollRunLineRepository
 from modules.payroll.repository.payroll_run_repository import PayrollRunRepository
@@ -38,6 +44,73 @@ class PayslipService:
         self._engine = PayslipEngine()
         self._audit = PlatformAuditFacade(db)
 
+    def _month_key_for_slip(self, row: PayPayslip) -> str:
+        meta = row.payslip_json if isinstance(row.payslip_json, dict) else {}
+        period_meta = meta.get("period") if isinstance(meta.get("period"), dict) else {}
+        start = str(period_meta.get("start") or "")[:7]
+        if len(start) == 7 and start[4] == "-":
+            return start
+        period_row = self._db.scalar(
+            select(PayPayrollPeriod).where(
+                PayPayrollPeriod.id == row.payroll_period_id,
+                PayPayrollPeriod.is_deleted.is_(False),
+            )
+        )
+        if period_row is not None:
+            return f"{period_row.payroll_year}-{int(period_row.payroll_month):02d}"
+        return ""
+
+    def _build_fy_summary(self, row: PayPayslip, joining_date=None, tax_regime: str = "new") -> dict | None:
+        current = self._month_key_for_slip(row)
+        if not current:
+            return None
+        posted_rows = list(
+            self._db.scalars(
+                select(PayPayslip).where(
+                    PayPayslip.is_deleted.is_(False),
+                    PayPayslip.employee_id == row.employee_id,
+                    PayPayslip.company_id == row.company_id,
+                )
+            ).all()
+        )
+        snapshots = []
+        for slip in posted_rows:
+            month_key = self._month_key_for_slip(slip)
+            if not month_key:
+                continue
+            snapshots.append(
+                snapshot_from_payslip_payload(
+                    month_key=month_key,
+                    status=str(slip.status or "generated"),
+                    gross=slip.gross_salary,
+                    net=slip.net_salary,
+                    payslip_json=slip.payslip_json if isinstance(slip.payslip_json, dict) else {},
+                    total_deductions=slip.total_deductions,
+                )
+            )
+        meta = row.payslip_json if isinstance(row.payslip_json, dict) else {}
+        regime = str(meta.get("tax_regime") or tax_regime or "new")
+        recurring_earn, recurring_ded, basic_y, hra_y = recurring_from_payslip_json(
+            meta, row.gross_salary
+        )
+        from decimal import Decimal as _Dec
+
+        old = "old" in regime.lower()
+        return compute_fy_summary(
+            ProjectionInput(
+                current_month=current,
+                fiscal_start_month=4,
+                joining_date=joining_date,
+                tax_regime="old" if old else "new",
+                posted=tuple(snapshots),
+                recurring_earnings=recurring_earn,
+                recurring_deductions_ex_tds=recurring_ded,
+                basic_yearly=basic_y,
+                hra_yearly=hra_y,
+                section_80c=(recurring_ded * 12) if old else _Dec("0"),
+            )
+        )
+
     def _enrich(self, row: PayPayslip) -> PayslipResponse:
         payload = PayslipResponse.model_validate(row)
         meta = row.payslip_json if isinstance(row.payslip_json, dict) else {}
@@ -50,18 +123,23 @@ class PayslipService:
             payload.employee_name = str(emp_block["name"])
         if emp_block.get("code"):
             payload.employee_code = str(emp_block["code"])
-        if not payload.employee_name or not payload.employee_code:
-            emp = self._db.scalar(
-                select(EmployeeRead).where(
-                    EmployeeRead.id == row.employee_id,
-                    EmployeeRead.is_deleted.is_(False),
-                )
+        emp = self._db.scalar(
+            select(EmployeeRead).where(
+                EmployeeRead.id == row.employee_id,
+                EmployeeRead.is_deleted.is_(False),
             )
-            if emp is not None:
-                payload.employee_code = payload.employee_code or emp.employee_code
-                payload.employee_name = (
-                    payload.employee_name or f"{emp.first_name} {emp.last_name}".strip()
-                )
+        )
+        joining = None
+        if emp is not None:
+            payload.employee_code = payload.employee_code or emp.employee_code
+            payload.employee_name = (
+                payload.employee_name or f"{emp.first_name} {emp.last_name}".strip()
+            )
+            joining = getattr(emp, "date_of_joining", None)
+        try:
+            payload.fy_summary = self._build_fy_summary(row, joining_date=joining)
+        except Exception:
+            payload.fy_summary = None
         return payload
 
     def list(self, ctx: TenantContext, company_id: UUID | None = None):

@@ -12,7 +12,6 @@ from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN
 from modules.foundation.models.security import SecUser
 from modules.foundation.service.engines.email_delivery_engine import render_template
 from modules.foundation.service.notification_service import NotificationService
-from modules.foundation.service.user_service import DEFAULT_TEMPORARY_PASSWORD
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +220,7 @@ class OrgAccessEmailService:
                 "user_email": user.email,
                 "module_name": module_display_name(module_key),
                 "role_label": role_display_name(role),
-                "temporary_password": temporary_password or DEFAULT_TEMPORARY_PASSWORD,
+                "temporary_password": temporary_password,
                 "login_url": login_url(),
             },
             created_by=created_by,
@@ -243,7 +242,7 @@ class OrgAccessEmailService:
             payload={
                 "user_name": (user.display_name or user.email or "there").strip(),
                 "user_email": user.email,
-                "temporary_password": temporary_password or DEFAULT_TEMPORARY_PASSWORD,
+                "temporary_password": temporary_password,
                 "login_url": login_url(),
             },
             created_by=created_by,

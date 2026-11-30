@@ -42,6 +42,7 @@ class MfaVerifyRequest(BaseModel):
 
     email: str = _login_id_field()
     otp: str = Field(min_length=6, max_length=6)
+    mfa_challenge_token: str = Field(min_length=20, max_length=4096)
 
 
 class RefreshRequest(BaseModel):

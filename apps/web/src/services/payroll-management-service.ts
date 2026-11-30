@@ -909,9 +909,18 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
     gross,
     totalDeductions,
     net,
-    taxRegime: "new",
+    taxRegime: String(row.tax_regime ?? json.tax_regime ?? "new").toLowerCase().includes("old")
+      ? ("old" as const)
+      : ("new" as const),
+    status: String(row.status ?? "") || undefined,
     generatedAt: String(row.issued_at ?? row.created_at ?? row.updated_at ?? nowIso()),
     exportText: typeof json.export_text === "string" ? json.export_text : undefined,
+    fySummary:
+      row.fy_summary && typeof row.fy_summary === "object"
+        ? (row.fy_summary as PayslipRecord["fySummary"])
+        : json.fy_summary && typeof json.fy_summary === "object"
+          ? (json.fy_summary as PayslipRecord["fySummary"])
+          : null,
   };
 }
 

@@ -37,9 +37,18 @@ export type PeopleRolePatch = {
 const API = "/hrms/people-roles";
 
 export async function listPeopleRoles(): Promise<PeopleRoleRow[]> {
-  const res = await resourceService.list(API, { page_size: 500 });
-  const rows = (Array.isArray(res.data) ? res.data : []) as PeopleRoleRow[];
-  return hydrateMissingReportingManagers(rows);
+  const pageSize = 200;
+  const all: PeopleRoleRow[] = [];
+  let page = 1;
+  for (;;) {
+    const res = await resourceService.list(API, { page, page_size: pageSize });
+    const rows = (Array.isArray(res.data) ? res.data : []) as PeopleRoleRow[];
+    all.push(...rows);
+    if (rows.length < pageSize) break;
+    page += 1;
+    if (page > 50) break;
+  }
+  return hydrateMissingReportingManagers(all);
 }
 
 /**

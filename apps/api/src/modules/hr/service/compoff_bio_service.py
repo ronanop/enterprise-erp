@@ -1078,16 +1078,14 @@ class BiometricDeviceService:
         """Store every punch, then rebuild each emp+date from ALL devices + attendance policy."""
         cid = self._scope.resolve_company_id(ctx, company_id)
         device = None
-        if device_code and api_key:
+        if device_code:
+            if not api_key:
+                raise AppException("Device API key is required for attendance device sync")
             device = self.verify_device_api_key(
                 ctx, company_id=cid, device_code=device_code, api_key=api_key
             )
-        elif device_code:
-            device = self._repo.get_by_code(ctx, cid, device_code)
-            if device is None:
-                raise NotFoundException(f"Biometric device '{device_code}' not found")
-            if device.status != "active":
-                raise AppException("Biometric device is inactive")
+        elif api_key:
+            raise AppException("device_code is required when providing a device API key")
 
         resolved_device_id = device_id or (device.id if device else None)
         resolved_device_code = (device.device_code if device else None) or device_code or "UNKNOWN"

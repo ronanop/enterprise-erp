@@ -496,6 +496,7 @@ class LeaveTypeCreate(BaseModel):
 
 
 class LeaveTypeUpdate(BaseModel):
+    leave_type_code: str | None = None
     leave_type_name: str | None = None
     is_paid: bool | None = None
     max_days_per_year: Decimal | None = None
@@ -1892,10 +1893,15 @@ class LeaveBalanceImportResponse(BaseModel):
 class HrAdminAssignRequest(BaseModel):
     employee_id: UUID
     company_ids: list[UUID] = []
+    access_role_id: UUID | None = None
 
 
 class HrAdminNavRequest(BaseModel):
     nav_keys: list[str]
+
+
+class HrAdminAccessRoleRequest(BaseModel):
+    access_role_id: UUID
 
 
 class HrNavAccessRecord(BaseModel):
@@ -1915,6 +1921,31 @@ class HrAdminEntityOption(BaseModel):
     status: str = "active"
 
 
+class HrAccessRoleRecord(BaseModel):
+    id: UUID
+    role_code: str
+    role_name: str
+    description: str | None = None
+    area_actions: dict[str, dict[str, bool]] = {}
+    nav_keys: list[str] = []
+    is_system: bool = False
+    sec_role_id: UUID | None = None
+
+
+class HrAccessRoleUpsertRequest(BaseModel):
+    role_name: str
+    description: str | None = None
+    area_actions: dict[str, dict[str, bool]] = {}
+    nav_keys: list[str] | None = None
+
+
+class HrAccessRoleUpdateRequest(BaseModel):
+    role_name: str | None = None
+    description: str | None = None
+    area_actions: dict[str, dict[str, bool]] | None = None
+    nav_keys: list[str] | None = None
+
+
 class HrAdminRecord(BaseModel):
     employee_id: UUID
     employee_code: str
@@ -1928,6 +1959,9 @@ class HrAdminRecord(BaseModel):
     company_ids: list[UUID] = []
     nav_keys: list[str] = []
     nav_unrestricted: bool = True
+    access_role_id: UUID | None = None
+    access_role_name: str | None = None
+    is_org_module_admin: bool = False
 
 
 class HrAdminPasswordResponse(BaseModel):

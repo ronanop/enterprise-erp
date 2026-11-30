@@ -1048,6 +1048,7 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
     codeKey: "leave_type_code",
     mapApiRow: mapLeaveType,
     columns: [
+      { key: "code", label: "Code" },
       { key: "name", label: "Leave Type" },
       { key: "paid", label: "Paid" },
       { key: "max_year", label: "Days / Year" },
@@ -1056,7 +1057,12 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
     ],
     fields: [
       { key: "leave_type_name", label: "Name", required: true },
-      { key: "leave_type_code", label: "Code", required: true, readOnly: true, hidden: true },
+      {
+        key: "leave_type_code",
+        label: "Code",
+        required: true,
+        hint: "Use CL / SL / EL to match Excel imports (e.g. leave balance sheets).",
+      },
       { key: "is_paid", label: "Paid", type: "checkbox" },
       { key: "max_days_per_year", label: "Max Days / Year", type: "number" },
       {
@@ -1107,6 +1113,7 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
       status: f.status || "active",
     }),
     buildUpdateBody: (f) => ({
+      leave_type_code: f.leave_type_code?.trim().toUpperCase() || undefined,
       leave_type_name: f.leave_type_name,
       is_paid: f.is_paid === "true",
       max_days_per_year: f.max_days_per_year ? Number(f.max_days_per_year) : null,
@@ -1336,7 +1343,11 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
       { key: "rule_code", label: "Code", required: true, readOnly: true, hidden: true },
       { key: "grace_minutes", label: "Grace Minutes", type: "number" },
       { key: "late_mark_after_minutes", label: "Late Mark After (min)", type: "number" },
-      { key: "half_day_hours", label: "Half Day Hours", type: "number" },
+      {
+        key: "half_day_hours",
+        label: "Half Day Hours (below → absent)",
+        type: "number",
+      },
       { key: "full_day_hours", label: "Full Day Hours", type: "number" },
       { key: "early_leave_half_day_minutes", label: "Early Leave → Half Day (min)", type: "number" },
       { key: "miss_punch_window_hours", label: "Miss Punch Window (hours)", type: "number" },

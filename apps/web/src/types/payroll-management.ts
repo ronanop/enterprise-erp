@@ -421,6 +421,48 @@ export type LoanRecord = {
   createdAt: string;
 };
 
+/** Backend-computed FY YTD / projection / tax summary attached to payslip API responses. */
+export type PayslipFySummary = {
+  fiscal_start_month?: number;
+  tax_regime?: TaxRegime | string;
+  year_label?: string;
+  ytd_label?: string;
+  ytd?: {
+    earnings?: number | null;
+    deductions?: number | null;
+    net?: number | null;
+    tds?: number | null;
+    pf_employee?: number | null;
+    professional_tax?: number | null;
+    lop?: number | null;
+    months?: number;
+  };
+  projection?: {
+    earnings?: number;
+    deductions?: number;
+    net?: number;
+    tds_year?: number;
+    month_tds?: number;
+    balance_months?: number;
+    remaining_tds_total?: number;
+    remaining_net_total?: number | null;
+    next_months?: string[];
+    next_month_tds?: number;
+  };
+  tax?: {
+    regime?: TaxRegime | string;
+    annual_gross?: number;
+    standard_deduction?: number;
+    hra_exemption?: number;
+    section_80c?: number;
+    section_80d?: number;
+    taxable_income?: number;
+    estimated_annual_tax?: number;
+    ytd_tds?: number;
+    balance_tds?: number;
+  };
+};
+
 export type PayslipRecord = {
   id: string;
   payslipCode: string;
@@ -446,6 +488,8 @@ export type PayslipRecord = {
   weeklyOff?: number;
   holidays?: number;
   paymentStatus?: string;
+  /** Payslip lifecycle: generated | issued | void (draft/cancelled excluded from YTD). */
+  status?: string;
   employerContribution?: number;
   earnings: { label: string; amount: number }[];
   deductions: { label: string; amount: number }[];
@@ -456,6 +500,8 @@ export type PayslipRecord = {
   generatedAt: string;
   /** Set when loaded from API payslip_json.export_text */
   exportText?: string;
+  /** Backend FY summary — preferred over client recalculation when present. */
+  fySummary?: PayslipFySummary | null;
 };
 
 export type PayrollAudit = {

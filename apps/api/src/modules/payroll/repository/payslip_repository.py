@@ -26,6 +26,16 @@ class PayslipRepository(PayScopedRepository):
         stmt = self.apply_pay_filter(stmt, PayPayslip, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 
+    def list_for_employee(self, ctx: TenantContext, employee_id: UUID, company_id: UUID | None = None):
+        stmt = select(PayPayslip).where(
+            PayPayslip.is_deleted.is_(False),
+            PayPayslip.employee_id == employee_id,
+        )
+        if company_id is not None:
+            stmt = stmt.where(PayPayslip.company_id == company_id)
+        stmt = self.apply_pay_filter(stmt, PayPayslip, ctx, branch_scoped=True)
+        return list(self.db.scalars(stmt).all())
+
     def get_by_run_line(self, ctx: TenantContext, run_line_id: UUID) -> PayPayslip | None:
         stmt = select(PayPayslip).where(
             PayPayslip.payroll_run_line_id == run_line_id,

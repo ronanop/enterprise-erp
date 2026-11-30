@@ -28,10 +28,9 @@ from modules.organization.models.company import OrgCompany
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
-from security.password import PasswordHasher
+from security.password import PasswordHasher, generate_temporary_password
 
-# Shared temporary password issued by ERP admins from Organization → Users.
-# Avoid "@" — email clients linkify it and users copy a broken password.
+# Deprecated constant kept for migration checks against previously issued hashes only.
 DEFAULT_TEMPORARY_PASSWORD = "CacheDigi#123"
 
 
@@ -129,14 +128,14 @@ class UserService:
     def issue_temporary_password(
         self, tenant_id: UUID, user_id: UUID, *, actor_id: UUID | None
     ) -> tuple[UserEntity, str]:
-        """ERP admin issues the default temporary password; user must change it after sign-in."""
+        """ERP admin issues a random temporary password; user must change it after sign-in."""
         self.require_erp_admin(tenant_id, actor_id)
         from modules.foundation.models.security import SecUser
 
         row = self._repo.db.get(SecUser, user_id)
         if row is None or row.is_deleted or row.tenant_id != tenant_id:
             raise NotFoundException("User not found")
-        password = DEFAULT_TEMPORARY_PASSWORD
+        password = generate_temporary_password()
         row.password_hash = PasswordHasher.hash_password(password)
         row.must_change_password = True
         row.failed_login_count = 0
@@ -269,7 +268,8 @@ class UserService:
                 else newly_granted[0]
             )
             if first_module:
-                row.password_hash = PasswordHasher.hash_password(DEFAULT_TEMPORARY_PASSWORD)
+                temporary_password = generate_temporary_password()
+                row.password_hash = PasswordHasher.hash_password(temporary_password)
                 row.must_change_password = True
                 row.failed_login_count = 0
                 row.locked_until = None
@@ -281,7 +281,7 @@ class UserService:
                     user=row,
                     module_key=module_label if module_label != "All modules" else "*",
                     role=MODULE_ROLE_ADMIN,
-                    temporary_password=DEFAULT_TEMPORARY_PASSWORD,
+                    temporary_password=temporary_password,
                     created_by=actor_id,
                 )
             else:

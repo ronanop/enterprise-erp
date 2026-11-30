@@ -653,7 +653,7 @@ def create_payroll_runs(
 def update_payroll_runs(
     row_id: UUID,
     body: PayrollRunUpdate,
-    ctx: Annotated[TenantContext, Depends(require_permission("payroll.run:read"))],
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.run:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Updated", data=PayrollRunService(db).update(ctx, row_id, **extract_update_fields(body)))
@@ -698,7 +698,7 @@ def generate_payslips_for_run(
 @payroll_runs_router.get("/{row_id}/bank-export", response_model=APIResponse[dict])
 def export_payroll_run_bank_file(
     row_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:read"))],
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:export"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     csv_text = PayslipService(db).generate_bank_export_for_run(ctx, row_id)
@@ -725,7 +725,7 @@ def create_run_lines(
 def update_run_lines(
     row_id: UUID,
     body: PayrollRunLineUpdate,
-    ctx: Annotated[TenantContext, Depends(require_permission("payroll.run:read"))],
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.run:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Updated", data=PayrollRunLineService(db).update(ctx, row_id, **extract_update_fields(body)))
@@ -760,7 +760,7 @@ def export_payslip_text(
 def update_payslips(
     row_id: UUID,
     body: PayslipUpdate,
-    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:read"))],
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Updated", data=PayslipService(db).update(ctx, row_id, **extract_update_fields(body)))

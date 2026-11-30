@@ -10,10 +10,17 @@ from core.config import settings
 from core.exceptions import UnauthorizedException
 
 
+_DEFAULT_JWT_SECRET = "change-me-in-production"
+
+
 class JWTService:
     def __init__(self) -> None:
         # PyJWT recommends >= 32 bytes for HS256; pad short local secrets so encode never fails.
-        secret = (settings.jwt_secret_key or "").strip() or "change-me-in-production"
+        secret = (settings.jwt_secret_key or "").strip() or _DEFAULT_JWT_SECRET
+        if not settings.is_development and secret == _DEFAULT_JWT_SECRET:
+            raise RuntimeError(
+                "JWT_SECRET_KEY must be set to a non-default value outside development"
+            )
         if len(secret.encode("utf-8")) < 32:
             secret = (secret * ((32 // max(len(secret), 1)) + 1))[:48]
         self._secret = secret
@@ -77,6 +84,19 @@ class JWTService:
             "jti": str(uuid4()),
             "iat": now,
             "exp": now + timedelta(hours=max(1, ttl)),
+        }
+        return jwt.encode(payload, self._secret, algorithm=self._algorithm)
+
+    def create_mfa_challenge_token(self, *, user_id: UUID, tenant_id: UUID) -> str:
+        """Short-lived MFA step-up token — not usable as an API access credential."""
+        now = datetime.now(timezone.utc)
+        payload = {
+            "sub": str(user_id),
+            "tenant_id": str(tenant_id),
+            "type": "mfa_challenge",
+            "jti": str(uuid4()),
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
         }
         return jwt.encode(payload, self._secret, algorithm=self._algorithm)
 

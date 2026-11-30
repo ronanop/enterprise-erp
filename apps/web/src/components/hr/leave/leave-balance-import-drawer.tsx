@@ -162,13 +162,13 @@ export function LeaveBalanceImportDrawer({
             }
           >
             <Download className="size-3.5" />
-            Download sample CSV
+            Download template CSV
           </Button>
         </div>
 
         <SetupField
           label="Upload file"
-          hint="Columns: employee_code, leave_type_code, remaining (leaves left). Optional: used, accrued, balance_year."
+          hint="Columns: employee_code, leave_type_code (CL/SL), remaining. Missing CL/SL on an employee’s company are auto-created/cloned during import."
         >
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border px-3 py-6 text-xs text-muted-foreground transition-colors duration-200 hover:bg-muted/30">
             <Upload className="size-4" />

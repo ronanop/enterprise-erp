@@ -100,9 +100,11 @@ export function PayslipLetterhead({
   const { figures, projection } = buildPayslipView(slip, ctx);
   const tax = projection.tax;
   const nextMonthTds =
-    ctx.nextMonths.length > 0
-      ? Math.round(projection.nextTds / Math.min(3, ctx.nextMonths.length))
-      : 0;
+    ctx.nextMonths.length > 0 ? Math.round(projection.nextTds / ctx.nextMonths.length) : 0;
+  const remainingLabel =
+    ctx.monthsLeft === 1
+      ? "Next Month"
+      : `Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`;
 
   return (
     <div className="space-y-3 text-xs text-foreground">
@@ -205,7 +207,9 @@ export function PayslipLetterhead({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-md border border-border p-2">
-          <p className="text-[11px] font-semibold">Year To Date {ctx.yearLabel ? `(${ctx.yearLabel})` : ""}</p>
+          <p className="text-[11px] font-semibold">
+            Year To Date {(ctx.ytdLabel || ctx.yearLabel) ? `(${ctx.ytdLabel || ctx.yearLabel})` : ""}
+          </p>
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
           <FieldLine label="Total Deductions" value={moneyOrBlank(ctx.ytdDeductions)} />
           <FieldLine label="Net Salary Paid" value={moneyOrBlank(ctx.ytdNet)} />
@@ -221,12 +225,9 @@ export function PayslipLetterhead({
           <FieldLine label="Projected Net Salary" value={formatInr(projection.net)} />
           <FieldLine label="Projected TDS" value={formatInr(projection.tdsYear)} />
           <FieldLine label="Balance Months" value={String(ctx.monthsLeft)} />
+          <FieldLine label={`Estimated TDS (${remainingLabel})`} value={formatInr(projection.nextTds)} />
           <FieldLine
-            label="Estimated TDS (Next 3 Months)"
-            value={formatInr(projection.nextTds)}
-          />
-          <FieldLine
-            label="Estimated Net (Next 3 Months)"
+            label={`Estimated Net (${remainingLabel})`}
             value={projection.nextNet == null ? "—" : formatInr(projection.nextNet)}
           />
         </div>

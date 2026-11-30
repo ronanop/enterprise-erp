@@ -100,7 +100,16 @@ class EmployeeProfileService:
             raise NotFoundException("Employee profile not found")
         self._engine.validate_writable(orm)
         fields = normalize_kyc_fields(fields)
+        changed_fields = sorted(fields.keys())
         updated = self._repo.update(ctx, row_id, **fields)
         if updated is None:
             raise NotFoundException("Employee profile not found")
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="hr_employee_profile",
+            entity_id=updated.id,
+            operation="update",
+            performed_by=ctx.user_id,
+            new_value={"changed_fields": changed_fields},
+        )
         return self._enrich(updated)

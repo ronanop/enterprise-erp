@@ -35,13 +35,13 @@ import { EmsPagination, EmsSkeleton } from "@/components/hr/workforce/ems-primit
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SearchableSelect } from "@/components/ui/searchable-select";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { isAuthenticated } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import {
   bulkUpdateAttendanceStatus,
   computeDashboardStats,
+  employeeDisplayName,
   exportAttendanceCsv,
   filterAttendanceRecords,
   formatHoursMinutes,
@@ -534,7 +534,7 @@ export function AttendanceManagementPage() {
           {view === "table" ? (
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
               <div className="shrink-0 rounded-xl border border-border/70 bg-card p-3 shadow-sm">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-8">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7">
                   <SetupField label="Branch">
                     <SetupSelect
                       value={filters.branchId}
@@ -567,24 +567,6 @@ export function AttendanceManagementPage() {
                         <option key={s.id} value={s.id}>{s.label}</option>
                       ))}
                     </SetupSelect>
-                  </SetupField>
-                  <SetupField label="Employee">
-                    <SearchableSelect
-                      value={filters.employeeId}
-                      placeholder="All employees"
-                      searchPlaceholder="Search name or Emp ID…"
-                      allowCustomValue={false}
-                      className="w-full"
-                      options={[
-                        { value: "", label: "All employees" },
-                        ...(directory?.options.employees.map((e) => ({
-                          value: e.id,
-                          label: `${e.label} (${e.code})`,
-                          description: e.designation || undefined,
-                        })) ?? []),
-                      ]}
-                      onChange={(id) => setFilters((f) => ({ ...f, employeeId: id }))}
-                    />
                   </SetupField>
                   <SetupField label="Status">
                     <SetupSelect
@@ -742,14 +724,15 @@ export function AttendanceManagementPage() {
                           <tbody>
                             {pageRows.map((row) => {
                               const punchTimes = row.punches ?? [];
+                              // Prefer regularized check-in/out so list reflects corrections.
                               const firstInIso =
-                                punchTimes[0]?.punchedAt || row.checkIn || "";
+                                row.checkIn || punchTimes[0]?.punchedAt || "";
                               const lastOutIso =
-                                punchTimes.length > 1
+                                row.checkOut ||
+                                (punchTimes.length > 1
                                   ? punchTimes[punchTimes.length - 1]?.punchedAt ||
-                                    row.checkOut ||
                                     ""
-                                  : row.checkOut || "";
+                                  : "");
                               return (
                               <tr
                                 key={row.id}
@@ -791,7 +774,12 @@ export function AttendanceManagementPage() {
                                   />
                                 </td>
                                 <td className="px-2 py-2 text-xs font-medium">
-                                  {toTitleCase(row.extension.employeeName)}
+                                  {toTitleCase(
+                                    employeeDisplayName(
+                                      row.extension.employeeName,
+                                      row.extension.employeeCode,
+                                    ),
+                                  )}
                                 </td>
                                 <td className="px-2 py-2 font-mono text-[10px] text-muted-foreground">
                                   {row.extension.employeeCode}
@@ -813,18 +801,18 @@ export function AttendanceManagementPage() {
                                   )}
                                 </td>
                                 <td className="max-w-[180px] px-2 py-2 text-xs">
-                                  {!punchTimes.length ? (
+                                  {!punchTimes.length && !firstInIso ? (
                                     <span className="text-muted-foreground">—</span>
-                                  ) : punchTimes.length === 1 ? (
-                                    <span className="inline-flex rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-foreground">
-                                      {formatTime(punchTimes[0].punchedAt)}
-                                    </span>
-                                  ) : (
+                                  ) : punchTimes.length > 1 ? (
                                     <span className="inline-flex h-7 items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-[11px] font-medium text-primary">
                                       View
                                       <span className="rounded bg-muted px-1 py-px text-[10px] tabular-nums text-muted-foreground">
                                         {punchTimes.length}
                                       </span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-foreground">
+                                      {formatTime(firstInIso || punchTimes[0]?.punchedAt || "")}
                                     </span>
                                   )}
                                 </td>
@@ -927,7 +915,12 @@ export function AttendanceManagementPage() {
                   Attendance details
                 </h3>
                 <p className="mt-0.5 truncate text-sm font-medium">
-                  {toTitleCase(detailRecord.extension.employeeName) || "Employee"}
+                  {toTitleCase(
+                    employeeDisplayName(
+                      detailRecord.extension.employeeName,
+                      detailRecord.extension.employeeCode,
+                    ),
+                  ) || "Employee"}
                 </p>
                 <p className="font-mono text-[10px] text-muted-foreground">
                   {detailRecord.extension.employeeCode}
@@ -982,12 +975,23 @@ export function AttendanceManagementPage() {
               </div>
             </dl>
 
+            <div className="mt-3 rounded-lg border border-border/70 bg-muted/20 px-2.5 py-2">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Official time (after regularize)
+              </p>
+              <p className="mt-1 font-mono text-xs tabular-nums">
+                In {detailRecord.checkIn ? formatTime(detailRecord.checkIn) : "—"}
+                {" · "}
+                Out {detailRecord.checkOut ? formatTime(detailRecord.checkOut) : "—"}
+              </p>
+            </div>
+
             <div className="mt-3">
               <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Punches ({(detailRecord.punches ?? []).length})
+                Device punches ({(detailRecord.punches ?? []).length})
               </p>
               {(detailRecord.punches ?? []).length === 0 ? (
-                <p className="mt-2 text-xs text-muted-foreground">No punches recorded.</p>
+                <p className="mt-2 text-xs text-muted-foreground">No device punches recorded.</p>
               ) : (
                 <ul className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
                   {(detailRecord.punches ?? []).map((p, index) => (

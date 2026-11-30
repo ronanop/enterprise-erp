@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import {
   applyAttendanceCorrection,
   downloadTextFile,
+  employeeDisplayName,
   importAttendanceRows,
   type AttendanceDirectory,
   type RegularizeKind,
@@ -413,10 +414,7 @@ export function AttendanceCorrectionDrawer({
             className="cursor-pointer"
             disabled={busy}
             onClick={() => {
-              if (!record || !reason.trim()) {
-                toast("Reason is required", "error");
-                return;
-              }
+              if (!record) return;
               setBusy(true);
               void applyAttendanceCorrection({
                 record,
@@ -444,7 +442,11 @@ export function AttendanceCorrectionDrawer({
       {record ? (
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            {record.extension.employeeName} · {record.attendanceDate}
+            {employeeDisplayName(
+              record.extension.employeeName,
+              record.extension.employeeCode,
+            )}{" "}
+            · {record.attendanceDate}
           </p>
           <SetupField label="Date">
             <SetupInput type="date" value={record.attendanceDate} readOnly />
@@ -491,7 +493,7 @@ export function AttendanceCorrectionDrawer({
               </SetupSelect>
             </SetupField>
           ) : null}
-          <SetupField label="Reason" required>
+          <SetupField label="Reason">
             <SetupTextarea value={reason} onChange={(e) => setReason(e.target.value)} />
           </SetupField>
           <SetupField label="Attachment">
@@ -502,8 +504,8 @@ export function AttendanceCorrectionDrawer({
             />
           </SetupField>
           <ol className="list-decimal pl-4 text-[10px] text-muted-foreground">
-            <li>You can edit check-in / check-out times (HH:mm)</li>
-            <li>Day can be marked full day, half day (1st/2nd), absent, or work from home</li>
+            <li>Edited check-in / check-out become the official First In / Last Out</li>
+            <li>Full day saves as Present; device punches stay as the original biometric log</li>
             <li>Regularization is audit-logged on the attendance record</li>
           </ol>
         </div>

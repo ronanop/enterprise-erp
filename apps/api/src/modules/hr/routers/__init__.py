@@ -1066,6 +1066,22 @@ def run_attendance_auto_absent(
     return APIResponse(message="OK", data=attendance_auto_absent())
 
 
+@attendance_router.post("/jobs/reapply-hours-status", response_model=APIResponse[dict])
+def run_attendance_reapply_hours_status(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
+    db: Annotated[Session, Depends(get_db)],
+    attendance_date: date | None = None,
+    company_id: UUID | None = None,
+):
+    """Re-derive half_day/present/late from worked hours for a day (below half-day → absent)."""
+    data = AttendanceService(db).reapply_hours_statuses(
+        ctx,
+        company_id=company_id,
+        attendance_date=attendance_date,
+    )
+    return APIResponse(message="OK", data=data)
+
+
 @attendance_router.patch("/{row_id}", response_model=APIResponse[AttendanceResponse])
 def update_attendance(
     row_id: UUID,

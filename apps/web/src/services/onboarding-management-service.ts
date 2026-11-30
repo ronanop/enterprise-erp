@@ -1708,6 +1708,28 @@ async function mergeBgGovernmentIdsIntoCase(caseRow: OnboardingCase): Promise<On
 
 function mapBgKindToDocumentKind(kind: string): DocumentKind {
   const key = kind.toLowerCase().replace(/-/g, "_");
+  const byCode: Record<string, DocumentKind> = {
+    doc_10th: "education",
+    doc_12th: "education",
+    doc_grad: "education",
+    doc_pgdip: "education",
+    doc_cheque: "cancelled_cheque",
+    doc_resume: "resume",
+    doc_rel: "appointment_letter",
+    doc_rlv: "relieving_letter",
+    doc_slips: "salary_slips",
+    doc_cert: "other",
+    doc_aadhaar: "aadhaar",
+    doc_pan: "pan",
+    doc_photo: "photo",
+    marksheet_10th: "education",
+    marksheet_12th: "education",
+    graduation: "education",
+    pg_diploma: "education",
+    aadhaar_card: "aadhaar",
+    pan_card: "pan",
+  };
+  if (byCode[key]) return byCode[key];
   const known: DocumentKind[] = [
     "photo",
     "resume",
@@ -1736,7 +1758,9 @@ function mapBgKindToDocumentKind(kind: string): DocumentKind {
   if (key.includes("resume") || key.includes("cv")) return "resume";
   if (key.includes("cheque")) return "cancelled_cheque";
   if (key.includes("bank")) return "bank_details";
-  if (key.includes("education") || key.includes("marksheet")) return "education";
+  if (key.includes("education") || key.includes("marksheet") || key.includes("grad")) {
+    return "education";
+  }
   if (key.includes("experience") || key.includes("employment")) return "experience";
   return "other";
 }

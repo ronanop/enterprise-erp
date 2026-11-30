@@ -1,5 +1,6 @@
 """Redis client and session cache."""
 
+import hashlib
 import json
 import logging
 from typing import Any, cast
@@ -111,6 +112,45 @@ class SessionStore:
         except RedisError as exc:
             logger.warning("Redis unavailable for increment_login_attempts: %s", exc)
             return 0
+
+    @staticmethod
+    def _password_reset_key(token: str) -> str:
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return f"password_reset:{digest}"
+
+    def set_password_reset(self, token: str, user_id: UUID, *, ttl_seconds: int) -> None:
+        """Store only a hash of the reset token (never the raw token)."""
+        key = self._password_reset_key(token)
+        try:
+            self._client.setex(key, max(60, int(ttl_seconds)), str(user_id))
+        except RedisError as exc:
+            logger.error("Redis unavailable for set_password_reset: %s", exc)
+            raise RedisUnavailableException(
+                "Password reset temporarily unavailable (session store unreachable)"
+            ) from exc
+
+    def pop_password_reset(self, token: str) -> UUID | None:
+        """Atomically consume a one-time password-reset token."""
+        key = self._password_reset_key(token)
+        try:
+            getdel = getattr(self._client, "getdel", None)
+            if callable(getdel):
+                raw = cast(str | None, getdel(key))
+            else:
+                raw = cast(str | None, self._client.get(key))
+                if raw is not None:
+                    self._client.delete(key)
+        except RedisError as exc:
+            logger.error("Redis unavailable for pop_password_reset: %s", exc)
+            raise RedisUnavailableException(
+                "Password reset temporarily unavailable (session store unreachable)"
+            ) from exc
+        if raw is None:
+            return None
+        try:
+            return UUID(str(raw))
+        except ValueError:
+            return None
 
     def set_oauth_state(
         self, state: str, payload: dict[str, Any], *, ttl_seconds: int = 600

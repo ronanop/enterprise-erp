@@ -10,10 +10,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from core.exceptions import UnauthorizedException
+from core.exceptions import TooManyRequestsException, UnauthorizedException
 from core.redis import SessionStore
 from modules.foundation.domain.exceptions import (
-    AccountLockedException,
     InvalidCredentialsException,
     PasswordResetTokenInvalidException,
 )
@@ -130,6 +129,21 @@ class AuthService:
         allow_demo = settings.allow_demo_login
         identifier = _sanitize_login_text(identifier)
         password = _sanitize_login_text(password)
+
+        # Per-IP brute-force throttle (account lockout still applies after resolve).
+        if ip_address and settings.login_rate_limit > 0:
+            attempts = self._store.increment_login_attempts(ip_address)
+            if attempts > settings.login_rate_limit:
+                self._audit.log_security_event(
+                    tenant_id=None,
+                    event_type="auth.login_rate_limited",
+                    user_id=None,
+                    ip_address=ip_address,
+                )
+                raise TooManyRequestsException(
+                    "Too many sign-in attempts. Try again later."
+                )
+
         if (
             not allow_demo
             and identifier.lower() in demo_emails
@@ -145,22 +159,18 @@ class AuthService:
 
         user = self.resolve_login_user(identifier)
         password_ok = bool(user) and PasswordHasher.verify_password(password, user.password_hash)
-        # Temp-password email clients often linkify Cache@123; accept legacy typed temp against
-        # either the stored legacy hash or the current default temp hash (migration window).
+        # Migration window: legacy fixed temps may still be stored while must_change is set.
         if user is not None and not password_ok and user.must_change_password:
-            from modules.foundation.service.user_service import DEFAULT_TEMPORARY_PASSWORD
-
-            typed_temps = {
-                DEFAULT_TEMPORARY_PASSWORD,
-                "Cache@123",
-                "cache@123",
-                "CACHE@123",
-            }
-            if password in typed_temps:
-                for stored in (DEFAULT_TEMPORARY_PASSWORD, "Cache@123"):
-                    if PasswordHasher.verify_password(stored, user.password_hash):
-                        password_ok = True
-                        break
+            for stored in ("CacheDigi#123", "Cache@123"):
+                if PasswordHasher.verify_password(stored, user.password_hash) and password in {
+                    stored,
+                    "Cache@123",
+                    "cache@123",
+                    "CACHE@123",
+                    "CacheDigi#123",
+                }:
+                    password_ok = True
+                    break
         if user is None or not password_ok:
             if user is not None:
                 self._users.record_failed_login(user)
@@ -178,20 +188,19 @@ class AuthService:
         ):
             raise InvalidCredentialsException()
 
+        # Generic failures only — do not reveal inactive/locked account state.
         if user.status in BLOCKED_LOGIN_STATUSES:
-            raise InvalidCredentialsException("This account is inactive. Contact your ERP admin.")
+            raise InvalidCredentialsException()
 
         if user.locked_until and user.locked_until > datetime.now(timezone.utc):
-            raise AccountLockedException()
+            raise InvalidCredentialsException()
         if user.status == "locked":
             user.status = "active"
 
         if user.mfa_enabled:
-            challenge = self._jwt.create_access_token(
+            challenge = self._jwt.create_mfa_challenge_token(
                 user_id=user.id,
                 tenant_id=user.tenant_id,
-                user_type=user.user_type,
-                session_id=uuid4(),
             )
             return {"mfa_required": True, "mfa_challenge_token": challenge}
 
@@ -254,7 +263,12 @@ class AuthService:
         if user and user.password_hash:
             password_valid = PasswordHasher.verify_password(password, user.password_hash)
 
-        if not password_valid and profile and profile.date_of_birth:
+        if (
+            not password_valid
+            and settings.ess_dob_password_enabled
+            and profile
+            and profile.date_of_birth
+        ):
             if verify_ess_dob_password(password, employee.employee_code, profile.date_of_birth):
                 password_valid = True
                 if user is None:
@@ -285,16 +299,12 @@ class AuthService:
             raise InvalidCredentialsException()
 
         if user.locked_until and user.locked_until > datetime.now(timezone.utc):
-            raise AccountLockedException(
-                "Account is temporarily locked. Try again later or contact HR."
-            )
+            raise InvalidCredentialsException()
 
         if user.mfa_enabled:
-            challenge = self._jwt.create_access_token(
+            challenge = self._jwt.create_mfa_challenge_token(
                 user_id=user.id,
                 tenant_id=user.tenant_id,
-                user_type=user.user_type,
-                session_id=uuid4(),
             )
             return {"mfa_required": True, "mfa_challenge_token": challenge}
 
@@ -305,13 +315,19 @@ class AuthService:
         *,
         email: str,
         otp: str,
+        mfa_challenge_token: str,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> dict:
         import pyotp
 
+        challenge = self._jwt.decode_token(mfa_challenge_token, expected_type="mfa_challenge")
         user = self.resolve_login_user(email)
         if user is None or not user.mfa_enabled or not user.mfa_secret_encrypted:
+            raise InvalidCredentialsException()
+        if str(user.id) != str(challenge.get("sub")):
+            raise InvalidCredentialsException()
+        if str(user.tenant_id) != str(challenge.get("tenant_id")):
             raise InvalidCredentialsException()
         totp = pyotp.TOTP(user.mfa_secret_encrypted)
         if not totp.verify(otp, valid_window=1):
@@ -322,6 +338,15 @@ class AuthService:
 
     def request_password_reset(self, *, identifier: str, ip_address: str | None = None) -> None:
         """Start a reset without revealing whether the account exists."""
+        if not settings.password_reset_self_service_enabled:
+            self._audit.log_security_event(
+                tenant_id=None,
+                event_type="auth.password_reset_disabled",
+                user_id=None,
+                ip_address=ip_address,
+            )
+            return
+
         user = self.resolve_login_user(identifier)
         if user is None or user.status in BLOCKED_LOGIN_STATUSES:
             self._audit.log_security_event(
@@ -439,7 +464,15 @@ class AuthService:
             user_id=user.id,
         )
 
-    def change_password(self, *, user_id: UUID, current_password: str, new_password: str) -> None:
+    def change_password(
+        self,
+        *,
+        user_id: UUID,
+        current_password: str,
+        new_password: str,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> dict:
         user = self._db.get(SecUser, user_id)
         if user is None or user.is_deleted:
             raise UnauthorizedException("User not found")
@@ -447,29 +480,29 @@ class AuthService:
         current_ok = PasswordHasher.verify_password(current_password, user.password_hash)
         # Same temp-password migration window as login (legacy Cache@123 vs CacheDigi#123).
         if not current_ok and user.must_change_password:
-            from modules.foundation.service.user_service import DEFAULT_TEMPORARY_PASSWORD
-
-            typed_temps = {
-                DEFAULT_TEMPORARY_PASSWORD,
-                "Cache@123",
-                "cache@123",
-                "CACHE@123",
-            }
-            if current_password in typed_temps:
-                for stored in (DEFAULT_TEMPORARY_PASSWORD, "Cache@123"):
-                    if PasswordHasher.verify_password(stored, user.password_hash):
-                        current_ok = True
-                        break
+            for stored in ("CacheDigi#123", "Cache@123"):
+                if PasswordHasher.verify_password(stored, user.password_hash) and current_password in {
+                    stored,
+                    "Cache@123",
+                    "cache@123",
+                    "CACHE@123",
+                    "CacheDigi#123",
+                }:
+                    current_ok = True
+                    break
         if not current_ok:
             raise InvalidCredentialsException("Current password is incorrect")
         if current_password == new_password:
             raise InvalidCredentialsException("Choose a password you have not used just now")
         self._set_password(user, new_password, must_change=False)
+        # Invalidate every prior session/refresh, then issue a fresh session for this client.
+        self._sessions.revoke_all_for_user(user.tenant_id, user.id, revoked_by=user.id)
         self._audit.log_security_event(
             tenant_id=user.tenant_id,
             event_type="auth.password_changed",
             user_id=user.id,
         )
+        return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
 
     # -- sessions -----------------------------------------------------------
 

@@ -14,7 +14,11 @@ from modules.foundation.service.rbac_service import RBACService
 from modules.hr.dependencies import get_db
 from modules.hr.permissions import HR_SUPERADMIN_PERMISSION
 from modules.hr.schemas import (
+    HrAccessRoleRecord,
+    HrAccessRoleUpdateRequest,
+    HrAccessRoleUpsertRequest,
     HrActivityLogRecord,
+    HrAdminAccessRoleRequest,
     HrAdminAssignRequest,
     HrAdminEntitiesRequest,
     HrAdminEntityOption,
@@ -23,6 +27,7 @@ from modules.hr.schemas import (
     HrAdminRecord,
     HrNavAccessRecord,
 )
+from modules.hr.service.access_role_service import AccessRoleService
 from modules.hr.service.hr_module_admin import HrModuleAdminService
 from modules.hr.service.superadmin_service import HrSuperadminService
 from shared.schemas import APIResponse
@@ -76,13 +81,82 @@ def list_hr_entities(
     return APIResponse(message="OK", data=HrSuperadminService(db).list_entities(ctx))
 
 
+@superadmin_router.get("/access-roles/catalog", response_model=APIResponse[dict])
+def access_role_catalog(
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    _ = ctx
+    return APIResponse(message="OK", data=AccessRoleService(db).catalog())
+
+
+@superadmin_router.get("/access-roles", response_model=APIResponse[list[HrAccessRoleRecord]])
+def list_access_roles(
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=AccessRoleService(db).list_roles(ctx))
+
+
+@superadmin_router.post("/access-roles", response_model=APIResponse[HrAccessRoleRecord])
+def create_access_role(
+    body: HrAccessRoleUpsertRequest,
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    data = AccessRoleService(db).create(
+        ctx,
+        role_name=body.role_name,
+        description=body.description,
+        area_actions=body.area_actions,
+        nav_keys=body.nav_keys,
+    )
+    return APIResponse(message="Access role created", data=data)
+
+
+@superadmin_router.patch(
+    "/access-roles/{role_id}",
+    response_model=APIResponse[HrAccessRoleRecord],
+)
+def update_access_role(
+    role_id: UUID,
+    body: HrAccessRoleUpdateRequest,
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    data = AccessRoleService(db).update(
+        ctx,
+        role_id,
+        role_name=body.role_name,
+        description=body.description,
+        area_actions=body.area_actions,
+        nav_keys=body.nav_keys,
+    )
+    return APIResponse(message="Access role updated", data=data)
+
+
+@superadmin_router.delete("/access-roles/{role_id}", response_model=APIResponse[None])
+def delete_access_role(
+    role_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    AccessRoleService(db).delete(ctx, role_id)
+    return APIResponse(message="Access role deleted", data=None)
+
+
 @superadmin_router.post("/admins", response_model=APIResponse[HrAdminRecord])
 def assign_hr_admin(
     body: HrAdminAssignRequest,
     ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
     db: Annotated[Session, Depends(get_db)],
 ):
-    data = HrSuperadminService(db).assign(ctx, body.employee_id, body.company_ids)
+    data = HrSuperadminService(db).assign(
+        ctx,
+        body.employee_id,
+        body.company_ids,
+        access_role_id=body.access_role_id,
+    )
     return APIResponse(message="Employee assigned as HR Admin", data=data)
 
 
@@ -106,6 +180,20 @@ def set_hr_admin_nav(
 ):
     data = HrSuperadminService(db).set_nav_keys(ctx, employee_id, body.nav_keys)
     return APIResponse(message="HR Admin sidebar menus updated", data=data)
+
+
+@superadmin_router.patch(
+    "/admins/{employee_id}/access-role",
+    response_model=APIResponse[HrAdminRecord],
+)
+def set_hr_admin_access_role(
+    employee_id: UUID,
+    body: HrAdminAccessRoleRequest,
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    data = HrSuperadminService(db).set_access_role(ctx, employee_id, body.access_role_id)
+    return APIResponse(message="Access role applied", data=data)
 
 
 @superadmin_router.post(

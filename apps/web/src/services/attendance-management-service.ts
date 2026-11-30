@@ -69,7 +69,7 @@ function elapsedHours(startIso: string, endIso: string, breakMinutes = 0): numbe
   return Math.max(0, (b - a) / 3_600_000 - breakMinutes / 60);
 }
 
-/** Hours from first punch-in to checkout, or to now when the day is still open. */
+/** Hours from official check-in/out (regularized), falling back to punches. */
 export function hoursFromFirstPunch(
   punches: AttendancePunch[],
   checkIn: string,
@@ -77,7 +77,7 @@ export function hoursFromFirstPunch(
   attendanceDate: string,
   breakMinutes = 0,
 ): number {
-  const first = punches[0]?.punchedAt || checkIn;
+  const first = checkIn || punches[0]?.punchedAt || "";
   if (!first) return 0;
   const today = todayIso();
   let endIso = checkOut;
@@ -88,6 +88,21 @@ export function hoursFromFirstPunch(
   }
   if (!endIso) return 0;
   return Math.round(elapsedHours(first, endIso, breakMinutes) * 100) / 100;
+}
+
+/** Strip trailing "(EMPCODE)" from labels used in filter dropdowns. */
+export function employeeDisplayName(nameOrLabel: string, code?: string): string {
+  const raw = String(nameOrLabel || "").trim();
+  if (!raw) return "";
+  const matched = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  if (!matched) return raw;
+  const base = matched[1].trim();
+  const inner = matched[2].trim();
+  const codeNorm = String(code || "").trim().toLowerCase();
+  if (codeNorm && inner.toLowerCase() === codeNorm) return base || raw;
+  // Employee codes are typically alphanumeric with digits (CT2600, VPL5354).
+  if (/^(?=.*\d)[A-Za-z0-9._-]+$/.test(inner)) return base || raw;
+  return raw;
 }
 
 function inferDisplayStatus(
@@ -282,10 +297,20 @@ export function mapToApiSource(source: AttendanceSource): string {
   return "web";
 }
 
+/** Build ISO UTC from a local calendar date + HH:mm (avoids naive → UTC shift / 10:00→15:30 IST). */
 function parseTimeOnDate(date: string, time: string): string | null {
-  if (!time) return null;
-  const t = time.length === 5 ? `${time}:00` : time;
-  return `${date}T${t}`;
+  if (!time || !date) return null;
+  const hm = time.trim();
+  const parts = hm.split(":");
+  const h = Number(parts[0]);
+  const m = Number(String(parts[1] ?? "0").slice(0, 2));
+  const s = Number(String(parts[2] ?? "0").slice(0, 2)) || 0;
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  const [y, mo, d] = date.slice(0, 10).split("-").map(Number);
+  if (!y || !mo || !d) return null;
+  const local = new Date(y, mo - 1, d, h, m, s, 0);
+  if (Number.isNaN(local.getTime())) return null;
+  return local.toISOString();
 }
 
 function diffHours(checkIn: string, checkOut: string, breakMinutes: number): number {
@@ -421,11 +446,13 @@ function mergeRow(
       location,
       device: deviceLabel,
       isLate: displayStatus === "late" || ext.isLate,
-      employeeName:
-        emp?.name ||
+      employeeName: employeeDisplayName(
         String(row.employee_name ?? "").trim() ||
-        ext.employeeName ||
-        "",
+          emp?.name ||
+          ext.employeeName ||
+          "",
+        emp?.code || String(row.employee_code ?? "").trim() || ext.employeeCode,
+      ),
       employeeCode:
         emp?.code ||
         String(row.employee_code ?? "").trim() ||
@@ -585,7 +612,7 @@ function empMapFromOptions(
   const empMap: EmpLookup = new Map();
   for (const e of employees) {
     empMap.set(e.id, {
-      name: e.label,
+      name: employeeDisplayName(e.label, e.code),
       code: e.code,
       dept:
         cleanDeptName(e.departmentName) ||
@@ -892,7 +919,7 @@ export function impliedAbsentRecords(
         departmentId: e.departmentId,
         designationName: e.designation,
         employeeCode: e.code,
-        employeeName: e.label,
+        employeeName: employeeDisplayName(e.label, e.code),
         shiftName: "",
         managerName: "",
       },
@@ -1021,11 +1048,10 @@ export function exportAttendanceCsv(records: AttendanceRecord[]): string {
   ];
   const lines = records.map((r) => {
     const punches = r.punches ?? [];
-    const firstIn = punches[0]?.punchedAt || r.checkIn || "";
+    const firstIn = r.checkIn || punches[0]?.punchedAt || "";
     const lastOut =
-      punches.length > 1
-        ? punches[punches.length - 1]?.punchedAt || r.checkOut || ""
-        : r.checkOut || "";
+      r.checkOut ||
+      (punches.length > 1 ? punches[punches.length - 1]?.punchedAt || "" : "");
     return [
       r.attendanceDate,
       r.extension.employeeCode,
@@ -1465,12 +1491,12 @@ export async function applyAttendanceCorrection(input: {
   kind: RegularizeKind;
   halfPortion?: "first_half" | "second_half";
   reason: string;
-  attachmentName: string;
+  attachmentName?: string;
   /** Optional HH:mm punch overrides (local time on attendance date). */
   checkInTime?: string;
   checkOutTime?: string;
 }): Promise<void> {
-  const { record, kind, reason, attachmentName } = input;
+  const { record, kind, reason, attachmentName = "" } = input;
   const { status: nextStatus, portion, label: portionLabel } = resolveRegularizeChoice(
     kind,
     input.halfPortion ?? "first_half",
@@ -1504,7 +1530,7 @@ export async function applyAttendanceCorrection(input: {
     notes,
     ...(checkInIso ? { check_in_at: checkInIso } : {}),
     ...(checkOutIso ? { check_out_at: checkOutIso } : {}),
-    ...(Number.isFinite(workingHours) ? { working_hours: workingHours } : {}),
+    ...(Number.isFinite(workingHours) ? { total_hours: workingHours } : {}),
   });
 
   await submitCorrection({

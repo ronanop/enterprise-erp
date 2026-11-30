@@ -16,6 +16,7 @@ from modules.hr.models.exit_agreement import HrExitAgreement
 from modules.hr.models.goal import HrGoal
 from modules.hr.models.grade import HrGrade
 from modules.hr.models.holiday_calendar import HrHolidayCalendar
+from modules.hr.models.hr_access_role import HrAccessRole
 from modules.hr.models.hr_admin_nav_access import HrAdminNavAccess
 from modules.hr.models.integration_api_key import HrIntegrationApiKey
 from modules.hr.models.job_level import HrJobLevel
@@ -60,6 +61,7 @@ __all__ = [
     "HrShift",
     "HrShiftAssignment",
     "HrHolidayCalendar",
+    "HrAccessRole",
     "HrAdminNavAccess",
     "HrIntegrationApiKey",
     "HrLeaveType",

@@ -67,7 +67,7 @@ function normalizeRows(data: unknown): SetupRow[] {
   return [];
 }
 
-/** KYC / HR document catalog - drives onboarding Upload Documents step. */
+/** KYC / HR document catalog - drives onboarding, BG check, and employee profile Documents. */
 export const DEFAULT_DOCUMENT_TYPES: SetupRow[] = [
   {
     id: "doc-type-photo",
@@ -79,6 +79,30 @@ export const DEFAULT_DOCUMENT_TYPES: SetupRow[] = [
     expiry_required: false,
     formats: "JPG,PNG",
     max_size_mb: 0.3,
+    status: "active",
+  },
+  {
+    id: "doc-type-aadhaar",
+    code: "DOC-AADHAAR",
+    name: "Aadhaar",
+    kind: "aadhaar",
+    section: "identity",
+    mandatory: true,
+    expiry_required: false,
+    formats: "PDF,JPG,PNG",
+    max_size_mb: 2,
+    status: "active",
+  },
+  {
+    id: "doc-type-pan",
+    code: "DOC-PAN",
+    name: "PAN",
+    kind: "pan",
+    section: "identity",
+    mandatory: true,
+    expiry_required: false,
+    formats: "PDF,JPG,PNG",
+    max_size_mb: 2,
     status: "active",
   },
   {
@@ -292,6 +316,50 @@ export type PortalDocumentType = {
   multiple?: boolean;
   /** Cap for multi-file types (e.g. last 3 salary slips). */
   maxFiles?: number;
+};
+
+/** Employee profile Documents edit — full active KYC catalog (excl. signature). */
+export type EmployeeDocumentCatalogItem = {
+  code: string;
+  name: string;
+  kind: string;
+  mandatory: boolean;
+  multiple?: boolean;
+  maxFiles?: number;
+};
+
+export type BgCheckDocField = {
+  /** Stable upload slot key (legacy BG kinds kept for existing packs). */
+  kind: string;
+  label: string;
+  code: string;
+  required?: boolean;
+  multiple?: boolean;
+  maxFiles?: number;
+};
+
+export type BgCheckDocSection = {
+  id: string;
+  title: string;
+  hint: string;
+  fields: BgCheckDocField[];
+};
+
+/** Map Document Type code → BG portal upload kind (keeps existing submissions working). */
+export const DOCUMENT_CODE_TO_BG_KIND: Record<string, string> = {
+  "DOC-10TH": "marksheet_10th",
+  "DOC-12TH": "marksheet_12th",
+  "DOC-GRAD": "graduation",
+  "DOC-PGDIP": "pg_diploma",
+  "DOC-CHEQUE": "cancelled_cheque",
+  "DOC-RESUME": "resume",
+  "DOC-REL": "appointment_letter",
+  "DOC-RLV": "relieving_letter",
+  "DOC-SLIPS": "salary_slips",
+  "DOC-CERT": "other",
+  "DOC-AADHAAR": "aadhaar_card",
+  "DOC-PAN": "pan_card",
+  "DOC-PHOTO": "photo",
 };
 
 /** Map setup "PDF,JPG" → HTML accept string. */
@@ -512,6 +580,177 @@ export async function listPortalDocumentTypes(): Promise<PortalDocumentType[]> {
         a.name.localeCompare(b.name)
       );
     });
+}
+
+async function loadMergedDocumentTypeRows(): Promise<SetupRow[]> {
+  const rows = await listLocalSetup("document-types");
+  const byCode = new Map(
+    rows
+      .filter((r) => String(r.status ?? "active").toLowerCase() === "active")
+      .map((r) => [String(r.code ?? ""), r]),
+  );
+  // Prefer current default catalog for known codes (same as onboarding portal).
+  for (const def of DEFAULT_DOCUMENT_TYPES) {
+    const code = String(def.code ?? "");
+    if (!code) continue;
+    byCode.set(code, def);
+  }
+  return [...byCode.values()].filter(
+    (r) => String(r.status ?? "active").toLowerCase() === "active",
+  );
+}
+
+function toCatalogItem(r: SetupRow): EmployeeDocumentCatalogItem {
+  const code = String(r.code ?? "");
+  const name = String(r.name ?? r.code ?? "Document");
+  const kind = normalizeDocKind(r.kind, code, name);
+  return {
+    code,
+    name:
+      code === "DOC-CHEQUE"
+        ? "Cancelled Cheque / Passbook"
+        : code === "DOC-CERT"
+          ? "Any Certificates"
+          : name,
+    kind,
+    mandatory: Boolean(r.mandatory),
+    multiple: Boolean(r.multiple),
+    maxFiles:
+      r.max_files == null || r.max_files === "" ? undefined : Number(r.max_files),
+  };
+}
+
+/**
+ * Full active document catalog for Employee profile → Documents (edit).
+ * Excludes signature (collected on onboarding Policies step).
+ */
+export async function listEmployeeDocumentTypes(): Promise<EmployeeDocumentCatalogItem[]> {
+  const rows = await loadMergedDocumentTypeRows();
+  const preferred = [
+    "DOC-PHOTO",
+    "DOC-AADHAAR",
+    "DOC-PAN",
+    "DOC-CHEQUE",
+    "DOC-RESUME",
+    "DOC-10TH",
+    "DOC-12TH",
+    "DOC-GRAD",
+    "DOC-PGDIP",
+    "DOC-REL",
+    "DOC-RLV",
+    "DOC-SLIPS",
+    "DOC-CERT",
+  ];
+  return rows
+    .map(toCatalogItem)
+    .filter((r) => r.kind !== "signature" && r.code !== "DOC-SIGN")
+    .sort((a, b) => {
+      const ai = preferred.indexOf(a.code);
+      const bi = preferred.indexOf(b.code);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a.name.localeCompare(b.name);
+    });
+}
+
+/**
+ * BG check upload sections built from the same Document Types catalog as onboarding.
+ * Government ID card scans stay first; remaining slots follow portal types.
+ */
+export async function listBgCheckDocumentSections(): Promise<BgCheckDocSection[]> {
+  const rows = await loadMergedDocumentTypeRows();
+  const byCode = new Map(rows.map((r) => [String(r.code ?? ""), r]));
+
+  const fieldFromCode = (code: string, fallbackLabel: string, requiredDefault: boolean): BgCheckDocField | null => {
+    const r = byCode.get(code);
+    if (!r) return null;
+    const item = toCatalogItem(r);
+    const kind = DOCUMENT_CODE_TO_BG_KIND[code] || item.kind;
+    return {
+      kind,
+      label: item.name || fallbackLabel,
+      code,
+      required: item.mandatory || requiredDefault,
+      multiple: item.multiple,
+      maxFiles: item.maxFiles,
+    };
+  };
+
+  const govFields: BgCheckDocField[] = [];
+  for (const [code, label, required] of [
+    ["DOC-AADHAAR", "Aadhaar card (scan / photo)", true],
+    ["DOC-PAN", "PAN card (scan / photo)", true],
+  ] as const) {
+    const fromCatalog = fieldFromCode(code, label, required);
+    govFields.push(
+      fromCatalog
+        ? { ...fromCatalog, label, required: true }
+        : {
+            kind: DOCUMENT_CODE_TO_BG_KIND[code] || code.toLowerCase(),
+            label,
+            code,
+            required: true,
+          },
+    );
+  }
+
+  const portalTypes = await listPortalDocumentTypes();
+  const bySection = new Map<PortalDocumentSection, BgCheckDocField[]>();
+  for (const t of portalTypes) {
+    const kind = DOCUMENT_CODE_TO_BG_KIND[t.code] || t.kind;
+    const list = bySection.get(t.section) ?? [];
+    list.push({
+      kind,
+      label: t.name,
+      code: t.code,
+      required: t.mandatory,
+      multiple: t.multiple,
+      maxFiles: t.maxFiles,
+    });
+    bySection.set(t.section, list);
+  }
+
+  const sections: BgCheckDocSection[] = [
+    {
+      id: "government",
+      title: "Government IDs",
+      hint: "Enter Aadhaar / PAN numbers and upload clear card scans",
+      fields: govFields,
+    },
+  ];
+
+  const sectionMeta: Record<
+    PortalDocumentSection,
+    { title: string; hint: string }
+  > = {
+    education: {
+      title: "Education",
+      hint: "Upload 10th, 12th, graduation, and post graduate / diploma certificates",
+    },
+    identity: {
+      title: "Bank proof",
+      hint: "Cancelled cheque or passbook proof",
+    },
+    previous_employment: {
+      title: "Employment Documents",
+      hint: "Resume, offer & appointment letters, relieving letters & last 3 month salary slip",
+    },
+    other: {
+      title: "Certificates",
+      hint: "Optional — upload any additional certificates",
+    },
+  };
+
+  for (const id of ["education", "identity", "previous_employment", "other"] as PortalDocumentSection[]) {
+    const fields = bySection.get(id) ?? [];
+    if (!fields.length) continue;
+    sections.push({
+      id,
+      title: sectionMeta[id].title,
+      hint: sectionMeta[id].hint,
+      fields,
+    });
+  }
+
+  return sections;
 }
 
 function stampDefaults(rows: SetupRow[]): SetupRow[] {

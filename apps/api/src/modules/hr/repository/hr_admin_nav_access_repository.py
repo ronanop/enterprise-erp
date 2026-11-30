@@ -69,6 +69,8 @@ class HrAdminNavAccessRepository:
         user_id: UUID,
         nav_keys: list[str],
         actor_id: UUID | None,
+        access_role_id: UUID | None = None,
+        set_access_role: bool = False,
     ) -> HrAdminNavAccess:
         now = datetime.now(timezone.utc)
         row = self.get_including_deleted(tenant_id, user_id)
@@ -77,6 +79,7 @@ class HrAdminNavAccessRepository:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 nav_keys=nav_keys,
+                access_role_id=access_role_id if set_access_role else None,
                 created_by=actor_id,
                 updated_by=actor_id,
                 created_at=now,
@@ -85,6 +88,8 @@ class HrAdminNavAccessRepository:
             self._db.add(row)
             return row
         row.nav_keys = nav_keys
+        if set_access_role:
+            row.access_role_id = access_role_id
         row.is_deleted = False
         row.deleted_at = None
         row.deleted_by = None

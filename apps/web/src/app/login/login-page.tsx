@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, LogIn } from "lucide-react";
 
@@ -30,6 +29,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(searchParams.get("error"));
 
@@ -65,6 +65,12 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       if (mfaRequired) {
+        if (!mfaChallengeToken) {
+          setError("Authenticator challenge expired. Sign in again.");
+          setMfaRequired(false);
+          setOtp("");
+          return;
+        }
         await apiClient("/auth/mfa/verify", {
           method: "POST",
           auth: false,
@@ -72,14 +78,17 @@ export default function LoginPage() {
             email: userId.trim(),
             user_id: userId.trim(),
             otp: otp.trim(),
+            mfa_challenge_token: mfaChallengeToken,
           },
         });
+        setMfaChallengeToken(null);
         await finishSignIn();
         return;
       }
       const res = await authService.login(userId.trim(), password);
       if (res.data?.mfa_required) {
         setMfaRequired(true);
+        setMfaChallengeToken(res.data.mfa_challenge_token ?? null);
         return;
       }
       await finishSignIn();
@@ -139,17 +148,9 @@ export default function LoginPage() {
           </div>
         ) : (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="login-password" className="mb-0 text-sm font-medium">
-                Password
-              </Label>
-              <Link
-                href={userId.trim() ? `/forgot-password?user=${encodeURIComponent(userId.trim())}` : "/forgot-password"}
-                className="cursor-pointer text-xs font-medium text-primary underline-offset-2 transition-colors duration-200 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Forgot password?
-              </Link>
-            </div>
+            <Label htmlFor="login-password" className="text-sm font-medium">
+              Password
+            </Label>
             <div className="relative">
               <Input
                 id="login-password"

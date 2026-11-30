@@ -20,9 +20,7 @@ _EXEMPT_SUFFIXES = (
     "/auth/microsoft/login",
     "/auth/microsoft/callback",
     "/auth/microsoft/exchange",
-    "/auth/login",
     "/auth/logout",
-    "/auth/refresh",
     "/public/access-gate/verify",
     "/public/access-gate/session",
 )

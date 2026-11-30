@@ -30,8 +30,8 @@ from shared.schemas import APIResponse
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 FORGOT_PASSWORD_MESSAGE = (
-    "If an account matches that user id, a reset link has been sent to its email. "
-    "If you do not receive it, contact your ERP admin for a temporary password."
+    "Self-service password reset is disabled. Contact your ERP administrator "
+    "to receive a temporary password."
 )
 
 
@@ -99,6 +99,7 @@ def verify_mfa(
     result = service.verify_mfa(
         email=body.email,
         otp=body.otp,
+        mfa_challenge_token=body.mfa_challenge_token,
         ip_address=get_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
     )
@@ -131,20 +132,25 @@ def reset_password(
     return APIResponse(message="Password updated. Sign in with your new password.", data=None)
 
 
-@router.post("/password/change", response_model=APIResponse[None])
+@router.post("/password/change", response_model=APIResponse[TokenResponse])
 def change_password(
     body: ChangePasswordRequest,
+    request: Request,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
-) -> APIResponse[None]:
+    response: Response,
+) -> APIResponse[TokenResponse]:
     assert ctx.user_id is not None
-    AuthService(db).change_password(
+    result = AuthService(db).change_password(
         user_id=ctx.user_id,
         current_password=body.current_password,
         new_password=body.new_password,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
     )
     db.commit()
-    return APIResponse(message="Password changed", data=None)
+    _apply_auth_cookies(response, result)
+    return APIResponse(message="Password changed", data=TokenResponse(**result))
 
 
 @router.post("/refresh", response_model=APIResponse[TokenResponse])
@@ -156,7 +162,11 @@ def refresh(
 ) -> APIResponse[TokenResponse]:
     from modules.foundation.auth_cookies import REFRESH_COOKIE
 
-    refresh_token = body.refresh_token or request.cookies.get(REFRESH_COOKIE)
+    # Prefer HttpOnly cookie over body. A stale in-memory refresh_token from
+    # another tab must not override a freshly rotated cookie (reuse detection
+    # would revoke the whole session family).
+    cookie_refresh = request.cookies.get(REFRESH_COOKIE)
+    refresh_token = cookie_refresh or body.refresh_token
     if not refresh_token:
         from core.exceptions import UnauthorizedException
 

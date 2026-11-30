@@ -489,16 +489,23 @@ export function AttendancePolicyPanel({ tab }: { tab: HrSetupTab }) {
                   onChange={(e) => setLateMarkAfter(e.target.value)}
                 />
               </SetupField>
-              <SetupField label="Half-day hours">
+              <SetupField
+                label="Half-day hours"
+                hint="Below this → absent; from this up to full-day → half day (e.g. 4.25 = 4h 15m)"
+              >
                 <SetupInput
                   type="number"
+                  step="0.25"
+                  min={0}
                   value={halfDayHours}
                   onChange={(e) => setHalfDayHours(e.target.value)}
                 />
               </SetupField>
-              <SetupField label="Full-day hours">
+              <SetupField label="Full-day hours" hint="At or above this → full present / late">
                 <SetupInput
                   type="number"
+                  step="0.25"
+                  min={0}
                   value={fullDayHours}
                   onChange={(e) => setFullDayHours(e.target.value)}
                 />

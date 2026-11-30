@@ -84,8 +84,15 @@ class BiometricDeviceRepository(HrScopedRepository):
             return
         from sqlalchemy import text
 
-        self.db.execute(text(_ENSURE_BIO_DEVICE_ADMS_SQL))
-        self.db.commit()
+        # DDL on a side connection so we never commit/rollback the request session
+        # mid-flight (that was expiring ORM rows and making list/connectivity flaky).
+        bind = self.db.get_bind()
+        with bind.connect() as conn:
+            conn = conn.execution_options(isolation_level="AUTOCOMMIT")
+            for stmt in _ENSURE_BIO_DEVICE_ADMS_SQL.split(";"):
+                sql = stmt.strip()
+                if sql:
+                    conn.execute(text(sql))
         self._adms_ensured = True
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrBiometricDevice | None:

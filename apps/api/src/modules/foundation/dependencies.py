@@ -202,11 +202,17 @@ def _module_assignment_unlocks(
             if resolved is not None:
                 keys = assignment_module_keys_for_permission(f"{resolved}.resource:action")
 
+    # Only module-admin assignments unlock APIs without an explicit SecRole grant.
+    # Module members (Give access / custom access roles) must rely on role permissions
+    # so Superadmin can restrict Finance / Recruitment / etc.
+    from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN
+
     modules = UserModuleRepository(db)
-    return any(
-        modules.get_assignment(ctx.tenant_id, ctx.user_id, module_key) is not None
-        for module_key in keys
-    )
+    for module_key in keys:
+        row = modules.get_assignment(ctx.tenant_id, ctx.user_id, module_key)
+        if row is not None and (row.role or "member") == MODULE_ROLE_ADMIN:
+            return True
+    return False
 
 
 def require_permission(permission_code: str) -> Callable:

@@ -6,6 +6,7 @@ import { Plus, Trash2, Wand2 } from "lucide-react";
 import { SetupConfirmDialog } from "@/components/hr/setup/setup-confirm";
 import { SetupDrawer, SetupField, SetupInput, SetupSelect, SetupTextarea } from "@/components/hr/setup/setup-drawer";
 import { toast } from "@/components/hr/setup/setup-toast";
+import { EmsPagination } from "@/components/hr/workforce/ems-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -27,6 +28,8 @@ type EmployeeRow = {
   companyName: string;
   lifecycleStatus?: string;
 };
+
+const PAGE_SIZE = 25;
 
 /** Leave balances: activated employees only. */
 function isLeaveBalanceEligible(status: string | undefined): boolean {
@@ -126,6 +129,7 @@ export function LeaveBalancePanel({
   onSaved?: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<EmployeeRow | null>(null);
 
   /** One column per leave code (multi-company setups can have 4× "Comp Off"). */
@@ -267,6 +271,21 @@ export function LeaveBalancePanel({
     );
   }, [employees, query]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -315,7 +334,7 @@ export function LeaveBalancePanel({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((emp) => (
+            {pageRows.map((emp) => (
               <tr
                 key={emp.id}
                 className={cn(
@@ -358,6 +377,14 @@ export function LeaveBalancePanel({
             Leave types are missing. Open <strong>Org Setup → Leave Types</strong> and create SL / CL / etc. with
             monthly or yearly credit.
           </p>
+        ) : null}
+        {filtered.length ? (
+          <EmsPagination
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            total={filtered.length}
+            onPageChange={setPage}
+          />
         ) : null}
       </div>
 

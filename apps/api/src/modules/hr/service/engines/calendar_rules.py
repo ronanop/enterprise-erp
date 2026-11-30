@@ -287,14 +287,14 @@ def resolve_status_from_hours(
     Derive attendance_status from worked hours + early-leave policy.
 
     Rules (enterprise default):
-    - hours < half_day_hours → half_day
+    - 0 < hours < half_day_hours → absent (did not meet half-day minimum)
     - half_day_hours <= hours < full_day_hours → half_day
-    - early leave ≥ threshold → half_day
+    - early leave ≥ threshold (and hours ≥ half_day_hours) → half_day
     - otherwise keep present/late/on_duty
     """
     status = (current_status or "present").strip().lower()
     if status in {"absent", "holiday", "week_off", "on_duty", "work_from_home", "miss_punch"}:
-        # Preserve non-presence intentional statuses except when hours prove half-day work.
+        # Preserve non-presence intentional statuses except when hours prove presence work.
         if status != "on_duty" and status != "work_from_home":
             return status
 
@@ -302,13 +302,15 @@ def resolve_status_from_hours(
     full = float(full_day_hours if full_day_hours is not None else 8)
     hours = float(total_hours or 0)
 
+    # Short day: punched but below half-day minimum → absent (not half day).
+    if hours > 0 and hours < half:
+        return "absent"
+
     if early_leave_minutes is not None and early_leave_minutes >= int(early_leave_half_day_minutes or 120):
         if status in {"present", "late", "on_duty", "work_from_home", "half_day"}:
             return "half_day"
 
     if hours > 0 and hours < full:
-        return "half_day"
-    if hours > 0 and hours < half:
         return "half_day"
     return status if status else "present"
 

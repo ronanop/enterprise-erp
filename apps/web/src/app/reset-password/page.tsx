@@ -49,10 +49,10 @@ function ResetPasswordForm() {
       description="Choose a new password for your iConnect Plus account."
       footer={
         <Link
-          href="/forgot-password"
+          href="/login"
           className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-200 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Request a new link
+          Back to sign in
         </Link>
       }
     >

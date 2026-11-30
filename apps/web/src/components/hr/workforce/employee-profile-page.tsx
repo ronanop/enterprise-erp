@@ -78,7 +78,11 @@ import {
   loadPayrollDirectory,
 } from "@/services/payroll-management-service";
 import { formatInr } from "@/services/payroll-service";
-import { listEntityOptions } from "@/services/hr-setup-service";
+import {
+  listEmployeeDocumentTypes,
+  listEntityOptions,
+  type EmployeeDocumentCatalogItem,
+} from "@/services/hr-setup-service";
 import type { SalaryRevision } from "@/types/payroll-management";
 import { resolveOrgHeadsForEmployment } from "@/lib/hr/org-heads";
 import {
@@ -420,10 +424,41 @@ function validateHistoryEdit(rows: EmployeeWizardDraft["previousEmployment"]): s
   return null;
 }
 
-function validateDocumentsEdit(docs: EmployeeDocumentItem[]): string | null {
-  const needed = ["Photo", "PAN", "Aadhaar", "Cancelled Cheque"];
-  for (const label of needed) {
-    if (!docs.some((d) => d.documentType === label && (d.fileName || d.fileDataUrl))) {
+/** Match profile / BG / onboarding labels for the same logical document. */
+function documentTypeAliases(label: string): string[] {
+  const raw = label.trim();
+  const lower = raw.toLowerCase();
+  const aliases = new Set<string>([raw]);
+  if (lower.includes("cheque") || lower.includes("passbook")) {
+    aliases.add("Cancelled Cheque");
+    aliases.add("Cancelled Cheque / Passbook");
+  }
+  if (lower === "aadhaar" || lower.includes("aadhaar")) {
+    aliases.add("Aadhaar");
+    aliases.add("Aadhaar card (scan / photo)");
+  }
+  if (lower === "pan" || lower.includes("pan card")) {
+    aliases.add("PAN");
+    aliases.add("PAN card (scan / photo)");
+  }
+  if (lower === "photo") aliases.add("Photo");
+  return [...aliases];
+}
+
+function hasDocumentOfType(docs: EmployeeDocumentItem[], label: string): boolean {
+  const aliases = new Set(documentTypeAliases(label).map((a) => a.toLowerCase()));
+  return docs.some(
+    (d) =>
+      aliases.has(d.documentType.trim().toLowerCase()) && Boolean(d.fileName || d.fileDataUrl),
+  );
+}
+
+function validateDocumentsEdit(
+  docs: EmployeeDocumentItem[],
+  requiredLabels: string[] = ["Photo", "PAN", "Aadhaar", "Cancelled Cheque / Passbook"],
+): string | null {
+  for (const label of requiredLabels) {
+    if (!hasDocumentOfType(docs, label)) {
       return `${label} document is required`;
     }
   }
@@ -2358,33 +2393,101 @@ function EmploymentHistoryForm({ draft, update }: EditFormProps) {
   );
 }
 
-const REQUIRED_DOC_TYPES = ["Photo", "PAN", "Aadhaar", "Cancelled Cheque"] as const;
-const DOC_TYPE_OPTIONS = [
-  "Photo",
-  "PAN",
-  "Aadhaar",
-  "Cancelled Cheque",
-  "Resume",
-  "Graduation Certificate",
-  "Appointment Letter",
-  "Relieving Letter",
-  "Salary Slips",
-  "Previous Employer Certificate",
-  "Work Experience",
-  "Signature",
-  "Passport",
-  "Other",
-] as const;
+const FALLBACK_DOC_CATALOG: EmployeeDocumentCatalogItem[] = [
+  { code: "DOC-PHOTO", name: "Photo", kind: "photo", mandatory: true },
+  { code: "DOC-AADHAAR", name: "Aadhaar", kind: "aadhaar", mandatory: true },
+  { code: "DOC-PAN", name: "PAN", kind: "pan", mandatory: true },
+  {
+    code: "DOC-CHEQUE",
+    name: "Cancelled Cheque / Passbook",
+    kind: "cancelled_cheque",
+    mandatory: true,
+  },
+  { code: "DOC-RESUME", name: "Resume", kind: "resume", mandatory: true },
+  { code: "DOC-10TH", name: "10th Marksheet", kind: "education", mandatory: true },
+  { code: "DOC-12TH", name: "12th Marksheet", kind: "education", mandatory: true },
+  { code: "DOC-GRAD", name: "Graduation", kind: "education", mandatory: true },
+  { code: "DOC-PGDIP", name: "Post Graduate / Diploma", kind: "education", mandatory: false },
+  {
+    code: "DOC-REL",
+    name: "Previous / Latest 3 Offer & Appointment Letters",
+    kind: "appointment_letter",
+    mandatory: false,
+    multiple: true,
+    maxFiles: 3,
+  },
+  {
+    code: "DOC-RLV",
+    name: "Previous / Latest 3 Relieving Letter",
+    kind: "relieving_letter",
+    mandatory: false,
+    multiple: true,
+    maxFiles: 3,
+  },
+  {
+    code: "DOC-SLIPS",
+    name: "Last 3 Month Salary Slip",
+    kind: "salary_slips",
+    mandatory: false,
+    multiple: true,
+    maxFiles: 3,
+  },
+  {
+    code: "DOC-CERT",
+    name: "Any Certificates",
+    kind: "other",
+    mandatory: false,
+    multiple: true,
+  },
+];
 
 function DocumentsForm({ draft, update }: EditFormProps) {
+  const [catalog, setCatalog] = useState<EmployeeDocumentCatalogItem[]>(FALLBACK_DOC_CATALOG);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listEmployeeDocumentTypes()
+      .then((rows) => {
+        if (!cancelled && rows.length) setCatalog(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setCatalog(FALLBACK_DOC_CATALOG);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const typeOptions = useMemo(() => {
+    const names = catalog.map((c) => c.name);
+    const extras = draft.documents
+      .map((d) => d.documentType.trim())
+      .filter((name) => name && !names.some((n) => n.toLowerCase() === name.toLowerCase()));
+    return [...names, ...extras];
+  }, [catalog, draft.documents]);
+
+  /** Core identity docs required on profile save; full catalog stays in the type dropdown. */
+  const requiredLabels = useMemo(() => {
+    const prefer = ["DOC-PHOTO", "DOC-AADHAAR", "DOC-PAN", "DOC-CHEQUE"];
+    const fromCatalog = prefer
+      .map((code) => catalog.find((c) => c.code === code)?.name)
+      .filter((name): name is string => Boolean(name));
+    if (fromCatalog.length === prefer.length) return fromCatalog;
+    return ["Photo", "Aadhaar", "PAN", "Cancelled Cheque / Passbook"];
+  }, [catalog]);
+
   const updateRow = (index: number, patch: Partial<EmployeeWizardDraft["documents"][number]>) =>
     update({
       documents: draft.documents.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     });
 
   const ensureRequiredDocs = () => {
-    const existing = new Set(draft.documents.map((d) => d.documentType));
-    const missing = REQUIRED_DOC_TYPES.filter((t) => !existing.has(t));
+    const existing = new Set(
+      draft.documents.flatMap((d) => documentTypeAliases(d.documentType).map((a) => a.toLowerCase())),
+    );
+    const missing = requiredLabels.filter(
+      (t) => !documentTypeAliases(t).some((a) => existing.has(a.toLowerCase())),
+    );
     if (!missing.length) return;
     update({
       documents: [
@@ -2407,8 +2510,8 @@ function DocumentsForm({ draft, update }: EditFormProps) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Photo, PAN, Aadhaar, and Cancelled Cheque are required (same as hire). Fields marked * on each
-        row need a type and file.
+        Same Document Types catalog as BG check and onboarding. Mandatory types are marked *; upload or
+        replace files here after hire.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -2448,10 +2551,8 @@ function DocumentsForm({ draft, update }: EditFormProps) {
         </Button>
       </div>
       <ul className="grid gap-1 text-[11px] text-muted-foreground sm:grid-cols-2">
-        {REQUIRED_DOC_TYPES.map((label) => {
-          const ok = draft.documents.some(
-            (d) => d.documentType === label && (d.fileName || d.fileDataUrl),
-          );
+        {requiredLabels.map((label) => {
+          const ok = hasDocumentOfType(draft.documents, label);
           return (
             <li key={label} className={ok ? "text-emerald-700" : "text-destructive"}>
               {ok ? "✓" : "*"} {label}
@@ -2460,8 +2561,10 @@ function DocumentsForm({ draft, update }: EditFormProps) {
         })}
       </ul>
       {draft.documents.map((row, index) => {
-        const isRequiredType = REQUIRED_DOC_TYPES.includes(
-          row.documentType as (typeof REQUIRED_DOC_TYPES)[number],
+        const isRequiredType = requiredLabels.some((label) =>
+          documentTypeAliases(label).some(
+            (a) => a.toLowerCase() === row.documentType.trim().toLowerCase(),
+          ),
         );
         return (
           <EditableRow
@@ -2478,12 +2581,13 @@ function DocumentsForm({ draft, update }: EditFormProps) {
                   onChange={(event) => updateRow(index, { documentType: event.target.value })}
                 >
                   <option value="">Select type…</option>
-                  {!DOC_TYPE_OPTIONS.includes(
-                    row.documentType as (typeof DOC_TYPE_OPTIONS)[number],
-                  ) && row.documentType ? (
+                  {row.documentType &&
+                  !typeOptions.some(
+                    (t) => t.toLowerCase() === row.documentType.trim().toLowerCase(),
+                  ) ? (
                     <option value={row.documentType}>{row.documentType}</option>
                   ) : null}
-                  {DOC_TYPE_OPTIONS.map((type) => (
+                  {typeOptions.map((type) => (
                     <option key={type} value={type}>
                       {type}
                     </option>

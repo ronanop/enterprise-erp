@@ -173,6 +173,61 @@ class AttendanceService:
         self._engine.adjust(row)
         return self._repo.update(ctx, row_id, status=AttendanceRecordStatus.ADJUSTED.value, **fields)
 
+    def reapply_hours_statuses(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID | None = None,
+        attendance_date: date | None = None,
+    ) -> dict:
+        """Re-derive present/late/half_day rows from hours (below half-day → absent)."""
+        day = attendance_date or date.today()
+        cid = self._scope.resolve_company_id(ctx, company_id)
+        rows = self._repo.list_rows(ctx, cid, date_from=day, date_to=day)
+        updated = 0
+        skipped = 0
+        for row in rows:
+            if row.status == AttendanceRecordStatus.LOCKED.value:
+                skipped += 1
+                continue
+            if not row.check_in_at or not row.check_out_at:
+                skipped += 1
+                continue
+            prev = (row.attendance_status or "").strip().lower()
+            if prev in {"holiday", "week_off", "on_duty", "work_from_home", "miss_punch"}:
+                skipped += 1
+                continue
+            merged = {
+                "check_in_at": row.check_in_at,
+                "check_out_at": row.check_out_at,
+                "total_hours": row.total_hours,
+                "attendance_status": prev or "present",
+                "shift_id": row.shift_id,
+                "early_leave_minutes": row.early_leave_minutes,
+            }
+            applied = self._policy.apply_to_fields(
+                ctx, row.company_id, row.employee_id, merged
+            )
+            next_status = (applied.get("attendance_status") or prev or "present").strip().lower()
+            if next_status == prev:
+                skipped += 1
+                continue
+            self._engine.adjust(row)
+            patch = {"attendance_status": next_status}
+            if applied.get("late_minutes") is not None:
+                patch["late_minutes"] = applied["late_minutes"]
+            if applied.get("total_hours") is not None:
+                patch["total_hours"] = applied["total_hours"]
+            self._repo.update(ctx, row.id, status=AttendanceRecordStatus.ADJUSTED.value, **patch)
+            updated += 1
+        return {
+            "attendance_date": day.isoformat(),
+            "company_id": str(cid) if cid else None,
+            "updated": updated,
+            "skipped": skipped,
+            "scanned": len(rows),
+        }
+
     def lock(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)
         self._engine.lock(row)

@@ -116,6 +116,10 @@ class LeaveTypeService:
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self.get(ctx, row_id)
+        if "leave_type_code" in fields and fields["leave_type_code"] is not None:
+            fields["leave_type_code"] = str(fields["leave_type_code"]).strip().upper()
+            if not fields["leave_type_code"]:
+                raise AppException("leave_type_code is required")
         row = self._repo.update(ctx, row_id, **fields)
         if row is None:
             raise NotFoundException("Leave type not found")
@@ -265,6 +269,46 @@ class LeaveBalanceService:
                 emp_by_code[code] = emp
 
         type_cache: dict[UUID, dict[str, object]] = {}
+        tenant_types_cache: list[object] | None = None
+
+        _STANDARD_LEAVE: dict[str, dict] = {
+            "CL": {
+                "leave_type_name": "Casual Leave",
+                "max_days_per_year": Decimal("12"),
+                "monthly_credit_days": Decimal("1"),
+                "is_paid": True,
+            },
+            "SL": {
+                "leave_type_name": "Sick Leave",
+                "max_days_per_year": Decimal("5"),
+                "monthly_credit_days": Decimal("0"),
+                "is_paid": True,
+            },
+            "EL": {
+                "leave_type_name": "Earned Leave",
+                "max_days_per_year": Decimal("15"),
+                "monthly_credit_days": Decimal("0"),
+                "is_paid": True,
+            },
+            "FD": {
+                "leave_type_name": "Festival / Fixed Day Leave",
+                "max_days_per_year": Decimal("0"),
+                "monthly_credit_days": Decimal("0"),
+                "is_paid": True,
+            },
+            "M": {
+                "leave_type_name": "Maternity Leave",
+                "max_days_per_year": Decimal("0"),
+                "monthly_credit_days": Decimal("0"),
+                "is_paid": True,
+            },
+            "PATERNITY": {
+                "leave_type_name": "Paternity Leave",
+                "max_days_per_year": Decimal("0"),
+                "monthly_credit_days": Decimal("0"),
+                "is_paid": True,
+            },
+        }
 
         def types_for_company(company_id: UUID) -> dict[str, object]:
             if company_id not in type_cache:
@@ -275,6 +319,147 @@ class LeaveBalanceService:
                         by_code[code] = lt
                 type_cache[company_id] = by_code
             return type_cache[company_id]
+
+        def all_tenant_leave_types() -> list[object]:
+            nonlocal tenant_types_cache
+            if tenant_types_cache is None:
+                from modules.hr.models import HrLeaveType
+
+                tenant_types_cache = list(
+                    self._db.scalars(
+                        select(HrLeaveType).where(
+                            HrLeaveType.tenant_id == ctx.tenant_id,
+                            HrLeaveType.is_deleted.is_(False),
+                        )
+                    ).all()
+                )
+            return tenant_types_cache
+
+        def _norm_name(value: object) -> str:
+            return (
+                str(value or "")
+                .upper()
+                .replace(" ", "")
+                .replace("-", "")
+                .replace("_", "")
+            )
+
+        def _name_needles(wanted_norm: str) -> tuple[str, ...]:
+            return {
+                "CL": ("CASUAL",),
+                "SL": ("SICK",),
+                "EL": ("EARNED", "PRIVILEGE"),
+                "FD": ("FESTIVAL", "FIXED"),
+                "M": ("MATERNITY",),
+                "PATERNITY": ("PATERNITY",),
+            }.get(wanted_norm, (wanted_norm,))
+
+        def resolve_leave_type(by_code: dict[str, object], type_code: str):
+            """Match import codes like CL/SL to company leave types (exact, alias, or name)."""
+            from modules.hr.domain.leave_adjust_plan import canonical_leave_pool_code
+
+            direct = by_code.get(type_code)
+            if direct is not None:
+                return direct
+
+            wanted = canonical_leave_pool_code(type_code) or type_code
+            wanted_norm = _norm_name(wanted)
+
+            for code, lt in by_code.items():
+                if canonical_leave_pool_code(code) == wanted:
+                    return lt
+
+            needles = _name_needles(wanted_norm)
+            for _code, lt in by_code.items():
+                if any(needle in _norm_name(getattr(lt, "leave_type_name", None)) for needle in needles):
+                    return lt
+            return None
+
+        def ensure_leave_type(company_id: UUID, type_code: str):
+            """Resolve leave type for company; clone from another entity or auto-create CL/SL."""
+            nonlocal tenant_types_cache
+            from modules.hr.domain.leave_adjust_plan import canonical_leave_pool_code
+
+            company_types = types_for_company(company_id)
+            lt = resolve_leave_type(company_types, type_code)
+            if lt is not None:
+                return lt, None
+
+            wanted = (canonical_leave_pool_code(type_code) or type_code).upper()
+            wanted_norm = _norm_name(wanted)
+            needles = _name_needles(wanted_norm)
+
+            # Prefer cloning an existing type from another company in this tenant.
+            template = None
+            for cand in all_tenant_leave_types():
+                cand_code = str(getattr(cand, "leave_type_code", "") or "").strip().upper()
+                cand_name = _norm_name(getattr(cand, "leave_type_name", None))
+                if cand_code == wanted or canonical_leave_pool_code(cand_code) == wanted:
+                    template = cand
+                    break
+                if any(needle in cand_name for needle in needles):
+                    template = cand
+                    break
+
+            create_fields: dict = {
+                "company_id": company_id,
+                "leave_type_code": wanted,
+                "status": "active",
+                "requires_attachment": False,
+                "carry_forward_allowed": False,
+                "encashment_allowed": False,
+                "sandwich_rule_enabled": False,
+                "leave_cycle_start_day": 1,
+            }
+            if template is not None:
+                create_fields.update(
+                    {
+                        "leave_type_name": getattr(template, "leave_type_name", wanted),
+                        "is_paid": bool(getattr(template, "is_paid", True)),
+                        "max_days_per_year": getattr(template, "max_days_per_year", None),
+                        "monthly_credit_days": getattr(template, "monthly_credit_days", None),
+                        "requires_attachment": bool(
+                            getattr(template, "requires_attachment", False)
+                        ),
+                        "carry_forward_allowed": bool(
+                            getattr(template, "carry_forward_allowed", False)
+                        ),
+                        "max_carry_forward_days": getattr(
+                            template, "max_carry_forward_days", None
+                        ),
+                        "encashment_allowed": bool(getattr(template, "encashment_allowed", False)),
+                        "sandwich_rule_enabled": bool(
+                            getattr(template, "sandwich_rule_enabled", False)
+                        ),
+                        "leave_cycle_start_day": int(
+                            getattr(template, "leave_cycle_start_day", 1) or 1
+                        ),
+                    }
+                )
+                note = (
+                    f"Auto-created leave type '{wanted}' for employee company "
+                    f"(cloned from existing '{getattr(template, 'leave_type_code', '')}')."
+                )
+            else:
+                defaults = _STANDARD_LEAVE.get(wanted)
+                if defaults is None:
+                    return None, (
+                        f"leave type '{type_code}' not found for employee company "
+                        f"(available: {', '.join(sorted(company_types.keys())) or '(none)'}). "
+                        f"Create it under Org Setup → Leave Types for that company."
+                    )
+                create_fields.update(defaults)
+                note = f"Auto-created standard leave type '{wanted}' for employee company."
+
+            # Avoid unique clashes if code already exists somehow.
+            if wanted in company_types:
+                return company_types[wanted], None
+
+            created_lt = self._types.create(ctx, **create_fields)
+            type_cache.pop(company_id, None)
+            tenant_types_cache = None  # keep catalog fresh for later clone lookups
+            types_for_company(company_id)  # refresh company cache entry
+            return created_lt, note
 
         def find_open_balance(company_id: UUID, employee_id: UUID, leave_type_id: UUID, year: int):
             for bal in self._repo.list_rows(ctx, company_id):
@@ -310,12 +495,13 @@ class LeaveBalanceService:
                     errors.append(f"Row {idx}: employee '{emp_code}' has no company/branch")
                     continue
 
-                lt = types_for_company(company_id).get(type_code)
+                lt, provision_note = ensure_leave_type(company_id, type_code)
+                if provision_note:
+                    warnings.append(f"Row {idx}: {provision_note}")
                 if lt is None:
                     skipped += 1
-                    errors.append(
-                        f"Row {idx}: leave type '{type_code}' not found for employee company"
-                    )
+                    fallback = f"leave type '{type_code}' not found for employee company"
+                    errors.append(f"Row {idx}: {provision_note or fallback}")
                     continue
 
                 year_raw = raw.get("balance_year")

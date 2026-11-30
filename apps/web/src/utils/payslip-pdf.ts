@@ -45,7 +45,10 @@ export type PayslipPdfContext = {
   entityPan: string;
   entityTan: string;
   logoUrl: string;
+  /** Full financial year range — used for Annual Projection. */
   yearLabel: string;
+  /** FY start through the payslip month — used for Year To Date. */
+  ytdLabel: string;
   ytdEarnings: number | null;
   ytdDeductions: number | null;
   ytdNet: number | null;
@@ -56,6 +59,8 @@ export type PayslipPdfContext = {
   ytdMonths: number;
   monthsLeft: number;
   nextMonths: string[];
+  /** Resolved from employee salary / slip; used when slip.taxRegime is missing. */
+  taxRegime: TaxRegime;
 };
 
 const EMPLOYMENT_LABELS: Record<string, string> = {
@@ -158,6 +163,46 @@ export function payslipCompanyFromApi(row: Record<string, unknown>): PayslipComp
   };
 }
 
+function isProcessedPayslip(row: PayslipRecord): boolean {
+  const status = (row.status ?? "generated").trim().toLowerCase();
+  // Include slips without status (legacy / local) as processed; exclude void/draft/cancelled.
+  if (!status) return true;
+  return status === "generated" || status === "issued";
+}
+
+function joiningMonthKey(iso: string): string {
+  const raw = clean(iso).slice(0, 10);
+  if (!raw || raw.length < 7) return "";
+  return raw.slice(0, 7);
+}
+
+/** Employee deductions for YTD: EE lines + derived LOP; never employer contributions. */
+function ytdEmployeeDeductions(row: PayslipRecord): number {
+  const figures = payslipFigures(row);
+  return figures.deductions
+    .filter((line) => !isEmployerLabel(line.label))
+    .reduce((sum, line) => sum + line.monthly, 0);
+}
+
+function dedupeYtdPool(rows: PayslipRecord[]): PayslipRecord[] {
+  const byMonth = new Map<string, PayslipRecord>();
+  for (const row of rows) {
+    const key = monthKey(row);
+    if (!key) continue;
+    const prev = byMonth.get(key);
+    if (!prev) {
+      byMonth.set(key, row);
+      continue;
+    }
+    const prevScore = prev.gross + prev.totalDeductions + (lineAmount(prev, /tds|income tax/) ?? 0);
+    const nextScore = row.gross + row.totalDeductions + (lineAmount(row, /tds|income tax/) ?? 0);
+    if (nextScore >= prevScore) byMonth.set(key, row);
+  }
+  return [...byMonth.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, row]) => row);
+}
+
 export function payslipPdfContext(
   slip: PayslipRecord,
   employees: HrMasterOption[],
@@ -184,17 +229,40 @@ export function payslipPdfContext(
   const account = maskAccount(clean(bankSource?.accountNumber) || clean(option?.accountNumber));
   const bankName = clean(bankSource?.bankName) || clean(option?.bankName);
   const employmentRaw = clean(record?.employmentType || record?.extension.employment.employmentType);
+  const regimeRaw = clean(
+    record?.extension?.salary?.incomeTaxRegime ||
+      slip.fySummary?.tax_regime ||
+      slip.taxRegime ||
+      "new",
+  );
+  const taxRegime: TaxRegime = regimeRaw.toLowerCase().includes("old") ? "old" : "new";
   const month = monthKey(slip) || new Date().toISOString().slice(0, 7);
-  const fiscalStart = company?.fiscalStartMonth ?? 4;
+  const fiscalStart = company?.fiscalStartMonth ?? slip.fySummary?.fiscal_start_month ?? 4;
   const startKey = fyStartKey(month, fiscalStart);
+  const joinKey = joiningMonthKey(
+    clean(record?.joiningDate || record?.extension.employment.joiningDate),
+  );
+  const eligibleStart =
+    joinKey && startKey && joinKey > startKey ? joinKey : startKey;
+
+  // Prefer backend FY summary when the API already aggregated processed slips.
+  const apiYtd = slip.fySummary?.ytd;
+  const apiProj = slip.fySummary?.projection;
+  const useApi = Boolean(apiYtd && apiProj);
+
   const mine = slips.filter((row) => {
     const key = monthKey(row);
     const same =
       row.employeeId === slip.employeeId ||
       Boolean(record?.employeeCode && row.employeeCode === record.employeeCode);
-    return same && Boolean(key && startKey && key >= startKey && key <= month);
+    return (
+      same &&
+      isProcessedPayslip(row) &&
+      Boolean(key && eligibleStart && key >= eligibleStart && key <= month)
+    );
   });
-  const pool = mine.some((row) => row.id === slip.id) ? mine : [...mine, slip];
+  const withCurrent = mine.some((row) => row.id === slip.id) ? mine : [...mine, slip];
+  const pool = dedupeYtdPool(withCurrent.filter(isProcessedPayslip));
   const sumOrNull = (pick: (row: PayslipRecord) => number | null): number | null => {
     const values = pool.map(pick).filter((value): value is number => value != null);
     if (!values.length) return null;
@@ -203,9 +271,27 @@ export function payslipPdfContext(
   const startYear = Number(startKey.slice(0, 4));
   const endYear = fiscalStart === 1 ? startYear : startYear + 1;
   const endMonth = fiscalStart === 1 ? 12 : fiscalStart - 1;
-  const yearLabel = startKey
-    ? `${monthName(startKey)} – ${monthName(`${endYear}-${String(endMonth).padStart(2, "0")}`)}`
-    : "";
+  const yearLabel =
+    slip.fySummary?.year_label ||
+    (startKey
+      ? `${monthName(startKey)} – ${monthName(`${endYear}-${String(endMonth).padStart(2, "0")}`)}`
+      : "");
+  // YTD covers posted months only (FY start → this payslip month), not the FY end.
+  const ytdLabel =
+    slip.fySummary?.ytd_label || (startKey ? `${monthName(startKey)} – ${monthName(month)}` : "");
+  const monthsLeft = useApi
+    ? Number(apiProj?.balance_months ?? monthsLeftInFy(month, fiscalStart))
+    : monthsLeftInFy(month, fiscalStart);
+  const nextMonths =
+    useApi && Array.isArray(apiProj?.next_months) && apiProj!.next_months!.length
+      ? apiProj!.next_months!
+      : Array.from({ length: monthsLeft }, (_, index) => addMonths(month, index + 1)).filter(Boolean);
+
+  const ytdLopAmounts = pool.map((row) =>
+    payslipFigures(row)
+      .deductions.filter((line) => /leave without pay|\blop\b/i.test(line.label))
+      .reduce((sum, line) => sum + line.monthly, 0),
+  );
 
   return {
     employeeCode: clean(record?.employeeCode || option?.code || slip.employeeCode),
@@ -229,26 +315,38 @@ export function payslipPdfContext(
     entityTan: company?.tan ?? "",
     logoUrl: company?.logoUrl ?? "",
     yearLabel,
-    ytdEarnings: pool.length ? pool.reduce((sum, row) => sum + row.gross, 0) : null,
-    ytdDeductions: pool.length ? pool.reduce((sum, row) => sum + row.totalDeductions, 0) : null,
-    ytdNet: pool.length ? pool.reduce((sum, row) => sum + row.net, 0) : null,
-    ytdTds: sumOrNull((row) => lineAmount(row, /tds|income tax/)),
-    ytdPf: sumOrNull((row) => lineAmount(row, /provident|pf/, /employer/)),
-    ytdProfessionalTax: sumOrNull((row) => lineAmount(row, /professional tax/)),
-    ytdLop: (() => {
-      const amounts = pool.map((row) =>
-        payslipFigures(row)
-          .deductions.filter((line) => /leave without pay|\blop\b/i.test(line.label))
-          .reduce((sum, line) => sum + line.monthly, 0),
-      );
-      return amounts.some((amount) => amount > 0) ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
-    })(),
-    ytdMonths: pool.length,
-    monthsLeft: monthsLeftInFy(month, fiscalStart),
-    nextMonths: [1, 2, 3]
-      .map((step) => addMonths(month, step))
-      .filter(Boolean)
-      .slice(0, monthsLeftInFy(month, fiscalStart)),
+    ytdLabel,
+    ytdEarnings: useApi
+      ? (apiYtd?.earnings ?? null)
+      : pool.length
+        ? pool.reduce((sum, row) => sum + row.gross, 0)
+        : null,
+    ytdDeductions: useApi
+      ? (apiYtd?.deductions ?? null)
+      : pool.length
+        ? pool.reduce((sum, row) => sum + ytdEmployeeDeductions(row), 0)
+        : null,
+    ytdNet: useApi
+      ? (apiYtd?.net ?? null)
+      : pool.length
+        ? pool.reduce((sum, row) => sum + row.net, 0)
+        : null,
+    ytdTds: useApi ? (apiYtd?.tds ?? null) : sumOrNull((row) => lineAmount(row, /tds|income tax/)),
+    ytdPf: useApi
+      ? (apiYtd?.pf_employee ?? null)
+      : sumOrNull((row) => lineAmount(row, /provident|pf/, /employer/)),
+    ytdProfessionalTax: useApi
+      ? (apiYtd?.professional_tax ?? null)
+      : sumOrNull((row) => lineAmount(row, /professional tax/)),
+    ytdLop: useApi
+      ? (apiYtd?.lop ?? null)
+      : ytdLopAmounts.some((amount) => amount > 0)
+        ? ytdLopAmounts.reduce((sum, amount) => sum + amount, 0)
+        : null,
+    ytdMonths: useApi ? Number(apiYtd?.months ?? pool.length) : pool.length,
+    monthsLeft,
+    nextMonths,
+    taxRegime,
   };
 }
 
@@ -559,7 +657,11 @@ export function payslipFigures(slip: PayslipRecord): PayslipFigures {
   };
 }
 
-/** Actual year-to-date plus the current recurring structure for months that are not posted yet. */
+/**
+ * Actual YTD + recurring structure for remaining FY months only.
+ * Does NOT invent salary for unposted past months or months before joining.
+ * Current-month LOP already reflected in YTD gross is not subtracted again.
+ */
 export function payslipProjection(
   figures: PayslipFigures,
   ctx: PayslipPdfContext,
@@ -571,14 +673,16 @@ export function payslipProjection(
   const oneTimeEarnings = figures.earnings
     .filter((row) => !row.recurring)
     .reduce((sum, row) => sum + row.monthly, 0);
-  const recurringDeductions = figures.deductions
-    .filter((row) => row.recurring)
+  const recurringDeductionsExTds = figures.deductions
+    .filter((row) => row.recurring && !isTdsLabel(row.label))
     .reduce((sum, row) => sum + row.monthly, 0);
-  const elapsed = Math.max(1, 12 - ctx.monthsLeft);
-  const covered = ctx.ytdEarnings == null ? 0 : Math.max(ctx.ytdMonths, 1);
-  const unposted = Math.max(0, elapsed - covered) + ctx.monthsLeft;
+
+  // Remaining payroll months after the current slip month — never "fill" past gaps.
+  const remaining = Math.max(0, ctx.monthsLeft);
   const earnings =
-    ctx.ytdEarnings == null ? recurringEarnings * 12 + oneTimeEarnings : ctx.ytdEarnings + recurringEarnings * unposted;
+    ctx.ytdEarnings == null
+      ? recurringEarnings * 12 + oneTimeEarnings
+      : ctx.ytdEarnings + recurringEarnings * remaining;
 
   const postedMonthTds = deductionAmount(figures, isTdsLabel);
   const hadTdsLine = postedMonthTds > 0;
@@ -595,36 +699,34 @@ export function payslipProjection(
         )
       : tdsForTheYear(earnings);
   const ytdPosted = ctx.ytdTds ?? 0;
-  const openMonths = hadTdsLine ? Math.max(1, ctx.monthsLeft) : Math.max(1, ctx.monthsLeft + 1);
+  const openMonths = hadTdsLine ? Math.max(1, remaining) : Math.max(1, remaining + 1);
   const balanceBeforeCurrent = Math.max(0, provisionalYearTds - ytdPosted);
   const computedMonthTds = roundUpRupee(balanceBeforeCurrent / openMonths);
   const monthTds = hadTdsLine ? postedMonthTds : computedMonthTds;
 
   const figuresWithTds = ensurePayslipTds(figures, monthTds);
-  const recurringDeductionsWithTds = figuresWithTds.deductions
-    .filter((row) => row.recurring)
-    .reduce((sum, row) => sum + row.monthly, 0);
-  const deductions =
-    ctx.ytdDeductions == null
-      ? figuresWithTds.yearlyDeductions
-      : (hadTdsLine ? ctx.ytdDeductions : ctx.ytdDeductions + monthTds) +
-        recurringDeductionsWithTds * unposted;
-
   const tax = buildTaxSummary({
     regime,
     annualGross: earnings,
     figures: figuresWithTds,
     ytdTdsPosted: ytdPosted,
     ytdPfPosted: ctx.ytdPf,
-    monthsLeft: ctx.monthsLeft,
+    monthsLeft: remaining,
     currentMonthTds: monthTds,
     currentMonthHadTds: hadTdsLine,
   });
 
-  const nextCount = Math.min(3, ctx.monthsLeft, ctx.nextMonths.length);
-  const futureMonthTds =
-    ctx.monthsLeft > 0 ? roundUpRupee(tax.balanceTds / ctx.monthsLeft) : 0;
-  const nextTdsInstallment = hadTdsLine && monthTds > 0 ? monthTds : futureMonthTds;
+  // Projected deductions = actual YTD EE deductions (+ injected current TDS) + remaining recurring + remaining TDS.
+  const ytdDeductionsBase = ctx.ytdDeductions ?? 0;
+  const ytdWithCurrentTds = hadTdsLine ? ytdDeductionsBase : ytdDeductionsBase + monthTds;
+  const deductions =
+    ctx.ytdDeductions == null
+      ? figuresWithTds.yearlyDeductions
+      : ytdWithCurrentTds + recurringDeductionsExTds * remaining + tax.balanceTds;
+
+  const nextCount = Math.min(remaining, ctx.nextMonths.length);
+  const futureMonthTds = remaining > 0 ? roundUpRupee(tax.balanceTds / remaining) : 0;
+  const remainingNetMonthly = recurringEarnings - recurringDeductionsExTds - futureMonthTds;
 
   return {
     earnings,
@@ -632,20 +734,65 @@ export function payslipProjection(
     net: earnings - deductions,
     tdsYear: tax.estimatedAnnualTax,
     monthTds,
-    nextTds: nextCount > 0 ? nextTdsInstallment * nextCount : 0,
-    nextNet:
-      nextCount > 0
-        ? (recurringEarnings - recurringDeductionsWithTds) * nextCount
-        : null,
+    nextTds: nextCount > 0 ? futureMonthTds * nextCount : 0,
+    nextNet: nextCount > 0 ? remainingNetMonthly * nextCount : null,
     tax,
+  };
+}
+
+function projectionFromApi(
+  slip: PayslipRecord,
+  figures: PayslipFigures,
+  regime: TaxRegime,
+): PayslipProjection | null {
+  const api = slip.fySummary;
+  if (!api?.projection || !api.tax) return null;
+  const monthTds = Math.max(0, Math.round(Number(api.projection.month_tds ?? 0)));
+  const figuresWithTds = ensurePayslipTds(figures, monthTds);
+  const taxRegime = String(api.tax.regime || regime).includes("old") ? "old" : "new";
+  return {
+    earnings: Math.round(Number(api.projection.earnings ?? 0)),
+    deductions: Math.round(Number(api.projection.deductions ?? 0)),
+    net: Math.round(Number(api.projection.net ?? 0)),
+    tdsYear: Math.round(Number(api.projection.tds_year ?? api.tax.estimated_annual_tax ?? 0)),
+    monthTds,
+    nextTds: Math.round(Number(api.projection.remaining_tds_total ?? 0)),
+    nextNet:
+      api.projection.remaining_net_total == null
+        ? null
+        : Math.round(Number(api.projection.remaining_net_total)),
+    tax: {
+      regime: taxRegime,
+      annualGross: Math.round(Number(api.tax.annual_gross ?? api.projection.earnings ?? 0)),
+      standardDeduction: Math.round(Number(api.tax.standard_deduction ?? 0)),
+      hraExemption: Math.round(Number(api.tax.hra_exemption ?? 0)),
+      section80C: Math.round(Number(api.tax.section_80c ?? 0)),
+      section80D: Math.round(Number(api.tax.section_80d ?? 0)),
+      taxableIncome: Math.round(Number(api.tax.taxable_income ?? 0)),
+      estimatedAnnualTax: Math.round(Number(api.tax.estimated_annual_tax ?? 0)),
+      ytdTds: Math.round(Number(api.tax.ytd_tds ?? 0)),
+      balanceTds: Math.round(Number(api.tax.balance_tds ?? 0)),
+    },
   };
 }
 
 /** Figures with TDS in Deduction (B) plus projection / tax summary aligned. */
 export function buildPayslipView(slip: PayslipRecord, ctx: PayslipPdfContext) {
   const base = payslipFigures(slip);
-  const projection = payslipProjection(base, ctx, slip.taxRegime ?? "new");
+  // Prefer explicit slip regime; fall back to employee-resolved ctx.taxRegime.
+  const regime = (slip.taxRegime === "old" || ctx.taxRegime === "old" ? "old" : "new") as TaxRegime;
+  const fromApi = projectionFromApi(slip, base, regime);
+  const projection = fromApi ?? payslipProjection(base, ctx, regime);
   const figures = ensurePayslipTds(base, projection.monthTds);
+
+  // Keep YTD panel reconciled when current-month TDS was injected client-side.
+  const hadPostedTds = base.deductions.some((row) => isTdsLabel(row.label));
+  if (!fromApi && !hadPostedTds && projection.monthTds > 0 && ctx.ytdDeductions != null) {
+    ctx.ytdDeductions += projection.monthTds;
+    if (ctx.ytdNet != null) ctx.ytdNet = Math.max(0, ctx.ytdNet - projection.monthTds);
+    ctx.ytdTds = (ctx.ytdTds ?? 0) + projection.monthTds;
+  }
+
   return { figures, projection };
 }
 
@@ -855,7 +1002,7 @@ function drawSlipPage(
   const columns: Array<{ title: string; subtitle: string; rows: Array<[string, string]> }> = [
     {
       title: "Year To Date",
-      subtitle: ctx.yearLabel,
+      subtitle: ctx.ytdLabel || ctx.yearLabel,
       rows: [
         ["Total Earnings", moneyOrBlank(ctx.ytdEarnings)],
         ["Total Deductions", moneyOrBlank(ctx.ytdDeductions)],
@@ -875,8 +1022,18 @@ function drawSlipPage(
         ["Projected Net Salary", money(projection.net)],
         ["Projected TDS", money(projection.tdsYear)],
         ["Balance Months", String(ctx.monthsLeft)],
-        ["TDS, Next 3 Months", money(projection.nextTds)],
-        ["Net, Next 3 Months", projection.nextNet == null ? "—" : money(projection.nextNet)],
+        [
+          ctx.monthsLeft === 1
+            ? "TDS, Next Month"
+            : `TDS, Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`,
+          money(projection.nextTds),
+        ],
+        [
+          ctx.monthsLeft === 1
+            ? "Net, Next Month"
+            : `Net, Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`,
+          projection.nextNet == null ? "—" : money(projection.nextNet),
+        ],
       ],
     },
     {
@@ -952,7 +1109,7 @@ function drawSlipPage(
   gridLine(doc, margin, y + nextHeadH, margin + contentW, y + nextHeadH);
   gridLine(doc, nextValueX, y, nextValueX, y + nextH);
   const nextMonthTds =
-    nextRows.length > 0 ? Math.round(projection.nextTds / Math.min(3, nextRows.length)) : 0;
+    nextRows.length > 0 ? Math.round(projection.nextTds / nextRows.length) : 0;
   if (!nextRows.length) {
     doc.setFont("helvetica", "normal");
     doc.text("—", margin + 1.4, y + nextHeadH + nextRowH - 1.5);
