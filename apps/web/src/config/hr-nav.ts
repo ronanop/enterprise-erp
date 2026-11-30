@@ -117,6 +117,13 @@ export const hrNavGroups: HrNavGroup[] = [
             navKey: "org-chart",
           },
           {
+            title: "HR Letters",
+            href: "/hr/letters",
+            icon: FilePenLine,
+            description: "Appointment, increment, relieving & other letter templates",
+            navKey: "hr-letters",
+          },
+          {
             title: "Training",
             href: "/hr/learning",
             icon: GraduationCap,
