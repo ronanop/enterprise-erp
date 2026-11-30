@@ -30,12 +30,20 @@ _DEFAULT_PII_KEY = "change-me-in-production"
 
 @lru_cache(maxsize=1)
 def _fernet() -> Fernet:
+    import os
+
     raw_text = (settings.pii_encryption_key or "").strip()
     if not raw_text:
         raise RuntimeError("PII_ENCRYPTION_KEY is not configured")
-    if not settings.is_development and raw_text == _DEFAULT_PII_KEY:
+    allow_legacy = os.environ.get("ALLOW_LEGACY_PII_KEY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    if not settings.is_development and raw_text == _DEFAULT_PII_KEY and not allow_legacy:
         raise RuntimeError(
-            "PII_ENCRYPTION_KEY must be set to a non-default value outside development"
+            "PII_ENCRYPTION_KEY must be set to a non-default value outside development "
+            "(or set ALLOW_LEGACY_PII_KEY=true for migration)"
         )
     raw = raw_text.encode()
     try:
