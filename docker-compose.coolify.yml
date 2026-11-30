@@ -8,10 +8,17 @@
 #   - Docker Compose Location: docker-compose.coolify.yml
 #   - Env vars: see docs/coolify-deploy.md
 #   - Domains → web:3000, api:8000
+#
+# DNS note (Coolify shared `coolify` network):
+#   Platform redis is also named "redis"; ERP API is also aliased "api".
+#   Use unique hostnames below so HRMS does not steal/collide with those
+#   (broken sessions / auto-logout + login proxied to the wrong API).
 
 services:
   redis:
     image: redis:7-alpine
+    # Unique DNS on Coolify host — do not use bare hostname "redis".
+    hostname: hrms-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -41,6 +48,8 @@ services:
       context: ./apps/api
       dockerfile: Dockerfile
     image: ${COOLIFY_RESOURCE_UUID:-erp}-api:${COOLIFY_BRANCH:-local}
+    # Unique DNS so HRMS web proxy does not hit ERP's "api" on coolify network.
+    hostname: hrms-api
     restart: unless-stopped
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
@@ -48,9 +57,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       APP_NAME: ${APP_NAME:-iConnect Plus API}
       DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      REDIS_URL: ${REDIS_URL:-redis://hrms-redis:6379/0}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://hrms-redis:6379/1}
       RABBITMQ_USER: ${RABBITMQ_USER:-erp}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-erp_change_me}
       OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-local}
@@ -117,9 +126,9 @@ services:
       DEBUG: ${DEBUG:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      REDIS_URL: ${REDIS_URL:-redis://hrms-redis:6379/0}
       CELERY_BROKER_URL: ${CELERY_BROKER_URL:-}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/1}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://hrms-redis:6379/1}
       RABBITMQ_USER: ${RABBITMQ_USER:-erp}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-erp_change_me}
       OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-local}
@@ -158,13 +167,13 @@ services:
         NEXT_PUBLIC_DEMO_EMAIL: ${NEXT_PUBLIC_DEMO_EMAIL:-}
         NEXT_PUBLIC_DEMO_PASSWORD: ${NEXT_PUBLIC_DEMO_PASSWORD:-}
         NEXT_PUBLIC_ELEVENLABS_AGENT_ID: ${NEXT_PUBLIC_ELEVENLABS_AGENT_ID:-}
-        API_INTERNAL_URL: http://api:8000
+        API_INTERNAL_URL: http://hrms-api:8000
     restart: unless-stopped
     environment:
       PORT: "3000"
       HOSTNAME: 0.0.0.0
       NODE_ENV: production
-      API_INTERNAL_URL: http://api:8000
+      API_INTERNAL_URL: http://hrms-api:8000
     depends_on:
       api:
         condition: service_started
