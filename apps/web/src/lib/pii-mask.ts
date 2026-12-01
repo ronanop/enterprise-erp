@@ -53,7 +53,10 @@ export function maskDob(value?: string | null): string {
   const text = (value ?? "").trim();
   if (!text) return "";
   if (looksMasked(text)) return text;
+  // ISO yyyy-mm-dd
   if (text.length >= 8 && text[4] === "-" && text[7] === "-") return "****-**-**";
+  // Display form dd/mm/yyyy
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(text)) return "**/**/****";
   return maskKeepLast(text, 2);
 }
 

@@ -346,7 +346,7 @@ class BiometricDeviceService:
         from modules.master_data.models.employee import MasterEmployee
 
         device = self.get(ctx, row_id)
-        today = date.today()
+        today = datetime.now(_DEVICE_LOCAL_TZ).date()
         window_days = max(1, min(days, 90))
         cutoff = today - timedelta(days=window_days)
 
@@ -1078,7 +1078,15 @@ class BiometricDeviceService:
         """Store every punch, then rebuild each emp+date from ALL devices + attendance policy."""
         cid = self._scope.resolve_company_id(ctx, company_id)
         device = None
-        if device_code:
+        # Trusted internal callers (LAN pull / ADMS ingest) pass device_id after
+        # already resolving the device. External HTTP sync must send API key.
+        if device_id is not None and not api_key:
+            device = self._repo.get(ctx, device_id)
+            if device is None:
+                raise NotFoundException("Biometric device not found")
+            if device.status != "active":
+                raise AppException("Biometric device is inactive")
+        elif device_code:
             if not api_key:
                 raise AppException("Device API key is required for attendance device sync")
             device = self.verify_device_api_key(

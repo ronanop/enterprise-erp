@@ -66,6 +66,7 @@ import {
   backfillEmployeeGovernmentIdsFromBg,
   getEmployeeById,
   loadBgDocumentsForEmployee,
+  invalidateEmployeeDirectoryCache,
   loadEmployeeDirectory,
   readFileAsDataUrl,
   updateEmployeeRecord,
@@ -133,6 +134,7 @@ import {
   maskPan,
   maskPhone,
 } from "@/lib/pii-mask";
+import { formatDateDdMmYyyy, toIsoDate } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 
 /** Masked-by-default PII with a View toggle to reveal cleartext. */
@@ -276,7 +278,7 @@ function personalDraftFromRecord(record: EmployeeRecord): PersonalInfo {
     firstName: p.firstName.trim() || names.first,
     lastName: p.lastName.trim() || names.last,
     gender: (p.gender || record.gender || "").trim().toLowerCase(),
-    dateOfBirth: (p.dateOfBirth || "").slice(0, 10),
+    dateOfBirth: toIsoDate(p.dateOfBirth),
     maritalStatus: (p.maritalStatus || "").trim().toLowerCase(),
     nationality: p.nationality.trim() || "Indian",
     mobile: p.mobile.trim() || record.mobile,
@@ -616,6 +618,8 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      // Force fresh merge so scrubbed DOBs (not "Wednesday,") replace IDB junk.
+      invalidateEmployeeDirectoryCache();
       const [{ records, options }, entities] = await Promise.all([
         loadEmployeeDirectory(),
         listEntityOptions(),
@@ -837,7 +841,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
           <Info label="Designation" value={record.designationName} />
           <Info label="Reporting manager" value={record.reportingManagerName} />
           <Info label="Branch" value={record.branchName} />
-          <Info label="Joined" value={record.joiningDate || "-"} />
+          <Info label="Joined" value={formatDateDdMmYyyy(record.joiningDate) || record.joiningDate || "-"} />
           <Info label="Employment type" value={formatEmploymentTypeLabel(record.employmentType)} />
           <Info label="Status" value={<HrStatusBadge status={record.lifecycleStatus} />} />
           <Info
@@ -888,7 +892,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
             <Info label="Designation" value={record.designationName} />
             <Info label="Reporting manager" value={record.reportingManagerName} />
             <Info label="Type" value={formatEmploymentTypeLabel(record.employmentType)} />
-            <Info label="Joined" value={record.joiningDate || "-"} />
+            <Info label="Joined" value={formatDateDdMmYyyy(record.joiningDate) || record.joiningDate || "-"} />
             <Info label="Status" value={record.lifecycleStatus} />
           </EmsFormGrid>
         ) : null}
@@ -1092,7 +1096,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
               empty="No attendance records match these filters."
               columns={["Date", "Status", "Check-in", "Check-out", "Source"]}
               rows={filteredAttendance.map((r) => [
-                String(r.attendance_date ?? "-"),
+                formatDateDdMmYyyy(r.attendance_date) || String(r.attendance_date ?? "-"),
                 String(r.attendance_status ?? r.status ?? "-"),
                 formatAttendanceTime(r.check_in_at),
                 formatAttendanceTime(r.check_out_at),
@@ -2744,11 +2748,11 @@ function OverviewTab({
               />
               <OverviewField
                 label="Date of birth"
-                value={
-                  p.dateOfBirth ? (
-                    <PiiRevealValue value={p.dateOfBirth} mask={maskDob} />
-                  ) : undefined
-                }
+                value={(() => {
+                  const dob = formatDateDdMmYyyy(p.dateOfBirth);
+                  if (!dob) return undefined;
+                  return <PiiRevealValue value={dob} mask={maskDob} />;
+                })()}
                 hideIfEmpty
               />
               <OverviewField label="Nationality" value={p.nationality} hideIfEmpty />
@@ -2827,7 +2831,10 @@ function OverviewTab({
                 label="Employment type"
                 value={formatEmploymentTypeLabel(record.employmentType)}
               />
-              <OverviewField label="Joined" value={record.joiningDate} />
+              <OverviewField
+                label="Joined"
+                value={formatDateDdMmYyyy(record.joiningDate) || record.joiningDate}
+              />
               <OverviewField
                 label="Status"
                 value={<HrStatusBadge status={record.lifecycleStatus} />}

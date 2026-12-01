@@ -42,6 +42,7 @@ import {
   emptySalary,
 } from "@/types/employee-management";
 import { profilePhotoFromExtension } from "@/lib/onboarding-to-employee";
+import { pickIsoDate, toIsoDate } from "@/lib/format-date";
 import {
   entityLabelsMatch,
   excelEntityCell,
@@ -284,7 +285,8 @@ function hydratePersonalFromMasterProfile(
       middleName: pickStr(p.middleName, master.middle_name, profile?.middle_name),
       lastName: pickStr(p.lastName, master.last_name, profile?.last_name),
       gender: pickStr(p.gender, profile?.gender, master.gender).toLowerCase(),
-      dateOfBirth: toDateInput(pickStr(p.dateOfBirth, profile?.date_of_birth)),
+      // Prefer HR profile DOB; skip broken local values like "Wednesday," from old slice bug.
+      dateOfBirth: pickIsoDate(profile?.date_of_birth, p.dateOfBirth),
       maritalStatus: pickStr(p.maritalStatus, profile?.marital_status).toLowerCase(),
       bloodGroup: pickStr(p.bloodGroup, profile?.blood_group),
       nationality: pickStr(p.nationality, profile?.nationality, "Indian"),
@@ -313,9 +315,7 @@ function hydratePersonalFromMasterProfile(
 }
 
 function toDateInput(value: unknown): string {
-  const s = String(value ?? "").trim();
-  if (!s) return "";
-  return s.slice(0, 10);
+  return toIsoDate(value);
 }
 
 function namesFromDisplay(displayName: string): { first: string; last: string } {
@@ -863,8 +863,26 @@ export async function loadAttendanceFilterOptions(): Promise<AttendanceFilterOpt
   };
 }
 
+/** Fix IndexedDB DOBs corrupted to weekday fragments (e.g. "Wednesday,"). */
+function scrubStoredDateOfBirths(): void {
+  const all = loadExtensions();
+  for (const [employeeId, ext] of Object.entries(all)) {
+    const raw = String(ext?.personal?.dateOfBirth ?? "").trim();
+    if (!raw) continue;
+    const iso = toIsoDate(raw);
+    if (iso === raw.slice(0, 10) && /^\d{4}-\d{2}-\d{2}$/.test(raw.slice(0, 10))) {
+      continue;
+    }
+    saveExtension(employeeId, {
+      ...ext,
+      personal: { ...ext.personal, dateOfBirth: iso },
+    });
+  }
+}
+
 async function fetchEmployeeDirectoryUncached(): Promise<EmployeeDirectoryResult> {
   await ensureEmployeeExtensionsLoaded();
+  scrubStoredDateOfBirths();
   purgeLocalDemoEmployees();
 
   const [
@@ -978,7 +996,7 @@ async function fetchEmployeeDirectoryUncached(): Promise<EmployeeDirectoryResult
           accountHolderName: String(profile.bank_account_holder ?? ""),
         };
       }
-      return mergeRow(
+      const merged = mergeRow(
         m,
         profile,
         employmentByEmployee.get(id),
@@ -989,6 +1007,13 @@ async function fetchEmployeeDirectoryUncached(): Promise<EmployeeDirectoryResult
         locationByName,
         ext,
       );
+      // Persist normalized DOB so Overview never reloads weekday junk from IDB.
+      const prevDob = String(stored?.personal?.dateOfBirth ?? "").trim();
+      const nextDob = merged.extension.personal.dateOfBirth || "";
+      if (nextDob !== prevDob) {
+        saveExtension(id, merged.extension);
+      }
+      return merged;
     });
 
   // Merge onboarding-activated / locally registered employees (shared HR connector)
@@ -1149,7 +1174,7 @@ async function fetchEmployeeDirectoryUncached(): Promise<EmployeeDirectoryResult
     );
     const needsPersonalEmail = !pickStr(row.extension.personal.personalEmail);
     const needsGender = !pickStr(row.gender, row.extension.personal.gender);
-    const needsDob = !pickStr(row.extension.personal.dateOfBirth);
+    const needsDob = !toIsoDate(row.extension.personal.dateOfBirth);
     const needsGov =
       !pickStr(row.extension.governmentIds.aadhaar) ||
       !pickStr(row.extension.governmentIds.pan);
