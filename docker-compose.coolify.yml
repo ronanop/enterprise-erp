@@ -157,6 +157,47 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  celery-beat:
+    image: ${COOLIFY_RESOURCE_UUID:-erp}-api:${COOLIFY_BRANCH:-local}
+    pull_policy: never
+    restart: unless-stopped
+    command: ["beat"]
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL:-redis://hrms-redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://hrms-redis:6379/1}
+      RABBITMQ_USER: ${RABBITMQ_USER:-erp}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-erp_change_me}
+      OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-local}
+      ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-local}
+      ASSET_STORAGE_PATH: /app/var/asset-storage
+      CRM_UPLOAD_ROOT: /app/var/crm-attachments
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-}
+      RUN_MIGRATIONS: "false"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+      SSL_CERT_DIR: /etc/ssl/certs
+    volumes:
+      - coolify_api_uploads:/app/var
+    depends_on:
+      celery-worker:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   web:
     build:
       context: ./apps/web

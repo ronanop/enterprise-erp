@@ -966,9 +966,9 @@ export default function BiometricDevicesPage() {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Shows punches already saved in ERP (last 7 days, newest first). A background
-              worker pulls new logs from each machine on a loop — use Fetch punches only for
-              an on-demand pull.
+              Shows punches already saved in ERP (last 7 days, newest first). Celery beat
+              pulls today&apos;s logs every minute from pull/both (and ADMS devices with LAN
+              IP). Pure ADMS without IP relies on device push. Use Fetch for an on-demand pull.
             </p>
 
             <div>

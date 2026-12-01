@@ -99,6 +99,18 @@ class EmployeeService:
                     if len(ct) == 1:
                         return self.get_employee(ctx, ct[0].id)
 
+        # ESS integration / tenant-wide pulls often have no company on the system context.
+        # Exact Emp ID match across the tenant before falling back to digit heuristics.
+        exact = self._repo.find_by_exact_code(ctx, compact, company_id=None)
+        if not exact and compact != raw:
+            exact = self._repo.find_by_exact_code(ctx, raw, company_id=None)
+        if len(exact) == 1:
+            return self.get_employee(ctx, exact[0].id)
+        if len(exact) > 1 and cid is not None:
+            same = [m for m in exact if m.company_id == cid]
+            if len(same) == 1:
+                return self.get_employee(ctx, same[0].id)
+
         if dig:
             # Tenant-wide unique digit match (covers Digitech CDPL Emp when device is on CT).
             broad = self._repo.find_by_code_digits(ctx, company_id=None, digit_key=dig)

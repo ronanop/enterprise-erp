@@ -374,37 +374,86 @@ function mergeRow(
   const checkOut = String(row.check_out_at ?? "");
   const notes = String(row.notes ?? "");
   const breakMin = ext.breakMinutes || 0;
-  const dayPunches =
+  const rowSource = String(row.source ?? "manual");
+  const fromDevice =
     punches.length > 0
-      ? punches
-      : checkIn
-        ? [
-            {
-              id: `${id}-in`,
-              punchedAt: checkIn,
-              deviceCode: "",
-              deviceName: String(row.source ?? "manual"),
-              deviceLocation: parseLocationFromNotes(notes),
-            },
-            ...(checkOut
-              ? [
-                  {
-                    id: `${id}-out`,
-                    punchedAt: checkOut,
-                    deviceCode: "",
-                    deviceName: String(row.source ?? "manual"),
-                    deviceLocation: parseLocationFromNotes(notes),
-                  },
-                ]
-              : []),
-          ]
-        : [];
+      ? punches.map((p) => ({
+          ...p,
+          source:
+            p.source ||
+            (String(p.deviceCode || "").toUpperCase() === "ESS" ? "ess" : "biometric"),
+        }))
+      : [];
+  const syntheticFromOfficial: AttendancePunch[] =
+    !fromDevice.length && checkIn
+      ? [
+          {
+            id: `${id}-in`,
+            punchedAt: checkIn,
+            deviceCode: /ess_remote_id:/i.test(notes) ? "ESS" : "",
+            deviceName: /ess_remote_id:/i.test(notes) ? "ESS Integration" : rowSource,
+            deviceLocation: parseLocationFromNotes(notes),
+            source: /ess_remote_id:/i.test(notes) ? "ess" : rowSource,
+          },
+          ...(checkOut
+            ? [
+                {
+                  id: `${id}-out`,
+                  punchedAt: checkOut,
+                  deviceCode: /ess_remote_id:/i.test(notes) ? "ESS" : "",
+                  deviceName: /ess_remote_id:/i.test(notes) ? "ESS Integration" : rowSource,
+                  deviceLocation: parseLocationFromNotes(notes),
+                  source: /ess_remote_id:/i.test(notes) ? "ess" : rowSource,
+                },
+              ]
+            : []),
+        ]
+      : [];
+  // When biometric punches already exist, still surface ESS in/out so source shows in the list.
+  const essExtras: AttendancePunch[] = [];
+  if (fromDevice.length > 0 && /ess_remote_id:/i.test(notes)) {
+    const hasEssNear = (iso: string) => {
+      const key = iso.slice(0, 16);
+      return fromDevice.some(
+        (p) =>
+          (p.source || "").toLowerCase() === "ess" &&
+          String(p.punchedAt || "").slice(0, 16) === key,
+      );
+    };
+    if (checkIn && !hasEssNear(checkIn)) {
+      essExtras.push({
+        id: `${id}-ess-in`,
+        punchedAt: checkIn,
+        deviceCode: "ESS",
+        deviceName: "ESS Integration",
+        deviceLocation: parseLocationFromNotes(notes),
+        source: "ess",
+      });
+    }
+    if (checkOut && !hasEssNear(checkOut)) {
+      essExtras.push({
+        id: `${id}-ess-out`,
+        punchedAt: checkOut,
+        deviceCode: "ESS",
+        deviceName: "ESS Integration",
+        deviceLocation: parseLocationFromNotes(notes),
+        source: "ess",
+      });
+    }
+  }
+  const dayPunches = [...fromDevice, ...syntheticFromOfficial, ...essExtras].sort((a, b) =>
+    String(a.punchedAt).localeCompare(String(b.punchedAt)),
+  );
   const working = hoursFromFirstPunch(dayPunches, checkIn, checkOut, date, breakMin);
   const ot = computeOvertime(Number.isFinite(working) ? working : 0);
   const apiStatus = String(row.attendance_status ?? "");
-  const displayStatus = savedOverride
+  let displayStatus = savedOverride
     ? ext.displayStatus || inferDisplayStatus(apiStatus, checkIn, notes)
     : inferDisplayStatus(apiStatus, checkIn, notes);
+  // Two+ punches prove in+out — don't keep a stale Missed Punch label in the UI.
+  if (displayStatus === "missed_punch" && dayPunches.length >= 2) {
+    displayStatus = "present";
+  }
   const punchLocation =
     dayPunches.find((p) => p.deviceLocation)?.deviceLocation ||
     dayPunches[0]?.deviceLocation ||
@@ -485,12 +534,23 @@ function mapApiPunches(rows: HrRow[]): Map<string, AttendancePunch[]> {
     const employeeId = String(raw.employee_id ?? "");
     const attendanceDate = String(raw.attendance_date ?? "");
     if (!employeeId || !attendanceDate) continue;
+    const deviceCode = String(raw.device_code ?? "");
+    const notes = String(raw.notes ?? "");
+    const isEss =
+      deviceCode.toUpperCase() === "ESS" ||
+      /source\s*:\s*ess/i.test(notes) ||
+      /ess_remote_id:/i.test(notes);
     const punch: AttendancePunch = {
       id: String(raw.id ?? `${employeeId}-${raw.punched_at}`),
       punchedAt: String(raw.punched_at ?? ""),
-      deviceCode: String(raw.device_code ?? ""),
-      deviceName: String(raw.device_name ?? raw.device_code ?? ""),
+      deviceCode,
+      deviceName: String(
+        raw.device_name ?? (isEss ? "ESS Integration" : raw.device_code ?? ""),
+      ),
       deviceLocation: String(raw.device_location ?? "").trim(),
+      source: isEss
+        ? "ess"
+        : String(raw.source ?? "biometric").trim() || "biometric",
     };
     if (!punch.punchedAt) continue;
     const key = punchKey(employeeId, attendanceDate);

@@ -99,6 +99,49 @@ class EmployeeRepository(MasterScopedRepository):
         stmt = stmt.order_by(MasterEmployee.employee_code.asc()).limit(max(1, min(limit, 50)))
         return list(self.db.scalars(stmt).all())
 
+    def find_by_exact_code(
+        self,
+        ctx: TenantContext,
+        employee_code: str,
+        *,
+        company_id: UUID | None = None,
+        limit: int = 10,
+    ) -> list[MasterEmployee]:
+        """Exact / case-insensitive employee_code match (optional company scope)."""
+        code = (employee_code or "").strip()
+        if not code:
+            return []
+        compact = "".join(code.split())
+        stmt = select(MasterEmployee).where(
+            MasterEmployee.tenant_id == ctx.tenant_id,
+            MasterEmployee.is_deleted.is_(False),
+        )
+        if company_id is not None:
+            stmt = stmt.where(MasterEmployee.company_id == company_id)
+        # Prefer exact, then compact/ilike.
+        rows = list(
+            self.db.scalars(
+                stmt.where(MasterEmployee.employee_code == code).limit(max(1, min(limit, 25)))
+            ).all()
+        )
+        if rows:
+            return rows
+        if compact and compact != code:
+            rows = list(
+                self.db.scalars(
+                    stmt.where(MasterEmployee.employee_code.ilike(compact)).limit(
+                        max(1, min(limit, 25))
+                    )
+                ).all()
+            )
+            if rows:
+                return rows
+        return list(
+            self.db.scalars(
+                stmt.where(MasterEmployee.employee_code.ilike(code)).limit(max(1, min(limit, 25)))
+            ).all()
+        )
+
     def create(
         self,
         ctx: TenantContext,

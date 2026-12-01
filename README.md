@@ -133,7 +133,11 @@ npm install
 npm run dev
 ```
 
-Biometric punches auto-fetch every 1 minute via Celery beat (`hr.biometric_fetch_punches`). Without Celery, run the always-on script from `apps/api`:
+Biometric punches auto-fetch **today's** logs every 1 minute via Celery **worker + beat**
+(`hr.biometric_fetch_punches`). Deploy must run both `celery-worker` and `celery-beat`.
+Pull/both modes (and ADMS devices with LAN IP) are polled; pure ADMS without IP uses device push.
+
+Without Celery, run the always-on script from `apps/api`:
 
 ```powershell
 .\scripts\run_fetch_biometric_punches.ps1

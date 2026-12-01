@@ -215,6 +215,37 @@ services:
       api:
         condition: service_healthy
 
+  celery-beat:
+    image: enterprise-erp-api:vm
+    pull_policy: never
+    container_name: erp-vm-celery-beat
+    restart: unless-stopped
+    command: ["beat"]
+    env_file:
+      - ${VM_ENV_FILE:-.env.vm}
+    environment:
+      INFRA_FALLBACK_ENABLED: "false"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-erp-postgres}:${POSTGRES_PASSWORD:-erp-postgres}@postgres:5432/${POSTGRES_DB:-erp_hrms}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-erp}:${RABBITMQ_PASSWORD:-erp_dev_password}@rabbitmq:5672//
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      RUN_MIGRATIONS: "false"
+      OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-s3}
+      ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-s3}
+      ASSET_STORAGE_PATH: /app/var/asset-storage
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-cache-erp-bucket}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-erp_minio}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-erp_minio_password}
+      CLAMAV_ENABLED: "false"
+    volumes:
+      - erp_vm_crm_uploads:/app/var/crm-attachments
+      - erp_vm_asset_storage:/app/var/asset-storage
+    depends_on:
+      celery-worker:
+        condition: service_started
+
   web:
     build:
       context: ./apps/web

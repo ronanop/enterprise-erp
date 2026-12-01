@@ -182,7 +182,15 @@ class Settings(BaseSettings):
     ess_integration_tenant_id: str = Field(
         default="",
         alias="ESS_INTEGRATION_TENANT_ID",
-        description="X-Tenant-Id header and local write tenant UUID",
+        description="Remote X-Tenant-Id header for ESS Integration API",
+    )
+    ess_integration_local_tenant_id: str = Field(
+        default="",
+        alias="ESS_INTEGRATION_LOCAL_TENANT_ID",
+        description=(
+            "Local HRMS tenant UUID for DB upserts. When empty, falls back to "
+            "ESS_INTEGRATION_TENANT_ID (same-tenant deployments)."
+        ),
     )
     ess_integration_interval_seconds: float = Field(
         default=5.0,

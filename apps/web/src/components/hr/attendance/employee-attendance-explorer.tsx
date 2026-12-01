@@ -667,9 +667,16 @@ export function EmployeeAttendanceExplorer({
                         `Punch ${index + 1}`}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    #{index + 1}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {p.source ? (
+                      <span className="rounded-md border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium capitalize text-foreground">
+                        {p.source}
+                      </span>
+                    ) : null}
+                    <span className="rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      #{index + 1}
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>

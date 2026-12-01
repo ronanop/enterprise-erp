@@ -12,6 +12,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 
 import { LeaveApprovalDrawer } from "@/components/hr/leave/leave-panels";
 import { LeaveStatusBadge } from "@/components/hr/leave/leave-status-badge";
@@ -24,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { hrmsPastelSurface } from "@/config/hrms-theme";
 import { cn } from "@/lib/utils";
 import { isAuthenticated } from "@/lib/auth";
-import { ApiClientError, formatApiError } from "@/services/api-client";
+import { formatApiError } from "@/services/api-client";
 import {
   INBOX_CATEGORY_LABELS,
   loadHrEssInbox,
@@ -86,16 +87,30 @@ function parseEmployee(item: HrEssInboxItem): { name: string; code: string } {
   return { name: raw || "-", code: "-" };
 }
 
+function bucketFromQuery(raw: string | null): RequestBucket | null {
+  const v = (raw || "").trim().toLowerCase();
+  if (v === "attendance") return "attendance";
+  if (v === "on_tour" || v === "onduty" || v === "tour") return "on_tour";
+  if (v === "leaves" || v === "leave") return "leaves";
+  if (v === "others" || v === "other") return "others";
+  return null;
+}
+
 export function HrEssInboxPage() {
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<HrEssInboxItem[]>([]);
   const [leaveDir, setLeaveDir] = useState<LeaveDirectory | null>(null);
   const [loading, setLoading] = useState(true);
-  const [bucket, setBucket] = useState<RequestBucket>("attendance");
+  const [bucket, setBucket] = useState<RequestBucket>(
+    () => bucketFromQuery(searchParams.get("tab")) || "leaves",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<HrEssInboxItem | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
-  const [bucketPicked, setBucketPicked] = useState(false);
+  const [bucketPicked, setBucketPicked] = useState(
+    () => Boolean(bucketFromQuery(searchParams.get("tab"))),
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -284,7 +299,11 @@ export function HrEssInboxPage() {
             <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-card/40">
               <HrEmptyState
                 title={`No ${TABLE_TITLES[bucket]}`}
-                description="No requests match the current card and search."
+                description={
+                  bucket === "leaves"
+                    ? "Pending ESS leave requests appear here after sync (submitted / manager approved)."
+                    : "No requests match the current card and search."
+                }
               />
             </div>
           ) : (

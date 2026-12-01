@@ -11,7 +11,10 @@ from modules.ess.integration.client import (
     extract_rows,
     extract_total,
 )
-from modules.ess.integration.upsert_attendance import map_attendance_row
+from modules.ess.integration.upsert_attendance import (
+    is_ess_app_or_wfh_row,
+    map_attendance_row,
+)
 from modules.ess.integration.upsert_leave import map_leave_row
 
 
@@ -64,13 +67,31 @@ def test_map_attendance_row() -> None:
     assert mapped["employee_code"] == "VPL5354"
     assert mapped["attendance_date"] == date(2026, 11, 30)
     assert mapped["attendance_status"] == "present"
+    assert mapped["source"] == "mobile"
     assert mapped["total_hours"] == Decimal("1.5")
     assert mapped["check_in_at"] is not None
 
 
+def test_map_attendance_row_skips_biometric() -> None:
+    assert (
+        map_attendance_row(
+            {
+                "employee_code": "VPL5354",
+                "attendance_date": "2026-11-30",
+                "source": "biometric",
+                "attendance_status": "present",
+            }
+        )
+        is None
+    )
+    assert not is_ess_app_or_wfh_row({"source": "biometric"})
+    assert is_ess_app_or_wfh_row({"source": "web"})
+    assert is_ess_app_or_wfh_row({"source": "manual", "attendance_status": "work_from_home"})
+
+
 def test_map_attendance_row_requires_code_and_date() -> None:
-    assert map_attendance_row({"employee_code": "X"}) is None
-    assert map_attendance_row({"attendance_date": "2026-11-30"}) is None
+    assert map_attendance_row({"employee_code": "X", "source": "mobile"}) is None
+    assert map_attendance_row({"attendance_date": "2026-11-30", "source": "mobile"}) is None
 
 
 def test_map_leave_row() -> None:

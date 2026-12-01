@@ -1983,6 +1983,40 @@ class HrActivityLogRecord(BaseModel):
     summary: str = ""
 
 
+class HrDataSourceCard(BaseModel):
+    id: str
+    label: str
+    ok: bool
+    status: str  # ok | down | disabled | degraded
+    detail: str = ""
+    target: str = ""
+    enabled: bool | None = None
+    host: str | None = None
+    resources: list[str] | None = None
+    interval_seconds: float | None = None
+    cursors: dict[str, str | None] | None = None
+    error: str | None = None
+
+
+class HrEssSyncMeta(BaseModel):
+    enabled: bool = False
+    host: str | None = None
+    resources: list[str] = []
+    interval_seconds: float | None = None
+    cursors: dict[str, str | None] = {}
+    error: str | None = None
+    status: str = "disabled"
+    can_pull: bool = False
+
+
+class HrDataSourcesStatusResponse(BaseModel):
+    checked_at: datetime | str
+    infra_source: str | None = None
+    overall_ok: bool = True
+    sources: list[HrDataSourceCard] = []
+    ess: HrEssSyncMeta = HrEssSyncMeta()
+
+
 class LeaveAdjustConfirmRequest(BaseModel):
     employee_id: UUID
     period_start: date

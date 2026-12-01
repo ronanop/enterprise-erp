@@ -54,6 +54,8 @@ export type AttendancePunch = {
   deviceCode: string;
   deviceName: string;
   deviceLocation: string;
+  /** Origin of the punch: biometric, mobile, web, manual, device, ess, etc. */
+  source?: string;
 };
 
 export type AttendanceRecord = {

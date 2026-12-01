@@ -22,12 +22,22 @@ def _enabled_resources() -> set[str]:
     return {p.strip().lower() for p in raw.split(",") if p.strip()}
 
 
-def _system_ctx() -> TenantContext:
+def _remote_tenant_id() -> str:
     tenant_raw = (settings.ess_integration_tenant_id or "").strip()
     if not tenant_raw:
         raise EssIntegrationClientError("ESS_INTEGRATION_TENANT_ID is required")
+    return tenant_raw
+
+
+def _local_tenant_id() -> str:
+    """Tenant used for local employee/leave/attendance writes + Redis cursors."""
+    local = (settings.ess_integration_local_tenant_id or "").strip()
+    return local or _remote_tenant_id()
+
+
+def _system_ctx() -> TenantContext:
     return TenantContext(
-        tenant_id=UUID(tenant_raw),
+        tenant_id=UUID(_local_tenant_id()),
         user_id=uuid4(),
         user_type="super_admin",
         all_companies=True,
@@ -48,11 +58,15 @@ class EssIntegrationPullService:
             return {"status": "disabled", "message": "ESS_INTEGRATION_ENABLED is false"}
 
         resources = _enabled_resources()
-        tenant_id = (settings.ess_integration_tenant_id or "").strip()
+        remote_tenant = _remote_tenant_id()
+        local_tenant = _local_tenant_id()
+        # Cursors are per local HRMS install (not remote tenant id).
+        tenant_id = local_tenant
         ctx = _system_ctx()
         summary: dict = {
             "status": "ok",
-            "tenant_id": tenant_id,
+            "tenant_id": local_tenant,
+            "remote_tenant_id": remote_tenant,
             "resources": sorted(resources),
             "health": None,
             "attendance": None,

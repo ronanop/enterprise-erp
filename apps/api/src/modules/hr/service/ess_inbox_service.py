@@ -84,12 +84,16 @@ class HrEssInboxService:
         company_id: UUID | None = None,
         include_decided_days: int = 14,
     ) -> list[HrEssInboxItemResponse]:
+        # Prefer explicit company; for tenant/module-wide HR admins list across companies
+        # so ESS-imported leave requests are not hidden when the UI company filter is loose.
         cid = self._scope.resolve_company_id(ctx, company_id)
+        if company_id is None and (ctx.all_companies or ctx.tenant_wide):
+            cid = None
         cutoff = datetime.now(timezone.utc) - timedelta(days=include_decided_days)
         items: list[HrEssInboxItemResponse] = []
 
         for row in self._leave.list(ctx, cid):
-            st = str(row.status)
+            st = str(row.status).strip().lower()
             pending = st in {"submitted", "manager_approved", "pending"}
             decided = getattr(row, "decided_at", None)
             created = getattr(row, "created_at", None) or decided
@@ -97,13 +101,15 @@ class HrEssInboxService:
                 if decided is None or decided < cutoff:
                     continue
             occurred = decided or created or datetime.now(timezone.utc)
+            reason = getattr(row, "reason", None)
+            ess_tag = " · ESS" if reason and "ess_remote_id:" in str(reason) else ""
             items.append(
                 HrEssInboxItemResponse(
                     id=f"leave:{row.id}",
                     source_id=row.id,
                     category="leave",
                     status=st,
-                    title=f"Leave request {row.document_number}",
+                    title=f"Leave request {row.document_number}{ess_tag}",
                     employee_id=row.employee_id,
                     employee_name=_emp_name(self._master, ctx, row.employee_id),
                     document_number=str(row.document_number),
@@ -111,7 +117,7 @@ class HrEssInboxService:
                     detail=(
                         f"{row.start_date} → {row.end_date} · "
                         f"{row.days_count} day(s)"
-                        + (f" · {row.reason}" if getattr(row, "reason", None) else "")
+                        + (f" · {reason}" if reason else "")
                     ),
                     pending=pending,
                     available_actions=_leave_actions(st),

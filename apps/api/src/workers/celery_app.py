@@ -22,10 +22,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     beat_schedule={
         "hr-biometric-fetch-punches": {
-            # After each dump finishes Celery schedules the next run; 120s gap
-            # avoids stacking on large K40 logs (full pull can take 1–3 min).
+            # Pull/ADMS-LAN devices: today's punches every minute for live attendance + payroll.
+            # Beat schedules the next run after the previous task finishes (no pile-up).
             "task": "hr.biometric_fetch_punches",
-            "schedule": 120.0,
+            "schedule": 60.0,
         },
         "hr-attendance-auto-absent": {
             "task": "hr.attendance_auto_absent",

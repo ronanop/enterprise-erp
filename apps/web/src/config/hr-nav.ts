@@ -18,6 +18,7 @@ import {
   FileText,
   Gift,
   LayoutDashboard,
+  MessageSquarePlus,
   MonitorCog,
   Network,
   Package,
@@ -45,6 +46,10 @@ export type HrNavItem = {
   superAdminOnly?: boolean;
   /** Superadmin can grant this key to an HR Admin. Omit on Superadmin Panel. */
   navKey?: string;
+  /** Open Microsoft Forms / other absolute URLs in a new tab. */
+  external?: boolean;
+  /** Always show in sidebar (skip HR nav-key ACL). */
+  alwaysVisible?: boolean;
 };
 
 export type HrNavGroup = {
@@ -299,6 +304,15 @@ export const hrNavGroups: HrNavGroup[] = [
         navKey: "offboarding",
       },
       {
+        title: "Feedback Form",
+        href: "https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=wYYSMPwX2kiEseoRX2d4tKRY4d-KeFJLoGvKu8A4eYlUMUowWkswNlBHUzI4N0VFTlpHNEJZOVBHTC4u",
+        icon: MessageSquarePlus,
+        description: "Share feedback via Microsoft Forms",
+        external: true,
+        alwaysVisible: true,
+        navKey: "feedback-form",
+      },
+      {
         title: "Superadmin Panel",
         href: "/hr/superadmin",
         icon: Shield,
@@ -318,8 +332,11 @@ export function flattenHrNavHrefs(groups: HrNavGroup[] = hrNavGroups): string[] 
   const hrefs: string[] = [];
   for (const g of groups) {
     for (const item of g.items) {
-      if (!item.expandOnly) hrefs.push(item.href);
-      for (const child of item.children ?? []) hrefs.push(child.href);
+      // Skip absolute external URLs — they are not in-app routes for active matching.
+      if (!item.expandOnly && !item.external) hrefs.push(item.href);
+      for (const child of item.children ?? []) {
+        if (!child.external) hrefs.push(child.href);
+      }
     }
   }
   return hrefs;

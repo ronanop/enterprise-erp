@@ -980,10 +980,30 @@ export function AttendanceManagementPage() {
                 Official time (after regularize)
               </p>
               <p className="mt-1 font-mono text-xs tabular-nums">
-                In {detailRecord.checkIn ? formatTime(detailRecord.checkIn) : "—"}
+                In{" "}
+                {detailRecord.checkIn || detailRecord.punches?.[0]?.punchedAt
+                  ? formatTime(
+                      detailRecord.checkIn || detailRecord.punches?.[0]?.punchedAt || "",
+                    )
+                  : "—"}
                 {" · "}
-                Out {detailRecord.checkOut ? formatTime(detailRecord.checkOut) : "—"}
+                Out{" "}
+                {detailRecord.checkOut ||
+                ((detailRecord.punches?.length ?? 0) > 1
+                  ? detailRecord.punches?.[detailRecord.punches.length - 1]?.punchedAt
+                  : "")
+                  ? formatTime(
+                      detailRecord.checkOut ||
+                        detailRecord.punches?.[detailRecord.punches.length - 1]?.punchedAt ||
+                        "",
+                    )
+                  : "—"}
               </p>
+              {detailRecord.source ? (
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Source · {toTitleCase(detailRecord.source)}
+                </p>
+              ) : null}
             </div>
 
             <div className="mt-3">
@@ -1008,9 +1028,16 @@ export function AttendanceManagementPage() {
                             `Punch ${index + 1}`}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        #{index + 1}
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {p.source ? (
+                          <span className="rounded-md border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium capitalize text-foreground">
+                            {p.source}
+                          </span>
+                        ) : null}
+                        <span className="rounded-md bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          #{index + 1}
+                        </span>
+                      </div>
                     </li>
                   ))}
                 </ul>

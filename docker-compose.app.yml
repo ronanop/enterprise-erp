@@ -107,6 +107,45 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  celery-beat:
+    networks: [erp-net]
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: enterprise-erp-api:local
+    pull_policy: never
+    container_name: erp-celery-beat
+    restart: unless-stopped
+    command: ["beat"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
+      OPENSEARCH_URL: ${OPENSEARCH_URL}
+      RUN_MIGRATIONS: "false"
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+      SSL_CERT_DIR: /etc/ssl/certs
+      OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-minio}
+      ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-minio}
+      ASSET_STORAGE_PATH: /app/var/asset-storage
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - erp_crm_uploads:/app/var/crm-attachments
+      - erp_asset_storage:/app/var/asset-storage
+    depends_on:
+      celery-worker:
+        condition: service_started
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   web:
     networks: [erp-net]
     build:

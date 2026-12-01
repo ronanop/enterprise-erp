@@ -66,6 +66,7 @@ function visibleNavGroups(isHrmsSuperAdmin: boolean, access: NavAccess | null): 
       })
       .filter((item) => {
         if (item.superAdminOnly) return isHrmsSuperAdmin;
+        if (item.alwaysVisible) return true;
         if (unrestricted) return true;
         if (item.children?.length) return item.children.length > 0;
         return Boolean(item.navKey && allowed.has(item.navKey));
@@ -80,6 +81,7 @@ function toModuleNavItem(item: HrNavItem): ModuleNavItem {
     icon: item.icon,
     keywords: item.description,
     expandOnly: item.expandOnly,
+    external: item.external,
     children: item.children?.map(toModuleNavItem),
   };
 }

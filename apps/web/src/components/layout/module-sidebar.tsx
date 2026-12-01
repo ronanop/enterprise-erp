@@ -30,6 +30,8 @@ export type ModuleNavItem = {
   expandOnly?: boolean;
   /** Extra text matched by topbar module search. */
   keywords?: string;
+  /** Open in a new tab (e.g. Microsoft Forms / external URL). */
+  external?: boolean;
 };
 
 export type ModuleNavGroup = {
@@ -401,23 +403,16 @@ function ModuleNavLink({
 }) {
   const Icon = item.icon;
   const hasKids = (item.children?.length ?? 0) > 0;
-  return (
-    <Link
-      href={item.href}
-      title={item.title}
-      aria-label={accessibleName(item)}
-      aria-current={active ? "page" : undefined}
-      onClick={onNavigate ? () => onNavigate(item) : undefined}
-      {...warm}
-      className={cn(
-        "group relative flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
-        nested ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-2 text-[13px]",
-        hasKids && "pr-9",
-        active
-          ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-          : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-      )}
-    >
+  const className = cn(
+    "group relative flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
+    nested ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-2 text-[13px]",
+    hasKids && "pr-9",
+    active
+      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+  );
+  const content = (
+    <>
       {active && !nested ? (
         <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" aria-hidden />
       ) : null}
@@ -435,6 +430,37 @@ function ModuleNavLink({
       ) : null}
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
       {item.badge && item.badge > 0 ? <NavBadge count={item.badge} /> : null}
+    </>
+  );
+
+  if (item.external) {
+    return (
+      <a
+        href={item.href}
+        title={item.title}
+        aria-label={accessibleName(item)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onNavigate ? () => onNavigate(item) : undefined}
+        {...warm}
+        className={className}
+      >
+        {content}
+      </a>
+    );
+  }
+
+  return (
+    <Link
+      href={item.href}
+      title={item.title}
+      aria-label={accessibleName(item)}
+      aria-current={active ? "page" : undefined}
+      onClick={onNavigate ? () => onNavigate(item) : undefined}
+      {...warm}
+      className={className}
+    >
+      {content}
     </Link>
   );
 }

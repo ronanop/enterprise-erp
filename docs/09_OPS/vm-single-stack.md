@@ -9,7 +9,7 @@ One Compose file runs the full product on a VM and seeds the DB from local backu
 | `postgres` | `erp_hrms` (app) + `erp` (full archive) |
 | `db-seed` | Restores `backups/vm-seed-*.dump` once |
 | `redis` / `rabbitmq` / `minio` | Cache, queue, object storage |
-| `api` + `celery-worker` | FastAPI + workers (migrations on) |
+| `api` + `celery-worker` + `celery-beat` | FastAPI + workers + scheduled biometric/ESS pulls (migrations on) |
 | `web` | Next.js admin |
 | `nginx` | Port **80** → web + `/api` |
 

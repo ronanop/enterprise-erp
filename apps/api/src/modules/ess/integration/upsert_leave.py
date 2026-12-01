@@ -118,6 +118,111 @@ class LeaveUpsertService:
         self._repo = LeaveRequestRepository(db)
         self._types = LeaveTypeRepository(db)
         self._type_cache: dict[UUID, UUID | None] = {}
+        self._placeholder_cache: dict[str, Any] = {}
+
+    def _ensure_employee(self, ctx: TenantContext, employee_code: str):
+        """Resolve Emp ID; create a minimal active placeholder when ESS code is new."""
+        code = (employee_code or "").strip().upper()
+        if not code:
+            return None
+        cached = self._placeholder_cache.get(code)
+        if cached is not None:
+            return cached
+
+        emp = self._employees.resolve_by_machine_code(ctx, ctx.company_id, code)
+        if emp is not None:
+            self._placeholder_cache[code] = emp
+            return emp
+
+        from datetime import date as date_cls
+
+        from modules.organization.models.branch import OrgBranch
+        from modules.organization.models.company import OrgCompany
+        from modules.organization.models.hierarchy import OrgDepartment
+
+        # Prefer a company that already has leave types (Cache Digitech / DEMOCO first).
+        companies = list(
+            self._db.scalars(
+                select(OrgCompany).where(
+                    OrgCompany.tenant_id == ctx.tenant_id,
+                    OrgCompany.is_deleted.is_(False),
+                )
+            ).all()
+        )
+        if not companies:
+            logger.warning("ESS leave: no local company for placeholder employee %s", code)
+            return None
+
+        preferred = None
+        for c in companies:
+            ccode = str(getattr(c, "company_code", "") or "").upper()
+            cname = str(getattr(c, "company_name", "") or "").lower()
+            if ccode in {"DEMOCO", "CACHEDIGITECH"} or "digitech" in cname:
+                preferred = c
+                break
+        company = preferred or companies[0]
+
+        branch = self._db.scalar(
+            select(OrgBranch)
+            .where(
+                OrgBranch.tenant_id == ctx.tenant_id,
+                OrgBranch.company_id == company.id,
+                OrgBranch.is_deleted.is_(False),
+            )
+            .order_by(OrgBranch.created_at.asc())
+            .limit(1)
+        )
+        dept = self._db.scalar(
+            select(OrgDepartment)
+            .where(
+                OrgDepartment.tenant_id == ctx.tenant_id,
+                OrgDepartment.company_id == company.id,
+                OrgDepartment.is_deleted.is_(False),
+            )
+            .order_by(OrgDepartment.created_at.asc())
+            .limit(1)
+        )
+        if branch is None or dept is None:
+            logger.warning(
+                "ESS leave: missing branch/department for company=%s placeholder=%s",
+                company.id,
+                code,
+            )
+            return None
+
+        try:
+            created = self._employees.create_employee(
+                ctx,
+                company_id=company.id,
+                branch_id=branch.id,
+                department_id=dept.id,
+                employee_code=code,
+                first_name=code,
+                last_name="ESS",
+                email=f"{code.lower().replace(' ', '.')}@ess.local",
+                mobile="0000000000",
+                designation="ESS Import",
+                date_of_joining=date_cls.today(),
+                status="active",
+                hire_source="directory_sync",
+                bypass_onboarding=True,
+                skip_department_validation=True,
+            )
+            logger.info(
+                "ESS leave created placeholder employee code=%s id=%s company=%s",
+                code,
+                created.id,
+                company.id,
+            )
+            self._placeholder_cache[code] = created
+            return created
+        except Exception as exc:
+            logger.warning("ESS leave placeholder create failed code=%s: %s", code, exc)
+            # Race: another worker may have created it.
+            emp = self._employees.resolve_by_machine_code(ctx, company.id, code)
+            if emp is not None:
+                self._placeholder_cache[code] = emp
+            return emp
 
     def _resolve_leave_type_id(
         self, ctx: TenantContext, company_id: UUID, preferred_code: str | None
@@ -185,8 +290,10 @@ class LeaveUpsertService:
             found = self._db.scalar(stmt)
             if found is not None:
                 return found
+            # Distinct ESS document numbers must stay distinct even when dates overlap.
+            return None
 
-        # Same employee + same date window
+        # Fallback only for remote rows without document_number / remote_id marker.
         stmt = select(HrLeaveRequest).where(
             HrLeaveRequest.is_deleted.is_(False),
             HrLeaveRequest.company_id == company_id,
@@ -212,9 +319,7 @@ class LeaveUpsertService:
                 if max_remote_updated is None or remote_updated > max_remote_updated:
                     max_remote_updated = remote_updated
 
-            emp = self._employees.resolve_by_machine_code(
-                ctx, ctx.company_id, mapped["employee_code"]
-            )
+            emp = self._ensure_employee(ctx, mapped["employee_code"])
             if emp is None:
                 logger.info("ESS leave skip unknown employee_code=%s", mapped["employee_code"])
                 stats["skipped"] += 1

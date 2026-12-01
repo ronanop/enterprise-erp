@@ -212,14 +212,24 @@ class CompoffRequestService:
 
 
 _DEVICE_LOCAL_TZ = timezone(timedelta(hours=5, minutes=30))
-# Only ingest the last few days from the machine (ZK still returns full history;
-# we discard older stamps locally). Keeps the 1-minute sync fast.
-_LOG_LOOKBACK_DAYS = 4
+# Auto-sync keeps calendar-today punches only (device local TZ) for live register + payroll.
+# ZK still returns full history; we discard older stamps locally so the 1-minute sync stays fast.
+_LOG_LOOKBACK_DAYS = 0  # 0 = from local midnight today
 # Re-scan a small overlap behind the watermark so missed / same-second punches
 # are not permanently skipped after a partial sync.
 _WATERMARK_OVERLAP = timedelta(minutes=5)
 # K40 devices can store 50k–80k+ punches; full get_attendance may take ~2 minutes.
 _ZK_PULL_TIMEOUT_SEC = 180
+
+
+def _today_cutoff(now_local: datetime | None = None) -> datetime:
+    """Start of today in device-local TZ (IST)."""
+    now = now_local or datetime.now(_DEVICE_LOCAL_TZ)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_DEVICE_LOCAL_TZ)
+    else:
+        now = now.astimezone(_DEVICE_LOCAL_TZ)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 _IPV4 = re.compile(
@@ -469,6 +479,8 @@ class BiometricDeviceService:
         )
         device_name = meta[0] if meta else None
         device_location = meta[1] if meta else None
+        if not device_name and str(p.device_code or "").upper() == "ESS":
+            device_name = "ESS Integration"
         return BiometricPunchResponse(
             id=p.id,
             device_id=p.device_id,
@@ -578,7 +590,8 @@ class BiometricDeviceService:
         return None
 
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
-        self._repo.ensure_adms_columns()
+        # Do not run ensure_adms_columns here — ALTER can block for minutes while a
+        # Celery ZK pull holds locks, which made the Biometric devices page time out.
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._repo.list_rows(ctx, cid)
 
@@ -825,20 +838,21 @@ class BiometricDeviceService:
         """Pull attendance from the K40 over TCP and store it as biometric attendance."""
         device = self.get(ctx, row_id)
         mode = str(getattr(device, "sync_mode", None) or "pull").lower()
-        if mode == "adms":
+        if mode == "adms" and (not device.ip_address or not device.port):
             raise AppException(
-                "This device is ADMS-only. Punches arrive when the machine pushes to "
-                "the ADMS server URL — use Fetch only for pull / both modes."
+                "This device is ADMS-only without LAN IP. Punches arrive when the machine "
+                "pushes to the ADMS server URL — set IP/port (or sync mode both) to Fetch."
             )
         return self._fetch_punches_for_device(ctx, device)
 
     def _fetch_punches_for_device(self, ctx: TenantContext, device) -> dict:
-        """TCP pull + ingest for one registered device row."""
+        """TCP pull + ingest for one registered device row.
+
+        Used for sync_mode pull/both, and as LAN catch-up for ADMS devices that still
+        have IP/port (ADMS cloud push remains primary for pure ADMS).
+        """
         if device.status != "active":
             raise AppException("Biometric device is inactive")
-        mode = str(getattr(device, "sync_mode", None) or "pull").lower()
-        if mode == "adms":
-            raise AppException("ADMS-only device cannot be pulled over LAN")
         if ZK is None:
             raise AppException(
                 "Biometric ZK library (pyzk) is not installed on this API server. "
@@ -850,21 +864,30 @@ class BiometricDeviceService:
         host = str(device.ip_address).strip()
         port_i = int(device.port)
         # In-process pull (Windows multiprocessing Queue was hanging on large logs).
-        # Filter to lookback_days immediately so we never keep the full 50k–80k history.
+        # Keep calendar-today only so we never retain the full 50k–80k history.
         now_local = datetime.now(_DEVICE_LOCAL_TZ)
-        cutoff = now_local - timedelta(days=_LOG_LOOKBACK_DAYS)
+        cutoff = _today_cutoff(now_local)
+        if _LOG_LOOKBACK_DAYS > 0:
+            cutoff = min(cutoff, now_local - timedelta(days=_LOG_LOOKBACK_DAYS))
 
         def _pull_filtered() -> list[dict]:
+            # Fail fast when the device is offline — do not burn 60s×2 ZK timeouts
+            # (that blocked the API/Celery and made /biometric-devices time out).
+            reachable, probe_msg = self._probe_device(host, port_i)
+            if not reachable:
+                raise AppException(probe_msg)
+
             last_err: Exception | None = None
             # TCP first; UDP only if connect/handshake fails. Do not double-pull
             # 50k–80k logs (each dump can take 1–3 minutes on K40 Pro).
+            # Connect/handshake uses a shorter timeout; large dumps still need headroom.
             for force_udp in (False, True):
                 conn = None
                 try:
                     terminal = ZK(
                         host,
                         port=port_i,
-                        timeout=60,
+                        timeout=15,
                         password=password,
                         force_udp=force_udp,
                         ommit_ping=True,
@@ -906,7 +929,7 @@ class BiometricDeviceService:
         except Exception as exc:  # noqa: BLE001
             raise AppException(
                 f"Timed out or failed fetching punches from {host}:{port_i} "
-                f"(device may hold 50k+ logs; last {_LOG_LOOKBACK_DAYS} days are kept). "
+                f"(device may hold 50k+ logs; today's punches are kept). "
                 f"{exc}"
             ) from exc
 
@@ -978,20 +1001,26 @@ class BiometricDeviceService:
         result["logs_already_saved"] = logs_already_saved
         result["logs_new"] = logs_new
         result["lookback_days"] = _LOG_LOOKBACK_DAYS
+        result["lookback"] = "today"
         result["since"] = watermark.isoformat()
         return result
 
     @classmethod
     def fetch_punches_all_active(cls, db: Session) -> dict:
-        """Fetch punches from every active device with IP/port (worker / always-on script)."""
+        """Fetch today's punches from every active device with IP/port.
+
+        Includes pull / both, and ADMS rows that still have LAN IP (catch-up).
+        Pure ADMS (no IP) continues to rely on device push to the ADMS endpoint.
+        """
         from uuid import uuid4
 
-        from sqlalchemy import select
+        from sqlalchemy import or_, select
 
         from modules.hr.models.biometric_device import HrBiometricDevice
 
         svc = cls(db)
-        svc._repo.ensure_adms_columns()
+        # Avoid DDL here — Celery already has a long-lived session; ALTER would
+        # fight with concurrent API list/connectivity.
         devices = list(
             db.scalars(
                 select(HrBiometricDevice).where(
@@ -999,13 +1028,29 @@ class BiometricDeviceService:
                     HrBiometricDevice.status == "active",
                     HrBiometricDevice.ip_address.is_not(None),
                     HrBiometricDevice.port.is_not(None),
-                    HrBiometricDevice.sync_mode.in_(("pull", "both")),
+                    or_(
+                        HrBiometricDevice.sync_mode.in_(("pull", "both", "adms")),
+                        HrBiometricDevice.sync_mode.is_(None),
+                    ),
                 )
             ).all()
         )
+        # Detach snapshot so we can commit/rollback per device without expiring the loop.
+        device_snapshots = [
+            {
+                "id": d.id,
+                "tenant_id": d.tenant_id,
+                "company_id": d.company_id,
+                "branch_id": d.branch_id,
+                "device_code": d.device_code,
+                "ip_address": d.ip_address,
+                "port": d.port,
+            }
+            for d in devices
+        ]
         system_user = uuid4()
         summary = {
-            "devices": len(devices),
+            "devices": len(device_snapshots),
             "ok": 0,
             "failed": 0,
             "logs_read": 0,
@@ -1014,7 +1059,12 @@ class BiometricDeviceService:
             "skipped": 0,
             "errors": [],
         }
-        for device in devices:
+        for snap in device_snapshots:
+            # Re-load in a short transaction so ZK network I/O does not hold row locks
+            # across every device (that blocked API /biometric-devices for minutes).
+            device = db.get(HrBiometricDevice, snap["id"])
+            if device is None or device.is_deleted or device.status != "active":
+                continue
             ctx = TenantContext(
                 tenant_id=device.tenant_id,
                 user_id=system_user,
@@ -1024,15 +1074,17 @@ class BiometricDeviceService:
             )
             try:
                 result = svc._fetch_punches_for_device(ctx, device)
+                db.commit()
                 summary["ok"] += 1
                 summary["logs_read"] += int(result.get("logs_read") or 0)
                 summary["created"] += int(result.get("created") or 0)
                 summary["updated"] += int(result.get("updated") or 0)
                 summary["skipped"] += int(result.get("skipped") or 0)
             except Exception as exc:
+                db.rollback()
                 summary["failed"] += 1
                 summary["errors"].append(
-                    f"{device.device_code} ({device.ip_address}:{device.port}): {exc}"
+                    f"{snap['device_code']} ({snap['ip_address']}:{snap['port']}): {exc}"
                 )
         return summary
 

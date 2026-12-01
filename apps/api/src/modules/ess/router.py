@@ -1001,5 +1001,13 @@ def ess_integration_pull_now(
     _ = ctx
     from modules.ess.integration.pull_service import EssIntegrationPullService
 
-    data = EssIntegrationPullService(db).pull(force_full=force_full)
+    try:
+        data = EssIntegrationPullService(db).pull(force_full=force_full)
+    except Exception as exc:
+        # Keep request session usable for get_db commit path; surface pull failure as payload.
+        db.rollback()
+        return APIResponse(
+            message="ESS pull failed",
+            data={"status": "error", "message": str(exc)[:400], "errors": [str(exc)[:240]]},
+        )
     return APIResponse(message="OK", data=data)

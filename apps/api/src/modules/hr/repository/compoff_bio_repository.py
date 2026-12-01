@@ -73,14 +73,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_hr_bio_device_serial
     WHERE serial_number IS NOT NULL AND is_deleted = false;
 """
 
+# Process-wide: DDL once. Per-request flags re-ran ALTER on every list and could
+# wait minutes for AccessExclusiveLock while Celery held a long ZK transaction.
+_ADMS_COLUMNS_ENSURED = False
+
 
 class BiometricDeviceRepository(HrScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
-        self._adms_ensured = False
 
     def ensure_adms_columns(self) -> None:
-        if self._adms_ensured:
+        global _ADMS_COLUMNS_ENSURED
+        if _ADMS_COLUMNS_ENSURED:
             return
         from sqlalchemy import text
 
@@ -93,7 +97,7 @@ class BiometricDeviceRepository(HrScopedRepository):
                 sql = stmt.strip()
                 if sql:
                     conn.execute(text(sql))
-        self._adms_ensured = True
+        _ADMS_COLUMNS_ENSURED = True
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrBiometricDevice | None:
         stmt = select(HrBiometricDevice).where(

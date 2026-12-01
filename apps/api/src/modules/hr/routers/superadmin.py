@@ -25,6 +25,7 @@ from modules.hr.schemas import (
     HrAdminNavRequest,
     HrAdminPasswordResponse,
     HrAdminRecord,
+    HrDataSourcesStatusResponse,
     HrNavAccessRecord,
 )
 from modules.hr.service.access_role_service import AccessRoleService
@@ -226,3 +227,19 @@ def list_activity_logs(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ):
     return APIResponse(message="OK", data=HrSuperadminService(db).list_activity(ctx, limit=limit))
+
+
+@superadmin_router.get(
+    "/data-sources/status",
+    response_model=APIResponse[HrDataSourcesStatusResponse],
+)
+def data_sources_status(
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Live connectivity for API, DB, Redis, storage, queue, and ESS remote."""
+    _ = ctx
+    _ = db
+    from modules.hr.service.data_sources_status_service import build_data_sources_status
+
+    return APIResponse(message="OK", data=HrDataSourcesStatusResponse(**build_data_sources_status()))

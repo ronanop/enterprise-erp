@@ -24,6 +24,7 @@ import {
   hrNavAccessGroups,
 } from "@/config/hr-nav";
 import { AccessRolesPanel } from "@/components/hr/superadmin/access-roles-panel";
+import { DataSourcesStatusPanel } from "@/components/hr/superadmin/data-sources-status-panel";
 import {
   assignHrAdmin,
   ATTENDANCE_LIMIT_DEFAULT,
@@ -629,6 +630,8 @@ export function HrSuperadminPage() {
         title="Superadmin Panel"
         description="Define roles under Roles, then assign a role to people here. Entities and sidebar can still be fine-tuned per person."
       />
+
+      <DataSourcesStatusPanel />
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="border-b border-border px-2">

@@ -113,8 +113,17 @@ def _check_opensearch() -> tuple[bool, str, str]:
         return False, url, f"{type(exc).__name__}: {exc}"
 
 
-def log_infrastructure_connections() -> dict[str, bool]:
-    """Probe infra targets and emit one log line per service. Returns ok flags."""
+_PROBE_LABELS = {
+    "postgres": "Database",
+    "redis": "Redis",
+    "rabbitmq": "Queue",
+    "minio": "Storage",
+    "opensearch": "OpenSearch",
+}
+
+
+def probe_infrastructure() -> list[dict[str, str | bool]]:
+    """Structured infra probes for ops UIs (secrets already redacted in targets)."""
     checks = (
         ("postgres", _check_postgres),
         ("redis", _check_redis),
@@ -122,13 +131,36 @@ def log_infrastructure_connections() -> dict[str, bool]:
         ("minio", _check_s3),
         ("opensearch", _check_opensearch),
     )
+    out: list[dict[str, str | bool]] = []
+    for name, probe in checks:
+        ok, target, detail = probe()
+        skipped = ok and ("skipped" in detail.lower() or "not configured" in detail.lower())
+        status = "disabled" if skipped else ("ok" if ok else "down")
+        out.append(
+            {
+                "id": name,
+                "label": _PROBE_LABELS.get(name, name.title()),
+                "ok": ok,
+                "status": status,
+                "detail": detail,
+                "target": target,
+            }
+        )
+    return out
+
+
+def log_infrastructure_connections() -> dict[str, bool]:
+    """Probe infra targets and emit one log line per service. Returns ok flags."""
     results: dict[str, bool] = {}
     logger.info(
         "Checking infrastructure connections (source=%s)…",
         ACTIVE_INFRA_SOURCE,
     )
-    for name, probe in checks:
-        ok, target, detail = probe()
+    for row in probe_infrastructure():
+        name = str(row["id"])
+        ok = bool(row["ok"])
+        target = str(row["target"])
+        detail = str(row["detail"])
         results[name] = ok
         if ok:
             logger.info("Infra OK  %-11s %s (%s)", name, target, detail)
@@ -139,4 +171,4 @@ def log_infrastructure_connections() -> dict[str, bool]:
     return results
 
 
-__all__ = ["log_infrastructure_connections"]
+__all__ = ["log_infrastructure_connections", "probe_infrastructure"]

@@ -6,7 +6,11 @@ from workers.celery_app import celery_app
 
 @celery_app.task(name="hr.biometric_fetch_punches")
 def biometric_fetch_punches() -> dict:
-    """Pull punches from all active biometric devices (runs every 1 minute via beat)."""
+    """Pull today's punches from active biometric devices (Celery beat every 60s).
+
+    Covers sync_mode pull / both, and ADMS devices that still have LAN IP/port
+    (ADMS push remains the primary path; LAN pull is a catch-up).
+    """
     from database.session import SessionLocal
     from modules.hr.service.compoff_bio_service import BiometricDeviceService
 

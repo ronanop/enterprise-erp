@@ -395,3 +395,72 @@ export async function createIntegrationApiKey(input: {
 export async function revokeIntegrationApiKey(keyId: string): Promise<void> {
   await apiClient<null>(`/hr/superadmin/api-keys/${keyId}`, { method: "DELETE" });
 }
+
+export type HrDataSourceStatusCode = "ok" | "down" | "disabled" | "degraded";
+
+export type HrDataSourceCard = {
+  id: string;
+  label: string;
+  ok: boolean;
+  status: HrDataSourceStatusCode | string;
+  detail: string;
+  target: string;
+  enabled?: boolean | null;
+  host?: string | null;
+  resources?: string[] | null;
+  interval_seconds?: number | null;
+  cursors?: Record<string, string | null> | null;
+  error?: string | null;
+};
+
+export type HrEssSyncMeta = {
+  enabled: boolean;
+  host: string | null;
+  resources: string[];
+  interval_seconds: number | null;
+  cursors: Record<string, string | null>;
+  error: string | null;
+  status: string;
+  can_pull: boolean;
+};
+
+export type HrDataSourcesStatus = {
+  checked_at: string;
+  infra_source: string | null;
+  overall_ok: boolean;
+  sources: HrDataSourceCard[];
+  ess: HrEssSyncMeta;
+};
+
+export async function loadDataSourcesStatus(): Promise<HrDataSourcesStatus> {
+  const res = await apiClient<HrDataSourcesStatus>("/hr/superadmin/data-sources/status");
+  if (!res.data) throw new Error(res.message || "Could not load data sources status");
+  return {
+    checked_at: String(res.data.checked_at ?? ""),
+    infra_source: res.data.infra_source ?? null,
+    overall_ok: Boolean(res.data.overall_ok),
+    sources: Array.isArray(res.data.sources) ? res.data.sources : [],
+    ess: {
+      enabled: Boolean(res.data.ess?.enabled),
+      host: res.data.ess?.host ?? null,
+      resources: Array.isArray(res.data.ess?.resources) ? res.data.ess.resources.map(String) : [],
+      interval_seconds:
+        res.data.ess?.interval_seconds != null ? Number(res.data.ess.interval_seconds) : null,
+      cursors:
+        res.data.ess?.cursors && typeof res.data.ess.cursors === "object"
+          ? res.data.ess.cursors
+          : {},
+      error: res.data.ess?.error ?? null,
+      status: String(res.data.ess?.status ?? "disabled"),
+      can_pull: Boolean(res.data.ess?.can_pull),
+    },
+  };
+}
+
+export async function pullEssIntegrationNow(forceFull = true): Promise<Record<string, unknown>> {
+  const res = await apiClient<Record<string, unknown>>("/ess/integration/jobs/pull-now", {
+    method: "POST",
+    query: { force_full: forceFull },
+  });
+  return (res.data as Record<string, unknown>) ?? {};
+}
