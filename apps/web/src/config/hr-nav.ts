@@ -309,7 +309,6 @@ export const hrNavGroups: HrNavGroup[] = [
         icon: MessageSquarePlus,
         description: "Share feedback via Microsoft Forms",
         external: true,
-        alwaysVisible: true,
         navKey: "feedback-form",
       },
       {

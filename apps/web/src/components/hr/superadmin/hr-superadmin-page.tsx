@@ -829,7 +829,7 @@ export function HrSuperadminPage() {
               <PanelHeader
                 icon={UserPlus}
                 title="Employees"
-                caption="Select a role defined under the Roles tab. That grants access with that role’s permissions and sidebar. Choose No access to leave them without HRMS access."
+                caption="Select a role from the Roles tab. If someone was made an HR module admin under Organization Users, picking a role here converts them to that Superadmin access role (scoped member)."
               />
               {!loading && filtered.length === 0 ? (
                 <HrEmptyState title="No employees match" description="Try a different search." />

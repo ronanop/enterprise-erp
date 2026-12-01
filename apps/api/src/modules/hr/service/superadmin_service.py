@@ -611,35 +611,44 @@ class HrSuperadminService:
         assert user is not None
         self._assert_not_superadmin(ctx, user)
 
-        if self._is_org_hr_module_admin(ctx.tenant_id, user.id):
-            raise AppException(
-                "This user is an HR module admin from Organization Users - manage them there"
-            )
-
         existing = self._modules.get_assignment(ctx.tenant_id, user.id, HR_MODULE_KEY)
         if existing is not None:
+            # Org Users may have granted HR module *admin*. Superadmin People assigns
+            # scoped access roles to *members* — convert admin → member so role assign works.
             if existing.role == MODULE_ROLE_ADMIN:
-                raise AppException("User is already an HR module admin from Organization Users")
-            if existing.role == MODULE_ROLE_MEMBER:
-                self._apply_access_role(ctx, user.id, access_role_id)
-                applied = self._apply_entity_scopes(
-                    ctx,
-                    user.id,
-                    self._resolve_company_ids(ctx, emp, company_ids),
-                    default_company_id=emp.company_id,
+                self._modules.update_role(existing, MODULE_ROLE_MEMBER)
+                self._audit.log_security_event(
+                    tenant_id=ctx.tenant_id,
+                    event_type="hr.module_user.admin_to_member",
+                    user_id=user.id,
+                    details_json={
+                        "by": str(ctx.user_id),
+                        "employee_id": str(emp.id),
+                        "reason": "superadmin_access_role_assign",
+                    },
                 )
-                self._rbac.invalidate_user(user.id)
-                # Do not SMTP here — Hostinger hangs/timeouts were rolling back
-                # the whole assign. Password is returned in the API; use Passwords
-                # tab to email later.
-                return self._to_record(
-                    emp,
-                    user,
-                    login_created=login_created,
-                    temporary_password=temporary_password,
-                    email_sent=False,
-                    company_ids=applied,
-                )
+            self._apply_access_role(ctx, user.id, access_role_id)
+            applied = self._apply_entity_scopes(
+                ctx,
+                user.id,
+                self._resolve_company_ids(ctx, emp, company_ids),
+                default_company_id=emp.company_id,
+            )
+            self._rbac.invalidate_user(user.id)
+            self._users.revoke_all_sessions(
+                ctx.tenant_id, user.id, revoked_by=ctx.user_id
+            )
+            # Do not SMTP here — Hostinger hangs/timeouts were rolling back
+            # the whole assign. Password is returned in the API; use Passwords
+            # tab to email later.
+            return self._to_record(
+                emp,
+                user,
+                login_created=login_created,
+                temporary_password=temporary_password,
+                email_sent=False,
+                company_ids=applied,
+            )
         else:
             self._modules.add_member(
                 tenant_id=ctx.tenant_id,

@@ -160,8 +160,15 @@ ACCESS_AREAS: tuple[AccessAreaDef, ...] = (
     AccessAreaDef(
         id="it_admin",
         label="IT & Admin",
-        description="Meeting rooms, stocks, requisitions",
-        nav_keys=("it-meeting-room", "it-stocks", "it-requisition"),
+        description="Meeting rooms, stocks, requisitions, biometric, feedback",
+        nav_keys=(
+            "it-meeting-room",
+            "it-stocks",
+            "it-travel",
+            "it-requisition",
+            "biometric-devices",
+            "feedback-form",
+        ),
         permissions=_hr_codes("hr.employee_asset:"),
     ),
     AccessAreaDef(

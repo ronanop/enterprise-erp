@@ -13,4 +13,5 @@ def test_default_keys_include_payroll_and_org() -> None:
     assert "attendance" in keys
     assert "payroll-salary-configuration" in keys
     assert "org-leave-setup" in keys
+    assert "feedback-form" in keys
     assert "superadmin" not in keys

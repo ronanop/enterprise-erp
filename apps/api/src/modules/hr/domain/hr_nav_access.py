@@ -32,6 +32,7 @@ HR_SIDEBAR_NAV_KEYS: tuple[str, ...] = (
     "it-requisition",
     "biometric-devices",
     "offboarding",
+    "feedback-form",
 )
 
 HR_SIDEBAR_NAV_KEY_SET = frozenset(HR_SIDEBAR_NAV_KEYS)
