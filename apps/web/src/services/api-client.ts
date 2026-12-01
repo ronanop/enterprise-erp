@@ -24,6 +24,21 @@ export function humanizeUserError(
   const status = opts?.status;
   const lower = msg.toLowerCase();
 
+  // Login / credential failures are also 401 — do not call those "session expired".
+  if (
+    lower.includes("invalid credentials") ||
+    lower.includes("invalid email") ||
+    lower.includes("invalid password") ||
+    lower.includes("incorrect password") ||
+    lower.includes("wrong password") ||
+    lower.includes("captcha verification failed")
+  ) {
+    if (lower.includes("captcha")) {
+      return "CAPTCHA verification failed. Try again.";
+    }
+    return "Invalid email, employee code, or password.";
+  }
+
   if (
     status === 401 ||
     lower === "unauthorized" ||
@@ -230,9 +245,10 @@ async function failoverApiBase(): Promise<void> {
   apiBaseReady = Promise.resolve(getApiUrl());
 }
 
-async function tryRefreshAccessToken(): Promise<boolean> {
-  // Already have a usable access token (another tab/request refreshed first).
-  if (getAccessToken() && !isAccessTokenExpired()) {
+async function tryRefreshAccessToken(options?: { force?: boolean }): Promise<boolean> {
+  // When force=true (after a 401), do not trust a still-unexpired memory bearer —
+  // password change / session revoke leaves a live JWT pointing at a dead session.
+  if (!options?.force && getAccessToken() && !isAccessTokenExpired()) {
     return true;
   }
 
@@ -393,7 +409,7 @@ async function apiClientExecute<T>(
   }
 
   if (auth && response.status === 401 && !_retried) {
-    const refreshed = await tryRefreshAccessToken();
+    const refreshed = await tryRefreshAccessToken({ force: true });
     if (refreshed) {
       return apiClient<T>(path, { ...options, _retried: true, _cookieOnly: false });
     }
@@ -473,7 +489,7 @@ async function apiUploadUnqueued<T>(
   }
 
   if (response.status === 401 && !options._retried) {
-    const refreshed = await tryRefreshAccessToken();
+    const refreshed = await tryRefreshAccessToken({ force: true });
     if (refreshed) {
       return apiUploadUnqueued<T>(path, formData, { _retried: true });
     }
@@ -545,7 +561,7 @@ export async function apiGetBlob(
     }
 
     if (response.status === 401 && !options._retried) {
-      const refreshed = await tryRefreshAccessToken();
+      const refreshed = await tryRefreshAccessToken({ force: true });
       if (refreshed) {
         return apiGetBlob(path, query, { ...options, _retried: true });
       }
@@ -638,9 +654,16 @@ export const authService = {
       body: { token, new_password: newPassword },
     }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    apiClient<null>("/auth/password/change", {
+    apiClient<TokenData>("/auth/password/change", {
       method: "POST",
       body: { current_password: currentPassword, new_password: newPassword },
+    }).then((res) => {
+      // Backend revokes the prior session and returns a fresh pair — must replace
+      // in-memory bearer or the next /auth/me keeps the revoked session_id and 401s.
+      if (res.data?.access_token) {
+        setTokens(res.data.access_token, res.data.refresh_token);
+      }
+      return res;
     }),
 };
 
@@ -749,7 +772,7 @@ export async function downloadApiFile(
   }
 
   if (response.status === 401 && !_retried) {
-    const refreshed = await tryRefreshAccessToken();
+    const refreshed = await tryRefreshAccessToken({ force: true });
     if (refreshed) {
       return downloadApiFile(path, query, fallbackName, true, _apiFailover);
     }

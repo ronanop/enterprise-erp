@@ -49,6 +49,8 @@ function ChangePasswordForm() {
     setError(null);
     try {
       await authService.changePassword(current, password);
+      // Confirm the new session before navigating — avoids AuthGate logout on a stale bearer.
+      await authService.me();
       queueWelcomeSplash(userName);
       router.replace(next);
       router.refresh();
