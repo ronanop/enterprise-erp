@@ -2749,7 +2749,8 @@ function OverviewTab({
               <OverviewField
                 label="Date of birth"
                 value={(() => {
-                  const dob = formatDateDdMmYyyy(p.dateOfBirth);
+                  // Display as yyyy-mm-dd (e.g. 1979-06-05)
+                  const dob = toIsoDate(p.dateOfBirth);
                   if (!dob) return undefined;
                   return <PiiRevealValue value={dob} mask={maskDob} />;
                 })()}
