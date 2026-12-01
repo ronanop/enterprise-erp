@@ -211,9 +211,10 @@ class HrSuperadminService:
         display_name: str,
         email: str,
         password: str,
+        role_name: str | None = None,
         required: bool = True,
     ) -> bool:
-        """Email HR login credentials. Returns True when SMTP accepted the message.
+        """Email HRMS login credentials. Returns True when SMTP accepted the message.
 
         When ``required=False`` (role assign path), SMTP failures are logged and
         ignored so access is still granted — password can be resent from Passwords.
@@ -232,19 +233,21 @@ class HrSuperadminService:
             logger.warning("Skip login password email: SMTP not configured")
             return False
         login_url = f"{(settings.frontend_url or 'http://localhost:3000').rstrip('/')}/login"
+        name = (display_name or "").strip() or "there"
+        role = (role_name or "").strip() or "HRMS"
         body = (
-            f"Hello {display_name or 'there'},\n\n"
-            f"Your HR module login credentials for iConnect Plus:\n\n"
+            f"Hello {name},\n\n"
+            f"You have been assigned the {role} role for iConnect Plus HRMS.\n\n"
             f"Login ID (email): {to_addr}\n"
             f"Password: {password}\n\n"
             f"Sign in at: {login_url}\n"
             f"Please change your password after first sign-in.\n\n"
-            f"- HR Team"
+            f"- iConnect Plus Team"
         )
         try:
             send_smtp_email(
                 to_address=to_addr,
-                subject="Your HR module login password — iConnect Plus",
+                subject="Your iConnect Plus HRMS login password",
                 body_text=body,
             )
             return True
@@ -707,16 +710,22 @@ class HrSuperadminService:
         password = generate_hr_login_password()
         self._apply_password(ctx, user, password)
         display_name = f"{emp.first_name} {emp.last_name}".strip()
+        _keys, _unrestricted, _rid, access_role_name = self._nav_fields(
+            ctx.tenant_id, user.id
+        )
+        # Never fail the reset when SMTP is down — return the temp password instead.
         email_sent = self._send_login_password_email(
             display_name=display_name,
             email=user.email,
             password=password,
+            role_name=access_role_name,
+            required=False,
         )
         return HrAdminPasswordResponse(
             employee_id=emp.id,
             display_name=display_name,
             email=user.email,
-            temporary_password=None,
+            temporary_password=None if email_sent else password,
             email_sent=email_sent,
         )
 

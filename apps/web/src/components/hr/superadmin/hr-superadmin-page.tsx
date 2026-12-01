@@ -476,14 +476,22 @@ export function HrSuperadminPage() {
     setBusyId(employeeId);
     try {
       const row = await resetHrAdminPassword(employeeId);
-      toast(
-        row.email_sent
-          ? `Login password emailed to ${row.email}`
-          : `Password reset for ${row.display_name}`,
-      );
+      if (row.email_sent) {
+        toast(`Login password emailed to ${row.email}`);
+      } else if (row.temporary_password) {
+        toast(
+          `Password reset for ${row.display_name}, but email failed (SMTP). Temporary password: ${row.temporary_password}`,
+          "error",
+        );
+      } else {
+        toast(
+          `Password reset for ${row.display_name}, but email was not sent. Check SMTP settings.`,
+          "error",
+        );
+      }
       await reloadLogs();
     } catch (err) {
-      toast(formatApiError(err, "Couldn't email the login password. Try again."), "error");
+      toast(formatApiError(err, "Couldn't reset the login password. Try again."), "error");
     } finally {
       setBusyId(null);
     }
