@@ -2022,6 +2022,48 @@ class HrDataSourcesStatusResponse(BaseModel):
     ess: HrEssSyncMeta = HrEssSyncMeta()
 
 
+class HrAssetSyncRunRecord(BaseModel):
+    id: UUID
+    status: str
+    source_host: str | None = None
+    fetched_count: int = 0
+    created_count: int = 0
+    updated_count: int = 0
+    removed_count: int = 0
+    error: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+class HrAssetDataStatusResponse(BaseModel):
+    configured: bool = False
+    source_host: str | None = None
+    asset_path: str | None = None
+    # not_configured | never_synced | ok | failed | running
+    status: str = "not_configured"
+    total_assets: int = 0
+    employees_covered: int = 0
+    last_run: HrAssetSyncRunRecord | None = None
+    checked_at: datetime | str
+
+
+class HrAssetDataItem(BaseModel):
+    id: UUID
+    employee_code: str
+    asset_name: str
+    serial_number: str | None = None
+    configuration: str | None = None
+    is_active: bool = True
+    last_seen_at: datetime | None = None
+
+
+class HrAssetDataListResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    rows: list[HrAssetDataItem]
+
+
 class LeaveAdjustConfirmRequest(BaseModel):
     employee_id: UUID
     period_start: date

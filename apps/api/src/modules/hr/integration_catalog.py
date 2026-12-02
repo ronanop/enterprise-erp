@@ -36,6 +36,7 @@ INTEGRATION_EMPLOYEE_FIELDS: list[dict[str, str]] = [
     {"id": "manager", "label": "Reporting manager"},
     {"id": "manager_code", "label": "Reporting manager ID"},
     {"id": "branch", "label": "Branch"},
+    {"id": "geofence", "label": "Geofence (branch / location GPS + radius)"},
     {"id": "company", "label": "Entity / Company"},
     {"id": "status", "label": "Employment status"},
     {"id": "date_of_joining", "label": "Date of joining"},

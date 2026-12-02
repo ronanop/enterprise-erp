@@ -89,13 +89,18 @@ def integration_list_employees(
     service = HrIntegrationApiKeyService(db)
     key = service.resolve_key(x_hrms_api_key)
     rows, total = service.list_employees(key, page=page, page_size=page_size)
+    fields = list(key.fields or [])
+    # geofence rides along with the branch selection — declare it so
+    # consumers know the extra block is part of the contract.
+    if "geofence" not in fields and any("geofence" in r.data for r in rows):
+        fields = [*fields, "geofence"]
     return APIResponse(
         message="OK",
         data=HrIntegrationEmployeesResponse(
             total=total,
             page=page,
             page_size=page_size,
-            fields=list(key.fields or []),
+            fields=fields,
             rows=rows,
         ),
     )

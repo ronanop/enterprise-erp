@@ -40,7 +40,7 @@ from modules.hr.schemas import (
 from modules.master_data.models.employee import MasterEmployee
 from modules.organization.models.branch import OrgBranch
 from modules.organization.models.company import OrgCompany
-from modules.organization.models.hierarchy import OrgDepartment
+from modules.organization.models.hierarchy import OrgDepartment, OrgLocation
 from modules.payroll.models.employee_salary import PayEmployeeSalary
 from modules.payroll.models.payroll_period import PayPayrollPeriod
 from modules.payroll.models.payroll_run import PayPayrollRun
@@ -203,9 +203,29 @@ class HrIntegrationApiKeyService:
             ).all()
         } if dept_ids else {}
         branch_map = {
-            b.id: b.branch_name
+            b.id: b
             for b in self._db.scalars(select(OrgBranch).where(OrgBranch.id.in_(branch_ids))).all()
         } if branch_ids else {}
+        # Geofence travels with the branch selection (existing keys get it
+        # without recreation) and can also be selected on its own.
+        need_geofence = bool({"branch", "geofence"} & set(fields))
+        locations_by_company: dict[UUID, list[OrgLocation]] = {}
+        locations_by_branch: dict[UUID, list[OrgLocation]] = {}
+        if need_geofence and company_ids:
+            fence_locations = self._db.scalars(
+                select(OrgLocation).where(
+                    OrgLocation.tenant_id == row.tenant_id,
+                    OrgLocation.company_id.in_(company_ids),
+                    OrgLocation.is_deleted.is_(False),
+                    OrgLocation.status == "active",
+                    OrgLocation.latitude.isnot(None),
+                    OrgLocation.longitude.isnot(None),
+                    OrgLocation.geofence_radius_meters.isnot(None),
+                )
+            ).all()
+            for loc in fence_locations:
+                locations_by_company.setdefault(loc.company_id, []).append(loc)
+                locations_by_branch.setdefault(loc.branch_id, []).append(loc)
         company_map = {
             c.id: c.company_name
             for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
@@ -483,7 +503,46 @@ class HrIntegrationApiKeyService:
                 )
             if "branch" in fields:
                 bid = getattr(emp, "branch_id", None)
-                payload["branch"] = branch_map.get(bid) if bid else None
+                branch_obj = branch_map.get(bid) if bid else None
+                payload["branch"] = branch_obj.branch_name if branch_obj else None
+            if need_geofence:
+                fences: list[dict[str, object]] = []
+                bid = getattr(emp, "branch_id", None)
+                branch_obj = branch_map.get(bid) if bid else None
+                if (
+                    branch_obj is not None
+                    and branch_obj.latitude is not None
+                    and branch_obj.longitude is not None
+                    and branch_obj.geofence_radius_meters
+                ):
+                    fences.append(
+                        {
+                            "name": branch_obj.branch_name,
+                            "source": "branch",
+                            "branch_id": str(branch_obj.id),
+                            "latitude": float(branch_obj.latitude),
+                            "longitude": float(branch_obj.longitude),
+                            "radius_meters": int(branch_obj.geofence_radius_meters),
+                        }
+                    )
+                emp_locations = (
+                    locations_by_branch.get(bid)
+                    if bid
+                    else None
+                ) or locations_by_company.get(emp.company_id, [])
+                for loc in emp_locations:
+                    fences.append(
+                        {
+                            "name": loc.location_name,
+                            "source": "location",
+                            "location_id": str(loc.id),
+                            "branch_id": str(loc.branch_id),
+                            "latitude": float(loc.latitude),
+                            "longitude": float(loc.longitude),
+                            "radius_meters": int(loc.geofence_radius_meters),
+                        }
+                    )
+                payload["geofence"] = {"fences": fences}
             if "company" in fields:
                 payload["company"] = company_map.get(emp.company_id) or None
             if "status" in fields:

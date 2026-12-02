@@ -18,6 +18,7 @@ from modules.hr.models.grade import HrGrade
 from modules.hr.models.holiday_calendar import HrHolidayCalendar
 from modules.hr.models.hr_access_role import HrAccessRole
 from modules.hr.models.hr_admin_nav_access import HrAdminNavAccess
+from modules.hr.models.asset_sync import HrAssetSyncItem, HrAssetSyncRun
 from modules.hr.models.integration_api_key import HrIntegrationApiKey
 from modules.hr.models.job_level import HrJobLevel
 from modules.hr.models.leave_adjust_event import HrLeaveAdjustEvent
@@ -64,6 +65,8 @@ __all__ = [
     "HrAccessRole",
     "HrAdminNavAccess",
     "HrIntegrationApiKey",
+    "HrAssetSyncRun",
+    "HrAssetSyncItem",
     "HrLeaveType",
     "HrLeaveBalance",
     "HrLeaveRequest",

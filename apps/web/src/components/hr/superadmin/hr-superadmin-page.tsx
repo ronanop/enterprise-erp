@@ -24,6 +24,7 @@ import {
   hrNavAccessGroups,
 } from "@/config/hr-nav";
 import { AccessRolesPanel } from "@/components/hr/superadmin/access-roles-panel";
+import { AssetDataPanel } from "@/components/hr/superadmin/asset-data-panel";
 import { DataSourcesStatusPanel } from "@/components/hr/superadmin/data-sources-status-panel";
 import {
   assignHrAdmin,
@@ -640,6 +641,8 @@ export function HrSuperadminPage() {
       />
 
       <DataSourcesStatusPanel />
+
+      <AssetDataPanel />
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="border-b border-border px-2">

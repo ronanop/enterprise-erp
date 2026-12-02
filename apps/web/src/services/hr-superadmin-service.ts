@@ -464,3 +464,78 @@ export async function pullEssIntegrationNow(forceFull = true): Promise<Record<st
   });
   return (res.data as Record<string, unknown>) ?? {};
 }
+
+// ── Asset Data (external Asset API sync) ────────────────────────────
+
+export type HrAssetSyncRun = {
+  id: string;
+  status: string;
+  source_host: string | null;
+  fetched_count: number;
+  created_count: number;
+  updated_count: number;
+  removed_count: number;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type HrAssetDataStatus = {
+  configured: boolean;
+  source_host: string | null;
+  asset_path: string | null;
+  status: string;
+  total_assets: number;
+  employees_covered: number;
+  last_run: HrAssetSyncRun | null;
+  checked_at: string;
+};
+
+export type HrAssetDataItem = {
+  id: string;
+  employee_code: string;
+  asset_name: string;
+  serial_number: string | null;
+  configuration: string | null;
+  is_active: boolean;
+  last_seen_at: string | null;
+};
+
+export type HrAssetDataList = {
+  total: number;
+  page: number;
+  page_size: number;
+  rows: HrAssetDataItem[];
+};
+
+export async function loadAssetDataStatus(): Promise<HrAssetDataStatus> {
+  const res = await apiClient<HrAssetDataStatus>("/hr/superadmin/asset-data/status");
+  if (!res.data) throw new Error(res.message || "Could not load asset data status");
+  return res.data;
+}
+
+export async function syncAssetData(): Promise<HrAssetSyncRun> {
+  const res = await apiClient<HrAssetSyncRun>("/hr/superadmin/asset-data/sync", {
+    method: "POST",
+  });
+  if (!res.data) throw new Error(res.message || "Asset sync failed");
+  return res.data;
+}
+
+export async function loadAssetDataAssets(params: {
+  employee_code?: string;
+  search?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<HrAssetDataList> {
+  const res = await apiClient<HrAssetDataList>("/hr/superadmin/asset-data/assets", {
+    query: {
+      employee_code: params.employee_code || undefined,
+      search: params.search || undefined,
+      page: params.page ?? 1,
+      page_size: params.page_size ?? 50,
+    },
+  });
+  if (!res.data) throw new Error(res.message || "Could not load assets");
+  return res.data;
+}

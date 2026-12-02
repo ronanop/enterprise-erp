@@ -208,6 +208,27 @@ class Settings(BaseSettings):
         description="Set false for LAN/self-signed hosts (e.g. sslip.io).",
     )
 
+    # External Asset API pull (Superadmin > Asset Data panel). Fetched asset
+    # assignments are stored locally and browsed by employee code.
+    asset_api_base_url: str = Field(
+        default="",
+        alias="ASSET_API_BASE_URL",
+        description="Base URL of the external asset system, e.g. https://assets.example.com",
+    )
+    asset_api_path: str = Field(
+        default="/api/v1/assets",
+        alias="ASSET_API_PATH",
+        description="Assets list path on the external system (paginated: page, page_size)",
+    )
+    asset_api_key: str = Field(default="", alias="ASSET_API_KEY")
+    asset_api_key_header: str = Field(
+        default="X-API-Key",
+        alias="ASSET_API_KEY_HEADER",
+        description="Header name used to send ASSET_API_KEY.",
+    )
+    asset_api_page_size: int = Field(default=100, alias="ASSET_API_PAGE_SIZE")
+    asset_api_ssl_verify: bool = Field(default=True, alias="ASSET_API_SSL_VERIFY")
+
     opensearch_url: str = Field(
         default="http://172.16.200.26:9200",
         alias="OPENSEARCH_URL",
