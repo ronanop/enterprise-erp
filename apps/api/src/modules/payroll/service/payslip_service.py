@@ -90,7 +90,7 @@ class PayslipService:
             )
         meta = row.payslip_json if isinstance(row.payslip_json, dict) else {}
         regime = str(meta.get("tax_regime") or tax_regime or "new")
-        recurring_earn, recurring_ded, basic_y, hra_y = recurring_from_payslip_json(
+        recurring_earn, recurring_ded, basic_y, hra_y, one_time_earn = recurring_from_payslip_json(
             meta, row.gross_salary
         )
         from decimal import Decimal as _Dec
@@ -105,6 +105,7 @@ class PayslipService:
                 posted=tuple(snapshots),
                 recurring_earnings=recurring_earn,
                 recurring_deductions_ex_tds=recurring_ded,
+                one_time_earnings=one_time_earn,
                 basic_yearly=basic_y,
                 hra_yearly=hra_y,
                 section_80c=(recurring_ded * 12) if old else _Dec("0"),

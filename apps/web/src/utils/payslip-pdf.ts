@@ -45,10 +45,14 @@ export type PayslipPdfContext = {
   entityPan: string;
   entityTan: string;
   logoUrl: string;
-  /** Full financial year range — used for Annual Projection. */
+  /** Full financial year range (April–March). */
   yearLabel: string;
-  /** FY start through the payslip month — used for Year To Date. */
+  /** Projection range: joining month (when mid-FY) through FY end. */
+  projectionLabel: string;
+  /** Joining through the payslip month — used for Year To Date. */
   ytdLabel: string;
+  /** Eligible months (joining→current) with no payslip at all; counted in projection. */
+  missingMonths: number;
   ytdEarnings: number | null;
   ytdDeductions: number | null;
   ytdNet: number | null;
@@ -276,9 +280,39 @@ export function payslipPdfContext(
     (startKey
       ? `${monthName(startKey)} – ${monthName(`${endYear}-${String(endMonth).padStart(2, "0")}`)}`
       : "");
-  // YTD covers posted months only (FY start → this payslip month), not the FY end.
+  const fyEndKey = startKey ? addMonths(startKey, 11) : "";
+  // Annual projection starts at the joining month when joining is mid-FY.
+  const projectionLabel =
+    slip.fySummary?.projection_label ||
+    (eligibleStart && fyEndKey ? `${monthName(eligibleStart)} – ${monthName(fyEndKey)}` : yearLabel);
+  // Eligible months (joining → current) with no payslip at all (any status).
+  const postedAnyKeys = new Set(
+    slips
+      .filter((row) => {
+        const key = monthKey(row);
+        const same =
+          row.employeeId === slip.employeeId ||
+          Boolean(record?.employeeCode && row.employeeCode === record.employeeCode);
+        return same && Boolean(key && eligibleStart && key >= eligibleStart && key <= month);
+      })
+      .map((row) => monthKey(row)),
+  );
+  if (month) postedAnyKeys.add(month);
+  const eligibleKeys: string[] = [];
+  if (eligibleStart && month && eligibleStart <= month) {
+    let cursor = eligibleStart;
+    while (cursor && cursor <= month) {
+      eligibleKeys.push(cursor);
+      cursor = addMonths(cursor, 1);
+    }
+  }
+  const missingMonths = useApi
+    ? Number(apiProj?.missing_months ?? eligibleKeys.filter((key) => !postedAnyKeys.has(key)).length)
+    : eligibleKeys.filter((key) => !postedAnyKeys.has(key)).length;
+  // YTD covers posted months only (joining → this payslip month), not the FY end.
   const ytdLabel =
-    slip.fySummary?.ytd_label || (startKey ? `${monthName(startKey)} – ${monthName(month)}` : "");
+    slip.fySummary?.ytd_label ||
+    (eligibleStart ? `${monthName(eligibleStart)} – ${monthName(month)}` : "");
   const monthsLeft = useApi
     ? Number(apiProj?.balance_months ?? monthsLeftInFy(month, fiscalStart))
     : monthsLeftInFy(month, fiscalStart);
@@ -315,6 +349,8 @@ export function payslipPdfContext(
     entityTan: company?.tan ?? "",
     logoUrl: company?.logoUrl ?? "",
     yearLabel,
+    projectionLabel,
+    missingMonths,
     ytdLabel,
     ytdEarnings: useApi
       ? (apiYtd?.earnings ?? null)
@@ -658,9 +694,12 @@ export function payslipFigures(slip: PayslipRecord): PayslipFigures {
 }
 
 /**
- * Actual YTD + recurring structure for remaining FY months only.
- * Does NOT invent salary for unposted past months or months before joining.
- * Current-month LOP already reflected in YTD gross is not subtracted again.
+ * Annual projection starts from the joining month, not the full financial year:
+ * period = joining month → FY end (June joining in Apr–Mar FY = Jun–Mar).
+ * Earnings = actual YTD (from joining) + recurring × remaining FY months
+ * + recurring × eligible months (joining→current) with no payslip at all.
+ * YTD stays actual posted amounts; a 12-month annualisation is never used
+ * for a mid-FY joiner.
  */
 export function payslipProjection(
   figures: PayslipFigures,
@@ -677,12 +716,13 @@ export function payslipProjection(
     .filter((row) => row.recurring && !isTdsLabel(row.label))
     .reduce((sum, row) => sum + row.monthly, 0);
 
-  // Remaining payroll months after the current slip month — never "fill" past gaps.
+  // Joining month → FY end: actual YTD + future months + no-slip months since joining.
   const remaining = Math.max(0, ctx.monthsLeft);
+  const missing = Math.max(0, ctx.missingMonths ?? 0);
   const earnings =
     ctx.ytdEarnings == null
       ? recurringEarnings * 12 + oneTimeEarnings
-      : ctx.ytdEarnings + recurringEarnings * remaining;
+      : ctx.ytdEarnings + recurringEarnings * (remaining + missing);
 
   const postedMonthTds = deductionAmount(figures, isTdsLabel);
   const hadTdsLine = postedMonthTds > 0;
@@ -716,13 +756,13 @@ export function payslipProjection(
     currentMonthHadTds: hadTdsLine,
   });
 
-  // Projected deductions = actual YTD EE deductions (+ injected current TDS) + remaining recurring + remaining TDS.
+  // Projected deductions = YTD (+ injected current TDS) + future/no-slip recurring + balance TDS.
   const ytdDeductionsBase = ctx.ytdDeductions ?? 0;
   const ytdWithCurrentTds = hadTdsLine ? ytdDeductionsBase : ytdDeductionsBase + monthTds;
   const deductions =
     ctx.ytdDeductions == null
       ? figuresWithTds.yearlyDeductions
-      : ytdWithCurrentTds + recurringDeductionsExTds * remaining + tax.balanceTds;
+      : ytdWithCurrentTds + recurringDeductionsExTds * (remaining + missing) + tax.balanceTds;
 
   const nextCount = Math.min(remaining, ctx.nextMonths.length);
   const futureMonthTds = remaining > 0 ? roundUpRupee(tax.balanceTds / remaining) : 0;
@@ -1015,7 +1055,7 @@ function drawSlipPage(
     },
     {
       title: "Annual Projection",
-      subtitle: ctx.yearLabel,
+      subtitle: ctx.projectionLabel || ctx.yearLabel,
       rows: [
         ["Projected Earnings", money(projection.earnings)],
         ["Projected Deductions", money(projection.deductions)],

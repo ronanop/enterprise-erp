@@ -48,8 +48,8 @@ def test_months_left_november_is_four():
     ]
 
 
-def test_scenario_a_joining_mid_fy_excludes_april_july():
-    """Employee joined 11 Aug 2026 — April–July are not invented as earnings."""
+def test_scenario_a_joining_mid_fy_projection_starts_at_joining():
+    """Employee joined 11 Aug 2026 — projection is Aug–Mar, not Apr–Mar, not ×12."""
     posted = (
         _month("2026-08", gross=131_333, net=129_533, deductions=1_800),
         _month("2026-09", gross=197_000, net=195_200, deductions=1_800),
@@ -68,10 +68,58 @@ def test_scenario_a_joining_mid_fy_excludes_april_july():
     )
     ytd = summary["ytd"]["earnings"]
     assert ytd == 131_333 + 197_000 + 197_000 + 193_717
-    # Remaining Dec–Mar only (4 months) — not Apr–Jul fill.
+    # Remaining Dec–Mar (4 months) still drives the TDS spreading schedule.
     assert summary["projection"]["balance_months"] == 4
     assert summary["projection"]["earnings"] == ytd + 197_000 * 4
-    assert summary["projection"]["earnings"] < 197_000 * 12
+    assert summary["projection"]["start_month"] == "2026-08"
+    assert summary["projection"]["months"] == 8  # Aug–Mar
+    assert summary["projection_label"] == "August 2026 – March 2027"
+
+
+def test_june_joiner_projection_starts_june_not_full_fy():
+    """Joined June, ₹78,000/month → Jun–Mar = 10 months = ₹7,80,000 (not Apr–Mar)."""
+    posted = tuple(
+        _month(f"2026-{m:02d}", gross=78_000, net=74_200, deductions=3_800)
+        for m in range(6, 12)
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-11",
+            joining_date=date(2026, 6, 1),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("78000"),
+            recurring_deductions_ex_tds=Decimal("3800"),
+        )
+    )
+    assert summary["ytd"]["earnings"] == 78_000 * 6
+    assert summary["projection"]["earnings"] == 780_000  # Jun–Mar, 10 months
+    assert summary["projection"]["earnings"] != 78_000 * 12  # not full FY annualised
+    assert summary["tax"]["annual_gross"] == 780_000
+    assert summary["projection"]["months"] == 10
+    assert summary["projection_label"] == "June 2026 – March 2027"
+    assert summary["ytd_label"] == "June 2026 – November 2026"
+
+
+def test_june_joiner_projection_counts_missing_months_from_june():
+    """Posting started in Oct — projection still starts June, not from first slip."""
+    posted = (
+        _month("2026-10", gross=78_000, net=74_200, deductions=3_800),
+        _month("2026-11", gross=78_000, net=74_200, deductions=3_800),
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-11",
+            joining_date=date(2026, 6, 1),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("78000"),
+            recurring_deductions_ex_tds=Decimal("3800"),
+        )
+    )
+    assert summary["ytd"]["earnings"] == 78_000 * 2  # YTD stays actual posted
+    assert summary["projection"]["missing_months"] == 4  # Jun–Sep
+    assert summary["projection"]["earnings"] == 780_000
 
 
 def test_scenario_b_november_ytd_sums_processed_months_not_current_only():
@@ -112,11 +160,12 @@ def test_scenario_c_lop_counted_once_in_projection():
             recurring_deductions_ex_tds=Decimal("1800"),
         )
     )
-    # YTD uses LOP-reduced gross; remaining months use full recurring — no second LOP subtract.
+    # YTD uses LOP-reduced gross; future + missing (Aug–Oct, no slip) use full
+    # recurring — LOP is not subtracted a second time from the projection.
     assert summary["ytd"]["earnings"] == 193_717
     assert summary["ytd"]["lop"] == 3_283
-    assert summary["projection"]["earnings"] == 193_717 + 197_000 * 4
-    assert summary["projection"]["earnings"] != 193_717 + 197_000 * 4 - 3_283
+    assert summary["projection"]["earnings"] == 193_717 + 197_000 * (4 + 3)
+    assert summary["projection"]["earnings"] != 193_717 + 197_000 * (4 + 3) - 3_283
 
 
 def test_scenario_d_tds_balance_and_remaining_schedule():
@@ -195,8 +244,8 @@ def test_scenario_f_draft_and_void_excluded_from_ytd():
     assert summary["ytd"]["months"] == 2
 
 
-def test_does_not_hardcode_previous_wrong_projection():
-    """Regression: must not reproduce the buggy 23,60,717 / 2,82,286 path."""
+def test_projection_is_joining_to_fy_end_not_annualised():
+    """Projection must not annualise a mid-FY joiner to a full 12 months."""
     posted = (
         _month("2026-11", gross=193_717, net=191_917, deductions=1_800),
     )
@@ -210,6 +259,8 @@ def test_does_not_hardcode_previous_wrong_projection():
             recurring_deductions_ex_tds=Decimal("1800"),
         )
     )
-    assert summary["projection"]["earnings"] != 2_360_717
-    assert summary["tax"]["estimated_annual_tax"] != 282_286
-    assert summary["projection"]["earnings"] == 193_717 + 197_000 * 4
+    # Aug–Oct have no slip at all (3 missing), Nov posted, Dec–Mar remaining (4).
+    assert summary["projection"]["earnings"] == 193_717 + 197_000 * (4 + 3)
+    assert summary["projection"]["earnings"] != 197_000 * 12
+    annual = summary["projection"]["earnings"]
+    assert summary["tax"]["estimated_annual_tax"] == int(tds_for_the_year(Decimal(annual)))

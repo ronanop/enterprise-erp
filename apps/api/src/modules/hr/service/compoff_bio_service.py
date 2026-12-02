@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import re
 import secrets
 import socket
+import threading
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -210,6 +212,15 @@ class CompoffRequestService:
             decided_at=datetime.now(timezone.utc),
         )
 
+
+logger = logging.getLogger(__name__)
+
+# Devices with a manual (UI) punch pull currently running in this API process.
+# A ZK full-log dump takes ~2-3 minutes, so the HTTP endpoint returns
+# immediately and the pull runs as a background job instead of holding the
+# request open until proxies (Next rewrite / Traefik) cut it with a 500.
+_DOWNLOAD_JOBS: set[UUID] = set()
+_DOWNLOAD_JOBS_LOCK = threading.Lock()
 
 _DEVICE_LOCAL_TZ = timezone(timedelta(hours=5, minutes=30))
 # Auto-sync keeps calendar-today punches only (device local TZ) for live register + payroll.
@@ -834,8 +845,8 @@ class BiometricDeviceService:
             performed_by=ctx.user_id,
         )
 
-    def download_logs(self, ctx: TenantContext, row_id: UUID) -> dict:
-        """Pull attendance from the K40 over TCP and store it as biometric attendance."""
+    def validate_download(self, ctx: TenantContext, row_id: UUID):
+        """Fast, network-free checks so the UI fails instantly on misconfiguration."""
         device = self.get(ctx, row_id)
         mode = str(getattr(device, "sync_mode", None) or "pull").lower()
         if mode == "adms" and (not device.ip_address or not device.port):
@@ -843,9 +854,91 @@ class BiometricDeviceService:
                 "This device is ADMS-only without LAN IP. Punches arrive when the machine "
                 "pushes to the ADMS server URL — set IP/port (or sync mode both) to Fetch."
             )
+        if device.status != "active":
+            raise AppException("Biometric device is inactive")
+        if ZK is None:
+            raise AppException(
+                "Biometric ZK library (pyzk) is not installed on this API server. "
+                "Install pyzk to fetch device punches."
+            )
+        if not device.ip_address or not device.port:
+            raise AppException("Set the device IP address and port before fetching punches.")
+        return device
+
+    def download_logs(self, ctx: TenantContext, row_id: UUID) -> dict:
+        """Pull attendance from the K40 over TCP and store it as biometric attendance."""
+        device = self.validate_download(ctx, row_id)
         return self._fetch_punches_for_device(ctx, device)
 
+    # -- Background manual download (long ZK pull must not hold HTTP open) --
+
+    @classmethod
+    def begin_download_job(cls, row_id: UUID) -> bool:
+        """Claim the per-device background slot. False when a pull already runs."""
+        with _DOWNLOAD_JOBS_LOCK:
+            if row_id in _DOWNLOAD_JOBS:
+                return False
+            _DOWNLOAD_JOBS.add(row_id)
+            return True
+
+    @classmethod
+    def end_download_job(cls, row_id: UUID) -> None:
+        with _DOWNLOAD_JOBS_LOCK:
+            _DOWNLOAD_JOBS.discard(row_id)
+
+    @classmethod
+    def run_download_job(cls, ctx: TenantContext, row_id: UUID) -> None:
+        """BackgroundTasks entrypoint: own DB session, commit, always release slot."""
+        from database.session import SessionLocal
+
+        db = SessionLocal()
+        try:
+            result = cls(db).download_logs(ctx, row_id)
+            db.commit()
+            logger.info("biometric background download done device=%s result=%s", row_id, result)
+        except Exception:  # noqa: BLE001 - background job must not crash the API
+            db.rollback()
+            logger.exception("biometric background download failed device=%s", row_id)
+        finally:
+            db.close()
+            cls.end_download_job(row_id)
+
     def _fetch_punches_for_device(self, ctx: TenantContext, device) -> dict:
+        # One pull per device at a time across API + Celery processes. Without
+        # this, a manual Fetch and the 60s Celery pull dump the same 50k+ log
+        # history twice and fight over punch upserts for minutes.
+        from sqlalchemy import text
+
+        lock_key = f"bio_pull:{device.id}"
+        acquired = False
+        try:
+            acquired = bool(
+                self._db.execute(
+                    text("SELECT pg_try_advisory_lock(hashtext(:k))"), {"k": lock_key}
+                ).scalar()
+            )
+        except Exception:  # noqa: BLE001 - non-Postgres/test session: proceed unlocked
+            acquired = True
+        if not acquired:
+            raise AppException(
+                f"Punch fetch already in progress for {device.device_code}. "
+                "Wait for it to finish (a few minutes), then check the live feed."
+            )
+        try:
+            return self._fetch_punches_for_device_locked(ctx, device)
+        finally:
+            if acquired:
+                try:
+                    self._db.execute(
+                        text("SELECT pg_advisory_unlock(hashtext(:k))"), {"k": lock_key}
+                    )
+                except Exception:  # noqa: BLE001 - session is closing anyway
+                    try:
+                        self._db.rollback()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    def _fetch_punches_for_device_locked(self, ctx: TenantContext, device) -> dict:
         """TCP pull + ingest for one registered device row.
 
         Used for sync_mode pull/both, and as LAN catch-up for ADMS devices that still

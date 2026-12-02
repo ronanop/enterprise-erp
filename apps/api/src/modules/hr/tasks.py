@@ -10,20 +10,39 @@ def biometric_fetch_punches() -> dict:
 
     Covers sync_mode pull / both, and ADMS devices that still have LAN IP/port
     (ADMS push remains the primary path; LAN pull is a catch-up).
+
+    A full ZK dump takes ~2-3 minutes per device — longer than the 60s beat —
+    so a DB advisory lock makes overlapping enqueued runs exit immediately
+    instead of piling up behind each other in the worker queue.
     """
-    from database.session import SessionLocal
+    from sqlalchemy import text
+
+    from database.session import SessionLocal, engine
     from modules.hr.service.compoff_bio_service import BiometricDeviceService
 
-    db = SessionLocal()
-    try:
-        summary = BiometricDeviceService.fetch_punches_all_active(db)
-        db.commit()
-        return {"status": "ok", **summary}
-    except Exception as exc:
-        db.rollback()
-        return {"status": "error", "message": str(exc)}
-    finally:
-        db.close()
+    with engine.connect() as lock_conn:
+        acquired = bool(
+            lock_conn.execute(
+                text("SELECT pg_try_advisory_lock(hashtext('hr.biometric_fetch_punches'))")
+            ).scalar()
+        )
+        if not acquired:
+            return {"status": "skipped", "reason": "already_running"}
+        try:
+            db = SessionLocal()
+            try:
+                summary = BiometricDeviceService.fetch_punches_all_active(db)
+                db.commit()
+                return {"status": "ok", **summary}
+            except Exception as exc:
+                db.rollback()
+                return {"status": "error", "message": str(exc)}
+            finally:
+                db.close()
+        finally:
+            lock_conn.execute(
+                text("SELECT pg_advisory_unlock(hashtext('hr.biometric_fetch_punches'))")
+            )
 
 
 @celery_app.task(name="hr.attendance_auto_lock")

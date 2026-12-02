@@ -395,12 +395,30 @@ export default function BiometricDevicesPage() {
           created: number;
           updated: number;
           skipped: number;
+          background?: boolean;
+          job_status?: string;
         }>(`/hr/biometric-devices/${device.id}/download`, {
           method: "POST",
           baseUrl: biometricDownloadBaseUrl(),
           timeoutMs: 300_000,
         });
         const data = res.data;
+        if (data?.background) {
+          // Server pulls the full device log in a background job (~2-3 min);
+          // punches appear in the live feed when it finishes.
+          if (!opts?.silent) {
+            toast(
+              data.job_status === "already_running"
+                ? "Fetch already in progress — punches will appear in the live feed shortly."
+                : "Fetch started — punches will appear in the live feed in a few minutes.",
+              "success",
+            );
+          }
+          if (feedDevice?.id === device.id) {
+            void loadFeed(device.id, { silent: Boolean(opts?.silent), skipProbe: true });
+          }
+          return;
+        }
         const read = data?.logs_new ?? data?.logs_read ?? 0;
         const already = data?.logs_already_saved ?? 0;
         const onDevice = data?.logs_on_device ?? read + already;
@@ -469,6 +487,7 @@ export default function BiometricDevicesPage() {
       if (!active.length || downloadingLock.current) return;
       downloadingLock.current = true;
       let totalSaved = 0;
+      let backgroundCount = 0;
       try {
         for (const device of active) {
           setDownloadingId(device.id);
@@ -479,12 +498,17 @@ export default function BiometricDevicesPage() {
               created: number;
               updated: number;
               skipped: number;
+              background?: boolean;
             }>(`/hr/biometric-devices/${device.id}/download`, {
               method: "POST",
               baseUrl: biometricDownloadBaseUrl(),
               timeoutMs: 300_000,
             });
-            totalSaved += (res.data?.created ?? 0) + (res.data?.updated ?? 0);
+            if (res.data?.background) {
+              backgroundCount += 1;
+            } else {
+              totalSaved += (res.data?.created ?? 0) + (res.data?.updated ?? 0);
+            }
           } catch (err) {
             if (!opts?.silent) {
               toast(
@@ -498,6 +522,12 @@ export default function BiometricDevicesPage() {
         }
         if (opts?.silent && totalSaved > 0) {
           toast(`Auto-fetch: ${totalSaved} attendance row(s) updated.`, "success");
+        }
+        if (!opts?.silent && backgroundCount > 0) {
+          toast(
+            `Fetch started for ${backgroundCount} device(s) — punches will appear in the live feed in a few minutes.`,
+            "success",
+          );
         }
         if (feedDevice) void loadFeed(feedDevice.id);
       } finally {

@@ -44,6 +44,7 @@ import {
 import { profilePhotoFromExtension } from "@/lib/onboarding-to-employee";
 import { pickIsoDate, toIsoDate } from "@/lib/format-date";
 import {
+  deployedAtCell,
   entityLabelsMatch,
   excelEntityCell,
   excelOrganisationCell,
@@ -1350,6 +1351,9 @@ export function filterEmployees(
       if (!idHit && !labelHit) return false;
     }
     if (filters.organisation && excelOrganisationCell(r) !== filters.organisation) {
+      return false;
+    }
+    if (filters.deployedAt && deployedAtCell(r) !== filters.deployedAt) {
       return false;
     }
     if (filters.departmentId && r.departmentId !== filters.departmentId) return false;

@@ -244,6 +244,8 @@ export type EmployeeListFilters = {
   entityId: string;
   /** Display organisation label (e.g. Cache, Vyuha.AI). */
   organisation: string;
+  /** Deployed At cell label (Cache for office staff, client site for client staff). */
+  deployedAt: string;
   departmentId: string;
   designation: string;
   employmentType: string;

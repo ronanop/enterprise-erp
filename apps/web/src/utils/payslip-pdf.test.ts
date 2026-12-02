@@ -70,6 +70,8 @@ function context(overrides: Partial<PayslipPdfContext> = {}): PayslipPdfContext 
     entityTan: "",
     logoUrl: "",
     yearLabel: "April 2025 – March 2026",
+    projectionLabel: "April 2025 – March 2026",
+    missingMonths: 0,
     ytdLabel: "April 2025 – December 2025",
     ytdEarnings: 70000,
     ytdDeductions: 3800,
@@ -229,6 +231,35 @@ describe("payslipProjection", () => {
     expect(projection.nextNet).toBe((65000 - 3800) * 3);
   });
 
+  it("starts projection at June for a June joiner (Jun–Mar, not full FY)", () => {
+    const figures = payslipFigures(
+      slip({
+        month: "2026-11",
+        earnings: [
+          { label: "Basic", amount: 46800 },
+          { label: "HRA", amount: 23400 },
+          { label: "Special Allowance", amount: 7800 },
+        ],
+        deductions: [{ label: "Employee PF", amount: 1800 }],
+        gross: 78000,
+        totalDeductions: 1800,
+        net: 76200,
+      }),
+    );
+    const ctx = context({
+      ytdEarnings: 78000 * 6, // Jun–Nov actual
+      ytdDeductions: 1800 * 6,
+      ytdNet: 76200 * 6,
+      ytdMonths: 6,
+      monthsLeft: 4, // Dec–Mar
+      missingMonths: 0,
+      projectionLabel: "June 2026 – March 2027",
+    });
+    const projection = payslipProjection(figures, ctx, "new");
+    expect(projection.earnings).toBe(780000); // Jun–Mar = 10 × 78k
+    expect(projection.earnings).not.toBe(78000 * 12);
+  });
+
   it("fills employer PF and ESI from the 30-day salary when the slip omitted them", () => {
     const figures = payslipFigures(
       slip({
@@ -248,7 +279,7 @@ describe("payslipProjection", () => {
     expect(figures.costToCompany).toBe(28200 + 1900);
   });
 
-  it("does not invent unposted past months when YTD coverage is thin (Scenario A)", () => {
+  it("counts no-slip months since joining in projection (Scenario A)", () => {
     const figures = payslipFigures(
       slip({
         month: "2026-11",
@@ -369,6 +400,10 @@ describe("payslipProjection", () => {
     expect(ctx.ytdTds).toBe(10000 * 3 + 56458);
     expect(ctx.monthsLeft).toBe(4);
     expect(ctx.nextMonths).toEqual(["2026-12", "2027-01", "2027-02", "2027-03"]);
+    // Joined 11 Aug 2026 → projection/YTD labels start August, not April.
+    expect(ctx.projectionLabel).toBe("August 2026 – March 2027");
+    expect(ctx.ytdLabel).toBe("August 2026 – November 2026");
+    expect(ctx.missingMonths).toBe(0);
   });
 
   it("deducts LOP once and does not subtract it again from annual projection (Scenario C)", () => {

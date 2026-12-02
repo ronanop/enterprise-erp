@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { RowActionsItem, RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { isAuthenticated } from "@/lib/auth";
 import {
+  deployedAtCell,
   EXACT_CASE_HEADER_COLUMNS,
   excelEntityCell,
   excelOrganisationCell,
@@ -95,6 +96,7 @@ const EMPTY_FILTERS: EmployeeListFilters = {
   branchId: "",
   entityId: "",
   organisation: "",
+  deployedAt: "",
   departmentId: "",
   designation: "",
   employmentType: "",
@@ -108,6 +110,7 @@ const EMPTY_FILTERS: EmployeeListFilters = {
 
 const HEADER_FILTER_COLUMNS = new Set<EmployeeTableColumnKey>([
   "tag",
+  "deployedAt",
   "entity",
   "organisation",
   "location",
@@ -255,6 +258,7 @@ export function EmployeeManagementPage() {
   const stats = useMemo(() => computeEmployeeStats(records), [records]);
 
   const headerFilterOptions = useMemo(() => {
+    const deployedAts = uniqueSorted(records.map((r) => deployedAtCell(r)));
     const orgs = uniqueSorted(records.map((r) => excelOrganisationCell(r)));
     const locations = uniqueSorted(
       records.map((r) => r.locationName || r.extension.employment.location || ""),
@@ -302,6 +306,7 @@ export function EmployeeManagementPage() {
     );
     const branches = (options?.branches ?? []).map((b) => ({ value: b.id, label: b.label }));
     return {
+      deployedAts: deployedAts.map((label) => ({ value: label, label })),
       organisations: orgs.map((label) => ({ value: label, label })),
       locations: locations.map((label) => ({ value: label, label })),
       designations: designations.map((label) => ({ value: label, label })),
@@ -332,6 +337,7 @@ export function EmployeeManagementPage() {
     query ||
       filters.entityId ||
       filters.organisation ||
+      filters.deployedAt ||
       filters.departmentId ||
       filters.designation ||
       filters.employmentType ||
@@ -348,6 +354,8 @@ export function EmployeeManagementPage() {
     switch (key) {
       case "tag":
         return filters.workforceScope;
+      case "deployedAt":
+        return filters.deployedAt;
       case "entity":
         return filters.entityId;
       case "organisation":
@@ -381,6 +389,8 @@ export function EmployeeManagementPage() {
             ...f,
             workforceScope: value === "office" || value === "client" ? value : "",
           };
+        case "deployedAt":
+          return { ...f, deployedAt: value };
         case "entity":
           return { ...f, entityId: value };
         case "organisation":
@@ -414,6 +424,8 @@ export function EmployeeManagementPage() {
           { value: "office", label: "Office" },
           { value: "client", label: "Client" },
         ];
+      case "deployedAt":
+        return headerFilterOptions.deployedAts;
       case "entity":
         return entityOptions.map((e) => ({ value: e.id, label: e.label }));
       case "organisation":

@@ -427,6 +427,7 @@ export type PayslipFySummary = {
   tax_regime?: TaxRegime | string;
   year_label?: string;
   ytd_label?: string;
+  projection_label?: string;
   ytd?: {
     earnings?: number | null;
     deductions?: number | null;
@@ -448,6 +449,9 @@ export type PayslipFySummary = {
     remaining_net_total?: number | null;
     next_months?: string[];
     next_month_tds?: number;
+    start_month?: string;
+    months?: number;
+    missing_months?: number;
   };
   tax?: {
     regime?: TaxRegime | string;

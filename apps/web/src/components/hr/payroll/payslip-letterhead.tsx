@@ -219,7 +219,7 @@ export function PayslipLetterhead({
           <FieldLine label="LOP Deduction" value={moneyOrBlank(ctx.ytdLop)} />
         </div>
         <div className="rounded-md border border-border p-2">
-          <p className="text-[11px] font-semibold">Annual Projection {ctx.yearLabel ? `(${ctx.yearLabel})` : ""}</p>
+          <p className="text-[11px] font-semibold">Annual Projection {(ctx.projectionLabel || ctx.yearLabel) ? `(${ctx.projectionLabel || ctx.yearLabel})` : ""}</p>
           <FieldLine label="Projected Earnings" value={formatInr(projection.earnings)} />
           <FieldLine label="Projected Deductions" value={formatInr(projection.deductions)} />
           <FieldLine label="Projected Net Salary" value={formatInr(projection.net)} />

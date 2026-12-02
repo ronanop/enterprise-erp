@@ -5,9 +5,15 @@ prefer API `fy_summary` when present.
 
 Rules:
 - YTD = sum of finalized/processed payslip values only (generated/issued).
-- Do not invent salary for unposted past months or months before joining.
-- Projected earnings = YTD earnings + recurring monthly × remaining FY months.
-- Current-month LOP already in YTD gross must not be subtracted again.
+- Annual projection starts from the joining month, not the full financial year:
+  projection period = max(FY start, joining month) → FY end (e.g. June joining
+  in Apr–Mar FY = June–March, 10 months). Never April for a mid-FY joiner,
+  and never a 12-month annualisation of a mid-FY joiner.
+- Projected earnings = actual YTD (from joining) + recurring monthly × months
+  still to run after the current month + recurring × eligible months between
+  joining and the current month that have no payslip at all (paid before this
+  system started posting). Months with a draft/void slip are not filled.
+    - Current-month LOP already in YTD gross must not be subtracted again.
 - Employer contributions are never employee deductions.
 - Tax regime must be supplied by the caller (never assumed silently beyond default).
 """
@@ -61,6 +67,7 @@ class ProjectionInput:
     posted: tuple[PostedPayslipMonth, ...] = ()
     recurring_earnings: Decimal = Decimal("0")
     recurring_deductions_ex_tds: Decimal = Decimal("0")
+    one_time_earnings: Decimal = Decimal("0")  # current-slip bonus/arrear etc., counted once
     current_month_tds: Decimal | None = None  # None → compute; else use posted
     basic_yearly: Decimal = Decimal("0")
     hra_yearly: Decimal = Decimal("0")
@@ -97,6 +104,31 @@ def remaining_month_keys(month_key: str, fiscal_start_month: int = 4) -> list[st
     return [add_months(month_key, step) for step in range(1, left + 1)]
 
 
+def month_keys_between(start_key: str, end_key: str) -> list[str]:
+    """Inclusive YYYY-MM keys from start to end (empty when start > end)."""
+    if not start_key or not end_key or start_key > end_key:
+        return []
+    keys = [start_key]
+    while keys[-1] < end_key:
+        keys.append(add_months(keys[-1], 1))
+    return keys
+
+
+def fy_end_key(month_key: str, fiscal_start_month: int = 4) -> str:
+    return add_months(fy_start_key(month_key, fiscal_start_month), 11)
+
+
+def projection_start_key(
+    month_key: str, fiscal_start_month: int = 4, joining_date: date | None = None
+) -> str:
+    """Annual projection starts at joining month when joining is mid-FY."""
+    start = fy_start_key(month_key, fiscal_start_month)
+    join_key = joining_month_key(joining_date)
+    if join_key and join_key > start:
+        return join_key
+    return start
+
+
 def joining_month_key(joining: date | None) -> str | None:
     if joining is None:
         return None
@@ -131,9 +163,18 @@ def fy_year_label(month_key: str, fiscal_start_month: int = 4) -> str:
     return f"{month_name(start)} – {month_name(f'{end_year}-{end_month:02d}')}"
 
 
-def ytd_label(month_key: str, fiscal_start_month: int = 4) -> str:
-    start = fy_start_key(month_key, fiscal_start_month)
+def ytd_label(
+    month_key: str, fiscal_start_month: int = 4, joining_date: date | None = None
+) -> str:
+    start = projection_start_key(month_key, fiscal_start_month, joining_date)
     return f"{month_name(start)} – {month_name(month_key)}"
+
+
+def projection_label(
+    month_key: str, fiscal_start_month: int = 4, joining_date: date | None = None
+) -> str:
+    start = projection_start_key(month_key, fiscal_start_month, joining_date)
+    return f"{month_name(start)} – {month_name(fy_end_key(month_key, fiscal_start_month))}"
 
 
 def _is_processed(status: str) -> bool:
@@ -270,8 +311,10 @@ def snapshot_from_payslip_payload(
     )
 
 
-def recurring_from_payslip_json(payslip_json: dict | None, gross: Decimal | float | int) -> tuple[Decimal, Decimal, Decimal, Decimal]:
-    """Return (recurring_earnings, recurring_deductions_ex_tds, basic_yearly, hra_yearly)."""
+def recurring_from_payslip_json(
+    payslip_json: dict | None, gross: Decimal | float | int
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
+    """Return (recurring_earnings, recurring_deductions_ex_tds, basic_yearly, hra_yearly, one_time_earnings)."""
     meta = payslip_json if isinstance(payslip_json, dict) else {}
     earnings = list(meta.get("earnings") or [])
     deductions = list(meta.get("deductions") or [])
@@ -290,12 +333,14 @@ def recurring_from_payslip_json(payslip_json: dict | None, gross: Decimal | floa
     )
 
     recurring_earn = _d(0)
+    one_time_earn = _d(0)
     basic_m = _d(0)
     hra_m = _d(0)
     for row in earnings:
         label = str(row.get("label") or "").lower()
         amount = _d(row.get("amount"))
         if any(token in label for token in one_time_tokens):
+            one_time_earn += amount
             continue
         monthly = amount / factor if 0 < factor < Decimal("0.999") else amount
         recurring_earn += monthly
@@ -319,7 +364,7 @@ def recurring_from_payslip_json(payslip_json: dict | None, gross: Decimal | floa
             continue
         recurring_ded += _d(row.get("amount"))
 
-    return recurring_earn, recurring_ded, basic_m * 12, hra_m * 12
+    return recurring_earn, recurring_ded, basic_m * 12, hra_m * 12, one_time_earn
 
 
 def compute_fy_summary(inp: ProjectionInput) -> dict:
@@ -349,8 +394,24 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     recurring_earnings = max(_d(0), _d(inp.recurring_earnings))
     recurring_ex_tds = max(_d(0), _d(inp.recurring_deductions_ex_tds))
 
-    # Remaining months only — never invent unposted past / pre-joining months.
-    projected_earnings = ytd_earnings + recurring_earnings * Decimal(months_left)
+    # Projection period: joining month (when mid-FY) → FY end, not full FY.
+    proj_start = projection_start_key(current, fiscal, inp.joining_date)
+    proj_end = fy_end_key(current, fiscal)
+    projection_months_total = len(month_keys_between(proj_start, proj_end))
+    # Eligible months (joining → current) with no payslip of any status are
+    # counted at recurring rate so the projection still starts at joining
+    # even when payroll posting started later in this system.
+    posted_any_keys = {
+        (row.month_key or "")[:7]
+        for row in (inp.posted or ())
+        if proj_start <= (row.month_key or "")[:7] <= current
+    }
+    missing_months = len(
+        [k for k in month_keys_between(proj_start, current) if k not in posted_any_keys]
+    )
+    projected_earnings = (
+        ytd_earnings + recurring_earnings * Decimal(months_left + missing_months)
+    )
 
     current_had_tds = any(_d(row.tds) > 0 and row.month_key[:7] == current for row in pool)
     posted_month_tds = next(
@@ -400,14 +461,19 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     remaining_net_monthly = recurring_earnings - recurring_ex_tds - future_month_tds
     remaining_net_total = _money(remaining_net_monthly) * months_left if months_left > 0 else None
 
-    projected_deductions = ytd_deductions + recurring_ex_tds * Decimal(months_left) + _d(remaining_tds_total)
+    projected_deductions = (
+        ytd_deductions
+        + recurring_ex_tds * Decimal(months_left + missing_months)
+        + _d(remaining_tds_total)
+    )
     projected_net = projected_earnings - projected_deductions
 
     return {
         "fiscal_start_month": fiscal,
         "tax_regime": regime,
         "year_label": fy_year_label(current, fiscal) if current else "",
-        "ytd_label": ytd_label(current, fiscal) if current else "",
+        "ytd_label": ytd_label(current, fiscal, inp.joining_date) if current else "",
+        "projection_label": projection_label(current, fiscal, inp.joining_date) if current else "",
         "ytd": {
             "earnings": _money(ytd_earnings),
             "deductions": _money(ytd_deductions),
@@ -429,6 +495,9 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
             "remaining_net_total": remaining_net_total,
             "next_months": next_months,
             "next_month_tds": _money(future_month_tds),
+            "start_month": proj_start if current else "",
+            "months": projection_months_total if current else 0,
+            "missing_months": missing_months if current else 0,
         },
         "tax": {
             "regime": regime,

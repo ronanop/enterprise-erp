@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from modules.foundation.dependencies import require_any_permission, require_permission
@@ -1528,9 +1528,45 @@ def download_biometric_logs(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:create"))],
     db: Annotated[Session, Depends(get_db)],
+    background_tasks: BackgroundTasks,
 ):
-    result = BiometricDeviceService(db).download_logs(ctx, row_id)
-    return APIResponse(message="Punches fetched", data=result)
+    """Start a punch pull in the background and return immediately.
+
+    A K40 full-log dump takes ~2-3 minutes; holding the HTTP request open
+    made Next rewrite / Traefik cut it and the browser showed a 500 even
+    though the server later ingested the punches. Punches land in the DB
+    (live feed) when the background job finishes.
+    """
+    svc = BiometricDeviceService(db)
+    svc.validate_download(ctx, row_id)
+    if not BiometricDeviceService.begin_download_job(row_id):
+        return APIResponse(
+            message="Punch fetch already in progress for this device",
+            data=BiometricDownloadResponse(
+                created=0,
+                updated=0,
+                skipped=0,
+                total=0,
+                background=True,
+                job_status="already_running",
+            ),
+        )
+    try:
+        background_tasks.add_task(BiometricDeviceService.run_download_job, ctx, row_id)
+    except Exception:
+        BiometricDeviceService.end_download_job(row_id)
+        raise
+    return APIResponse(
+        message="Punch fetch started in background",
+        data=BiometricDownloadResponse(
+            created=0,
+            updated=0,
+            skipped=0,
+            total=0,
+            background=True,
+            job_status="started",
+        ),
+    )
 
 
 @biometric_devices_router.post("/{row_id}/rotate-api-key", response_model=APIResponse[dict])

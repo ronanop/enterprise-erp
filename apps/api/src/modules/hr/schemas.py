@@ -1487,6 +1487,11 @@ class BiometricDownloadResponse(DeviceSyncResponse):
     relinked: int = 0
     lookback_days: int | None = None
     since: str | None = None
+    # True when the pull runs as a background job (ZK dump takes minutes and
+    # must not hold the HTTP request open through proxies). Counts stay zero;
+    # punches appear in the live feed when the job finishes.
+    background: bool = False
+    job_status: str | None = None
 
 
 class ShiftRotationCreate(BaseModel):

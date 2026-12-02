@@ -86,6 +86,16 @@ function candidateApiUrls(): string[] {
     ) {
       continue;
     }
+    // Never probe a loopback fallback from a non-loopback page (production VM):
+    // 127.0.0.1:8000 is the visitor's own machine there, so the health probe
+    // always failed with ERR_CONNECTION_REFUSED noise in the console.
+    if (typeof window !== "undefined" && !isLoopbackHost(window.location.hostname)) {
+      try {
+        if (isLoopbackHost(new URL(url, window.location.origin).hostname)) continue;
+      } catch {
+        /* keep candidate */
+      }
+    }
     seen.add(url);
     out.push(url);
   }
