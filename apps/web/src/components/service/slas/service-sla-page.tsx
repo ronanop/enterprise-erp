@@ -227,10 +227,6 @@ export function ServiceSlaPage() {
 
           <div className="grid min-w-0 items-start gap-4 lg:grid-cols-3">
             <div className="min-w-0 rounded-lg border border-border/70 bg-card p-4 shadow-sm lg:col-span-2">
-              <p className="mb-3 text-xs text-muted-foreground">
-                Click a ticket row to view its <span className="font-semibold text-foreground">SLA history</span>{" "}
-                (paused / reason / unpaused).
-              </p>
               <div className="erp-scroll overflow-x-auto">
                 <table className="w-full min-w-[1000px] text-left text-sm">
                   <thead>

@@ -56,20 +56,20 @@ export const adminLoginAccounts: AdminLoginAccount[] = [
 export const serviceTeamLoginAccounts: ServiceTeamLoginAccount[] = [
   {
     email: "service.head@example.com",
-    displayName: "Service Head",
-    role: "Assigns tickets · sees all",
+    displayName: "NOC TL",
+    role: "Can assign tickets · sees all (assign optional)",
     href: "/service/service-request-tickets",
   },
   {
     email: "service.engineer1@example.com",
     displayName: "Service Engineer 1",
-    role: "Works assigned tickets",
+    role: "Can open and work tickets",
     href: "/service/service-request-tickets",
   },
   {
     email: "service.engineer2@example.com",
     displayName: "Service Engineer 2",
-    role: "Works assigned tickets",
+    role: "Can open and work tickets",
     href: "/service/service-request-tickets",
   },
   {

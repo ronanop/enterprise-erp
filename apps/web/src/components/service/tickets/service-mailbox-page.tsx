@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Clock, Inbox, Mail, RefreshCw, Search, Ticket, User } from "lucide-react";
 
@@ -328,7 +328,7 @@ function MailReadingPane({
               </Link>
             ) : display.classification === "likely_ticket" ? (
               <span className="rounded-md bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
-                Eligible — not created yet (Refresh to poll)
+                Eligible — creating ticket…
               </span>
             ) : null}
           </div>
@@ -351,10 +351,13 @@ function MailReadingPane({
   );
 }
 
+const MAILBOX_POLL_MS = 10_000;
+
 export function ServiceMailboxPage() {
   const [mailbox, setMailbox] = useState("");
   const [rows, setRows] = useState<MailboxMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pollNote, setPollNote] = useState<string | null>(null);
   const [offlineWarning, setOfflineWarning] = useState<string | null>(null);
@@ -362,37 +365,61 @@ export function ServiceMailboxPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<MailboxMessageDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const loadInFlight = useRef(false);
 
   const unreadCount = useMemo(() => rows.filter((r) => !r.is_read).length, [rows]);
 
-  const load = useCallback(async (opts?: { poll?: boolean }) => {
-    // Always poll on load/refresh via GET ?poll=true so tickets auto-create
-    // without a separate POST (avoids stale 403 from old poll endpoint).
-    const shouldPoll = opts?.poll !== false;
-    setLoading(true);
-    setError(null);
-    setPollNote(null);
-    setOfflineWarning(null);
+  const load = useCallback(async (opts?: { poll?: boolean; silent?: boolean }) => {
+    // Open/tab return: poll=false for instant list.
+    // Interval + Refresh: poll=true to fetch mail and auto-create tickets.
+    const shouldPoll = opts?.poll === true;
+    const silent = opts?.silent === true;
+    if (loadInFlight.current) return;
+    loadInFlight.current = true;
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setError(null);
+      setPollNote(null);
+      setOfflineWarning(null);
+    }
     try {
       const data = await listMailboxMessages(50, { poll: shouldPoll });
       setMailbox(data.mailbox);
       setRows(data.messages ?? []);
       setOfflineWarning(data.offline_warning ?? null);
       if (data.poll_summary) setPollNote(data.poll_summary);
+      if (silent) setError(null);
     } catch (err) {
-      setRows([]);
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to load mailbox",
-      );
+      const message =
+        err instanceof ApiClientError ? err.message : "Failed to load mailbox";
+      if (!silent) {
+        setRows([]);
+        setError(message);
+      } else {
+        // Keep existing rows visible on background refresh failure.
+        setError(message);
+      }
     } finally {
+      loadInFlight.current = false;
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
+  // Instant inbox on open (no ticket poll).
   useEffect(() => {
-    void load({ poll: true });
+    void load({ poll: false, silent: false });
+  }, [load]);
+
+  // Fetch from Graph every 10s (ticket poll included) without blanking the UI.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      // List itself creates tickets for "ticket" subjects — keep refresh fast.
+      void load({ poll: false, silent: true });
+    }, MAILBOX_POLL_MS);
+    return () => window.clearInterval(id);
   }, [load]);
 
   const filtered = useMemo(() => {
@@ -476,15 +503,15 @@ export function ServiceMailboxPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={loading}
+            disabled={loading || refreshing}
             onClick={() => {
               void (async () => {
-                await load({ poll: true });
+                await load({ poll: true, silent: false });
                 if (selectedId) await selectMessage(selectedId);
               })();
             }}
           >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            <RefreshCw className={cn("size-3.5", (loading || refreshing) && "animate-spin")} />
             Refresh &amp; poll tickets
           </Button>
         }

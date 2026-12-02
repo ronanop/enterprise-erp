@@ -8,7 +8,8 @@ class ServiceRequestTicketEngine:
 
     TRANSITIONS: dict[str, set[str]] = {
         "draft": {"ticket_registered", "awaiting_assignment", "cancelled"},
-        "ticket_registered": {"assigned", "awaiting_assignment", "cancelled"},
+        # engineer_working allowed from registered/unassigned so engineers can open without NOC TL assign
+        "ticket_registered": {"assigned", "awaiting_assignment", "engineer_working", "cancelled"},
         "awaiting_assignment": {"assigned", "ticket_registered", "engineer_working", "cancelled"},
         "assigned": {"engineer_working", "awaiting_assignment", "pending_customer", "pending_oem", "cancelled"},
         "engineer_working": {
@@ -24,9 +25,9 @@ class ServiceRequestTicketEngine:
         "closed": {"engineer_working", "assigned"},
         "cancelled": set(),
         # legacy statuses
-        "submitted": {"approved", "ticket_registered", "awaiting_assignment", "cancelled"},
-        "approved": {"assigned", "ticket_registered", "awaiting_assignment", "cancelled"},
-        "new": {"assigned", "ticket_registered", "awaiting_assignment", "cancelled"},
+        "submitted": {"approved", "ticket_registered", "awaiting_assignment", "engineer_working", "cancelled"},
+        "approved": {"assigned", "ticket_registered", "awaiting_assignment", "engineer_working", "cancelled"},
+        "new": {"assigned", "ticket_registered", "awaiting_assignment", "engineer_working", "cancelled"},
         "in_progress": {
             "engineer_working",
             "pending_customer",

@@ -118,11 +118,11 @@ export function ServiceNotificationsBell({ className }: { className?: string }) 
           <div className="flex items-center justify-between border-b border-border/70 px-3 py-2">
             <p className="text-xs font-medium tracking-tight">Alerts</p>
             <Link
-              href="/service/service-slas"
+              href="/service/approvals"
               onClick={() => setOpen(false)}
               className="text-[11px] font-medium text-primary hover:opacity-80"
             >
-              SLAs
+              Approvals
             </Link>
           </div>
           <ul className="max-h-64 overflow-y-auto py-1">

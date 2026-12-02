@@ -26,6 +26,47 @@ const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 const solutionLabel = (value: string | null) =>
   SOLUTION_TYPES.find((s) => s.value === value)?.label ?? (value ? formatStatus(value) : "—");
 
+function reopenStatusMeta(row: ResolvedTicketItem): {
+  label: string;
+  className: string;
+  title: string;
+} | null {
+  const status = (row.reopen_request_status || "").toLowerCase();
+  if (!status) return null;
+  const requestReason = (row.reopen_request_reason || "").trim();
+  const rejectReason = (row.reopen_rejection_reason || "").trim();
+  if (status === "pending") {
+    return {
+      label: "Reopen pending",
+      className: "bg-amber-500/15 text-amber-900",
+      title: requestReason ? `Reopen reason: ${requestReason}` : "Reopen reason not provided",
+    };
+  }
+  if (status === "approved") {
+    return {
+      label: "Reopen approved",
+      className: "bg-emerald-500/15 text-emerald-900",
+      title: requestReason ? `Reopen reason: ${requestReason}` : "Reopen was approved",
+    };
+  }
+  if (status === "rejected") {
+    const parts = [
+      requestReason ? `Reopen reason: ${requestReason}` : null,
+      rejectReason ? `Rejection reason: ${rejectReason}` : null,
+    ].filter(Boolean);
+    return {
+      label: "Reopen rejected",
+      className: "bg-rose-500/15 text-rose-900",
+      title: parts.length ? parts.join("\n") : "Reopen was rejected",
+    };
+  }
+  return {
+    label: formatStatus(status),
+    className: "bg-muted text-muted-foreground",
+    title: requestReason || status,
+  };
+}
+
 export function ServiceResolvedTicketsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -150,7 +191,7 @@ export function ServiceResolvedTicketsPage() {
         </div>
 
         <div className="erp-scroll overflow-x-auto">
-          <table className="w-full min-w-[1100px] text-left text-sm">
+          <table className="w-full min-w-[1200px] text-left text-sm">
             <thead>
               <tr className="border-b border-border/70 bg-muted/40 text-[11px] tracking-wide text-muted-foreground uppercase">
                 <th className="px-3 py-2">Ticket #</th>
@@ -158,6 +199,7 @@ export function ServiceResolvedTicketsPage() {
                 <th className="px-3 py-2">Owner</th>
                 <th className="px-3 py-2">Priority</th>
                 <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Reopen</th>
                 <th className="px-3 py-2">Solution Type</th>
                 <th className="px-3 py-2">Solution Summary</th>
                 <th className="px-3 py-2">Resolved</th>
@@ -167,19 +209,21 @@ export function ServiceResolvedTicketsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     Loading resolved tickets…
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-12 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-12 text-center text-muted-foreground">
                     <CheckCircle2 className="mx-auto mb-2 size-8 opacity-40" />
                     {rows.length === 0 ? "No resolved tickets found." : "No resolved tickets on this day."}
                   </td>
                 </tr>
               ) : (
-                pagedRows.map((row) => (
+                pagedRows.map((row) => {
+                  const reopen = reopenStatusMeta(row);
+                  return (
                   <tr
                     key={row.id}
                     className={`border-b border-border/50 hover:bg-muted/30 ${
@@ -201,9 +245,18 @@ export function ServiceResolvedTicketsPage() {
                     </td>
                     <td className="px-3 py-2">
                       <FinanceStatusBadge status={row.status} label={ticketStatusLabel(row)} />
-                      {row.reopen_request_status === "pending" ? (
-                        <span className="ml-1 text-[10px] font-medium text-amber-800">Reopen pending</span>
-                      ) : null}
+                    </td>
+                    <td className="px-3 py-2">
+                      {reopen ? (
+                        <span
+                          title={reopen.title}
+                          className={`inline-flex cursor-help rounded-md px-1.5 py-0.5 text-[10px] font-medium ${reopen.className}`}
+                        >
+                          {reopen.label}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-3 py-2">{solutionLabel(row.solution_type)}</td>
                     <td className="max-w-[220px] truncate px-3 py-2 text-muted-foreground">
@@ -216,7 +269,8 @@ export function ServiceResolvedTicketsPage() {
                       {row.closed_at?.slice(0, 16).replace("T", " ") ?? "—"}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

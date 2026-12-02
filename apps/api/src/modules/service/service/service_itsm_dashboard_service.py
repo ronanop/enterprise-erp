@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
 from modules.master_data.models.party import MasterCustomer
+from modules.service.domain.city_sla_standards import TIER_SLA, lookup_city_tier
 from modules.service.models import SvcServiceRequest, SvcTicketReopenRequest
 from modules.service.service.service_request_ticket_service import ServiceRequestTicketService
 from modules.service.service.service_scope_validator import ServiceScopeValidator
 from modules.service.service_itsm_schemas import (
+    DashboardCityTierSlaItem,
     DashboardCountItem,
     DashboardCustomerItem,
     DashboardEngineerWorkload,
@@ -36,6 +38,30 @@ ACTIVE_STATUSES = (
     "pending_oem",
 )
 
+DASHBOARD_PERIODS = ("weekly", "monthly", "quarterly", "yearly")
+REOPEN_STATUS_ORDER = ("pending", "approved", "rejected")
+
+
+def resolve_dashboard_period(
+    period: str | None,
+    *,
+    now: datetime | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> tuple[str, datetime, datetime]:
+    """Map period key → (normalized period, date_from, date_to). Explicit dates win."""
+    end = date_to or now or datetime.now(timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    key = (period or "monthly").strip().lower()
+    if key not in DASHBOARD_PERIODS:
+        key = "monthly"
+    if date_from is not None:
+        start = date_from if date_from.tzinfo else date_from.replace(tzinfo=timezone.utc)
+        return key, start, end
+    days = {"weekly": 7, "monthly": 30, "quarterly": 90, "yearly": 365}[key]
+    return key, end - timedelta(days=days), end
+
 
 class ServiceItsmDashboardService:
     def __init__(self, db: Session) -> None:
@@ -51,13 +77,13 @@ class ServiceItsmDashboardService:
         mine: bool = False,
         date_from: datetime | None = None,
         date_to: datetime | None = None,
+        period: str | None = None,
     ) -> ServiceDashboardSummary:
         cid = self._scope.resolve_company_id(ctx, company_id)
         now = datetime.now(timezone.utc)
-        if date_to is None:
-            date_to = now
-        if date_from is None:
-            date_from = date_to - timedelta(days=30)
+        period_key, date_from, date_to = resolve_dashboard_period(
+            period, now=now, date_from=date_from, date_to=date_to
+        )
 
         base = select(SvcServiceRequest).where(
             SvcServiceRequest.company_id == cid,
@@ -83,6 +109,10 @@ class ServiceItsmDashboardService:
         customer_buckets: dict[UUID, dict[str, int]] = defaultdict(lambda: {"total": 0, "open": 0})
         circuit_buckets: dict[str, dict] = {}
         engineer_open: dict[UUID, dict[str, int]] = defaultdict(lambda: {"open": 0, "breached": 0})
+        city_tier_buckets: dict[str, dict[str, int]] = {
+            key: {"ticket_count": 0, "breached_count": 0} for key in TIER_SLA
+        }
+        unknown_city_tier = {"ticket_count": 0, "breached_count": 0}
 
         for r in rows:
             status_counts[r.status] += 1
@@ -90,6 +120,13 @@ class ServiceItsmDashboardService:
             customer_buckets[r.customer_id]["total"] += 1
             if r.status in ACTIVE_STATUSES:
                 customer_buckets[r.customer_id]["open"] += 1
+
+            tier_key = lookup_city_tier(r.end_customer_city, r.end_customer_city_type)
+            tier_bucket = city_tier_buckets.get(tier_key) if tier_key else unknown_city_tier
+            if tier_bucket is not None:
+                tier_bucket["ticket_count"] += 1
+                if r.status in ACTIVE_STATUSES and self._tickets._is_active_breached(r, now=now):
+                    tier_bucket["breached_count"] += 1
 
             ckt = ServiceRequestTicketService._normalize_circuit(r.ckt_id) or ServiceRequestTicketService._normalize_circuit(
                 r.lsi
@@ -153,9 +190,45 @@ class ServiceItsmDashboardService:
         repeated_circuits.sort(key=lambda x: (-x.ticket_count, x.ckt_id))
 
         trend = self._daily_trend(ctx, cid=cid, date_from=date_from, date_to=date_to, mine=mine)
-        sla = self._tickets.sla_compliance_summary(ctx, company_id=company_id, mine=mine)
+        sla = self._tickets.sla_compliance_summary(
+            ctx,
+            company_id=company_id,
+            mine=mine,
+            date_from=date_from,
+            date_to=date_to,
+        )
 
         pending_reopen = self._pending_reopen_count(ctx, cid)
+        by_reopen_status = self._reopen_status_counts(
+            ctx, cid, date_from=date_from, date_to=date_to
+        )
+
+        by_city_tier = [
+            DashboardCityTierSlaItem(
+                key=key,
+                label=f'{meta["label"]} · {meta["priority_label"]}',
+                priority=str(meta["priority"]),
+                priority_label=str(meta["priority_label"]),
+                range_label=meta["range_label"],
+                target_minutes=int(meta["duration_minutes"]),
+                ticket_count=city_tier_buckets[key]["ticket_count"],
+                breached_count=city_tier_buckets[key]["breached_count"],
+            )
+            for key, meta in TIER_SLA.items()
+        ]
+        if unknown_city_tier["ticket_count"] > 0:
+            by_city_tier.append(
+                DashboardCityTierSlaItem(
+                    key="unknown",
+                    label="Unmapped city",
+                    priority=None,
+                    priority_label=None,
+                    range_label="Default priority SLA",
+                    target_minutes=0,
+                    ticket_count=unknown_city_tier["ticket_count"],
+                    breached_count=unknown_city_tier["breached_count"],
+                )
+            )
 
         return ServiceDashboardSummary(
             total_tickets=total,
@@ -164,11 +237,14 @@ class ServiceItsmDashboardService:
             pending_reopen_requests=pending_reopen,
             by_status=by_status,
             by_priority=by_priority,
+            by_reopen_status=by_reopen_status,
+            by_city_tier=by_city_tier,
             by_customer=by_customer,
             engineer_workload=engineer_workload,
             repeated_circuits=repeated_circuits,
             trend=trend,
             trend_granularity="day",
+            period=period_key,
             sla=sla,
             date_from=date_from,
             date_to=date_to,
@@ -181,6 +257,32 @@ class ServiceItsmDashboardService:
             SvcTicketReopenRequest.status == "pending",
         )
         return int(self._db.scalar(stmt) or 0)
+
+    def _reopen_status_counts(
+        self,
+        ctx: TenantContext,
+        company_id: UUID,
+        *,
+        date_from: datetime,
+        date_to: datetime,
+    ) -> list[DashboardCountItem]:
+        stmt = select(SvcTicketReopenRequest.status, func.count()).where(
+            SvcTicketReopenRequest.tenant_id == ctx.tenant_id,
+            SvcTicketReopenRequest.company_id == company_id,
+            SvcTicketReopenRequest.requested_at >= date_from,
+            SvcTicketReopenRequest.requested_at <= date_to,
+        ).group_by(SvcTicketReopenRequest.status)
+        counts = {str(status): int(count) for status, count in self._db.execute(stmt).all()}
+        labels = {"pending": "Pending", "approved": "Approved", "rejected": "Rejected"}
+        # Always return all 3 bars so the reopen chart is consistent.
+        return [
+            DashboardCountItem(
+                key=status,
+                label=labels.get(status, status.title()),
+                count=counts.get(status, 0),
+            )
+            for status in REOPEN_STATUS_ORDER
+        ]
 
     def _customer_names(self, ids: list[UUID]) -> dict[UUID, str]:
         if not ids:

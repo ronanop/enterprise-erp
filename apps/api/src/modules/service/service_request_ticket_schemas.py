@@ -738,6 +738,10 @@ class ServiceRequestResolvedTicketItem(BaseModel):
     owner_employee_id: UUID | None
     owner_name: str | None = None
     reopened_at: datetime | None = None
+    # Latest reopen approval (pending / approved / rejected) for engineer visibility
+    reopen_request_status: str | None = None
+    reopen_request_reason: str | None = None
+    reopen_rejection_reason: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

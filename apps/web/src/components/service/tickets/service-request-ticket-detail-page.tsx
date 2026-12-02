@@ -854,6 +854,9 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
   const [visitRemarks, setVisitRemarks] = useState("");
   const [visitEmail, setVisitEmail] = useState("");
   const [savingVisit, setSavingVisit] = useState(false);
+  /** After a successful save, show summary until the user clicks Edit. */
+  const [visitEditing, setVisitEditing] = useState(true);
+  const [visitSaveMsg, setVisitSaveMsg] = useState<string | null>(null);
   const [modeOptions, setModeOptions] = useState<LookupOption[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<LookupOption[]>([]);
   const [issueOptions, setIssueOptions] = useState<LookupOption[]>([]);
@@ -902,7 +905,7 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
           .then(setAssignmentHistory)
           .catch(() => setAssignmentHistory([]));
         // Always load timeline/attachments for anyone who can open ticket detail
-        // (Service Head is view_only on assigned tickets and previously got an empty timeline).
+        // (NOC TL is view_only on assigned tickets and previously got an empty timeline).
         try {
           const [a, tl] = await Promise.all([
             listTicketAttachments(ticketId),
@@ -962,6 +965,12 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
     setVisitOtherCharges(fe?.other_charges != null ? String(fe.other_charges) : "");
     setVisitRemarks(fe?.remarks ?? "");
   }, [ticket?.id, ticket?.field_engineer]);
+
+  useEffect(() => {
+    // Only on ticket open: show summary if visit already saved, else start editing.
+    setVisitEditing(!(ticket?.field_engineer?.engineer_name || "").trim());
+    setVisitSaveMsg(null);
+  }, [ticket?.id]);
 
   const circuitKey = useMemo(() => {
     const raw = (ticket?.ckt_id || ticket?.lsi || "").trim();
@@ -1096,7 +1105,7 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
         id: "view-only",
         tone: "info",
         message:
-          "View-only access. As service head you can see this ticket but cannot open or work on it. SLA starts when the ticket is created or the email is received.",
+          "View-only access. As NOC TL you can see this ticket and may assign an engineer, but you do not work the ticket. SLA starts when the ticket is created or the email is received.",
       });
     }
 
@@ -1104,8 +1113,9 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
       items.push({
         id: "assign-preview",
         tone: "warning",
-        message:
-          "This ticket is unassigned. Everyone in the service module can see it here. A coordinator must assign an owner before work can begin.",
+        message: canOpen
+          ? "This ticket is unassigned. Any service engineer can open it directly (claims ownership), or NOC TL can assign someone."
+          : "This ticket is unassigned. NOC TL can assign an engineer, or a service engineer can open it to claim and start work.",
       });
     }
 
@@ -1190,24 +1200,36 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
           ? "Hardware replaced"
           : null;
 
-  const saveVisitPayload = () => ({
-    engineer_name: visitName.trim(),
-    engineer_contact: visitContact.trim() || null,
-    carrying_spares: visitCarrying === "true",
-    visit_date: visitDate || null,
-    hw_replacement: deviceWasReplaced
-      ? [replacementTypeLabel, visitHw.trim()].filter(Boolean).join(" — ") || replacementTypeLabel
-      : visitHw.trim() || null,
-    hardware_repair: visitHwRepair === "true" ? "yes" : "no",
-    hardware_replacement_yn: deviceWasReplaced ? "yes" : "no",
-    new_device_serial: deviceWasReplaced ? visitNewSerial.trim() || null : null,
-    transport_mode: visitTransport.trim() || null,
-    movement_charges: visitMovement ? Number(visitMovement) : null,
-    visit_charges: visitChargesAmt ? Number(visitChargesAmt) : null,
-    other_charges: visitOtherCharges ? Number(visitOtherCharges) : null,
-    total_charges: visitTotalComputed,
-    remarks: visitRemarks.trim() || null,
-  });
+  const saveVisitPayload = () => {
+    const details = visitHw.trim();
+    const label = replacementTypeLabel || "";
+    // Avoid "Software replaced — Software replaced — …" on every re-save.
+    let hwReplacement: string | null = null;
+    if (deviceWasReplaced) {
+      if (!details) hwReplacement = label || null;
+      else if (label && details.toLowerCase().startsWith(label.toLowerCase())) hwReplacement = details;
+      else if (label) hwReplacement = `${label} — ${details}`;
+      else hwReplacement = details;
+    } else {
+      hwReplacement = details || null;
+    }
+    return {
+      engineer_name: visitName.trim(),
+      engineer_contact: visitContact.trim() || null,
+      carrying_spares: visitCarrying === "true",
+      visit_date: visitDate || null,
+      hw_replacement: hwReplacement,
+      hardware_repair: visitHwRepair === "true" ? "yes" : "no",
+      hardware_replacement_yn: deviceWasReplaced ? "yes" : "no",
+      new_device_serial: deviceWasReplaced ? visitNewSerial.trim() || null : null,
+      transport_mode: visitTransport.trim() || null,
+      movement_charges: visitMovement ? Number(visitMovement) : null,
+      visit_charges: visitChargesAmt ? Number(visitChargesAmt) : null,
+      other_charges: visitOtherCharges ? Number(visitOtherCharges) : null,
+      total_charges: visitTotalComputed,
+      remarks: visitRemarks.trim() || null,
+    };
+  };
 
   /** Patch an email-extracted field and flag it as manually overridden. */
   const patchExtractedField = async (field: string, value: string | null, failMessage: string) => {
@@ -1251,15 +1273,32 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
     }
     setSavingVisit(true);
     setError(null);
+    setVisitSaveMsg(null);
     try {
-      const payload = saveVisitPayload();
+      // Keep new device SR on the visit record only. Patching ticket.serial_number
+      // clears asset_confirmed_at and forces Confirm Asset again in a loop.
       await updateServiceRequestTicket(ticketId, {
-        field_engineer: payload,
-        ...(deviceWasReplaced && visitNewSerial.trim()
-          ? { serial_number: visitNewSerial.trim() }
-          : {}),
+        field_engineer: saveVisitPayload(),
       });
-      await load();
+      // Informational FE assign only (no FE login/dashboard). Shows under Field Engineer Status.
+      const assignPayload = {
+        engineer_name: visitName.trim(),
+        ...(visitContact.trim() ? { engineer_contact: visitContact.trim() } : {}),
+        ...(visitDate ? { assigned_date: visitDate } : {}),
+      };
+      const currentFes = ticket?.field_engineers ?? [];
+      const nameKey = visitName.trim().toLowerCase();
+      const existing =
+        currentFes.find((fe) => (fe.engineer_name || "").trim().toLowerCase() === nameKey) ??
+        (currentFes.length === 1 ? currentFes[0] : undefined);
+      if (existing) {
+        await updateTicketFieldEngineer(ticketId, existing.id, assignPayload);
+      } else {
+        await addTicketFieldEngineer(ticketId, assignPayload);
+      }
+      await reloadSilent();
+      setVisitEditing(false);
+      setVisitSaveMsg("Visit details saved — field engineer listed under Field Engineer Status. Next: Resolve.");
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to save visit details");
     } finally {
@@ -1391,7 +1430,6 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
             hw_replacement:
               optionLabel(resolutionOptions, resolveResolution) || baseFe.hw_replacement || "Replaced",
           },
-          serial_number: resolveNewSerial.trim(),
         });
       }
       const category = ticket.ticket_category ?? "";
@@ -1767,7 +1805,14 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
                   }
                 />
               )}
-              <DetailRow label="Priority" value={ticket.priority.toUpperCase()} />
+              <DetailRow
+                label="Priority"
+                value={
+                  ticket.end_customer_city_type
+                    ? `${ticket.priority.toUpperCase()} (${ticket.end_customer_city_type})`
+                    : ticket.priority.toUpperCase()
+                }
+              />
               {canChooseCategory ? (
                 <DetailSelect
                   label="Category"
@@ -1879,9 +1924,23 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
                   label="SLA Policy"
                   value={
                     typeof ticket.sla_policy_snapshot.duration_minutes === "number"
-                      ? `${formatDurationMinutes(ticket.sla_policy_snapshot.duration_minutes as number)} (${
-                          String(ticket.sla_policy_snapshot.priority ?? ticket.priority).toUpperCase()
-                        })`
+                      ? [
+                          formatDurationMinutes(ticket.sla_policy_snapshot.duration_minutes as number),
+                          ticket.sla_policy_snapshot.source === "city_wise_sla"
+                            ? String(
+                                ticket.sla_policy_snapshot.tier_label ??
+                                  ticket.end_customer_city_type ??
+                                  "City SLA",
+                              )
+                            : null,
+                          String(
+                            ticket.sla_policy_snapshot.priority_label ??
+                              ticket.sla_policy_snapshot.priority ??
+                              ticket.priority,
+                          ).toUpperCase(),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
                       : JSON.stringify(ticket.sla_policy_snapshot)
                   }
                   emptyText="NA"
@@ -1988,7 +2047,16 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
                 <DetailRow label="Address" value={ticket.end_customer_street} emptyText="NA" />
                 <DetailRow
                   label="City / State"
-                  value={[ticket.end_customer_city, ticket.end_customer_state].filter(Boolean).join(", ") || null}
+                  value={
+                    [
+                      [ticket.end_customer_city, ticket.end_customer_state].filter(Boolean).join(", "),
+                      ticket.end_customer_city_type
+                        ? `${ticket.end_customer_city_type} → ${(ticket.priority || "").toUpperCase()}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || null
+                  }
                   emptyText="NA"
                 />
                 <DetailRow label="PIN" value={ticket.end_customer_postal_code} emptyText="NA" />
@@ -2101,8 +2169,43 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
 
           {showVisitSection ? (
                 <SectionCard title="Field Engineer Visit">
-              {canEditVisitPlan ? (
+              {visitSaveMsg ? (
+                <div className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300">
+                  {visitSaveMsg}
+                </div>
+              ) : null}
+              {canEditVisitPlan && visitEditing ? (
                 <>
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-2.5">
+                    <p className="text-xs text-muted-foreground">
+                      Save records visit details and lists the engineer under Field Engineer Status (info only).
+                      Next when done: <span className="font-medium text-foreground">Resolve</span>.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {(ticket?.field_engineer?.engineer_name || "").trim() ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={savingVisit}
+                          onClick={() => {
+                            setVisitEditing(false);
+                            setVisitSaveMsg(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={savingVisit || !visitName.trim()}
+                        onClick={() => void onUpdateVisitDetails()}
+                      >
+                        {savingVisit ? "Saving…" : "Save visit details"}
+                      </Button>
+                    </div>
+                  </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <FormField label="Field Engineer Name">
                       <Input value={visitName} onChange={(e) => setVisitName(e.target.value)} />
@@ -2212,17 +2315,6 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
                     </div>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={savingVisit || !visitName.trim()}
-                      onClick={() => void onUpdateVisitDetails()}
-                    >
-                      {savingVisit ? "Saving…" : "Save visit details"}
-                    </Button>
-                  </div>
-
                   {hasFieldEngineers ? (
                     <div className="mt-5 border-t border-border/60 pt-4">
                       <p className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -2275,6 +2367,25 @@ export function ServiceRequestTicketDetailPage({ ticketId }: { ticketId: string 
                 </>
               ) : (
                 <>
+                  {canEditVisitPlan ? (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        Visit details are saved. Next step:{" "}
+                        <span className="font-medium text-foreground">Resolve</span> (top right).
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setVisitEditing(true);
+                          setVisitSaveMsg(null);
+                        }}
+                      >
+                        Edit visit details
+                      </Button>
+                    </div>
+                  ) : null}
                   {hasFieldEngineers ? (
                     <div className="mb-4 space-y-2">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

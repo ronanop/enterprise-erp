@@ -180,10 +180,10 @@ class Settings(BaseSettings):
         ).strip()
 
     def resolved_support_mailbox(self) -> str:
-        """Display / default support inbox (MailAPI preferred for demo)."""
+        """Display / default support inbox (Graph / techbank preferred when configured)."""
         return (
-            self.mailapi_mailbox
-            or self.resolved_graph_mailbox()
+            self.resolved_graph_mailbox()
+            or self.mailapi_mailbox
             or ""
         ).strip()
 

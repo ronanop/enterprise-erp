@@ -11,6 +11,7 @@ const SERVICE_NAV = [
   { title: "Overview", href: "/service" },
   { title: "Request Tickets", href: "/service/service-request-tickets" },
   { title: "Mailbox", href: "/service/mailbox", mailboxAccess: true },
+  { title: "Approvals", href: "/service/approvals", headOnly: true },
   { title: "SLAs", href: "/service/service-slas" },
   { title: "Resolved", href: "/service/resolved-tickets" },
 ] as const;
@@ -24,6 +25,10 @@ function canViewServiceMailbox(permissions: string[] | undefined | null): boolea
   );
 }
 
+function canViewApprovals(permissions: string[] | undefined | null): boolean {
+  return (permissions ?? []).includes("service.request:approve");
+}
+
 export function ServiceWorkspaceNav() {
   const pathname = usePathname();
   const { profile, loading } = useUserPermissions();
@@ -31,6 +36,9 @@ export function ServiceWorkspaceNav() {
   const visibleNav = SERVICE_NAV.filter((item) => {
     if ("mailboxAccess" in item && item.mailboxAccess) {
       return canViewServiceMailbox(profile?.permissions);
+    }
+    if ("headOnly" in item && item.headOnly) {
+      return canViewApprovals(profile?.permissions);
     }
     return true;
   });

@@ -77,6 +77,19 @@ class DashboardCountItem(BaseModel):
     count: int
 
 
+class DashboardCityTierSlaItem(BaseModel):
+    """City-wise SLA tier bucket for dashboard (Tier 1=P1, Tier 2=P2, Tier 3=P3)."""
+
+    key: str
+    label: str
+    priority: str | None = None
+    priority_label: str | None = None
+    range_label: str
+    target_minutes: int
+    ticket_count: int = 0
+    breached_count: int = 0
+
+
 class DashboardCustomerItem(BaseModel):
     customer_id: UUID
     customer_name: str | None = None
@@ -113,11 +126,14 @@ class ServiceDashboardSummary(BaseModel):
     pending_reopen_requests: int
     by_status: list[DashboardCountItem]
     by_priority: list[DashboardCountItem]
+    by_reopen_status: list[DashboardCountItem] = []
+    by_city_tier: list[DashboardCityTierSlaItem] = []
     by_customer: list[DashboardCustomerItem]
     engineer_workload: list[DashboardEngineerWorkload]
     repeated_circuits: list[DashboardRepeatedCircuit]
     trend: list[DashboardTrendPoint]
     trend_granularity: str
+    period: str | None = None
     sla: ServiceSlaComplianceSummary
     date_from: datetime | None = None
     date_to: datetime | None = None

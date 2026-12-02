@@ -128,6 +128,7 @@ def service_dashboard_summary(
     mine: bool = False,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    period: Annotated[str | None, Query(pattern="^(weekly|monthly|quarterly|yearly)$")] = "monthly",
 ):
     data = ServiceItsmDashboardService(db).summary(
         ctx,
@@ -135,6 +136,7 @@ def service_dashboard_summary(
         mine=mine,
         date_from=date_from,
         date_to=date_to,
+        period=period,
     )
     return APIResponse(message="OK", data=data)
 

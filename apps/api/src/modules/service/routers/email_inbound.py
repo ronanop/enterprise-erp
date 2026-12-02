@@ -104,7 +104,7 @@ def list_mailbox_messages(
     top: Annotated[int, Query(ge=1, le=50)] = 50,
     poll: Annotated[bool, Query()] = False,
 ):
-    """Recent inbox mail for Service Head / Engineer (MailAPI or Graph).
+    """Recent inbox mail for NOC TL / Engineer (MailAPI or Graph).
 
     Pass poll=true to auto-create tickets from subjects containing \"ticket\"
     before returning the inbox (no separate POST needed).
@@ -137,14 +137,18 @@ def list_mailbox_messages(
 
     try:
         result = MailboxInboxService(db).list_messages(top=top)
+        # Persist tickets created while listing (get_db does not auto-commit).
+        db.commit()
     except RuntimeError as exc:
+        db.rollback()
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        db.rollback()
         raise HTTPException(
             status_code=503,
             detail=(
                 f"Mailbox unavailable: {exc}. "
-                "MailAPI at MAILAPI_BASE_URL must be running for connectplus@ inbox."
+                "MailAPI at MAILAPI_BASE_URL must be running for the configured MAILAPI_MAILBOX."
             ),
         ) from exc
     result.poll_summary = poll_summary
@@ -178,7 +182,7 @@ def email_automation_status(
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Email automation status — service head / manager only."""
+    """Email automation status — NOC TL / manager only."""
     recent = db.scalar(
         select(func.count()).select_from(SvcEmailIngestLog).where(
             SvcEmailIngestLog.tenant_id == ctx.tenant_id,
