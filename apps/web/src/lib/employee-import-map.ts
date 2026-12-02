@@ -461,6 +461,99 @@ export function guessColumnMapping(headers: string[]): ImportFieldKey[] {
   });
 }
 
+const _MONTHS: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function _isoFromParts(year: number, month: number, day: number): string {
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return "";
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return "";
+  }
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  return `${year}-${mm}-${dd}`;
+}
+
+function _expandYear(year: number): number {
+  // Match Python %y pivot: 00-68 -> 2000s, 69-99 -> 1900s.
+  return year < 100 ? (year <= 68 ? 2000 + year : 1900 + year) : year;
+}
+
+/**
+ * Normalize a DOJ/DOB cell to ISO `YYYY-MM-DD` (e.g. 1998-07-15).
+ * Accepts 9-Oct-09, Thursday, February 22, 1990, 22/02/1990, 1990-02-22,
+ * Excel serials, and native ISO. Returns "" when unrecognised.
+ */
+export function normalizeImportDateToIso(value: string | null | undefined): string {
+  const text = String(value ?? "").replace(/^\ufeff/, "").trim().replace(/\s+/g, " ");
+  if (!text || /^(na|n\/a|n\.a|none|nil|null|tbd|unknown|-)$/i.test(text)) return "";
+
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/);
+  if (iso) return _isoFromParts(+iso[1], +iso[2], +iso[3]);
+
+  // Excel serial date (days since 1899-12-30).
+  if (/^\d{4,6}(?:\.0+)?$/.test(text)) {
+    const serial = Number(text);
+    if (serial >= 20000 && serial <= 80000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.trunc(serial) * 86400000);
+      return _isoFromParts(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+    }
+  }
+
+  const clean = text.replace(/(\d)(?:st|nd|rd|th)\b/gi, "$1");
+
+  // Day-first numeric: 22/02/1990, 22-02-90, 22.02.1990
+  const dayFirst = clean.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
+  if (dayFirst) {
+    const byDay = _isoFromParts(_expandYear(+dayFirst[3]), +dayFirst[2], +dayFirst[1]);
+    if (byDay) return byDay;
+    // US month-first fallback only when day-first is impossible.
+    return _isoFromParts(_expandYear(+dayFirst[3]), +dayFirst[1], +dayFirst[2]);
+  }
+
+  // 9-Oct-09 / 09-October-2009
+  const dayMonth = clean.match(/^(\d{1,2})[-\s]([A-Za-z]+)\.?[-\s,]+(\d{2,4})$/);
+  if (dayMonth && _MONTHS[dayMonth[2].toLowerCase()]) {
+    return _isoFromParts(_expandYear(+dayMonth[3]), _MONTHS[dayMonth[2].toLowerCase()], +dayMonth[1]);
+  }
+
+  // Thursday, February 22, 1990 / February 22, 1990 / 22 February 1990
+  const noWeekday = clean.replace(
+    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun),?\s+/i,
+    "",
+  );
+  const monthDay = noWeekday.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{2,4})$/);
+  if (monthDay && _MONTHS[monthDay[1].toLowerCase()]) {
+    return _isoFromParts(_expandYear(+monthDay[3]), _MONTHS[monthDay[1].toLowerCase()], +monthDay[2]);
+  }
+  const dayMonthLong = noWeekday.match(/^(\d{1,2})\s+([A-Za-z]+)\.?,?\s+(\d{2,4})$/);
+  if (dayMonthLong && _MONTHS[dayMonthLong[2].toLowerCase()]) {
+    return _isoFromParts(
+      _expandYear(+dayMonthLong[3]),
+      _MONTHS[dayMonthLong[2].toLowerCase()],
+      +dayMonthLong[1],
+    );
+  }
+  return "";
+}
+
 export function parseEmployeeImportWithMapping(
   matrix: string[][],
   headerIdx: number,
@@ -511,6 +604,13 @@ export function parseEmployeeImportWithMapping(
       if (!key) return;
       const val = String(cols[idx] ?? "").trim();
       if (!val) return;
+      // DOJ/DOB are always carried as ISO YYYY-MM-DD (e.g. 1998-07-15).
+      // Keep the raw text when unrecognised so the backend can warn on it.
+      if (key === "joining_date" || key === "dob") {
+        const iso = normalizeImportDateToIso(val);
+        (out as Record<string, string>)[key] = iso || val;
+        return;
+      }
       (out as Record<string, string>)[key] = val;
     });
 
@@ -529,6 +629,16 @@ export function parseEmployeeImportWithMapping(
     }
     if (genderMapped && !String(out.gender || "").trim()) {
       missingGender += 1;
+    }
+    if (out.joining_date && !normalizeImportDateToIso(out.joining_date)) {
+      warnings.push(
+        `Row ${rowNum} (${out.employee_code}): DOJ '${out.joining_date}' not recognized — use YYYY-MM-DD (e.g. 1998-07-15)`,
+      );
+    }
+    if (out.dob && !normalizeImportDateToIso(out.dob)) {
+      warnings.push(
+        `Row ${rowNum} (${out.employee_code}): DOB '${out.dob}' not recognized — use YYYY-MM-DD (e.g. 1998-07-15)`,
+      );
     }
     rows.push(out);
   });

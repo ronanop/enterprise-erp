@@ -80,9 +80,8 @@ const COLUMN_CELL_CLASS: Partial<Record<EmployeeTableColumnKey, string>> = {
 };
 import {
   computeEmployeeStats,
-  downloadTextFile,
   EMPLOYEE_LIST_PAGE_SIZE,
-  exportEmployeesCsv,
+  exportEmployeesExcel,
   filterEmployees,
   listEmployeesPage,
   loadEmployeeDirectory,
@@ -547,12 +546,12 @@ export function EmployeeManagementPage() {
               variant="outline"
               className="cursor-pointer"
               onClick={() => {
-                downloadTextFile(
-                  `employees-${new Date().toISOString().slice(0, 10)}.csv`,
-                  exportEmployeesCsv(filtered),
-                  "text/csv",
-                );
-                toast("Export downloaded (CSV)", "success");
+                void exportEmployeesExcel(
+                  filtered,
+                  `employees-${new Date().toISOString().slice(0, 10)}.xlsx`,
+                )
+                  .then(() => toast("Export downloaded (Excel)", "success"))
+                  .catch(() => toast("Export failed — try again", "error"));
               }}
             >
               <Download className="size-3.5" />
@@ -760,8 +759,9 @@ export function EmployeeManagementPage() {
                     variant="outline"
                     className="cursor-pointer h-7"
                     onClick={() => {
-                      downloadTextFile("employees-selected.csv", exportEmployeesCsv(selectedRecords), "text/csv");
-                      toast("Exported selected rows", "success");
+                      void exportEmployeesExcel(selectedRecords, "employees-selected.xlsx")
+                        .then(() => toast("Exported selected rows (Excel)", "success"))
+                        .catch(() => toast("Export failed — try again", "error"));
                     }}
                   >
                     Export

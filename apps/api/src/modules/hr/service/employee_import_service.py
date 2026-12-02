@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -98,28 +98,108 @@ def _split_name(full: str) -> tuple[str, str]:
     return parts[0], " ".join(parts[1:])
 
 
-def _parse_date(raw: str | None) -> date:
-    text = (raw or "").strip()
-    if not text:
-        return date.today()
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%d.%m.%Y"):
-        try:
-            return datetime.strptime(text[:10], fmt).date()
-        except ValueError:
-            continue
-    return date.today()
+_EXCEL_DATE_EPOCH = date(1899, 12, 30)
+
+# Order matters: Indian day-first formats before US month-first fallbacks.
+_IMPORT_DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%Y.%m.%d",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+    "%d.%m.%Y",
+    "%d/%m/%y",
+    "%d-%m-%y",
+    "%d.%m.%y",
+    "%d-%b-%Y",
+    "%d-%b-%y",
+    "%d-%B-%Y",
+    "%d-%B-%y",
+    "%d %b %Y",
+    "%d %B %Y",
+    "%d %b %y",
+    "%d %B %y",
+    "%b %d, %Y",
+    "%B %d, %Y",
+    "%b %d %Y",
+    "%B %d %Y",
+    "%A, %B %d, %Y",
+    "%a, %B %d, %Y",
+    "%A, %d %B %Y",
+    "%a, %d %b %Y",
+    "%m/%d/%Y",
+    "%m-%d-%Y",
+    "%m/%d/%y",
+    "%m-%d-%y",
+)
+
+_DATE_PLACEHOLDERS = {"", "-", "na", "n/a", "n.a", "none", "nil", "null", "tbd", "unknown"}
 
 
-def _parse_optional_date(raw: str | None) -> date | None:
-    text = (raw or "").strip()
-    if not text:
+def _parse_import_date(raw: object) -> date | None:
+    """Parse an Excel/CSV DOJ or DOB cell into a ``date`` (stored as YYYY-MM-DD).
+
+    Accepts ISO, Indian day-first, ``9-Oct-09``, ``Thursday, February 22, 1990``,
+    Excel serial numbers, and native date/datetime values. Returns ``None``
+    when the cell is empty or unrecognised — callers must warn, never invent
+    today's date for a value the sheet actually supplied.
+    """
+    if raw is None:
         return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%d.%m.%Y"):
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+
+    text = str(raw).replace("\ufeff", "").strip()
+    if not text or text.lower() in _DATE_PLACEHOLDERS:
+        return None
+
+    # Excel serial date (days since 1899-12-30), e.g. 35991 -> 1998-07-15.
+    if re.fullmatch(r"\d{4,6}(?:\.0+)?", text):
         try:
-            return datetime.strptime(text[:10], fmt).date()
+            serial = float(text)
         except ValueError:
-            continue
+            serial = 0
+        if 20_000 <= serial <= 80_000:
+            return _EXCEL_DATE_EPOCH + timedelta(days=int(serial))
+
+    text = re.sub(r"\s+", " ", text)
+    # Ordinals: 22nd February 1990 -> 22 February 1990
+    text = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", text, flags=re.IGNORECASE)
+
+    candidates: list[str] = [text]
+    without_weekday = re.sub(
+        r"^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+        r"mon|tue|wed|thu|fri|sat|sun),?\s+",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if without_weekday != text:
+        candidates.append(without_weekday)
+    # ISO datetime / timestamp prefix: 1998-07-15T00:00:00 -> 1998-07-15
+    if re.match(r"^\d{4}-\d{2}-\d{2}[T ]", text):
+        candidates.append(text[:10])
+
+    for candidate in candidates:
+        for fmt in _IMPORT_DATE_FORMATS:
+            try:
+                parsed = datetime.strptime(candidate, fmt).date()
+            except ValueError:
+                continue
+            if 1900 <= parsed.year <= 2100:
+                return parsed
     return None
+
+
+def _parse_optional_date(raw: object) -> date | None:
+    return _parse_import_date(raw)
+
+
+def _parse_date(raw: object) -> date | None:
+    """Legacy alias — no longer falls back to today (see _parse_import_date)."""
+    return _parse_import_date(raw)
 
 
 def _normalize_gender(raw: str | None) -> str | None:
@@ -392,6 +472,9 @@ class EmployeeImportService:
         gender_saved = 0
         gender_blank = 0
         gender_unrecognized = 0
+        joining_unrecognized = 0
+        dob_unrecognized = 0
+        joining_defaulted_today = 0
         code_to_id: dict[str, UUID] = {}
 
         for c in companies:
@@ -443,12 +526,28 @@ class EmployeeImportService:
                     manager_raw = str(raw.get("reporting_manager") or "").strip()
                     email = str(raw.get("email") or "").strip()
                     mobile = str(raw.get("mobile") or "").strip() or "0000000000"
-                    joining = _parse_date(str(raw.get("joining_date") or ""))
+                    joining_raw = str(raw.get("joining_date") or "").strip()
+                    dob_raw = str(
+                        raw.get("dob") or raw.get("date_of_birth") or ""
+                    ).strip()
+                    joining = _parse_optional_date(joining_raw)
                     gender_raw = str(raw.get("gender") or "").strip()
                     gender = _normalize_gender(gender_raw)
-                    dob = _parse_optional_date(
-                        str(raw.get("dob") or raw.get("date_of_birth") or "")
-                    )
+                    dob = _parse_optional_date(dob_raw)
+                    if joining_raw and joining is None:
+                        joining_unrecognized += 1
+                        if joining_unrecognized <= 5:
+                            warnings.append(
+                                f"Row {idx} ({emp_code}): DOJ '{joining_raw}' not recognized "
+                                "— use YYYY-MM-DD (e.g. 1998-07-15)"
+                            )
+                    if dob_raw and dob is None:
+                        dob_unrecognized += 1
+                        if dob_unrecognized <= 5:
+                            warnings.append(
+                                f"Row {idx} ({emp_code}): DOB '{dob_raw}' not recognized "
+                                "— use YYYY-MM-DD (e.g. 1998-07-15); DOB not saved"
+                            )
                     if gender:
                         gender_saved += 1
                     elif gender_raw:
@@ -476,6 +575,11 @@ class EmployeeImportService:
                     existing = self._find_by_code_any(ctx, emp_code)
                     if existing is None and previous_code and previous_code != emp_code:
                         existing = self._find_by_code_any(ctx, previous_code)
+
+                    # Never let a missing/unreadable DOJ overwrite a stored one.
+                    effective_joining: date = joining or (
+                        existing.date_of_joining if existing is not None else date.today()
+                    )
 
                     # Excel Department is optional (UI often skips it). Always resolve a
                     # department that belongs to this company+branch — never fail import.
@@ -528,9 +632,10 @@ class EmployeeImportService:
                             "last_name": last_name,
                             "mobile": mobile if mobile != "0000000000" else existing.mobile,
                             "designation": designation_name,
-                            "date_of_joining": joining,
                             "status": "active",
                         }
+                        if joining is not None:
+                            update_fields["date_of_joining"] = joining
                         # Department column skipped (typical RM/name/code re-import):
                         # never touch branch or department — existing placement stays.
                         # Only remount branch/dept when company moves or Excel maps Department.
@@ -634,7 +739,7 @@ class EmployeeImportService:
                             company_id=company.id,
                             branch_id=work_branch_id,
                             employee_id=emp_id,
-                            joining=joining,
+                            joining=effective_joining,
                             work_location=work_location,
                         )
                         self._upsert_profile(
@@ -649,6 +754,21 @@ class EmployeeImportService:
                         updated += 1
                         action = "updated"
                     else:
+                        if joining is None:
+                            if joining_raw:
+                                # Sheet supplied a DOJ we cannot read — do not
+                                # invent today's date; skip so the sheet is fixed.
+                                skipped += 1
+                                errors.append(
+                                    f"Row {idx} ({emp_code}): DOJ '{joining_raw}' not recognized "
+                                    "— use YYYY-MM-DD (e.g. 1998-07-15) and re-import"
+                                )
+                                continue
+                            # No DOJ in sheet at all: create needs a date, so
+                            # fall back to import day and say so in warnings.
+                            joining = date.today()
+                            effective_joining = joining
+                            joining_defaulted_today += 1
                         create_email, email_note = self._resolve_import_email(
                             company_id=company.id,
                             preferred=email,
@@ -707,7 +827,7 @@ class EmployeeImportService:
                         branch_id=assign_branch,
                         employee_id=emp_id,
                         designation_id=designation_id,
-                        joining=joining,
+                        joining=effective_joining,
                     )
 
                     code_to_id[emp_code] = emp_id
@@ -836,6 +956,21 @@ class EmployeeImportService:
         if gender_unrecognized > 5:
             warnings.append(
                 f"{gender_unrecognized - 5} more row(s) had unrecognized Gender values.",
+            )
+        if joining_unrecognized > 5:
+            warnings.append(
+                f"{joining_unrecognized - 5} more row(s) had unrecognized DOJ values "
+                "— use YYYY-MM-DD (e.g. 1998-07-15).",
+            )
+        if dob_unrecognized > 5:
+            warnings.append(
+                f"{dob_unrecognized - 5} more row(s) had unrecognized DOB values "
+                "— use YYYY-MM-DD (e.g. 1998-07-15).",
+            )
+        if joining_defaulted_today:
+            warnings.append(
+                f"{joining_defaulted_today} new row(s) had no DOJ in the sheet — "
+                "import date was used as DOJ. Add DOJ (YYYY-MM-DD) and re-import to correct it.",
             )
         return {
             "created": created,

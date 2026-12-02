@@ -42,12 +42,18 @@ import {
   emptySalary,
 } from "@/types/employee-management";
 import { profilePhotoFromExtension } from "@/lib/onboarding-to-employee";
-import { pickIsoDate, toIsoDate } from "@/lib/format-date";
+import { formatDateDdMmYyyy, pickIsoDate, toIsoDate } from "@/lib/format-date";
+import {
+  formatEmploymentTypeLabel,
+  formatRelationshipLabel,
+} from "@/config/hr-master-options";
+import { downloadXlsx, type SpreadsheetRow } from "@/lib/spreadsheet";
 import {
   deployedAtCell,
   entityLabelsMatch,
   excelEntityCell,
   excelOrganisationCell,
+  workforceTagLabel,
 } from "@/lib/employee-table-columns";
 
 const LOCAL_EMP_KEY = "erp_hr_local_employees_v1";
@@ -2243,52 +2249,159 @@ export async function bulkUpdateEmployees(
   }
 }
 
+function exportStatusLabel(status: EmployeeRecord["lifecycleStatus"]): string {
+  switch (status) {
+    case "active":
+      return "Active";
+    case "onboarding":
+      return "Pending Join";
+    case "probation":
+      return "Probation";
+    case "notice":
+      return "Notice Period";
+    case "resigned":
+      return "Resigned";
+    case "inactive":
+      return "Ex Employee";
+    case "archived":
+      return "Archived";
+    default:
+      return status;
+  }
+}
+
+function flattenAddress(a: EmployeeRecord["extension"]["personal"]["currentAddress"]): string {
+  if (!a) return "";
+  return [a.line1, a.line2, a.city, a.state, a.country, a.pincode]
+    .map((v) => String(v ?? "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+function dashless(value?: string | null): string {
+  const v = String(value ?? "").trim();
+  return v === "-" ? "" : v;
+}
+
+function labelOrBlank(label: string): string {
+  return label === "-" ? "" : label;
+}
+
+/**
+ * Full employee export rows — every field the list/detail holds, in the same
+ * header names the Import drawer understands, so the file can be re-imported.
+ * Dates are dd/mm/yyyy; phone/ID/account numbers stay text (no Excel mangling).
+ */
+export function buildEmployeeExportRows(records: EmployeeRecord[]): SpreadsheetRow[] {
+  return records.map((r, i) => {
+    const p = r.extension.personal;
+    const e = r.extension.employment;
+    const g = r.extension.governmentIds;
+    const bank = r.extension.bank;
+    const companyBank = r.extension.companyBank;
+    const sal = r.extension.salary;
+    const esic = String(g?.esic ?? "").trim();
+    return {
+      SNo: i + 1,
+      Status: exportStatusLabel(r.lifecycleStatus),
+      Tag: workforceTagLabel(r),
+      "EMPLOYEE ID": r.employeeCode,
+      NAME: r.displayName,
+      "First Name": p.firstName || "",
+      "Middle Name": p.middleName || "",
+      "Last Name": p.lastName || "",
+      Entity: excelEntityCell(r),
+      Organisation: excelOrganisationCell(r),
+      "Deployed At": deployedAtCell(r),
+      "Base Location": dashless(r.locationName) || e.location || "",
+      Branch: dashless(r.branchName) || e.branchName || "",
+      Designation: r.designationName || e.designationName || "",
+      Department: r.departmentName || e.departmentName || "",
+      "Reporting Manager":
+        dashless(r.reportingManagerName) || e.reportingManagerName || "",
+      "Employment Type": labelOrBlank(
+        formatEmploymentTypeLabel(r.employmentType || e.employmentType),
+      ),
+      DOJ: formatDateDdMmYyyy(r.joiningDate || e.joiningDate),
+      "Confirmation Date": formatDateDdMmYyyy(e.confirmationDate),
+      "Probation Period (Days)": e.probationPeriodDays || "",
+      Grade: e.grade || "",
+      "Job Level": e.jobLevel || "",
+      Shift: e.shiftName || "",
+      "Management Group": e.managementGroupName || "",
+      "Leave Policy": e.leavePolicyName || "",
+      "Emp. Contact No.": r.mobile || p.mobile || "",
+      "Alternate Mobile": p.alternateMobile || "",
+      "Email id": p.personalEmail || "",
+      "cache email id": r.officialEmail || p.officialEmail || "",
+      Gender: r.gender || p.gender || "",
+      DOB: formatDateDdMmYyyy(p.dateOfBirth),
+      "Marital Status": p.maritalStatus || "",
+      "Blood Group": p.bloodGroup || "",
+      Nationality: p.nationality || "",
+      "Fathers name": p.fatherName || "",
+      "Family Member Name": p.emergency?.name || "",
+      Relation: labelOrBlank(formatRelationshipLabel(p.emergency?.relationship)),
+      "Contact No.": p.emergency?.phone || "",
+      "Current Address": flattenAddress(p.currentAddress),
+      "Permanent Address": flattenAddress(p.permanentAddress),
+      Aadhaar: g?.aadhaar || "",
+      PAN: g?.pan || "",
+      "UAN No": g?.uan || "",
+      ESI: esic || (sal?.esi ? "Yes" : "No"),
+      Passport: g?.passport || "",
+      "Driving License": g?.drivingLicense || "",
+      "Voter ID": g?.voterId || "",
+      "Bank Name": bank?.bankName || "",
+      "Personal Account Number": bank?.accountNumber || "",
+      "IFSC Code": bank?.ifsc || "",
+      "Bank Account Holder": bank?.accountHolderName || "",
+      "Bank Branch": bank?.branchName || "",
+      "Salary Bank Name": companyBank?.bankName || "",
+      "Salary Account Num": companyBank?.accountNumber || "",
+      "Salary IFSC Code": companyBank?.ifsc || "",
+      "Salary Bank Branch": companyBank?.branchName || "",
+      CTC: sal?.ctc || "",
+      "Basic Salary": sal?.basicSalary || "",
+      "Salary Structure": sal?.salaryStructure || "",
+      PF: sal?.pf ? "Yes" : "No",
+      "Professional Tax": sal?.professionalTax ? "Yes" : "No",
+      "Income Tax Regime": sal?.incomeTaxRegime || "",
+      "Payroll Group": sal?.payrollGroup || "",
+      Education: (r.extension.education ?? [])
+        .map((ed) =>
+          [ed.degree, ed.institution, ed.year].map((v) => String(v ?? "").trim()).filter(Boolean).join(", "),
+        )
+        .filter(Boolean)
+        .join("; "),
+      "Previous Employment": (r.extension.previousEmployment ?? [])
+        .map((pe) =>
+          [pe.company, pe.designation].map((v) => String(v ?? "").trim()).filter(Boolean).join(", "),
+        )
+        .filter(Boolean)
+        .join("; "),
+    };
+  });
+}
+
+/** Download employees as a real .xlsx (proper Excel format, all fields). */
+export async function exportEmployeesExcel(
+  records: EmployeeRecord[],
+  filename: string,
+): Promise<void> {
+  await downloadXlsx(filename, [
+    { name: "Employees", rows: buildEmployeeExportRows(records) },
+  ]);
+}
+
 export function exportEmployeesCsv(records: EmployeeRecord[]): string {
-  const headers = [
-    "SNo",
-    "Status",
-    "EMPLOYEE ID",
-    "NAME",
-    "Entity",
-    "Organisation",
-    "Base Location",
-    "Designation",
-    "Department",
-    "Reporting Manager",
-    "DOJ",
-    "Emp. Contact No.",
-    "Email id",
-    "cache email id",
-    "Gender",
-    "DOB",
-  ];
-  const lines = records.map((r, i) =>
-    [
-      String(i + 1),
-      r.lifecycleStatus,
-      r.employeeCode,
-      r.displayName,
-      excelEntityCell(r),
-      excelOrganisationCell(r),
-      r.locationName && r.locationName !== "-"
-        ? r.locationName
-        : r.extension.employment.location || "",
-      r.designationName || r.extension.employment.designationName || "",
-      r.departmentName || r.extension.employment.departmentName || "",
-      r.reportingManagerName && r.reportingManagerName !== "-"
-        ? r.reportingManagerName
-        : r.extension.employment.reportingManagerName || "",
-      r.joiningDate || r.extension.employment.joiningDate || "",
-      r.mobile || r.extension.personal.mobile || "",
-      r.extension.personal.personalEmail || "",
-      r.officialEmail || r.extension.personal.officialEmail || "",
-      r.gender || r.extension.personal.gender || "",
-      r.extension.personal.dateOfBirth || "",
-    ]
-      .map((c) => `"${String(c).replace(/"/g, '""')}"`)
-      .join(","),
-  );
-  return [headers.join(","), ...lines].join("\n");
+  const rows = buildEmployeeExportRows(records);
+  if (!rows.length) return "";
+  const headers = Object.keys(rows[0]);
+  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = rows.map((row) => headers.map((h) => esc(row[h])).join(","));
+  // BOM + CRLF so Excel (incl. semicolon-locale) opens it cleanly.
+  return "\uFEFF" + [headers.map(esc).join(","), ...lines].join("\r\n");
 }
 
 export function downloadTextFile(filename: string, content: string, mime: string): void {
