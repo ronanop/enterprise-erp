@@ -44,6 +44,9 @@ class BranchEntity:
     state_code: str | None = None
     country_code: str | None = None
     head_employee_id: UUID | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    geofence_radius_meters: int | None = None
     version: int = 1
     is_deleted: bool = False
     created_at: datetime | None = None

@@ -399,6 +399,28 @@ class Settings(BaseSettings):
     )
     access_gate_token_hours: int = Field(default=12, alias="ACCESS_GATE_TOKEN_HOURS")
 
+    @field_validator(
+        "jwt_access_token_expire_minutes",
+        "jwt_refresh_token_expire_days",
+        "session_ttl_seconds",
+        "access_gate_token_hours",
+        mode="before",
+    )
+    @classmethod
+    def empty_int_uses_default(cls, value: object, info: object) -> object:
+        # Blank env vars (e.g. Coolify UI entries without a value) must fall
+        # back to the field default instead of crashing Settings() on boot.
+        if isinstance(value, str) and not value.strip():
+            field_name = getattr(info, "field_name", "")
+            defaults = {
+                "jwt_access_token_expire_minutes": 15,
+                "jwt_refresh_token_expire_days": 30,
+                "session_ttl_seconds": 604800,
+                "access_gate_token_hours": 12,
+            }
+            return defaults.get(field_name, value)
+        return value
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:

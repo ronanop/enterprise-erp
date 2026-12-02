@@ -4,7 +4,6 @@ import base64
 import binascii
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from math import asin, cos, radians, sin, sqrt
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -72,8 +71,10 @@ from modules.hr.service.leave_service import (
     LeaveRequestService,
     LeaveTypeService,
 )
+from modules.ess.geofence import Geofence, evaluate_geofence, haversine_meters
 from modules.master_data.domain.entities import EmployeeEntity
 from modules.master_data.repository.employee_repository import EmployeeRepository
+from modules.organization.models.branch import OrgBranch
 from modules.organization.models.hierarchy import OrgLocation
 from modules.payroll.service.payslip_service import PayslipService
 
@@ -137,13 +138,8 @@ def _payslip_ess_fields(payslip_json: dict | None) -> dict:
     }
 
 
-def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    radius_m = 6_371_000.0
-    phi1, phi2 = radians(lat1), radians(lat2)
-    d_phi = radians(lat2 - lat1)
-    d_lambda = radians(lon2 - lon1)
-    a = sin(d_phi / 2) ** 2 + cos(phi1) * cos(phi2) * sin(d_lambda / 2) ** 2
-    return 2 * radius_m * asin(sqrt(a))
+# Back-compat alias — the implementation lives in modules.ess.geofence.
+_haversine_meters = haversine_meters
 
 
 class EssService:
@@ -377,7 +373,7 @@ class EssService:
         )
 
     def get_punch_policy(self, ctx: TenantContext):
-        from modules.ess.schemas import EssPunchPolicyResponse
+        from modules.ess.schemas import EssGeofenceItem, EssPunchPolicyResponse
 
         emp = self.resolve_employee(ctx)
         rule = self._att_rules.get_active(ctx, emp.company_id)
@@ -386,8 +382,23 @@ class EssService:
         face_enabled = bool(getattr(profile, "face_auth_enabled", False))
         selfie = bool(rule and getattr(rule, "ess_selfie_required", False))
         face_punch = bool(rule and getattr(rule, "ess_face_at_punch_required", False))
+        fences = self._geofence_fences(ctx, emp)
         return EssPunchPolicyResponse(
-            geofence_required=bool(rule and rule.geofence_required),
+            # GPS is effectively mandatory when the rule asks for it OR a
+            # fence actually applies to this employee.
+            geofence_required=bool(rule and rule.geofence_required) or bool(fences),
+            geofences=[
+                EssGeofenceItem(
+                    name=f.name,
+                    source=f.source,
+                    latitude=f.latitude,
+                    longitude=f.longitude,
+                    radius_meters=f.radius_meters,
+                    fence_id=f.fence_id,
+                    branch_id=f.branch_id,
+                )
+                for f in fences
+            ],
             selfie_required=selfie,
             face_at_punch_required=face_punch or face_enabled,
             face_enrolled=face_enrolled,
@@ -422,7 +433,34 @@ class EssService:
                 raise ForbiddenException("Face does not match enrolled profile")
         return fp
 
-    def _geofence_locations(self, ctx: TenantContext, emp: EmployeeEntity) -> list[OrgLocation]:
+    def _geofence_fences(self, ctx: TenantContext, emp: EmployeeEntity) -> list[Geofence]:
+        """All fences that apply to this employee: own branch fence first,
+        then work locations (branch-matched locations preferred, else all
+        active company locations with a configured fence)."""
+        fences: list[Geofence] = []
+        if emp.branch_id:
+            branch = self._db.scalar(
+                select(OrgBranch).where(
+                    OrgBranch.id == emp.branch_id,
+                    OrgBranch.tenant_id == ctx.tenant_id,
+                    OrgBranch.is_deleted.is_(False),
+                    OrgBranch.latitude.isnot(None),
+                    OrgBranch.longitude.isnot(None),
+                    OrgBranch.geofence_radius_meters.isnot(None),
+                )
+            )
+            if branch is not None:
+                fences.append(
+                    Geofence(
+                        name=branch.branch_name,
+                        latitude=float(branch.latitude),
+                        longitude=float(branch.longitude),
+                        radius_meters=int(branch.geofence_radius_meters),
+                        source="branch",
+                        fence_id=str(branch.id),
+                        branch_id=str(branch.id),
+                    )
+                )
         stmt = select(OrgLocation).where(
             OrgLocation.tenant_id == ctx.tenant_id,
             OrgLocation.company_id == emp.company_id,
@@ -434,7 +472,19 @@ class EssService:
         )
         rows = list(self._db.scalars(stmt).all())
         branch_rows = [r for r in rows if r.branch_id == emp.branch_id]
-        return branch_rows if branch_rows else rows
+        for loc in branch_rows if branch_rows else rows:
+            fences.append(
+                Geofence(
+                    name=loc.location_name,
+                    latitude=float(loc.latitude),
+                    longitude=float(loc.longitude),
+                    radius_meters=int(loc.geofence_radius_meters),
+                    source="location",
+                    fence_id=str(loc.id),
+                    branch_id=str(loc.branch_id),
+                )
+            )
+        return fences
 
     def _validate_geofence(
         self,
@@ -445,24 +495,25 @@ class EssService:
     ) -> None:
         rule = self._att_rules.get_active(ctx, emp.company_id)
         geofence_required = bool(rule and rule.geofence_required)
-        locations = self._geofence_locations(ctx, emp)
-        if not locations and not geofence_required:
+        fences = self._geofence_fences(ctx, emp)
+        if not fences and not geofence_required:
             return
         if latitude is None or longitude is None:
             raise AppException("GPS coordinates required for punch at this location")
-        if not locations:
+        if not fences:
             # Policy requires GPS but no fence configured - accept any coords.
             return
-        for loc in locations:
-            dist = _haversine_meters(
-                float(latitude),
-                float(longitude),
-                float(loc.latitude),
-                float(loc.longitude),
+        result = evaluate_geofence(float(latitude), float(longitude), fences)
+        if result.allowed:
+            return
+        detail = ""
+        if result.nearest_distance_meters is not None and result.nearest_radius_meters:
+            detail = (
+                f" (~{result.nearest_distance_meters:.0f} m from "
+                f"{result.nearest_name or 'office'}; allowed "
+                f"{result.nearest_radius_meters} m)"
             )
-            if dist <= float(loc.geofence_radius_meters):
-                return
-        raise ConflictException("Punch location is outside the allowed geofence")
+        raise ConflictException(f"Punch location is outside the allowed geofence{detail}")
 
     def _resolve_shift(self, ctx: TenantContext, emp: EmployeeEntity, day: date):
         """Prefer published roster for the day; else active/approved shift assignment."""

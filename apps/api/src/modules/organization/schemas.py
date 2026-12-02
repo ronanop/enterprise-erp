@@ -84,6 +84,9 @@ class BranchCreateRequest(BaseModel):
     state_code: str | None = None
     country_code: str | None = None
     head_employee_id: UUID | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    geofence_radius_meters: int | None = Field(default=None, gt=0, le=100_000)
 
 
 class BranchUpdateRequest(BaseModel):
@@ -95,6 +98,9 @@ class BranchUpdateRequest(BaseModel):
     state_code: str | None = None
     country_code: str | None = None
     head_employee_id: UUID | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    geofence_radius_meters: int | None = Field(default=None, gt=0, le=100_000)
 
 
 class BranchResponse(BaseModel):
@@ -112,6 +118,9 @@ class BranchResponse(BaseModel):
     state_code: str | None = None
     country_code: str | None = None
     head_employee_id: UUID | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    geofence_radius_meters: int | None = None
     created_at: datetime | None = None
     created_by: UUID | None = None
     updated_at: datetime | None = None
@@ -171,17 +180,17 @@ class LocationCreateRequest(BaseModel):
     location_code: str
     location_name: str
     location_type: str = "office"
-    latitude: float | None = None
-    longitude: float | None = None
-    geofence_radius_meters: int | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    geofence_radius_meters: int | None = Field(default=None, gt=0, le=100_000)
 
 
 class LocationUpdateRequest(BaseModel):
     location_name: str | None = None
     location_type: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-    geofence_radius_meters: int | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    geofence_radius_meters: int | None = Field(default=None, gt=0, le=100_000)
     status: str | None = None
 
 

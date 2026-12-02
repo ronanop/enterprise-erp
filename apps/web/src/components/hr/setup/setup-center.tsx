@@ -39,6 +39,10 @@ function mapBranch(row: SetupRow): SetupRow {
     name: row.branch_name,
     location: [row.city, row.state_code, row.country_code].filter(Boolean).join(", ") || "-",
     head: row.head_employee_id ?? "-",
+    geofence:
+      row.latitude != null && row.longitude != null && row.geofence_radius_meters != null
+        ? `Within ${row.geofence_radius_meters} m`
+        : "Not set",
   };
 }
 
@@ -201,6 +205,10 @@ function mapLocation(row: SetupRow): SetupRow {
     // Leave blank when API has only ids — panel resolves entity/branch from lookups.
     company: row.company_name ?? row.company ?? "",
     branch: row.branch_name ?? row.branch ?? "",
+    geofence:
+      row.latitude != null && row.longitude != null && row.geofence_radius_meters != null
+        ? `Within ${row.geofence_radius_meters} m`
+        : "Not set",
   };
 }
 
@@ -270,6 +278,23 @@ const BRANCH_STATUS_FIELD: FieldDef = {
   ],
 };
 
+/** Punch geofence radius presets (metres). Empty = no fence. */
+const GEOFENCE_RADIUS_FIELD: FieldDef = {
+  key: "geofence_radius_meters",
+  label: "Geofence Radius",
+  type: "select",
+  options: [
+    { value: "", label: "No geofence" },
+    { value: "50", label: "50 m" },
+    { value: "100", label: "100 m" },
+    { value: "200", label: "200 m" },
+    { value: "300", label: "300 m" },
+    { value: "500", label: "500 m" },
+    { value: "1000", label: "1 km" },
+  ],
+  hint: "Employees must punch within this distance of the latitude/longitude above",
+};
+
 /** Job levels / grades: active|inactive only (DB check). */
 const ACTIVE_STATUS_FIELD: FieldDef = {
   key: "status",
@@ -300,6 +325,7 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
     columns: [
       { key: "name", label: "Branch Name" },
       { key: "location", label: "Location" },
+      { key: "geofence", label: "Geofence" },
       { key: "head", label: "Head" },
       { key: "status", label: "Status" },
     ],
@@ -343,6 +369,20 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
         placeholder: "Search employee…",
         hint: "Employee who leads this branch",
       },
+      {
+        key: "latitude",
+        label: "Latitude",
+        type: "number",
+        placeholder: "e.g. 28.6139000",
+        hint: "Branch office GPS centre — get it from Google Maps (right-click the office)",
+      },
+      {
+        key: "longitude",
+        label: "Longitude",
+        type: "number",
+        placeholder: "e.g. 77.2090000",
+      },
+      GEOFENCE_RADIUS_FIELD,
       BRANCH_STATUS_FIELD,
     ],
     statusActions: {
@@ -360,6 +400,12 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
       state_code: f.state_code || null,
       country_code: f.country_code || "IN",
       head_employee_id: f.head_employee_id || null,
+      latitude: f.latitude != null && f.latitude !== "" ? Number(f.latitude) : null,
+      longitude: f.longitude != null && f.longitude !== "" ? Number(f.longitude) : null,
+      geofence_radius_meters:
+        f.geofence_radius_meters != null && f.geofence_radius_meters !== ""
+          ? Number(f.geofence_radius_meters)
+          : null,
     }),
     buildUpdateBody: (f) => ({
       branch_name: f.branch_name,
@@ -370,6 +416,12 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
       state_code: f.state_code || null,
       country_code: f.country_code || null,
       head_employee_id: f.head_employee_id || null,
+      latitude: f.latitude != null && f.latitude !== "" ? Number(f.latitude) : null,
+      longitude: f.longitude != null && f.longitude !== "" ? Number(f.longitude) : null,
+      geofence_radius_meters:
+        f.geofence_radius_meters != null && f.geofence_radius_meters !== ""
+          ? Number(f.geofence_radius_meters)
+          : null,
     }),
   },
   departments: {
@@ -630,6 +682,7 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
     columns: [
       { key: "name", label: "Base Location" },
       { key: "location_type", label: "Type" },
+      { key: "geofence", label: "Geofence" },
       { key: "status", label: "Status" },
     ],
     fields: [
@@ -670,14 +723,15 @@ const TAB_CONFIG: Partial<Record<HrSetupTabId, TabConfig>> = {
           { value: "remote", label: "Remote" },
         ],
       },
-      { key: "latitude", label: "Latitude", type: "number", hint: "For punch geofence" },
-      { key: "longitude", label: "Longitude", type: "number" },
       {
-        key: "geofence_radius_meters",
-        label: "Geofence Radius (m)",
+        key: "latitude",
+        label: "Latitude",
         type: "number",
-        hint: "e.g. 200 - employees must punch within this radius",
+        placeholder: "e.g. 28.6139000",
+        hint: "Location GPS centre — get it from Google Maps (right-click the place)",
       },
+      { key: "longitude", label: "Longitude", type: "number", placeholder: "e.g. 77.2090000" },
+      GEOFENCE_RADIUS_FIELD,
       STATUS_FIELD,
     ],
     buildCreateBody: (f) => ({

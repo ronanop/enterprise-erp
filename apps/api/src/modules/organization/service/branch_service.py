@@ -70,7 +70,14 @@ class BranchService:
         state_code: str | None = None,
         country_code: str | None = None,
         head_employee_id: UUID | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        geofence_radius_meters: int | None = None,
     ):
+        if (latitude is None) != (longitude is None):
+            raise ConflictException(
+                "Geofence needs both latitude and longitude (or neither)."
+            )
         if self._companies.get_by_id(ctx, company_id) is None:
             raise NotFoundException("Company not found")
         self._scope.validate_company_access(ctx, company_id)
@@ -94,6 +101,9 @@ class BranchService:
                 state_code=state_code,
                 country_code=country_code,
                 head_employee_id=head_employee_id,
+                latitude=latitude,
+                longitude=longitude,
+                geofence_radius_meters=geofence_radius_meters,
             )
         except IntegrityError as exc:
             self._repo.db.rollback()
@@ -114,6 +124,9 @@ class BranchService:
                     state_code=state_code,
                     country_code=country_code,
                     head_employee_id=head_employee_id,
+                    latitude=latitude,
+                    longitude=longitude,
+                    geofence_radius_meters=geofence_radius_meters,
                 )
             except IntegrityError as exc2:
                 self._repo.db.rollback()
@@ -133,6 +146,15 @@ class BranchService:
 
     def update_branch(self, ctx: TenantContext, branch_id: UUID, **fields):
         self._scope.validate_branch_access(ctx, branch_id)
+        if "latitude" in fields or "longitude" in fields:
+            existing = self._repo.get_by_id(ctx, branch_id)
+            if existing is not None:
+                merged_lat = fields.get("latitude", existing.latitude)
+                merged_lon = fields.get("longitude", existing.longitude)
+                if (merged_lat is None) != (merged_lon is None):
+                    raise ConflictException(
+                        "Geofence needs both latitude and longitude (or neither)."
+                    )
         branch = self._repo.update(ctx, branch_id, **fields)
         if branch is None:
             raise NotFoundException("Branch not found")

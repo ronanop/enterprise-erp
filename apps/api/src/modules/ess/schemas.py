@@ -105,8 +105,27 @@ class EssAttendanceSummaryResponse(BaseModel):
     work_from_home_days: int
 
 
+class EssGeofenceItem(BaseModel):
+    """One allowed punch area, sent to the employee app for pre-checks.
+
+    The app may warn the employee before punching, but the server still
+    re-validates coordinates on POST /ess/attendance/punch.
+    """
+
+    name: str
+    source: str  # "branch" | "location"
+    latitude: float
+    longitude: float
+    radius_meters: int
+    fence_id: UUID | None = None
+    branch_id: UUID | None = None
+
+
 class EssPunchPolicyResponse(BaseModel):
+    # Effective requirement: true when the attendance rule asks for GPS
+    # OR at least one geofence applies to this employee.
     geofence_required: bool = False
+    geofences: list[EssGeofenceItem] = []
     selfie_required: bool = False
     face_at_punch_required: bool = False
     face_enrolled: bool = False

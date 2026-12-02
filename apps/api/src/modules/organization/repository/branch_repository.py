@@ -111,6 +111,9 @@ class BranchRepository(OrgScopedRepository):
         state_code: str | None = None,
         country_code: str | None = None,
         head_employee_id: UUID | None = None,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        geofence_radius_meters: int | None = None,
     ) -> BranchEntity:
         now = utcnow()
         row = OrgBranch(
@@ -125,6 +128,9 @@ class BranchRepository(OrgScopedRepository):
             state_code=state_code,
             country_code=country_code,
             head_employee_id=head_employee_id,
+            latitude=latitude,
+            longitude=longitude,
+            geofence_radius_meters=geofence_radius_meters,
             status="active",
             created_at=now,
             updated_at=now,
@@ -185,6 +191,9 @@ class BranchRepository(OrgScopedRepository):
             state_code=row.state_code,
             country_code=row.country_code,
             head_employee_id=row.head_employee_id,
+            latitude=float(row.latitude) if row.latitude is not None else None,
+            longitude=float(row.longitude) if row.longitude is not None else None,
+            geofence_radius_meters=row.geofence_radius_meters,
             version=row.version,
             is_deleted=row.is_deleted,
             created_at=row.created_at,

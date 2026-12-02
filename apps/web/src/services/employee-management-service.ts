@@ -1346,15 +1346,19 @@ export function filterEmployees(
   return records.filter((r) => {
     if (filters.branchId && r.branchId !== filters.branchId) return false;
     if (filters.entityId) {
-      const idHit =
-        r.companyId === filters.entityId ||
-        r.extension.employment.entityId === filters.entityId;
-      const labelHit = entityLabel
-        ? entityLabelsMatch(excelEntityCell(r), entityLabel) ||
-          entityLabelsMatch(r.companyName || "", entityLabel) ||
-          entityLabelsMatch(r.extension.employment.entityName || "", entityLabel)
-        : false;
-      if (!idHit && !labelHit) return false;
+      if (entityLabel) {
+        // Match the Entity the table actually shows (excelEntityCell, derived
+        // from employee-code prefix). Stored companyId is unreliable here:
+        // bulk import saves every row under one selected legal entity, so a
+        // companyId match lets Cache Technologies (CT…) rows through a
+        // "Cache Digitech" filter and vice versa.
+        if (!entityLabelsMatch(excelEntityCell(r), entityLabel)) return false;
+      } else if (
+        r.companyId !== filters.entityId &&
+        r.extension.employment.entityId !== filters.entityId
+      ) {
+        return false;
+      }
     }
     if (filters.organisation && excelOrganisationCell(r) !== filters.organisation) {
       return false;
