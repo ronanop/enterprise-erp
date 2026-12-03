@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
 from sqlalchemy.orm import Session
 
 from modules.foundation.dependencies import require_any_permission, require_permission
@@ -1529,6 +1529,7 @@ def download_biometric_logs(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:create"))],
     db: Annotated[Session, Depends(get_db)],
     background_tasks: BackgroundTasks,
+    days: Annotated[int | None, Query(ge=0, le=180)] = None,
 ):
     """Start a punch pull in the background and return immediately.
 
@@ -1552,7 +1553,9 @@ def download_biometric_logs(
             ),
         )
     try:
-        background_tasks.add_task(BiometricDeviceService.run_download_job, ctx, row_id)
+        background_tasks.add_task(
+            BiometricDeviceService.run_download_job, ctx, row_id, days
+        )
     except Exception:
         BiometricDeviceService.end_download_job(row_id)
         raise

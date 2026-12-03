@@ -1,4 +1,4 @@
-import { ApiClientError, resourceService } from "@/services/api-client";
+import { ApiClientError, apiClient, resourceService } from "@/services/api-client";
 
 export type EmployeeAssetRecord = {
   id: string;
@@ -58,6 +58,37 @@ function asRows(data: unknown): Record<string, unknown>[] {
 export async function loadEmployeeAssets(employeeId: string): Promise<EmployeeAssetRecord[]> {
   const res = await resourceService.list(`/hr/employee-assets/${employeeId}`);
   return asRows(res.data).map(mapAsset);
+}
+
+export type SyncedEmployeeAsset = {
+  id: string;
+  employeeCode: string;
+  assetName: string;
+  serialNumber: string | null;
+  configuration: string | null;
+  isActive: boolean;
+  lastSeenAt: string | null;
+};
+
+/** Assets synced from the external Asset API, matched by employee code. */
+export async function loadSyncedEmployeeAssets(
+  employeeCode: string,
+): Promise<SyncedEmployeeAsset[]> {
+  const code = employeeCode.trim();
+  if (!code) return [];
+  const res = await apiClient<{ rows: Record<string, unknown>[] }>(
+    `/hr/asset-data/by-employee-code/${encodeURIComponent(code)}`,
+  );
+  const rows = Array.isArray(res.data?.rows) ? res.data.rows : [];
+  return rows.map((row) => ({
+    id: String(row.id ?? ""),
+    employeeCode: String(row.employee_code ?? ""),
+    assetName: String(row.asset_name ?? ""),
+    serialNumber: row.serial_number != null ? String(row.serial_number) : null,
+    configuration: row.configuration != null ? String(row.configuration) : null,
+    isActive: row.is_active !== false,
+    lastSeenAt: row.last_seen_at != null ? String(row.last_seen_at) : null,
+  }));
 }
 
 export async function loadAvailableEmployeeAssets(

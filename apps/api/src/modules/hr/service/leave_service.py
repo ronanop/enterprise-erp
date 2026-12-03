@@ -22,6 +22,7 @@ from modules.hr.domain.leave_cycle_rules import (
     validate_leave_cycle_application,
 )
 from modules.hr.models import HrLeaveBalance, HrLeaveRequest
+from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.repository.holiday_calendar_repository import HolidayCalendarRepository
 from modules.hr.repository.leave_adjustment_repository import LeaveAdjustmentRepository
 from modules.hr.repository.leave_balance_repository import LeaveBalanceRepository
@@ -956,6 +957,7 @@ class LeaveRequestService:
     def __init__(self, db: Session) -> None:
         self._db = db
         self._repo = LeaveRequestRepository(db)
+        self._attendance = AttendanceRepository(db)
         self._balances = LeaveBalanceRepository(db)
         self._types = LeaveTypeRepository(db)
         self._holidays = HolidayCalendarRepository(db)
@@ -1323,7 +1325,68 @@ class LeaveRequestService:
             )
         except Exception:
             pass
+        try:
+            self._mark_attendance_for_approved_leave(ctx, row)
+        except Exception:
+            pass
         return updated
+
+    def _mark_attendance_for_approved_leave(self, ctx: TenantContext, row) -> None:
+        """Mark each working day of an approved leave in hr_attendance.
+
+        DB check constraint has no 'leave' day-status, so full days are stored
+        as absent + an "On approved leave" note (the UI renders that as Leave).
+        Days with a real punch or a locked record are never overwritten, and
+        weekly-offs / holidays are skipped (leave is counted on working days).
+        """
+        non_working = self._load_non_working_dates(
+            ctx, row.company_id, row.start_date, row.end_date
+        )
+        working_days: list[date] = []
+        cur = row.start_date
+        while cur <= row.end_date:
+            if cur not in non_working:
+                working_days.append(cur)
+            cur += timedelta(days=1)
+        if not working_days:
+            return
+        half_day = len(working_days) == 1 and Decimal(row.days_count) <= Decimal("0.5")
+        marker = f"On approved leave {row.document_number}"
+        for day in working_days:
+            existing = self._attendance.get_for_employee_date(
+                ctx,
+                company_id=row.company_id,
+                employee_id=row.employee_id,
+                attendance_date=day,
+            )
+            if existing is not None:
+                if getattr(existing, "check_in_at", None) or getattr(
+                    existing, "check_out_at", None
+                ):
+                    continue
+                if str(getattr(existing, "status", "")) == "locked":
+                    continue
+                prior = (getattr(existing, "notes", None) or "").strip()
+                if marker in prior:
+                    continue
+                self._attendance.update(
+                    ctx,
+                    existing.id,
+                    attendance_status="half_day" if half_day else "absent",
+                    notes=f"{prior} · {marker}".strip(" ·") if prior else marker,
+                )
+            else:
+                self._attendance.create(
+                    ctx,
+                    company_id=row.company_id,
+                    branch_id=row.branch_id,
+                    employee_id=row.employee_id,
+                    attendance_date=day,
+                    status="recorded",
+                    attendance_status="half_day" if half_day else "absent",
+                    source="manual",
+                    notes=marker,
+                )
 
     def reject(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
         row = self.get(ctx, row_id)

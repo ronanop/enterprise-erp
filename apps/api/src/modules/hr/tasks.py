@@ -57,7 +57,12 @@ def attendance_auto_lock() -> dict:
 
     db = SessionLocal()
     try:
-        cutoff = date.today() - timedelta(days=1)
+        # Grace window: do not lock a day until late punches have had a few
+        # days to arrive (device/API outages used to freeze days forever).
+        from core.config import settings
+
+        grace = max(0, int(settings.attendance_lock_grace_days or 0))
+        cutoff = date.today() - timedelta(days=max(1, grace))
         rows = list(
             db.scalars(
                 select(HrAttendance).where(

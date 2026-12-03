@@ -229,6 +229,22 @@ class Settings(BaseSettings):
     asset_api_page_size: int = Field(default=100, alias="ASSET_API_PAGE_SIZE")
     asset_api_ssl_verify: bool = Field(default=True, alias="ASSET_API_SSL_VERIFY")
 
+    # Biometric (ZK) pull: how many days of device logs to keep on each pull.
+    # 0 = today only (legacy — any day the sync missed was lost forever).
+    biometric_log_lookback_days: int = Field(
+        default=30,
+        alias="BIO_LOG_LOOKBACK_DAYS",
+        description="Days of device logs ingested per pull; manual Fetch backfills this whole window.",
+    )
+
+    # Attendance auto-lock: rows are locked only after this many days, so
+    # late-arriving punches can still complete the day first.
+    attendance_lock_grace_days: int = Field(
+        default=3,
+        alias="ATTENDANCE_LOCK_GRACE_DAYS",
+        description="Lock attendance rows only when older than this many days.",
+    )
+
     opensearch_url: str = Field(
         default="http://172.16.200.26:9200",
         alias="OPENSEARCH_URL",

@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Copy, KeyRound, Mail, ScrollText, Shield, UserPlus, Webhook } from "lucide-react";
+import {
+  Activity,
+  Copy,
+  KeyRound,
+  Laptop,
+  Mail,
+  ScrollText,
+  Shield,
+  UserPlus,
+  Webhook,
+} from "lucide-react";
 
 import {
   HrAuthBanner,
@@ -56,7 +66,14 @@ import type { EmployeeRecord } from "@/types/employee-management";
 import { ApiClientError, formatApiError } from "@/services/api-client";
 import { formatHrActivityLog } from "@/lib/hr-activity-log-format";
 
-type TabId = "assign" | "roles" | "passwords" | "api-keys" | "logs";
+type TabId =
+  | "assign"
+  | "roles"
+  | "passwords"
+  | "api-keys"
+  | "logs"
+  | "connections"
+  | "asset-data";
 
 const TABS: HrTabItem[] = [
   { id: "assign", label: "People", icon: UserPlus },
@@ -64,6 +81,8 @@ const TABS: HrTabItem[] = [
   { id: "passwords", label: "Passwords", icon: KeyRound },
   { id: "api-keys", label: "API keys", icon: Webhook },
   { id: "logs", label: "Activity logs", icon: ScrollText },
+  { id: "connections", label: "Connections", icon: Activity },
+  { id: "asset-data", label: "Asset Data", icon: Laptop },
 ];
 
 const NAV_ACCESS_GROUPS = hrNavAccessGroups();
@@ -639,10 +658,6 @@ export function HrSuperadminPage() {
         title="Superadmin Panel"
         description="Define roles under Roles, then assign a role to people here. Entities and sidebar can still be fine-tuned per person."
       />
-
-      <DataSourcesStatusPanel />
-
-      <AssetDataPanel />
 
       <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="border-b border-border px-2">
@@ -1431,6 +1446,10 @@ export function HrSuperadminPage() {
               )}
             </>
           ) : null}
+
+          {tab === "connections" ? <DataSourcesStatusPanel /> : null}
+
+          {tab === "asset-data" ? <AssetDataPanel /> : null}
         </div>
       </div>
     </div>

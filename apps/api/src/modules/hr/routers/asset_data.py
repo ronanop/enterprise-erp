@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.dependencies import get_db
 from modules.hr.routers.superadmin import require_hr_superadmin_access
@@ -56,5 +57,32 @@ def asset_data_assets(
         active_only=active_only,
         page=page,
         page_size=page_size,
+    )
+    return APIResponse(message="OK", data=data)
+
+
+# HR-facing (non-superadmin) lookup used by the employee profile Assets tab.
+asset_data_lookup_router = APIRouter(
+    prefix="/asset-data",
+    tags=["HR - Asset Data"],
+)
+
+
+@asset_data_lookup_router.get(
+    "/by-employee-code/{employee_code}",
+    response_model=APIResponse[HrAssetDataListResponse],
+)
+def asset_data_by_employee_code(
+    employee_code: str,
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.employee_asset:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    active_only: Annotated[bool, Query()] = True,
+):
+    data = AssetDataService(db).list_assets(
+        ctx,
+        employee_code=employee_code,
+        active_only=active_only,
+        page=1,
+        page_size=200,
     )
     return APIResponse(message="OK", data=data)

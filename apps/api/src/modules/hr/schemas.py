@@ -1,10 +1,21 @@
 """HR Pydantic schemas."""
 
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+_ESS_REMOTE_MARKER_RE = re.compile(r"\s*·?\s*ess_remote_id:[0-9a-fA-F-]{8,}")
+
+
+def strip_ess_remote_marker(value: str | None) -> str | None:
+    """Hide the internal ESS sync marker (``ess_remote_id:<uuid>``) from display text."""
+    if not value:
+        return value
+    cleaned = _ESS_REMOTE_MARKER_RE.sub("", str(value)).strip(" ·").strip()
+    return cleaned or None
 
 
 class OrmModel(BaseModel):
@@ -624,6 +635,11 @@ class LeaveRequestResponse(OrmModel):
     reason: str | None = None
     status: str
     version: int
+
+    @field_validator("reason", mode="after")
+    @classmethod
+    def _clean_reason(cls, value: str | None) -> str | None:
+        return strip_ess_remote_marker(value)
 
 
 class LeaveAdjustmentCreate(BaseModel):

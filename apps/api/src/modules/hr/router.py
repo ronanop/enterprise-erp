@@ -54,7 +54,7 @@ from modules.hr.routers.integration_api_keys import (
     integration_public_router,
     superadmin_api_keys_router,
 )
-from modules.hr.routers.asset_data import superadmin_asset_data_router
+from modules.hr.routers.asset_data import asset_data_lookup_router, superadmin_asset_data_router
 from modules.hr.routers.superadmin import hr_nav_access_router, superadmin_router
 
 # Browser Network tab filter: /hrms. UI routes stay under /hr/*. Legacy /api/v1/hr is aliased in middleware.
@@ -108,5 +108,6 @@ hr_router.include_router(people_roles_router)
 hr_router.include_router(hr_nav_access_router)
 hr_router.include_router(superadmin_router)
 hr_router.include_router(superadmin_asset_data_router)
+hr_router.include_router(asset_data_lookup_router)
 hr_router.include_router(superadmin_api_keys_router)
 hr_router.include_router(integration_public_router)

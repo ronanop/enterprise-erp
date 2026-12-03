@@ -223,9 +223,23 @@ _DOWNLOAD_JOBS: set[UUID] = set()
 _DOWNLOAD_JOBS_LOCK = threading.Lock()
 
 _DEVICE_LOCAL_TZ = timezone(timedelta(hours=5, minutes=30))
-# Auto-sync keeps calendar-today punches only (device local TZ) for live register + payroll.
-# ZK still returns full history; we discard older stamps locally so the 1-minute sync stays fast.
-_LOG_LOOKBACK_DAYS = 0  # 0 = from local midnight today
+# ZK returns the full device history on every pull; we keep the last
+# BIO_LOG_LOOKBACK_DAYS (default 30) locally. This used to be today-only,
+# so any day the sync was down (device/API/network) never arrived later.
+_LOG_LOOKBACK_DAYS = 0  # fallback when settings are unavailable; see _effective_lookback_days
+
+
+def _effective_lookback_days(requested: int | None = None) -> int:
+    """Lookback window for a pull: explicit request > BIO_LOG_LOOKBACK_DAYS > legacy."""
+    value = requested
+    if value is None:
+        try:
+            from core.config import settings
+
+            value = int(settings.biometric_log_lookback_days or 0)
+        except Exception:  # noqa: BLE001 - settings import must never break a pull
+            value = _LOG_LOOKBACK_DAYS
+    return max(0, min(int(value), 180))
 # Re-scan a small overlap behind the watermark so missed / same-second punches
 # are not permanently skipped after a partial sync.
 _WATERMARK_OVERLAP = timedelta(minutes=5)
@@ -865,10 +879,19 @@ class BiometricDeviceService:
             raise AppException("Set the device IP address and port before fetching punches.")
         return device
 
-    def download_logs(self, ctx: TenantContext, row_id: UUID) -> dict:
-        """Pull attendance from the K40 over TCP and store it as biometric attendance."""
+    def download_logs(
+        self, ctx: TenantContext, row_id: UUID, *, lookback_days: int | None = None
+    ) -> dict:
+        """Pull attendance from the K40 over TCP and store it as biometric attendance.
+
+        Manual Fetch is the admin's recovery action, so it backfills the
+        whole lookback window instead of only what is newer than the last
+        saved punch (device_sync dedupes, so re-sent logs are harmless).
+        """
         device = self.validate_download(ctx, row_id)
-        return self._fetch_punches_for_device(ctx, device)
+        return self._fetch_punches_for_device(
+            ctx, device, lookback_days=lookback_days, full_backfill=True
+        )
 
     # -- Background manual download (long ZK pull must not hold HTTP open) --
 
@@ -887,13 +910,15 @@ class BiometricDeviceService:
             _DOWNLOAD_JOBS.discard(row_id)
 
     @classmethod
-    def run_download_job(cls, ctx: TenantContext, row_id: UUID) -> None:
+    def run_download_job(
+        cls, ctx: TenantContext, row_id: UUID, lookback_days: int | None = None
+    ) -> None:
         """BackgroundTasks entrypoint: own DB session, commit, always release slot."""
         from database.session import SessionLocal
 
         db = SessionLocal()
         try:
-            result = cls(db).download_logs(ctx, row_id)
+            result = cls(db).download_logs(ctx, row_id, lookback_days=lookback_days)
             db.commit()
             logger.info("biometric background download done device=%s result=%s", row_id, result)
         except Exception:  # noqa: BLE001 - background job must not crash the API
@@ -903,7 +928,14 @@ class BiometricDeviceService:
             db.close()
             cls.end_download_job(row_id)
 
-    def _fetch_punches_for_device(self, ctx: TenantContext, device) -> dict:
+    def _fetch_punches_for_device(
+        self,
+        ctx: TenantContext,
+        device,
+        *,
+        lookback_days: int | None = None,
+        full_backfill: bool = False,
+    ) -> dict:
         # One pull per device at a time across API + Celery processes. Without
         # this, a manual Fetch and the 60s Celery pull dump the same 50k+ log
         # history twice and fight over punch upserts for minutes.
@@ -925,7 +957,9 @@ class BiometricDeviceService:
                 "Wait for it to finish (a few minutes), then check the live feed."
             )
         try:
-            return self._fetch_punches_for_device_locked(ctx, device)
+            return self._fetch_punches_for_device_locked(
+                ctx, device, lookback_days=lookback_days, full_backfill=full_backfill
+            )
         finally:
             if acquired:
                 try:
@@ -938,7 +972,14 @@ class BiometricDeviceService:
                     except Exception:  # noqa: BLE001
                         pass
 
-    def _fetch_punches_for_device_locked(self, ctx: TenantContext, device) -> dict:
+    def _fetch_punches_for_device_locked(
+        self,
+        ctx: TenantContext,
+        device,
+        *,
+        lookback_days: int | None = None,
+        full_backfill: bool = False,
+    ) -> dict:
         """TCP pull + ingest for one registered device row.
 
         Used for sync_mode pull/both, and as LAN catch-up for ADMS devices that still
@@ -957,11 +998,14 @@ class BiometricDeviceService:
         host = str(device.ip_address).strip()
         port_i = int(device.port)
         # In-process pull (Windows multiprocessing Queue was hanging on large logs).
-        # Keep calendar-today only so we never retain the full 50k–80k history.
+        # The device still dumps its full history; locally we keep the
+        # lookback window (default 30 days) so days missed by an earlier
+        # sync outage can still be recovered by a later pull.
         now_local = datetime.now(_DEVICE_LOCAL_TZ)
+        effective_days = _effective_lookback_days(lookback_days)
         cutoff = _today_cutoff(now_local)
-        if _LOG_LOOKBACK_DAYS > 0:
-            cutoff = min(cutoff, now_local - timedelta(days=_LOG_LOOKBACK_DAYS))
+        if effective_days > 0:
+            cutoff = min(cutoff, now_local - timedelta(days=effective_days))
 
         def _pull_filtered() -> list[dict]:
             # Fail fast when the device is offline — do not burn 60s×2 ZK timeouts
@@ -1027,11 +1071,14 @@ class BiometricDeviceService:
             ) from exc
 
         # Incremental watermark with overlap so partial syncs can catch up.
+        # A full backfill (manual Fetch) ignores the watermark and re-sends
+        # the whole window; device_sync dedupes punches already stored, and
+        # attendance days are rebuilt from every forwarded punch.
         last_saved = self._punches.max_punched_at_for_device(device.id)
         if last_saved is not None and last_saved.tzinfo is None:
             last_saved = last_saved.replace(tzinfo=_DEVICE_LOCAL_TZ)
         watermark = cutoff
-        if last_saved is not None:
+        if last_saved is not None and not full_backfill:
             candidate = last_saved - _WATERMARK_OVERLAP
             if candidate > cutoff:
                 watermark = candidate
@@ -1093,8 +1140,9 @@ class BiometricDeviceService:
         result["logs_on_device"] = logs_on_device
         result["logs_already_saved"] = logs_already_saved
         result["logs_new"] = logs_new
-        result["lookback_days"] = _LOG_LOOKBACK_DAYS
-        result["lookback"] = "today"
+        result["lookback_days"] = effective_days
+        result["lookback"] = "today" if effective_days == 0 else f"{effective_days}d"
+        result["full_backfill"] = bool(full_backfill)
         result["since"] = watermark.isoformat()
         return result
 
@@ -1539,7 +1587,22 @@ class BiometricDeviceService:
 
         if existing:
             if getattr(existing, "status", None) == "locked":
-                return "skipped"
+                # Self-heal only the frozen-incomplete class: the auto-lock
+                # locked the day while it still had no checkout, and the
+                # missing punches have since arrived. Completing such a day
+                # is data arrival, not a manual override, so unlock just
+                # this row and let the normal update path re-derive it.
+                # Completed/manual locks (checkout already present) stay
+                # untouched.
+                heal = (
+                    getattr(existing, "source", None) == AttendanceSource.BIOMETRIC.value
+                    and getattr(existing, "check_out_at", None) is None
+                    and applied.get("check_out_at") is not None
+                )
+                if not heal:
+                    return "skipped"
+                existing.status = "recorded"
+                self._db.flush()
             # Pass explicit keys (including None) so update merge can replace stale values.
             self._attendance_svc.update(ctx, existing.id, **fields)
             return "updated"

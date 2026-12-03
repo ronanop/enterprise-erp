@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
-from modules.hr.schemas import HrEssInboxItemResponse
+from modules.hr.schemas import HrEssInboxItemResponse, strip_ess_remote_marker
 from modules.hr.service.attendance_correction_service import AttendanceCorrectionService
 from modules.hr.service.compoff_bio_service import CompoffRequestService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
@@ -101,8 +101,9 @@ class HrEssInboxService:
                 if decided is None or decided < cutoff:
                     continue
             occurred = decided or created or datetime.now(timezone.utc)
-            reason = getattr(row, "reason", None)
-            ess_tag = " · ESS" if reason and "ess_remote_id:" in str(reason) else ""
+            raw_reason = getattr(row, "reason", None)
+            reason = strip_ess_remote_marker(raw_reason)
+            ess_tag = " · ESS" if raw_reason and "ess_remote_id:" in str(raw_reason) else ""
             items.append(
                 HrEssInboxItemResponse(
                     id=f"leave:{row.id}",
