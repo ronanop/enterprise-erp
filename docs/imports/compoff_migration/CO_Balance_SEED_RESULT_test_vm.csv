@@ -1,0 +1,80 @@
+employee_code,name,action,remaining,used,closing,balance_id
+CDPL2650,Navneet Kumar,created,2.50,0.00,2.50,108509cc-8d08-4015-b7be-51f855e9d266
+CDPL5188,AnishRaj Shashishankar Singh,created,6.00,3.00,6.00,d46e56bc-f7cd-4189-b5e6-c8b8ba114469
+CDPL5205,Ravi Prakash,created,3.00,0.00,3.00,12a56728-6842-4bee-8fa9-eb0ac44b42c6
+CDPL5221,Gajendra Kumar Singh,created,1.00,0.00,1.00,e8142808-8e2c-4fc3-8ed6-fd9006ec40e5
+CDPL5253,Adnan Asif,created,1.00,0.00,1.00,62358b74-1298-4b5d-b87e-108699833de5
+CDPL5270,Gourav Dhankhar,created,1.00,1.00,1.00,113fe588-5b86-434b-abc4-1202ab2ffd83
+CDPL5296,Abhishek Raj,created,2.00,0.00,2.00,8f72a240-a3da-4291-aeba-6986131cb1ee
+CDPL5319,Aman Raj,created,3.50,15.00,3.50,a9d06a55-c8d0-4786-86d8-a87d2bf34923
+CDPL5346,Diya Paliwal,created,4.00,0.00,4.00,be762d3a-d1bf-4518-a9c2-d11d1cba4ec0
+CDPL5370,Vinay Pal Singh,created,0.00,1.00,0.00,36e9c36f-a6d5-4108-a307-1be7c5a7d9c6
+CT0235,Navneesh Kumar Maurya,created,6.00,2.00,6.00,74c3304e-cb1b-4b49-98f4-14d1d8d58f3f
+CT0239,Akash Mangaru Kushwaha,created,2.00,0.00,2.00,8ef84ad3-6c1c-4e7c-b440-f56ed0110f93
+CT0241,Ansari Sadique Azim,created,4.50,0.00,4.50,ff374ef2-e532-421a-a205-cabc5d38be42
+CT0249,Chinthaparthi Jeju Reddy,created,7.00,0.00,7.00,5ac4fdf6-e77c-47dc-bb34-2fc318c09022
+CT0250,Nallamsetty Charan,created,11.00,0.00,11.00,6adaa561-7473-44db-b256-8ed881cfa7de
+CT0251,Roshan Ragupathi,created,6.50,0.00,6.50,9cc98474-7232-43da-8aba-bab34ae82dad
+CT0254,Avala Diwakar,created,8.50,0.00,8.50,4979fcd4-0ba7-4ba2-9edc-40186f2af6fc
+CT0255,Yelukur Raju,created,2.00,0.00,2.00,611a5273-5a7e-4efc-aa6e-5cf731f3b328
+CT0257,Mayur Mahadu Patil,created,5.50,0.00,5.50,43f6de98-96c9-4de8-ad46-b6d09ae0c370
+CT0260,Pendyala.Harish .,created,4.50,0.00,4.50,9211c11b-1c29-4d34-a48c-c44e9f25d455
+CT0261,Sangeeta Kumari,created,11.00,0.00,11.00,a575bb2a-5fb0-4b84-ac71-d6e37332e1a2
+CT0264,Mankush Mittal,created,7.00,0.00,7.00,817a2a4f-3f15-4853-a669-f945cd00fb2b
+CT1929,Arun Kumar,created,37.00,5.50,37.00,96e65fdf-bec7-4b68-82a6-7291fe5b26db
+CT2010,Suresh Joshi,created,1.00,0.00,1.00,217d9f62-8b3f-4c39-b3da-be0edb1c5995
+CT2026,Bobby .,created,16.00,0.00,16.00,baaf93e1-ef90-4829-834b-1d4c65f4d9bd
+CT2273,Dinesh .,created,9.50,0.00,9.50,94d652b2-2564-447b-9582-33ccced0673a
+CT2371,Pramod Chander Upreti,created,4.00,0.50,4.00,ab95d5db-4ed7-4f35-9fb0-27496f9939a5
+CT2397,Chattrapal Umrao,created,28.50,0.00,28.50,3b3f651f-fd42-4c7e-968a-e0a48e53b4a0
+CT2600,Anil Kumar,created,13.50,0.00,13.50,d25d1419-53d1-4ff3-919f-fd76f8b57383
+CT2653,Harish Kumar,created,24.00,1.00,24.00,7f360037-a2f5-49db-ab87-473c33944d3b
+CT2663,Nitin kumar,created,2.00,6.00,2.00,5b1241e5-665a-4ef3-8ed8-a4861efd544c
+CT2676,Jeetendra Kumar Prajapati,created,12.50,0.00,12.50,8e7c9261-e571-4d7c-9eb6-7508e1132489
+CT2686,ANURAG SINGH,created,0.50,5.50,0.50,10dfb464-5176-407b-8937-eb2f94d20338
+CT2690,Shivam Arora,created,1.50,1.50,1.50,0658a1c9-c31e-4a96-b8c0-944743965452
+CT2691,Praveen .,created,3.00,16.50,3.00,36f2be2b-751e-4d01-a867-474240357cdd
+CT2692,Safiyan khan,created,6.00,16.00,6.00,bd072e37-9323-4bad-881c-077bc08df6f8
+CT2695,Sachin Singh Panwar,created,42.00,4.50,42.00,73e9e99f-c954-4023-a71c-817944f7b4c4
+CT2704,Dinesh Kumar,created,1.00,11.00,1.00,7347c6c7-5fef-425d-b14f-6b1cb64dab7c
+CT2705,Satveer .,created,17.50,14.00,17.50,fc33ed67-b07a-4d1f-a41e-2a91a2df085f
+CT2711,Ombir .,created,36.00,1.00,36.00,6b7e16b5-59c2-40bf-b981-b20be98211b2
+CT2714,Raju Kumar,created,9.50,0.00,9.50,86e5c944-2ef9-4123-8a7e-5c0f79054223
+CT5096,Chandan Kumar Patel,created,11.00,0.00,11.00,a92a98ca-107f-4318-9996-85d47dc6abde
+CT5103,Haseen Ahmad,created,3.50,0.00,3.50,2b897623-3dec-4503-b31a-86cc29bffc34
+CT5105,Omprakash Singh,created,52.00,10.00,52.00,9c7913c2-5b06-4dd6-8e53-83ee9734409d
+CT5121,Anand Nath Pandey,created,32.00,8.00,32.00,ad760efc-e1e3-4797-8afa-6c3c6e062e20
+CT5127,Balu.k .,created,34.00,0.00,34.00,45a3efd0-4642-4002-a767-a71b8b1b5b11
+CT5141,Ujjawal Baghel,created,16.50,6.00,16.50,f2e24eb9-8f61-4600-b3ac-163288cec039
+CT5150,Gopi Ballav Acharya,created,1.00,1.00,1.00,63cd8d22-5cf6-44d5-a8ea-0e439d0daae4
+CT5156,Ubaid Ullah,created,26.50,48.50,26.50,931fca01-e621-4a1e-8cd1-fe146f90d2c8
+CT5168,Manas Gupta,created,1.50,4.00,1.50,48a22511-f6dd-4b77-bf28-29b8ca906b9c
+CT5174,Kuldeep Kumar,created,53.00,0.00,53.00,23df98cf-2de3-41bb-b459-a5fba114d6ba
+CT5179,Amit Kumar,created,0.50,1.00,0.50,86718160-5a80-4809-9c4c-8764723753cf
+CT5180,Ayush Khandelwal,created,0.50,0.00,0.50,d38efbc4-5f62-4dba-907a-d1dd5f56c490
+CT5190,Pranab Chandra Kalita,created,8.00,0.00,8.00,0dbb0826-23ea-4948-ba57-474dfe99e0f5
+CT5219,Varun Vohra,created,0.00,0.50,0.00,80b9a5b8-57f0-47bb-b68c-a4a28c30719e
+CT5231,Nitin .,created,30.00,24.00,30.00,35490b26-3c2d-4f10-a922-248f05ef60d3
+CT5241,Sonu Kumar Singh,created,16.50,1.00,16.50,0b58a7cb-a9a5-4dd4-91f8-d74726a32f93
+CT5242,Naresh Kumar,created,32.00,40.50,32.00,2081926b-dca6-48da-ba09-5d1a293fb116
+CT5246,Himanshu Popli,created,2.00,0.00,2.00,6770c058-0fad-4d58-b684-f6689f3bd3d4
+CT5249,Aakash Chaudhary,created,0.00,0.50,0.00,0dd14e7c-3a43-4ed9-ab7b-8960bc2eaff4
+CT5251,Baskar Perumal,created,18.50,0.00,18.50,8d6a039b-964c-49d0-bc35-6220fb5a997d
+CT5252,Sajjad Mahiboob Shaikh,created,2.50,0.00,2.50,2f218000-b537-4737-beb8-b2cd7e8156c6
+CT5259,Ashish Das,created,6.50,3.00,6.50,23368d3a-6c1e-414e-82ec-1f953b5153c8
+CT5262,Mohd Zeeshan,created,1.00,0.00,1.00,eb6d0226-9943-4271-a093-f826608d1624
+CT5265,Vikky Panwar,created,2.00,0.00,2.00,d25b8816-dfde-4922-b251-c9fa26cef688
+CT5274,Akash Kumar,created,26.00,17.50,26.00,01c21510-0663-4b18-a0a7-9418bbeda279
+CT5280,Vikram Singh,created,1.00,0.00,1.00,464bfe50-1d16-4699-8793-679a377ac7e1
+CT5282,Syed Saba Hayat,created,3.00,0.50,3.00,a7636851-85c5-4585-9173-3a061a5334e0
+CT5283,Mayank Arya,created,2.00,1.00,2.00,6b39dbb7-4c19-4d3e-b8bb-8cd716d578ae
+CT5289,Kristapati Hari Krishna Reddy,created,8.00,0.00,8.00,3e4b3fd8-2ce5-46e0-b0e5-441094fc1fec
+CT5290,Ruddula Rohit Krishna Kumar,created,5.00,1.00,5.00,e7c38147-4ce3-456a-ba2f-e0338a6bb3fe
+CT5303,Paras Saini,created,0.50,0.50,0.50,e18e2d8a-6215-4b0f-9016-c64567cd18f4
+CT5304,Sandhya .,created,1.00,0.00,1.00,914e7c76-c5b3-4ed4-8753-ec0e9a2ba768
+CT5336,Ritesh Raj,created,0.00,0.50,0.00,3e522f1e-ccf9-47fa-a0a5-5f945e2f3047
+CT5365,Vaibhav Srivastava,created,0.00,2.00,0.00,08f51838-7ae3-43be-92ac-c5d304d0727e
+CT5382,Anuj Kumar,created,1.00,0.00,1.00,e1dd3866-8925-45b8-b255-a38cc8f5516f
+CT5384,Abhishek Sharma,created,2.00,1.00,2.00,8db40b23-86e4-41b5-b7b5-ac5309dd16da
+CT5391,Shivang Trivedi,created,1.50,0.00,1.50,1d091807-0bac-4d55-93b2-4df61d57b5c5
+CT5393,Rishabh Patel,created,6.50,5.00,6.50,fd3b97d0-3c16-4bd7-a2fd-7cad167f1596

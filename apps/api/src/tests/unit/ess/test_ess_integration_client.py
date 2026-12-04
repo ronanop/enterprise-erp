@@ -86,7 +86,23 @@ def test_map_attendance_row_skips_biometric() -> None:
     )
     assert not is_ess_app_or_wfh_row({"source": "biometric"})
     assert is_ess_app_or_wfh_row({"source": "web"})
+    assert is_ess_app_or_wfh_row({"source": "manual"})
     assert is_ess_app_or_wfh_row({"source": "manual", "attendance_status": "work_from_home"})
+
+
+def test_map_attendance_row_imports_manual() -> None:
+    mapped = map_attendance_row(
+        {
+            "employee_code": "CT2600",
+            "attendance_date": "2026-12-04",
+            "source": "manual",
+            "attendance_status": "absent",
+        }
+    )
+    assert mapped is not None
+    assert mapped["source"] == "manual"
+    assert mapped["attendance_status"] == "absent"
+    assert mapped["employee_code"] == "CT2600"
 
 
 def test_map_attendance_row_requires_code_and_date() -> None:

@@ -2294,7 +2294,7 @@ function labelOrBlank(label: string): string {
 /**
  * Full employee export rows — every field the list/detail holds, in the same
  * header names the Import drawer understands, so the file can be re-imported.
- * Dates are dd/mm/yyyy; phone/ID/account numbers stay text (no Excel mangling).
+ * Dates are dd-mm-yyyy; phone/ID/account numbers stay text (no Excel mangling).
  */
 export function buildEmployeeExportRows(records: EmployeeRecord[]): SpreadsheetRow[] {
   return records.map((r, i) => {

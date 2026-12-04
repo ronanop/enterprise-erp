@@ -55,8 +55,9 @@ export function maskDob(value?: string | null): string {
   if (looksMasked(text)) return text;
   // ISO yyyy-mm-dd
   if (text.length >= 8 && text[4] === "-" && text[7] === "-") return "****-**-**";
-  // Display form dd/mm/yyyy
+  // Display form dd/mm/yyyy or dd-mm-yyyy
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(text)) return "**/**/****";
+  if (/^\d{2}-\d{2}-\d{4}$/.test(text)) return "**-**-****";
   return maskKeepLast(text, 2);
 }
 

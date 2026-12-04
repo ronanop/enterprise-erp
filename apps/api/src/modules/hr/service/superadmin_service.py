@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.exceptions import AppException, NotFoundException
-from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN, MODULE_ROLE_MEMBER
+from modules.foundation.domain.erp_modules import (
+    ERP_MODULE_KEYS,
+    MODULE_ROLE_ADMIN,
+    MODULE_ROLE_MEMBER,
+)
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.audit import AuditEvent, AuditLog
 from modules.foundation.models.security import SecRole, SecUser, SecUserModule, SecUserOrgScope, SecUserRole
@@ -402,6 +406,9 @@ class HrSuperadminService:
         emp = self._employee(ctx, employee_id)
         user = self._require_hr_member(ctx, emp)
         self._apply_access_role(ctx, user.id, access_role_id)
+        role_row = HrAccessRoleRepository(self._db).get(ctx.tenant_id, access_role_id)
+        if role_row is not None and role_row.role_code == SYSTEM_ADMIN_ROLE_CODE:
+            self._ensure_module_admins(ctx, user.id)
         self._rbac.invalidate_user(user.id)
         self._users.revoke_all_sessions(ctx.tenant_id, user.id, revoked_by=ctx.user_id)
         self._audit.log_security_event(
@@ -516,7 +523,7 @@ class HrSuperadminService:
                 EmployeeRead.is_deleted.is_(False),
                 SecUser.is_deleted.is_(False),
                 SecUserModule.module_key == HR_MODULE_KEY,
-                SecUserModule.role == MODULE_ROLE_MEMBER,
+                SecUserModule.role.in_([MODULE_ROLE_MEMBER, MODULE_ROLE_ADMIN]),
             )
             .order_by(EmployeeRead.first_name, EmployeeRead.last_name)
         ).all()
@@ -614,45 +621,11 @@ class HrSuperadminService:
         assert user is not None
         self._assert_not_superadmin(ctx, user)
 
+        # Membership first. Assigning an access role must never silently demote
+        # an existing module admin (Org Users owns module-admin grants) — the old
+        # admin→member conversion made people "lose" admin without anyone asking.
         existing = self._modules.get_assignment(ctx.tenant_id, user.id, HR_MODULE_KEY)
-        if existing is not None:
-            # Org Users may have granted HR module *admin*. Superadmin People assigns
-            # scoped access roles to *members* — convert admin → member so role assign works.
-            if existing.role == MODULE_ROLE_ADMIN:
-                self._modules.update_role(existing, MODULE_ROLE_MEMBER)
-                self._audit.log_security_event(
-                    tenant_id=ctx.tenant_id,
-                    event_type="hr.module_user.admin_to_member",
-                    user_id=user.id,
-                    details_json={
-                        "by": str(ctx.user_id),
-                        "employee_id": str(emp.id),
-                        "reason": "superadmin_access_role_assign",
-                    },
-                )
-            self._apply_access_role(ctx, user.id, access_role_id)
-            applied = self._apply_entity_scopes(
-                ctx,
-                user.id,
-                self._resolve_company_ids(ctx, emp, company_ids),
-                default_company_id=emp.company_id,
-            )
-            self._rbac.invalidate_user(user.id)
-            self._users.revoke_all_sessions(
-                ctx.tenant_id, user.id, revoked_by=ctx.user_id
-            )
-            # Do not SMTP here — Hostinger hangs/timeouts were rolling back
-            # the whole assign. Password is returned in the API; use Passwords
-            # tab to email later.
-            return self._to_record(
-                emp,
-                user,
-                login_created=login_created,
-                temporary_password=temporary_password,
-                email_sent=False,
-                company_ids=applied,
-            )
-        else:
+        if existing is None:
             self._modules.add_member(
                 tenant_id=ctx.tenant_id,
                 user_id=user.id,
@@ -660,15 +633,39 @@ class HrSuperadminService:
                 assigned_by=ctx.user_id,
             )
 
-        self._apply_access_role(ctx, user.id, access_role_id)
-
-        applied = self._apply_entity_scopes(
-            ctx,
-            user.id,
-            self._resolve_company_ids(ctx, emp, company_ids),
-            default_company_id=emp.company_id,
+        _nav, applied_role_id, _role_name = self._apply_access_role(
+            ctx, user.id, access_role_id
         )
+        # The system "Admin" role means full admin (like a super admin): grant
+        # module-admin on every product module alongside the access role.
+        role_row = HrAccessRoleRepository(self._db).get(ctx.tenant_id, applied_role_id)
+        if role_row is not None and role_row.role_code == SYSTEM_ADMIN_ROLE_CODE:
+            self._ensure_module_admins(ctx, user.id)
+
+        if company_ids:
+            applied = self._apply_entity_scopes(
+                ctx,
+                user.id,
+                self._resolve_company_ids(ctx, emp, company_ids),
+                default_company_id=emp.company_id,
+            )
+        else:
+            # No explicit entity selection — keep scopes the user already has
+            # instead of silently replacing them with just the home company.
+            applied = self._company_ids_for_user(user.id, ctx.tenant_id)
+            if not applied:
+                applied = self._apply_entity_scopes(
+                    ctx,
+                    user.id,
+                    self._resolve_company_ids(ctx, emp, None),
+                    default_company_id=emp.company_id,
+                )
         self._rbac.invalidate_user(user.id)
+        self._users.revoke_all_sessions(
+            ctx.tenant_id, user.id, revoked_by=ctx.user_id
+        )
+        # Do not SMTP here — mail hangs/timeouts were rolling back the whole
+        # assign. Password is returned in the API; use Passwords tab to email later.
         self._audit.log_security_event(
             tenant_id=ctx.tenant_id,
             event_type="hr.module_user.assigned",
@@ -683,6 +680,21 @@ class HrSuperadminService:
             email_sent=False,
             company_ids=applied,
         )
+
+    def _ensure_module_admins(self, ctx: TenantContext, user_id: UUID) -> None:
+        """Grant module-admin on every product module (system Admin = full admin)."""
+        for module_key in ERP_MODULE_KEYS:
+            row = self._modules.get_assignment(ctx.tenant_id, user_id, module_key)
+            if row is None:
+                self._modules.add_member(
+                    tenant_id=ctx.tenant_id,
+                    user_id=user_id,
+                    module_key=module_key,
+                    assigned_by=ctx.user_id,
+                    role=MODULE_ROLE_ADMIN,
+                )
+            elif (row.role or MODULE_ROLE_MEMBER) != MODULE_ROLE_ADMIN:
+                self._modules.update_role(row, MODULE_ROLE_ADMIN)
 
     def set_entities(
         self,

@@ -1,0 +1,1233 @@
+entity,employee_code,employee_name,department,month,worked_on,day,work_hrs,entry_from,status,co_earned,availed,applied,remaining_on_row,counts_toward_import_remaining
+Cache Digitech,CDPL5296,Abhishek Raj,Technical,September,27/09/2026,Sunday,09:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5296,Abhishek Raj,Technical,November,05/11/2026,Thursday,10:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5253,Adnan Asif,Technical,November,05/11/2026,Thursday,06:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5319,Aman Raj,Technical,June,08/06/2026,Monday,09:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,June,22/06/2026,Monday,09:48,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,June,24/06/2026,Wednesday,11:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,June,25/06/2026,Thursday,10:58,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,June,30/06/2026,Tuesday,11:07,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,July,06/07/2026,Monday,11:35,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,July,07/07/2026,Tuesday,08:57,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,July,09/07/2026,Thursday,11:08,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,August,05/08/2026,Wednesday,11:15,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,August,11/08/2026,Tuesday,11:20,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,August,21/08/2026,Friday,11:21,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,August,26/08/2026,Wednesday,11:03,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,September,18/09/2026,Friday,10:27,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,08/10/2026,Thursday,11:22,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,12/10/2026,Monday,11:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,13/10/2026,Tuesday,11:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,26/10/2026,Monday,05:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,27/10/2026,Tuesday,11:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5319,Aman Raj,Technical,October,28/10/2026,Wednesday,11:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,08/10/2026,Thursday,12:06,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,12/10/2026,Monday,11:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,13/10/2026,Tuesday,12:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,15/10/2026,Thursday,12:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,19/10/2026,Monday,13:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,27/10/2026,Tuesday,13:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,28/10/2026,Wednesday,13:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,29/10/2026,Thursday,12:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,October,30/10/2026,Friday,12:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5346,Diya Paliwal,Technical,October,19/10/2026,Monday,11:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5346,Diya Paliwal,Technical,October,29/10/2026,Thursday,12:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5346,Diya Paliwal,Technical,October,30/10/2026,Friday,12:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5346,Diya Paliwal,Technical,November,18/11/2026,Wednesday,11:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5221,Gajendra Kumar Singh,SCM,August,14/08/2026,Friday,06:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5270,Gourav Dhankar,Technical,August,24/08/2026,Monday,10:34,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Digitech,CDPL5270,Gourav Dhankar,Technical,September,13/09/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,1.00,0.00,N
+Cache Digitech,CDPL5270,Gourav Dhankar,Technical,October,11/10/2026,Sunday,13:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL2650,Navneet Kumar,Accounts,October,25/10/2026,Sunday,08:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL2650,Navneet Kumar,Accounts,November,18/11/2026,Wednesday,04:37,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Digitech,CDPL2650,Navneet Kumar,Accounts,November,20/11/2026,Friday,09:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5205,Ravi Prakash,Technical,September,27/09/2026,Sunday,08:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5205,Ravi Prakash,Technical,November,05/11/2026,Thursday,10:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5205,Ravi Prakash,Technical,November,15/11/2026,Sunday,09:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Digitech,CDPL5370,Vinay Pal Singh,Technical,October,18/10/2026,Sunday,09:34,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5249,Aakash Chaudhary,SCM,October,21/10/2026,Wednesday,04:09,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5384,Abhishek Sharma,Technical,November,19/11/2026,Thursday,11:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5384,Abhishek Sharma,Technical,November,20/11/2026,Friday,10:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5384,Abhishek Sharma,Technical,October,30/10/2026,Friday,11:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,April,01/04/2026,Wednesday,12:32,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,April,03/04/2026,Friday,12:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,April,26/04/2026,Sunday,07:18,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,April,28/04/2026,Tuesday,04:30,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,August,20/08/2026,Thursday,11:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,August,23/08/2026,Sunday,10:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,August,27/08/2026,Thursday,04:18,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,January,12/01/2026,Monday,14:13,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,January,20/01/2026,Tuesday,12:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,January,22/01/2026,Thursday,11:59,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,January,25/01/2026,Sunday,07:58,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,July,01/07/2026,Wednesday,12:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,July,03/07/2026,Friday,12:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,July,07/07/2026,Tuesday,13:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,July,21/07/2026,Tuesday,12:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,July,23/07/2026,Thursday,05:27,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,July,24/07/2026,Friday,05:36,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,July,26/07/2026,Sunday,13:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,July,31/07/2026,Friday,12:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,June,03/06/2026,Wednesday,11:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,June,10/06/2026,Wednesday,12:02,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,June,12/06/2026,Friday,11:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,June,15/06/2026,Monday,13:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,June,18/06/2026,Thursday,11:18,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,June,24/06/2026,Wednesday,11:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,June,28/06/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,June,28/06/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,May,26/05/2026,Tuesday,05:39,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,May,28/05/2026,Thursday,13:01,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,May,31/05/2026,Sunday,08:31,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,November,04/11/2026,Wednesday,04:21,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,November,06/11/2026,Friday,05:40,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,October,05/10/2026,Monday,12:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,06/10/2026,Tuesday,13:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,09/10/2026,Friday,12:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,11/10/2026,Sunday,15:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,16/10/2026,Friday,12:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,18/10/2026,Sunday,15:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,22/10/2026,Thursday,13:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,October,26/10/2026,Monday,09:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,06/09/2026,Sunday,10:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,07/09/2026,Monday,13:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,18/09/2026,Friday,13:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,20/09/2026,Sunday,10:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,22/09/2026,Tuesday,10:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,24/09/2026,Thursday,05:32,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,September,27/09/2026,Sunday,11:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5274,Akash Kumar,Technical,September,29/09/2026,Tuesday,04:01,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5274,Akash Kumar,Technical,September,30/09/2026,Wednesday,10:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0239,Akash Mangaru Kushwaha,Technical,July,18/07/2026,Saturday,09:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0239,Akash Mangaru Kushwaha,Technical,November,11/11/2026,Wednesday,08:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5179,Amit Kumar,Accounts,May,13/05/2026,Wednesday,04:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5179,Amit Kumar,Accounts,October,25/10/2026,Sunday,14:45,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,April,23/04/2026,Thursday,05:55,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,April,24/04/2026,Friday,04:00,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,April,27/04/2026,Monday,04:27,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,11/08/2026,Tuesday,09:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,12/08/2026,Wednesday,09:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,13/08/2026,Thursday,08:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,19/08/2026,Wednesday,09:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,20/08/2026,Thursday,09:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,August,21/08/2026,Friday,06:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,February,12/02/2026,Thursday,05:28,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,January,09/01/2026,Friday,05:15,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,January,11/01/2026,Sunday,09:49,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,July,03/07/2026,Friday,04:30,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,July,23/07/2026,Thursday,08:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,July,24/07/2026,Friday,09:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,June,01/06/2026,Monday,09:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,12/05/2026,Tuesday,07:39,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,13/05/2026,Wednesday,06:38,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,14/05/2026,Thursday,05:09,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,18/05/2026,Monday,07:07,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,19/05/2026,Tuesday,06:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,May,20/05/2026,Wednesday,04:04,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,November,02/11/2026,Monday,07:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,November,17/11/2026,Tuesday,09:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,November,18/11/2026,Wednesday,07:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,November,19/11/2026,Thursday,07:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,November,20/11/2026,Friday,11:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,01/10/2026,Thursday,08:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,05/10/2026,Monday,12:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,07/10/2026,Wednesday,08:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,12/10/2026,Monday,07:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,15/10/2026,Thursday,09:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,23/10/2026,Friday,07:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,October,27/10/2026,Tuesday,09:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,04/09/2026,Friday,08:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,07/09/2026,Monday,06:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,09/09/2026,Wednesday,09:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,15/09/2026,Tuesday,09:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,18/09/2026,Friday,10:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,21/09/2026,Monday,08:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,22/09/2026,Tuesday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,24/09/2026,Thursday,08:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,28/09/2026,Monday,10:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,September,29/09/2026,Tuesday,07:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,February,09/02/2026,Monday,07:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,February,10/02/2026,Tuesday,04:52,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,February,12/02/2026,Thursday,07:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,February,13/02/2026,Friday,04:33,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,January,08/01/2026,Thursday,13:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,January,09/01/2026,Friday,13:23,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,January,16/01/2026,Friday,04:10,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,January,23/01/2026,Friday,04:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,June,04/06/2026,Thursday,12:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,June,05/06/2026,Friday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,May,04/05/2026,Monday,05:45,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,May,27/05/2026,Wednesday,09:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,May,28/05/2026,Thursday,11:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,May,29/05/2026,Friday,05:32,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,November,05/11/2026,Thursday,12:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,October,09/10/2026,Friday,12:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2600,Anil Kumar,Admin,October,13/10/2026,Tuesday,05:11,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,July,18/07/2026,Saturday,08:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,November,09/11/2026,Monday,08:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,November,12/11/2026,Thursday,05:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,October,22/10/2026,Thursday,06:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,October,23/10/2026,Friday,06:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5382,Anuj  Kumar,Technical,November,19/11/2026,Thursday,11:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2686,Anurag Singh,Deployment,August,05/08/2026,Wednesday,06:49,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2686,Anurag Singh,Deployment,July,06/07/2026,Monday,11:26,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2686,Anurag Singh,Deployment,July,07/07/2026,Tuesday,08:29,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2686,Anurag Singh,Deployment,May,18/05/2026,Monday,09:04,Time Sheet,Approved,1.00,0.50,0.00,0.50,Y
+Cache Technologies,CT2686,Anurag Singh,Deployment,May,19/05/2026,Tuesday,12:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2686,Anurag Singh,Deployment,September,18/09/2026,Friday,06:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,April,17/04/2026,Friday,07:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,April,24/04/2026,Friday,06:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,03/08/2026,Monday,09:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,05/08/2026,Wednesday,07:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,06/08/2026,Thursday,07:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,24/08/2026,Monday,09:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,27/08/2026,Thursday,07:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,August,31/08/2026,Monday,06:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,February,03/02/2026,Tuesday,05:55,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,February,12/02/2026,Thursday,06:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,February,13/02/2026,Friday,12:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,February,17/02/2026,Tuesday,06:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,February,18/02/2026,Wednesday,14:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,06/01/2026,Tuesday,12:48,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,07/01/2026,Wednesday,05:21,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,08/01/2026,Thursday,10:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,13/01/2026,Tuesday,12:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,29/01/2026,Thursday,07:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,January,30/01/2026,Friday,11:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,July,31/07/2026,Friday,08:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,June,02/06/2026,Tuesday,05:15,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,June,08/06/2026,Monday,06:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,June,09/06/2026,Tuesday,06:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,06/03/2026,Friday,05:40,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,09/03/2026,Monday,08:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,10/03/2026,Tuesday,15:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,11/03/2026,Wednesday,15:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,12/03/2026,Thursday,08:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,17/03/2026,Tuesday,15:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,March,19/03/2026,Thursday,05:44,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,04/05/2026,Monday,10:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,07/05/2026,Thursday,10:57,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,12/05/2026,Tuesday,04:05,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,14/05/2026,Thursday,05:22,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,19/05/2026,Tuesday,12:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,May,28/05/2026,Thursday,09:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,November,03/11/2026,Tuesday,05:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,November,05/11/2026,Thursday,04:40,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,November,13/11/2026,Friday,08:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,November,16/11/2026,Monday,09:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,November,24/11/2026,Tuesday,07:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,October,05/10/2026,Monday,10:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,October,08/10/2026,Thursday,11:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,October,27/10/2026,Tuesday,07:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,September,07/09/2026,Monday,06:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,September,15/09/2026,Tuesday,11:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT1929,Arun Kumar,Deployment,September,21/09/2026,Monday,07:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,February,01/02/2026,Sunday,13:19,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5259,Ashish Das,Technical,February,09/02/2026,Monday,11:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5259,Ashish Das,Technical,January,09/01/2026,Friday,12:10,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5259,Ashish Das,Technical,July,15/07/2026,Wednesday,05:53,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5259,Ashish Das,Technical,November,11/11/2026,Wednesday,08:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,November,24/11/2026,Tuesday,13:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,October,07/10/2026,Wednesday,14:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,October,08/10/2026,Thursday,23:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,October,09/10/2026,Friday,08:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5259,Ashish Das,Technical,October,11/10/2026,Sunday,14:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,April,14/04/2026,Tuesday,13:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,November,01/11/2026,Sunday,08:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,November,09/11/2026,Monday,10:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,November,11/11/2026,Wednesday,10:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,November,22/11/2026,Sunday,08:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,October,18/10/2026,Sunday,08:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,October,19/10/2026,Monday,05:44,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,October,25/10/2026,Sunday,08:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0254,Avala Diwakar,Technical,September,06/09/2026,Sunday,12:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5180,Ayush Khandelwal,SCM,August,24/08/2026,Monday,05:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,April,06/04/2026,Monday,05:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,April,09/04/2026,Thursday,10:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,April,27/04/2026,Monday,11:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,August,07/08/2026,Friday,05:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,August,12/08/2026,Wednesday,06:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,August,13/08/2026,Thursday,04:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,04/02/2026,Wednesday,07:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,05/02/2026,Thursday,04:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,10/02/2026,Tuesday,06:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,11/02/2026,Wednesday,07:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,16/02/2026,Monday,13:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,18/02/2026,Wednesday,07:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,25/02/2026,Wednesday,09:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,February,27/02/2026,Friday,09:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,January,06/01/2026,Tuesday,14:15,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,January,09/01/2026,Friday,05:46,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,January,29/01/2026,Thursday,13:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,July,01/07/2026,Wednesday,11:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,01/06/2026,Monday,10:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,04/06/2026,Thursday,11:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,11/06/2026,Thursday,08:15,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,16/06/2026,Tuesday,05:59,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,18/06/2026,Thursday,13:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,June,29/06/2026,Monday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,March,05/03/2026,Thursday,06:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,March,16/03/2026,Monday,09:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,March,24/03/2026,Tuesday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,March,27/03/2026,Friday,04:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,May,06/05/2026,Wednesday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,May,07/05/2026,Thursday,04:11,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,May,12/05/2026,Tuesday,08:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,May,29/05/2026,Friday,11:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,November,04/11/2026,Wednesday,12:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,November,05/11/2026,Thursday,10:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,November,12/11/2026,Thursday,05:26,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,October,21/10/2026,Wednesday,04:19,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,October,26/10/2026,Monday,13:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,October,28/10/2026,Wednesday,10:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,October,30/10/2026,Friday,05:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5127,Balu.k,Deployment,September,14/09/2026,Monday,12:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5127,Balu.k,Deployment,September,15/09/2026,Tuesday,13:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,April,01/04/2026,Wednesday,05:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,April,07/04/2026,Tuesday,05:48,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,April,15/04/2026,Wednesday,05:45,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,August,07/08/2026,Friday,04:21,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,August,12/08/2026,Wednesday,06:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,August,17/08/2026,Monday,12:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,July,03/07/2026,Friday,08:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,July,13/07/2026,Monday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,July,22/07/2026,Wednesday,08:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,June,05/06/2026,Friday,05:17,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,June,10/06/2026,Wednesday,05:26,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,June,25/06/2026,Thursday,04:47,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,June,26/06/2026,Friday,04:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,May,19/05/2026,Tuesday,04:45,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,November,02/11/2026,Monday,05:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,November,04/11/2026,Wednesday,04:42,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,November,05/11/2026,Thursday,13:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,November,16/11/2026,Monday,05:02,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,November,18/11/2026,Wednesday,14:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,October,22/10/2026,Thursday,04:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,October,29/10/2026,Thursday,09:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,October,30/10/2026,Friday,04:08,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,September,02/09/2026,Wednesday,10:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,September,08/09/2026,Tuesday,07:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,September,16/09/2026,Wednesday,08:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5251,Baskar Perumal,Technical,September,29/09/2026,Tuesday,12:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,February,03/02/2026,Tuesday,06:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,February,24/02/2026,Tuesday,04:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,08/01/2026,Thursday,05:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,12/01/2026,Monday,05:10,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,13/01/2026,Tuesday,05:34,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,21/01/2026,Wednesday,05:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,23/01/2026,Friday,04:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,January,29/01/2026,Thursday,10:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,July,07/07/2026,Tuesday,04:11,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,June,05/06/2026,Friday,07:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,June,18/06/2026,Thursday,08:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,June,19/06/2026,Friday,07:57,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,March,20/03/2026,Friday,04:49,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,May,04/05/2026,Monday,05:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,May,13/05/2026,Wednesday,05:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,November,05/11/2026,Thursday,12:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,November,06/11/2026,Friday,07:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,October,01/10/2026,Thursday,04:01,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,October,09/10/2026,Friday,12:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2026,Bobby,Admin,October,14/10/2026,Wednesday,04:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,October,15/10/2026,Thursday,04:29,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,October,23/10/2026,Friday,05:51,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2026,Bobby,Admin,September,27/09/2026,Sunday,15:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,April,05/04/2026,Sunday,10:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,April,19/04/2026,Sunday,09:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,August,02/08/2026,Sunday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,August,09/08/2026,Sunday,09:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,August,16/08/2026,Sunday,09:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,February,22/02/2026,Sunday,09:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,July,19/07/2026,Sunday,10:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,March,29/03/2026,Sunday,11:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,May,03/05/2026,Sunday,09:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,November,22/11/2026,Sunday,09:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,September,27/09/2026,Sunday,09:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,April,19/04/2026,Sunday,22:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,April,19/04/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,August,04/08/2026,Tuesday,04:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,August,09/08/2026,Sunday,12:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,August,12/08/2026,Wednesday,04:51,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,August,13/08/2026,Thursday,04:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,August,30/08/2026,Sunday,09:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,July,02/07/2026,Thursday,13:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,July,03/07/2026,Friday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,July,20/07/2026,Monday,13:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,July,29/07/2026,Wednesday,10:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,July,31/07/2026,Friday,13:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,June,04/06/2026,Thursday,11:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,June,07/06/2026,Sunday,09:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,June,15/06/2026,Monday,13:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,June,26/06/2026,Friday,13:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,June,28/06/2026,Sunday,19:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,March,29/03/2026,Sunday,13:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,March,29/03/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,November,02/11/2026,Monday,12:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,November,24/11/2026,Tuesday,12:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,October,05/10/2026,Monday,11:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,October,07/10/2026,Wednesday,13:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,October,16/10/2026,Friday,04:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,October,18/10/2026,Sunday,14:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,October,23/10/2026,Friday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,September,20/09/2026,Sunday,08:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,September,24/09/2026,Thursday,11:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,September,27/09/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,September,27/09/2026,Sunday,10:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,September,30/09/2026,Wednesday,12:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,November,01/11/2026,Sunday,09:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,November,09/11/2026,Monday,08:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,November,11/11/2026,Wednesday,08:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,November,15/11/2026,Sunday,08:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,November,22/11/2026,Sunday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,October,18/10/2026,Sunday,10:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,October,25/10/2026,Sunday,08:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,February,03/02/2026,Tuesday,06:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,February,09/02/2026,Monday,06:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,February,10/02/2026,Tuesday,04:53,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,February,18/02/2026,Wednesday,04:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,January,08/01/2026,Thursday,13:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,January,09/01/2026,Friday,12:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,January,16/01/2026,Friday,04:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,June,21/06/2026,Sunday,06:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,March,11/03/2026,Wednesday,04:35,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,May,04/05/2026,Monday,05:42,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,May,15/05/2026,Friday,04:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,November,05/11/2026,Thursday,12:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2273,Dinesh,Store,October,01/10/2026,Thursday,04:32,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2273,Dinesh,Store,September,27/09/2026,Sunday,05:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,April,09/04/2026,Thursday,12:45,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,August,05/08/2026,Wednesday,11:29,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,August,11/08/2026,Tuesday,13:15,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,August,26/08/2026,Wednesday,12:56,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,January,07/01/2026,Wednesday,12:49,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,January,20/01/2026,Tuesday,12:21,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,January,22/01/2026,Thursday,07:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,May,12/05/2026,Tuesday,12:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,May,25/05/2026,Monday,13:16,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,November,02/11/2026,Monday,11:22,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,November,05/11/2026,Thursday,13:19,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,November,19/11/2026,Thursday,12:35,Time Sheet,Approved,1.00,0.00,1.00,0.00,N
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,September,27/09/2026,Sunday,10:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5150,Gopi Ballav Acharya,Accounts,March,26/03/2026,Thursday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5150,Gopi Ballav Acharya,Accounts,March,31/03/2026,Tuesday,04:29,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5150,Gopi Ballav Acharya,Accounts,October,25/10/2026,Sunday,09:15,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,February,08/02/2026,Sunday,08:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,February,15/02/2026,Sunday,07:34,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,March,15/03/2026,Sunday,08:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,May,17/05/2026,Sunday,08:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,May,18/05/2026,Monday,12:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,May,19/05/2026,Tuesday,07:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,May,20/05/2026,Wednesday,07:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,November,09/11/2026,Monday,06:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,November,11/11/2026,Wednesday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,April,24/04/2026,Friday,06:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,August,04/08/2026,Tuesday,06:57,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,03/02/2026,Tuesday,06:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,05/02/2026,Thursday,10:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,09/02/2026,Monday,06:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,10/02/2026,Tuesday,07:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,12/02/2026,Thursday,12:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,13/02/2026,Friday,07:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,February,18/02/2026,Wednesday,05:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,January,08/01/2026,Thursday,13:19,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2653,Harish Kumar,Admin,January,09/01/2026,Friday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,January,16/01/2026,Friday,04:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,January,23/01/2026,Friday,04:13,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,09/03/2026,Monday,04:33,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,10/03/2026,Tuesday,04:16,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,12/03/2026,Thursday,05:25,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,25/03/2026,Wednesday,08:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,30/03/2026,Monday,13:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,March,31/03/2026,Tuesday,04:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,May,04/05/2026,Monday,05:58,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,May,27/05/2026,Wednesday,09:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,May,28/05/2026,Thursday,11:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,May,29/05/2026,Friday,11:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,01/10/2026,Thursday,04:32,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,08/10/2026,Thursday,14:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,13/10/2026,Tuesday,04:49,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,14/10/2026,Wednesday,05:02,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,15/10/2026,Thursday,13:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,October,16/10/2026,Friday,08:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,September,14/09/2026,Monday,12:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2653,Harish Kumar,Admin,September,15/09/2026,Tuesday,05:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,July,13/07/2026,Monday,04:19,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,March,18/03/2026,Wednesday,04:33,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,March,30/03/2026,Monday,04:10,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,May,13/05/2026,Wednesday,04:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,May,18/05/2026,Monday,04:58,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,November,11/11/2026,Wednesday,10:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5246,Himanshu Popli,Technical,June,01/06/2026,Monday,05:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5246,Himanshu Popli,Technical,May,26/05/2026,Tuesday,04:00,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5246,Himanshu Popli,Technical,November,11/11/2026,Wednesday,11:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,April,26/04/2026,Sunday,10:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,August,07/08/2026,Friday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,August,09/08/2026,Sunday,10:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,August,26/08/2026,Wednesday,06:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,February,02/02/2026,Monday,05:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,February,03/02/2026,Tuesday,04:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,January,15/01/2026,Thursday,05:11,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,July,30/07/2026,Thursday,04:15,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,June,07/06/2026,Sunday,08:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,June,21/06/2026,Sunday,10:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,March,20/03/2026,Friday,04:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,March,25/03/2026,Wednesday,04:28,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,May,10/05/2026,Sunday,11:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,May,18/05/2026,Monday,04:53,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,May,24/05/2026,Sunday,12:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,October,08/10/2026,Thursday,04:52,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,October,25/10/2026,Sunday,09:57,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,April,01/04/2026,Wednesday,08:17,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,April,02/04/2026,Thursday,15:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,April,03/04/2026,Friday,12:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,April,09/04/2026,Thursday,04:31,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,April,28/04/2026,Tuesday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,04/08/2026,Tuesday,05:24,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,06/08/2026,Thursday,13:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,07/08/2026,Friday,04:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,09/08/2026,Sunday,18:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,11/08/2026,Tuesday,06:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,23/08/2026,Sunday,12:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,25/08/2026,Tuesday,05:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,27/08/2026,Thursday,05:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,30/08/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,August,30/08/2026,Sunday,11:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,July,02/07/2026,Thursday,13:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,July,14/07/2026,Tuesday,07:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,July,26/07/2026,Sunday,14:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,July,27/07/2026,Monday,13:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,July,31/07/2026,Friday,05:09,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,04/06/2026,Thursday,11:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,07/06/2026,Sunday,09:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,15/06/2026,Monday,14:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,17/06/2026,Wednesday,12:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,18/06/2026,Thursday,04:40,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,21/06/2026,Sunday,10:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,23/06/2026,Tuesday,07:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,June,28/06/2026,Sunday,10:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,March,13/03/2026,Friday,29:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,March,25/03/2026,Wednesday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,March,26/03/2026,Thursday,11:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,07/05/2026,Thursday,09:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,11/05/2026,Monday,13:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,12/05/2026,Tuesday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,13/05/2026,Wednesday,09:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,21/05/2026,Thursday,11:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,22/05/2026,Friday,05:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,28/05/2026,Thursday,13:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,May,29/05/2026,Friday,05:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,04/11/2026,Wednesday,12:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,05/11/2026,Thursday,14:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,15/11/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,15/11/2026,Sunday,12:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,17/11/2026,Tuesday,13:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,22/11/2026,Sunday,19:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,November,24/11/2026,Tuesday,04:25,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,01/10/2026,Thursday,15:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,06/10/2026,Tuesday,12:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,09/10/2026,Friday,05:01,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,16/10/2026,Friday,11:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,18/10/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,18/10/2026,Sunday,20:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,25/10/2026,Sunday,13:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,25/10/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,October,26/10/2026,Monday,05:58,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,02/09/2026,Wednesday,10:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,06/09/2026,Sunday,13:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,27/09/2026,Sunday,13:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,27/09/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,28/09/2026,Monday,05:15,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,September,30/09/2026,Wednesday,12:57,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5168,Manas Gupta,Accounts,February,06/02/2026,Friday,04:06,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,January,08/01/2026,Thursday,04:20,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,June,15/06/2026,Monday,05:02,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,March,26/03/2026,Thursday,04:16,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,November,05/11/2026,Thursday,04:19,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,November,18/11/2026,Wednesday,04:59,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5168,Manas Gupta,Accounts,November,20/11/2026,Friday,05:42,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5168,Manas Gupta,Accounts,November,24/11/2026,Tuesday,05:21,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5168,Manas Gupta,Accounts,October,25/10/2026,Sunday,13:38,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5168,Manas Gupta,Accounts,October,26/10/2026,Monday,04:35,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT0264,Mankush Mittal,Technical,July,11/07/2026,Saturday,10:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,July,18/07/2026,Saturday,09:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,November,01/11/2026,Sunday,08:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,November,09/11/2026,Monday,09:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,November,11/11/2026,Wednesday,09:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,November,15/11/2026,Sunday,08:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0264,Mankush Mittal,Technical,November,22/11/2026,Sunday,09:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5283,Mayank Arya,Technical,October,09/10/2026,Friday,15:21,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5283,Mayank Arya,Technical,October,10/10/2026,Saturday,12:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5283,Mayank Arya,Technical,September,26/09/2026,Saturday,15:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,July,18/07/2026,Saturday,07:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,November,01/11/2026,Sunday,07:58,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,November,09/11/2026,Monday,15:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,November,11/11/2026,Wednesday,09:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,November,15/11/2026,Sunday,07:40,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,November,22/11/2026,Sunday,07:32,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,October,18/10/2026,Sunday,07:58,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,October,25/10/2026,Sunday,12:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5262,Mohd Zeeshan,Technical,November,05/11/2026,Thursday,11:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,August,23/08/2026,Sunday,08:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,July,11/07/2026,Saturday,13:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,July,12/07/2026,Sunday,08:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,04/11/2026,Wednesday,07:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,11/11/2026,Wednesday,08:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,15/11/2026,Sunday,15:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,16/11/2026,Monday,05:59,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,17/11/2026,Tuesday,05:31,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,November,18/11/2026,Wednesday,06:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,October,16/10/2026,Friday,05:49,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,October,18/10/2026,Sunday,07:48,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,October,23/10/2026,Friday,04:16,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,October,25/10/2026,Sunday,09:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0250,NallamSetty Charam,Technical,October,27/10/2026,Tuesday,05:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,01/04/2026,Wednesday,12:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,03/04/2026,Friday,11:30,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,06/04/2026,Monday,11:14,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,08/04/2026,Wednesday,12:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,09/04/2026,Thursday,08:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,13/04/2026,Monday,11:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,17/04/2026,Friday,10:07,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,20/04/2026,Monday,12:44,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,21/04/2026,Tuesday,08:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,23/04/2026,Thursday,05:34,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,April,27/04/2026,Monday,08:53,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,03/08/2026,Monday,10:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,04/08/2026,Tuesday,10:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,05/08/2026,Wednesday,11:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,11/08/2026,Tuesday,12:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,24/08/2026,Monday,11:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,27/08/2026,Thursday,11:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,August,31/08/2026,Monday,10:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,03/02/2026,Tuesday,12:34,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,06/02/2026,Friday,10:25,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,11/02/2026,Wednesday,09:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,12/02/2026,Thursday,09:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,13/02/2026,Friday,10:18,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,16/02/2026,Monday,10:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,17/02/2026,Tuesday,06:40,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,18/02/2026,Wednesday,07:36,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,23/02/2026,Monday,11:31,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,February,26/02/2026,Thursday,12:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,02/01/2026,Friday,06:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,05/01/2026,Monday,09:01,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,08/01/2026,Thursday,12:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,09/01/2026,Friday,11:02,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,13/01/2026,Tuesday,07:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,15/01/2026,Thursday,12:43,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,20/01/2026,Tuesday,08:27,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,22/01/2026,Thursday,09:17,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,29/01/2026,Thursday,06:18,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,January,30/01/2026,Friday,07:07,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,July,06/07/2026,Monday,11:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,July,07/07/2026,Tuesday,06:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,July,30/07/2026,Thursday,06:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,July,31/07/2026,Friday,12:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,June,16/06/2026,Tuesday,11:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,June,17/06/2026,Wednesday,05:57,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,05/03/2026,Thursday,11:08,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,13/03/2026,Friday,07:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,16/03/2026,Monday,12:25,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,17/03/2026,Tuesday,07:02,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,19/03/2026,Thursday,07:14,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,20/03/2026,Friday,06:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,22/03/2026,Sunday,06:13,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,March,31/03/2026,Tuesday,08:41,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,12/05/2026,Tuesday,10:50,Time Sheet,Approved,1.00,0.50,0.00,0.50,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,14/05/2026,Thursday,06:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,22/05/2026,Friday,11:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,28/05/2026,Thursday,12:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,29/05/2026,Friday,07:23,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,May,31/05/2026,Sunday,04:28,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,02/11/2026,Monday,12:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,04/11/2026,Wednesday,12:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,05/11/2026,Thursday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,11/11/2026,Wednesday,06:23,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,13/11/2026,Friday,13:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,November,18/11/2026,Wednesday,12:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,October,13/10/2026,Tuesday,05:43,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,October,14/10/2026,Wednesday,13:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,October,22/10/2026,Thursday,11:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,October,26/10/2026,Monday,12:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,October,29/10/2026,Thursday,13:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,02/09/2026,Wednesday,10:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,03/09/2026,Thursday,13:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,08/09/2026,Tuesday,11:23,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,21/09/2026,Monday,04:42,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,22/09/2026,Tuesday,13:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,23/09/2026,Wednesday,07:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5242,Naresh Kumar,Deployment,September,24/09/2026,Thursday,11:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,June,29/06/2026,Monday,08:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,May,03/05/2026,Sunday,08:03,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,May,10/05/2026,Sunday,08:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,May,17/05/2026,Sunday,08:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,May,24/05/2026,Sunday,08:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,November,09/11/2026,Monday,09:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,November,11/11/2026,Wednesday,08:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,November,24/11/2026,Tuesday,06:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,01/04/2026,Wednesday,11:37,Time Sheet,Approved,1.00,0.50,0.00,0.50,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,03/04/2026,Friday,10:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,13/04/2026,Monday,11:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,14/04/2026,Tuesday,07:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,17/04/2026,Friday,12:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,20/04/2026,Monday,12:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,21/04/2026,Tuesday,06:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,22/04/2026,Wednesday,06:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,23/04/2026,Thursday,10:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,April,29/04/2026,Wednesday,10:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,August,04/08/2026,Tuesday,11:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,August,06/08/2026,Thursday,10:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,August,11/08/2026,Tuesday,12:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,August,17/08/2026,Monday,09:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,February,03/02/2026,Tuesday,08:54,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,04/02/2026,Wednesday,04:48,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,05/02/2026,Thursday,05:29,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,10/02/2026,Tuesday,10:08,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,11/02/2026,Wednesday,06:21,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,13/02/2026,Friday,08:13,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,23/02/2026,Monday,08:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,24/02/2026,Tuesday,10:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,February,26/02/2026,Thursday,11:20,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,02/01/2026,Friday,12:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,08/01/2026,Thursday,11:30,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,09/01/2026,Friday,09:24,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,13/01/2026,Tuesday,10:20,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,16/01/2026,Friday,04:36,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,19/01/2026,Monday,09:40,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,21/01/2026,Wednesday,05:38,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,22/01/2026,Thursday,07:25,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,28/01/2026,Wednesday,10:35,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,January,30/01/2026,Friday,09:22,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,July,03/07/2026,Friday,10:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,July,07/07/2026,Tuesday,12:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,July,08/07/2026,Wednesday,12:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,July,09/07/2026,Thursday,11:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,July,30/07/2026,Thursday,11:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,June,12/06/2026,Friday,04:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5231,Nitin,Deployment,June,16/06/2026,Tuesday,10:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,March,02/03/2026,Monday,09:57,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,11/03/2026,Wednesday,12:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,17/03/2026,Tuesday,10:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,19/03/2026,Thursday,12:31,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,24/03/2026,Tuesday,11:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,25/03/2026,Wednesday,05:43,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,March,26/03/2026,Thursday,07:26,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5231,Nitin,Deployment,May,20/05/2026,Wednesday,11:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,May,21/05/2026,Thursday,12:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,May,25/05/2026,Monday,10:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,May,26/05/2026,Tuesday,07:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,May,28/05/2026,Thursday,10:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,October,08/10/2026,Thursday,11:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,October,15/10/2026,Thursday,11:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,September,09/09/2026,Wednesday,09:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,September,15/09/2026,Tuesday,10:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5231,Nitin,Deployment,September,17/09/2026,Thursday,12:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2663,Nitin Kumar,Accounts,April,14/04/2026,Tuesday,04:37,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,June,05/06/2026,Friday,04:31,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,March,26/03/2026,Thursday,04:30,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,March,31/03/2026,Tuesday,04:38,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,November,04/11/2026,Wednesday,06:54,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,November,05/11/2026,Thursday,07:57,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,November,18/11/2026,Wednesday,06:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2663,Nitin Kumar,Accounts,November,20/11/2026,Friday,06:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2663,Nitin Kumar,Accounts,October,25/10/2026,Sunday,12:15,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2663,Nitin Kumar,Accounts,October,26/10/2026,Monday,08:21,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2711,Ombir,Deployment,April,08/04/2026,Wednesday,12:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,April,15/04/2026,Wednesday,10:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,02/08/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,02/08/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,03/08/2026,Monday,10:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,06/08/2026,Thursday,13:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,12/08/2026,Wednesday,11:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,17/08/2026,Monday,08:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,18/08/2026,Tuesday,08:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,21/08/2026,Friday,12:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,August,26/08/2026,Wednesday,10:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,February,13/02/2026,Friday,04:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2711,Ombir,Deployment,February,16/02/2026,Monday,06:40,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,February,23/02/2026,Monday,04:21,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2711,Ombir,Deployment,February,24/02/2026,Tuesday,11:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,January,06/01/2026,Tuesday,04:56,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2711,Ombir,Deployment,January,14/01/2026,Wednesday,10:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,January,23/01/2026,Friday,08:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,January,28/01/2026,Wednesday,05:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2711,Ombir,Deployment,January,29/01/2026,Thursday,06:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,01/07/2026,Wednesday,10:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,02/07/2026,Thursday,08:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,07/07/2026,Tuesday,11:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,21/07/2026,Tuesday,11:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,26/07/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,July,26/07/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,June,17/06/2026,Wednesday,10:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,June,29/06/2026,Monday,05:49,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2711,Ombir,Deployment,March,13/03/2026,Friday,05:39,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2711,Ombir,Deployment,March,18/03/2026,Wednesday,10:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,March,23/03/2026,Monday,09:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,March,24/03/2026,Tuesday,09:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,May,19/05/2026,Tuesday,11:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,October,27/10/2026,Tuesday,10:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,03/09/2026,Thursday,12:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,16/09/2026,Wednesday,11:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,21/09/2026,Monday,11:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,22/09/2026,Tuesday,08:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,24/09/2026,Thursday,10:15,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2711,Ombir,Deployment,September,28/09/2026,Monday,11:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,April,06/04/2026,Monday,04:21,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,April,07/04/2026,Tuesday,13:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,April,08/04/2026,Wednesday,06:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,April,22/04/2026,Wednesday,13:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,April,28/04/2026,Tuesday,13:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,04/08/2026,Tuesday,09:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,07/08/2026,Friday,07:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,10/08/2026,Monday,11:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,11/08/2026,Tuesday,06:39,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,20/08/2026,Thursday,05:11,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,24/08/2026,Monday,12:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,August,25/08/2026,Tuesday,04:39,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,February,10/02/2026,Tuesday,04:16,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,February,12/02/2026,Thursday,08:46,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,February,16/02/2026,Monday,08:13,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,February,17/02/2026,Tuesday,08:39,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,February,24/02/2026,Tuesday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,08/01/2026,Thursday,12:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,13/01/2026,Tuesday,13:14,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,14/01/2026,Wednesday,08:31,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,15/01/2026,Thursday,04:29,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,27/01/2026,Tuesday,04:05,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,28/01/2026,Wednesday,10:53,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,29/01/2026,Thursday,07:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,January,30/01/2026,Friday,04:09,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,02/07/2026,Thursday,10:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,15/07/2026,Wednesday,04:21,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,16/07/2026,Thursday,09:23,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,17/07/2026,Friday,07:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,20/07/2026,Monday,05:47,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,22/07/2026,Wednesday,15:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,24/07/2026,Friday,13:59,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,27/07/2026,Monday,06:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,July,29/07/2026,Wednesday,12:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,08/06/2026,Monday,05:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,09/06/2026,Tuesday,04:51,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,11/06/2026,Thursday,07:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,15/06/2026,Monday,09:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,16/06/2026,Tuesday,09:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,17/06/2026,Wednesday,07:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,29/06/2026,Monday,12:46,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,June,30/06/2026,Tuesday,10:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,March,11/03/2026,Wednesday,11:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,March,13/03/2026,Friday,12:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,March,19/03/2026,Thursday,04:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,March,25/03/2026,Wednesday,04:46,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,05/05/2026,Tuesday,11:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,20/05/2026,Wednesday,04:45,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,21/05/2026,Thursday,05:13,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,22/05/2026,Friday,04:44,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,25/05/2026,Monday,06:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,28/05/2026,Thursday,10:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,May,29/05/2026,Friday,06:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,November,13/11/2026,Friday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,November,16/11/2026,Monday,09:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,November,17/11/2026,Tuesday,09:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,November,19/11/2026,Thursday,09:56,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,November,20/11/2026,Friday,05:15,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,01/10/2026,Thursday,09:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,05/10/2026,Monday,10:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,06/10/2026,Tuesday,07:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,08/10/2026,Thursday,04:34,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,13/10/2026,Tuesday,05:43,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,18/10/2026,Sunday,14:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,19/10/2026,Monday,06:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,22/10/2026,Thursday,11:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,October,23/10/2026,Friday,13:25,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,04/09/2026,Friday,05:53,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,07/09/2026,Monday,08:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,11/09/2026,Friday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,14/09/2026,Monday,04:13,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,17/09/2026,Thursday,04:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,23/09/2026,Wednesday,13:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5105,Omprakash Singh,Deployment,September,24/09/2026,Thursday,13:32,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5303,Paras Saini,IT Support,May,29/05/2026,Friday,04:15,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5303,Paras Saini,IT Support,October,01/10/2026,Thursday,04:31,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,April,27/04/2026,Monday,07:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,November,01/11/2026,Sunday,08:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,November,09/11/2026,Monday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,November,11/11/2026,Wednesday,07:51,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,November,22/11/2026,Sunday,06:00,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0260,Pendyala.Harish,Technical,October,25/10/2026,Sunday,07:13,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,June,15/06/2026,Monday,05:39,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,November,04/11/2026,Wednesday,07:54,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,November,05/11/2026,Thursday,04:08,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,November,18/11/2026,Wednesday,04:33,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,October,25/10/2026,Sunday,14:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,October,26/10/2026,Monday,09:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,April,08/04/2026,Wednesday,04:24,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,April,20/04/2026,Monday,04:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,April,27/04/2026,Monday,04:08,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,August,13/08/2026,Thursday,04:05,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,February,05/02/2026,Thursday,04:34,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,February,20/02/2026,Friday,04:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,January,27/01/2026,Tuesday,05:28,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,July,30/07/2026,Thursday,04:26,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,June,01/06/2026,Monday,04:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,March,17/03/2026,Tuesday,04:15,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,March,31/03/2026,Tuesday,04:27,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,November,09/11/2026,Monday,09:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,November,11/11/2026,Wednesday,10:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,November,19/11/2026,Thursday,04:05,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2691,Praveen,Deployment,April,20/04/2026,Monday,05:01,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,August,19/08/2026,Wednesday,05:27,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,August,20/08/2026,Thursday,07:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,February,11/02/2026,Wednesday,10:37,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,January,08/01/2026,Thursday,04:28,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,July,16/07/2026,Thursday,05:12,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,July,31/07/2026,Friday,04:16,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,June,02/06/2026,Tuesday,04:18,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,June,03/06/2026,Wednesday,04:23,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,June,05/06/2026,Friday,05:20,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,June,17/06/2026,Wednesday,12:11,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,March,03/03/2026,Tuesday,05:24,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,March,12/03/2026,Thursday,05:35,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,May,01/05/2026,Friday,04:45,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,May,06/05/2026,Wednesday,12:39,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,May,12/05/2026,Tuesday,12:56,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,May,18/05/2026,Monday,04:00,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,May,19/05/2026,Tuesday,11:34,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,November,10/11/2026,Tuesday,05:18,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2691,Praveen,Deployment,November,11/11/2026,Wednesday,09:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2691,Praveen,Deployment,October,13/10/2026,Tuesday,12:29,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,October,21/10/2026,Wednesday,05:05,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,October,26/10/2026,Monday,05:01,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,October,27/10/2026,Tuesday,06:58,Time Sheet,Approved,1.00,0.50,0.00,0.50,Y
+Cache Technologies,CT2691,Praveen,Deployment,October,29/10/2026,Thursday,13:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2691,Praveen,Deployment,September,03/09/2026,Thursday,05:42,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,September,16/09/2026,Wednesday,12:29,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2691,Praveen,Deployment,September,30/09/2026,Wednesday,04:58,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2714,Raju,Admin,February,03/02/2026,Tuesday,06:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2714,Raju,Admin,February,09/02/2026,Monday,07:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2714,Raju,Admin,February,10/02/2026,Tuesday,04:54,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,February,24/02/2026,Tuesday,04:55,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,January,16/01/2026,Friday,04:17,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,January,21/01/2026,Wednesday,05:48,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,January,23/01/2026,Friday,04:49,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,January,29/01/2026,Thursday,10:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2714,Raju,Admin,June,17/06/2026,Wednesday,04:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,March,11/03/2026,Wednesday,05:27,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,May,04/05/2026,Monday,05:36,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,May,15/05/2026,Friday,04:18,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,May,27/05/2026,Wednesday,04:04,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,October,01/10/2026,Thursday,04:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,October,14/10/2026,Wednesday,04:19,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2714,Raju,Admin,October,15/10/2026,Thursday,04:29,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,November,01/11/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,November,01/11/2026,Sunday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,November,22/11/2026,Sunday,08:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,November,23/11/2026,Monday,04:57,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,November,24/11/2026,Tuesday,11:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,05/10/2026,Monday,11:57,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,06/10/2026,Tuesday,13:13,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,09/10/2026,Friday,13:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,11/10/2026,Sunday,16:14,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,15/10/2026,Thursday,12:44,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,23/10/2026,Friday,11:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5393,Rishabh Patel,Technical,October,25/10/2026,Sunday,20:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5336,Ritesh Raj,Technical,July,12/07/2026,Sunday,04:31,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,November,01/11/2026,Sunday,08:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,November,11/11/2026,Wednesday,08:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,November,15/11/2026,Sunday,08:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,November,22/11/2026,Sunday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,October,18/10/2026,Sunday,10:12,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,October,25/10/2026,Sunday,08:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,November,01/11/2026,Sunday,08:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,November,09/11/2026,Monday,08:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,November,15/11/2026,Sunday,09:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,November,22/11/2026,Sunday,08:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,October,18/10/2026,Sunday,14:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,October,19/10/2026,Monday,04:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,October,25/10/2026,Sunday,08:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,07/04/2026,Tuesday,12:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,14/04/2026,Tuesday,09:05,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,15/04/2026,Wednesday,08:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,16/04/2026,Thursday,07:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,17/04/2026,Friday,07:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,27/04/2026,Monday,09:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,28/04/2026,Tuesday,09:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,April,30/04/2026,Thursday,10:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,August,04/08/2026,Tuesday,10:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,03/02/2026,Tuesday,12:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,05/02/2026,Thursday,09:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,11/02/2026,Wednesday,08:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,13/02/2026,Friday,09:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,16/02/2026,Monday,07:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,24/02/2026,Tuesday,09:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,February,26/02/2026,Thursday,10:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,05/01/2026,Monday,10:46,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,06/01/2026,Tuesday,10:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,07/01/2026,Wednesday,09:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,08/01/2026,Thursday,09:35,Time Sheet,Approved,1.00,0.50,0.50,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,09/01/2026,Friday,09:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,13/01/2026,Tuesday,09:20,Time Sheet,Approved,1.00,0.00,1.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,14/01/2026,Wednesday,09:23,Time Sheet,Approved,1.00,0.00,1.00,0.00,N
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,15/01/2026,Thursday,08:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,20/01/2026,Tuesday,08:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,January,28/01/2026,Wednesday,09:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,01/06/2026,Monday,10:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,09/06/2026,Tuesday,10:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,12/06/2026,Friday,09:30,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,15/06/2026,Monday,09:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,22/06/2026,Monday,09:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,June,24/06/2026,Wednesday,11:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,March,10/03/2026,Tuesday,12:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,March,19/03/2026,Thursday,09:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,March,24/03/2026,Tuesday,09:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,March,26/03/2026,Thursday,07:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,May,11/05/2026,Monday,10:15,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,02/11/2026,Monday,09:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,03/11/2026,Tuesday,09:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,04/11/2026,Wednesday,10:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,05/11/2026,Thursday,11:03,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,12/11/2026,Thursday,10:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,16/11/2026,Monday,10:53,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,17/11/2026,Tuesday,11:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,18/11/2026,Wednesday,12:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,November,24/11/2026,Tuesday,10:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,September,18/09/2026,Friday,11:35,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,September,24/09/2026,Thursday,12:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,September,28/09/2026,Monday,12:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,April,13/04/2026,Monday,10:58,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,April,14/04/2026,Tuesday,10:45,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,April,29/04/2026,Wednesday,09:41,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,August,12/08/2026,Wednesday,11:29,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,August,13/08/2026,Thursday,11:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,August,19/08/2026,Wednesday,11:30,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,August,20/08/2026,Thursday,11:32,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,June,10/06/2026,Wednesday,08:57,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,May,01/05/2026,Friday,09:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,May,04/05/2026,Monday,10:06,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,May,20/05/2026,Wednesday,09:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,May,22/05/2026,Friday,09:10,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,May,25/05/2026,Monday,08:54,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,November,11/11/2026,Wednesday,08:30,Tour Entry,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,November,17/11/2026,Tuesday,11:18,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,November,19/11/2026,Thursday,11:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,November,20/11/2026,Friday,10:15,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,October,06/10/2026,Tuesday,06:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,October,07/10/2026,Wednesday,06:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2692,Safiyan khan,Deployment,September,07/09/2026,Monday,11:43,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,September,15/09/2026,Tuesday,11:32,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2692,Safiyan khan,Deployment,September,17/09/2026,Thursday,11:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5252,Sajjad Mahiboob Shaikh,Technical,July,18/07/2026,Saturday,09:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5252,Sajjad Mahiboob Shaikh,Technical,November,11/11/2026,Wednesday,09:41,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5252,Sajjad Mahiboob Shaikh,Technical,October,29/10/2026,Thursday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5304,Sandhya,Admin,November,05/11/2026,Thursday,14:28,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,May,05/05/2026,Tuesday,14:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,May,12/05/2026,Tuesday,13:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,May,14/05/2026,Thursday,12:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,May,18/05/2026,Monday,07:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,November,01/11/2026,Sunday,08:20,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,November,09/11/2026,Monday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,November,11/11/2026,Wednesday,08:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,November,15/11/2026,Sunday,08:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,November,22/11/2026,Sunday,08:12,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,October,18/10/2026,Sunday,08:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,October,25/10/2026,Sunday,08:51,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,April,05/04/2026,Sunday,07:46,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,07/04/2026,Tuesday,06:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,08/04/2026,Wednesday,10:27,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,09/04/2026,Thursday,08:26,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,13/04/2026,Monday,09:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,14/04/2026,Tuesday,08:20,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,15/04/2026,Wednesday,07:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,16/04/2026,Thursday,06:49,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,April,28/04/2026,Tuesday,10:30,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,August,03/08/2026,Monday,04:19,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,August,11/08/2026,Tuesday,04:47,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,August,12/08/2026,Wednesday,04:32,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,August,13/08/2026,Thursday,04:10,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,August,20/08/2026,Thursday,04:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,January,06/01/2026,Tuesday,08:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,January,07/01/2026,Wednesday,04:35,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,January,09/01/2026,Friday,10:45,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,January,28/01/2026,Wednesday,08:27,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,July,13/07/2026,Monday,05:20,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,July,14/07/2026,Tuesday,06:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,July,15/07/2026,Wednesday,06:49,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,July,16/07/2026,Thursday,04:02,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,June,01/06/2026,Monday,08:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,June,09/06/2026,Tuesday,10:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,June,10/06/2026,Wednesday,04:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,June,21/06/2026,Sunday,08:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,March,17/03/2026,Tuesday,04:53,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,March,25/03/2026,Wednesday,09:40,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,March,27/03/2026,Friday,05:48,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2705,Satveer,Deployment,May,03/05/2026,Sunday,07:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,24/05/2026,Sunday,06:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,26/05/2026,Tuesday,10:52,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,27/05/2026,Wednesday,11:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,28/05/2026,Thursday,10:29,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,29/05/2026,Friday,08:24,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2705,Satveer,Deployment,May,31/05/2026,Sunday,07:27,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,November,13/11/2026,Friday,04:05,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,October,13/10/2026,Tuesday,04:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,September,08/09/2026,Tuesday,04:44,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,September,17/09/2026,Thursday,04:37,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,September,18/09/2026,Friday,04:31,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2705,Satveer,Deployment,September,25/09/2026,Friday,04:48,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2690,Shivam Arora,Design and Development,August,26/08/2026,Wednesday,12:14,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT2690,Shivam Arora,Design and Development,August,30/08/2026,Sunday,05:27,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT2690,Shivam Arora,Design and Development,November,13/11/2026,Friday,06:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT2690,Shivam Arora,Design and Development,October,07/10/2026,Wednesday,05:47,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5391,Shivang Trivedi,Technical,November,05/11/2026,Thursday,05:20,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5391,Shivang Trivedi,Technical,October,30/10/2026,Friday,09:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,07/08/2026,Friday,04:50,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,10/08/2026,Monday,04:16,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,12/08/2026,Wednesday,04:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,24/08/2026,Monday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,25/08/2026,Tuesday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,26/08/2026,Wednesday,04:25,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,August,31/08/2026,Monday,05:02,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,February,05/02/2026,Thursday,04:15,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,June,03/06/2026,Wednesday,04:12,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,June,07/06/2026,Sunday,13:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,June,21/06/2026,Sunday,12:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,March,17/03/2026,Tuesday,05:50,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,May,10/05/2026,Sunday,08:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,May,24/05/2026,Sunday,09:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,May,31/05/2026,Sunday,10:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,November,19/11/2026,Thursday,04:19,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,October,01/10/2026,Thursday,04:40,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,October,13/10/2026,Tuesday,04:00,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,October,14/10/2026,Wednesday,11:44,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,October,16/10/2026,Friday,04:55,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,October,29/10/2026,Thursday,04:28,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,01/09/2026,Tuesday,05:03,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,02/09/2026,Wednesday,06:04,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,03/09/2026,Thursday,05:54,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,04/09/2026,Friday,04:35,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,16/09/2026,Wednesday,04:07,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,17/09/2026,Thursday,04:22,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,September,23/09/2026,Wednesday,04:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT2010,Suresh Joshi,Accounts,October,25/10/2026,Sunday,09:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5282,Syed Saba Hayat,Technical,August,31/08/2026,Monday,08:38,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5282,Syed Saba Hayat,Technical,February,15/02/2026,Sunday,06:53,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5282,Syed Saba Hayat,Technical,October,07/10/2026,Wednesday,14:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5282,Syed Saba Hayat,Technical,October,14/10/2026,Wednesday,13:10,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,06/04/2026,Monday,08:37,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,07/04/2026,Tuesday,08:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,08/04/2026,Wednesday,07:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,09/04/2026,Thursday,05:49,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,12/04/2026,Sunday,06:46,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,13/04/2026,Monday,05:19,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,14/04/2026,Tuesday,08:01,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,15/04/2026,Wednesday,09:38,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,16/04/2026,Thursday,06:24,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,23/04/2026,Thursday,05:16,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,April,28/04/2026,Tuesday,07:35,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,04/08/2026,Tuesday,06:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,05/08/2026,Wednesday,04:44,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,06/08/2026,Thursday,04:14,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,07/08/2026,Friday,08:47,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,10/08/2026,Monday,09:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,18/08/2026,Tuesday,06:07,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,19/08/2026,Wednesday,11:36,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,August,24/08/2026,Monday,07:31,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,04/02/2026,Wednesday,07:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,05/02/2026,Thursday,05:18,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,11/02/2026,Wednesday,09:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,17/02/2026,Tuesday,09:06,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,23/02/2026,Monday,09:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,25/02/2026,Wednesday,05:36,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,February,26/02/2026,Thursday,07:55,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,02/01/2026,Friday,12:42,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,06/01/2026,Tuesday,06:50,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,07/01/2026,Wednesday,07:56,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,08/01/2026,Thursday,05:11,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,09/01/2026,Friday,09:28,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,13/01/2026,Tuesday,08:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,14/01/2026,Wednesday,05:30,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,16/01/2026,Friday,09:03,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,19/01/2026,Monday,09:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,21/01/2026,Wednesday,09:51,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,January,22/01/2026,Thursday,07:36,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,07/07/2026,Tuesday,05:06,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,09/07/2026,Thursday,09:53,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,14/07/2026,Tuesday,06:05,Time Sheet,Approved,1.00,0.00,1.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,15/07/2026,Wednesday,06:36,Time Sheet,Approved,1.00,0.00,0.50,0.50,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,23/07/2026,Thursday,05:42,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,29/07/2026,Wednesday,11:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,July,30/07/2026,Thursday,06:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,June,03/06/2026,Wednesday,05:52,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,June,09/06/2026,Tuesday,12:09,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,June,11/06/2026,Thursday,10:41,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,June,22/06/2026,Monday,06:10,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,02/03/2026,Monday,10:19,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,05/03/2026,Thursday,07:30,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,06/03/2026,Friday,06:54,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,13/03/2026,Friday,10:39,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,16/03/2026,Monday,12:05,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,17/03/2026,Tuesday,07:24,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,18/03/2026,Wednesday,06:23,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,19/03/2026,Thursday,08:25,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,23/03/2026,Monday,11:13,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,24/03/2026,Tuesday,05:38,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,26/03/2026,Thursday,07:37,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,30/03/2026,Monday,10:43,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,March,31/03/2026,Tuesday,08:10,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,May,01/05/2026,Friday,05:41,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,May,06/05/2026,Wednesday,07:00,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,May,11/05/2026,Monday,09:04,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,May,12/05/2026,Tuesday,05:30,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,May,20/05/2026,Wednesday,07:46,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,02/11/2026,Monday,12:02,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,04/11/2026,Wednesday,08:48,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,05/11/2026,Thursday,05:26,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,10/11/2026,Tuesday,12:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,11/11/2026,Wednesday,07:19,Time Sheet,Approved,0.50,0.00,0.50,0.00,N
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,November,24/11/2026,Tuesday,07:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,01/10/2026,Thursday,13:22,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,05/10/2026,Monday,13:08,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,07/10/2026,Wednesday,12:50,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,08/10/2026,Thursday,09:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,19/10/2026,Monday,12:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,22/10/2026,Thursday,11:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,October,26/10/2026,Monday,11:45,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,03/09/2026,Thursday,11:14,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,07/09/2026,Monday,09:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,09/09/2026,Wednesday,08:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,14/09/2026,Monday,11:13,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,21/09/2026,Monday,11:58,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,22/09/2026,Tuesday,09:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,September,24/09/2026,Thursday,09:11,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,August,27/08/2026,Thursday,04:46,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,February,04/02/2026,Wednesday,07:39,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,February,10/02/2026,Tuesday,10:43,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,02/01/2026,Friday,05:30,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,06/01/2026,Tuesday,05:06,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,09/01/2026,Friday,05:14,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,15/01/2026,Thursday,04:18,Time Sheet,Approved,0.50,0.00,0.00,0.50,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,19/01/2026,Monday,09:34,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,21/01/2026,Wednesday,06:19,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,January,22/01/2026,Thursday,05:55,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,July,06/07/2026,Monday,13:33,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,July,23/07/2026,Thursday,10:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,June,01/06/2026,Monday,09:19,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,June,04/06/2026,Thursday,09:42,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,March,27/03/2026,Friday,05:38,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,May,25/05/2026,Monday,08:43,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,November,16/11/2026,Monday,12:23,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,November,20/11/2026,Friday,11:26,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,October,07/10/2026,Wednesday,12:16,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,October,13/10/2026,Tuesday,12:33,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,October,27/10/2026,Tuesday,12:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,October,29/10/2026,Thursday,11:09,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,September,03/09/2026,Thursday,11:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,September,07/09/2026,Monday,11:55,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,September,25/09/2026,Friday,12:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,September,30/09/2026,Wednesday,11:37,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5365,Vaibhav  Srivastava,Technical,October,30/10/2026,Friday,09:07,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5365,Vaibhav  Srivastava,Technical,September,27/09/2026,Sunday,13:21,Time Sheet,Approved,1.00,1.00,0.00,0.00,N
+Cache Technologies,CT5219,Varun Vohra,Sales,April,24/04/2026,Friday,04:23,Time Sheet,Approved,0.50,0.50,0.00,0.00,N
+Cache Technologies,CT5265,Vikky panwar,Admin,November,04/11/2026,Wednesday,13:34,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5265,Vikky panwar,Admin,October,23/10/2026,Friday,06:01,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT5280,Vikram Singh,Admin,October,25/10/2026,Sunday,08:27,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0255,Yelukur Raju,Technical,November,09/11/2026,Monday,08:06,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y
+Cache Technologies,CT0255,Yelukur Raju,Technical,November,11/11/2026,Wednesday,08:00,Time Sheet,Approved,1.00,0.00,0.00,1.00,Y

@@ -14,6 +14,7 @@ import type {
   LeaveBalanceRecord,
   LeaveFilters,
   LeaveRequestExtension,
+  LeaveAdjustmentRecord,
   LeaveRequestRecord,
   LeaveTypeRecord,
   LeaveValidationResult,
@@ -295,6 +296,8 @@ export type LeaveDirectory = {
   requests: LeaveRequestRecord[];
   balances: LeaveBalanceRecord[];
   leaveTypes: LeaveTypeRecord[];
+  /** Balance ledger + Timelabs Comp Off earn/avail history. */
+  adjustments: LeaveAdjustmentRecord[];
   holidays: { date: string; name: string }[];
   compOffs: CompOffRecord[];
   encashments: EncashmentRecord[];
@@ -379,29 +382,31 @@ async function ensureCompOffLeaveType(): Promise<void> {
 export async function loadLeaveDirectory(): Promise<LeaveDirectory> {
   await ensureCompOffLeaveType().catch(() => null);
 
-  const [reqRows, balRows, typeRows, holidayRows, empDir, branchRows, deptRows] = await Promise.all([
-    listAllRows("/hr/leave-requests"),
-    listAllRows("/hr/leave-balances"),
-    listAllRows("/hr/leave-types"),
-    listAllRows("/hr/holiday-calendars"),
-    loadEmployeeDirectory().catch(() => ({
-      records: [],
-      options: {
-        branches: [],
-        departments: [],
-        designations: [],
-        managers: [],
-        shifts: [],
-        locations: [],
-        companies: [],
-        managementGroups: [],
-        employees: [],
-      },
-      errors: [],
-    })),
-    listAllRows("/branches"),
-    listAllRows("/departments"),
-  ]);
+  const [reqRows, balRows, typeRows, adjRows, holidayRows, empDir, branchRows, deptRows] =
+    await Promise.all([
+      listAllRows("/hr/leave-requests"),
+      listAllRows("/hr/leave-balances"),
+      listAllRows("/hr/leave-types"),
+      listAllRows("/hr/leave-adjustments"),
+      listAllRows("/hr/holiday-calendars"),
+      loadEmployeeDirectory().catch(() => ({
+        records: [],
+        options: {
+          branches: [],
+          departments: [],
+          designations: [],
+          managers: [],
+          shifts: [],
+          locations: [],
+          companies: [],
+          managementGroups: [],
+          employees: [],
+        },
+        errors: [],
+      })),
+      listAllRows("/branches"),
+      listAllRows("/departments"),
+    ]);
 
   const typeExt = readJson<Record<string, Partial<LeaveTypeRecord>>>(TYPE_EXT_KEY, {});
   const leaveTypes: LeaveTypeRecord[] = typeRows.map((row) => {
@@ -551,10 +556,27 @@ export async function loadLeaveDirectory(): Promise<LeaveDirectory> {
   }
   holidays.sort((a, b) => a.date.localeCompare(b.date));
 
+  const adjustments: LeaveAdjustmentRecord[] = adjRows.map((row) => {
+    const lt = typeById.get(String(row.leave_type_id));
+    return {
+      id: String(row.id),
+      employeeId: String(row.employee_id),
+      leaveTypeId: String(row.leave_type_id),
+      leaveTypeCode: lt?.code ?? "",
+      leaveTypeName: lt?.name ?? "-",
+      adjustmentMonth: String(row.adjustment_month ?? "").slice(0, 10),
+      daysDelta: Number(row.days_delta ?? 0),
+      reason: String(row.reason ?? ""),
+      status: String(row.status ?? ""),
+      decidedAt: row.decided_at ? String(row.decided_at) : null,
+    };
+  });
+
   return {
     requests,
     balances,
     leaveTypes,
+    adjustments,
     holidays,
     compOffs: readJson<CompOffRecord[]>(COMP_OFF_KEY, []),
     encashments: readJson<EncashmentRecord[]>(ENCASH_KEY, []),

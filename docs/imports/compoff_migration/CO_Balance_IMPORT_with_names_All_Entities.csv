@@ -1,0 +1,80 @@
+entity,employee_code,employee_name,leave_type_code,remaining,used,accrued,balance_year
+Cache Digitech,CDPL2650,Navneet Kumar,CO,2.50,0.00,0,2026
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,CO,6.00,3.00,0,2026
+Cache Digitech,CDPL5205,Ravi Prakash,CO,3.00,0.00,0,2026
+Cache Digitech,CDPL5221,Gajendra Kumar Singh,CO,1.00,0.00,0,2026
+Cache Digitech,CDPL5253,Adnan Asif,CO,1.00,0.00,0,2026
+Cache Digitech,CDPL5270,Gourav Dhankar,CO,1.00,1.00,0,2026
+Cache Digitech,CDPL5296,Abhishek Raj,CO,2.00,0.00,0,2026
+Cache Digitech,CDPL5319,Aman Raj,CO,3.50,15.00,0,2026
+Cache Digitech,CDPL5346,Diya Paliwal,CO,4.00,0.00,0,2026
+Cache Digitech,CDPL5370,Vinay Pal Singh,CO,0.00,1.00,0,2026
+Cache Technologies,CT0235,Navneesh Kumar Maurya,CO,6.00,2.00,0,2026
+Cache Technologies,CT0239,Akash Mangaru Kushwaha,CO,2.00,0.00,0,2026
+Cache Technologies,CT0241,Ansari Sadique Azim,CO,4.50,0.00,0,2026
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,CO,7.00,0.00,0,2026
+Cache Technologies,CT0250,NallamSetty Charam,CO,11.00,0.00,0,2026
+Cache Technologies,CT0251,Roshan Ragupathi,CO,6.50,0.00,0,2026
+Cache Technologies,CT0254,Avala Diwakar,CO,8.50,0.00,0,2026
+Cache Technologies,CT0255,Yelukur Raju,CO,2.00,0.00,0,2026
+Cache Technologies,CT0257,Mayur Mahadu Patil,CO,5.50,0.00,0,2026
+Cache Technologies,CT0260,Pendyala.Harish,CO,4.50,0.00,0,2026
+Cache Technologies,CT0261,Sangeeta Kumari,CO,11.00,0.00,0,2026
+Cache Technologies,CT0264,Mankush Mittal,CO,7.00,0.00,0,2026
+Cache Technologies,CT1929,Arun Kumar,CO,37.00,5.50,0,2026
+Cache Technologies,CT2010,Suresh Joshi,CO,1.00,0.00,0,2026
+Cache Technologies,CT2026,Bobby,CO,16.00,0.00,0,2026
+Cache Technologies,CT2273,Dinesh,CO,9.50,0.00,0,2026
+Cache Technologies,CT2371,Pramod Chander Upreti,CO,4.00,0.50,0,2026
+Cache Technologies,CT2397,Chattrapal Umrao,CO,28.50,0.00,0,2026
+Cache Technologies,CT2600,Anil Kumar,CO,13.50,0.00,0,2026
+Cache Technologies,CT2653,Harish Kumar,CO,24.00,1.00,0,2026
+Cache Technologies,CT2663,Nitin Kumar,CO,2.00,6.00,0,2026
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,CO,12.50,0.00,0,2026
+Cache Technologies,CT2686,Anurag Singh,CO,0.50,5.50,0,2026
+Cache Technologies,CT2690,Shivam Arora,CO,1.50,1.50,0,2026
+Cache Technologies,CT2691,Praveen,CO,3.00,16.50,0,2026
+Cache Technologies,CT2692,Safiyan khan,CO,6.00,16.00,0,2026
+Cache Technologies,CT2695,Sachin Singh Panwar,CO,42.00,4.50,0,2026
+Cache Technologies,CT2704,Dinesh Kumar,CO,1.00,11.00,0,2026
+Cache Technologies,CT2705,Satveer,CO,17.50,14.00,0,2026
+Cache Technologies,CT2711,Ombir,CO,36.00,1.00,0,2026
+Cache Technologies,CT2714,Raju,CO,9.50,0.00,0,2026
+Cache Technologies,CT5096,Chandan Kumar Patel,CO,11.00,0.00,0,2026
+Cache Technologies,CT5103,Haseen Ahmad,CO,3.50,0.00,0,2026
+Cache Technologies,CT5105,Omprakash Singh,CO,52.00,10.00,0,2026
+Cache Technologies,CT5121,Anand Nath Pandey,CO,32.00,8.00,0,2026
+Cache Technologies,CT5127,Balu.k,CO,34.00,0.00,0,2026
+Cache Technologies,CT5141,Ujjawal Baghel,CO,16.50,6.00,0,2026
+Cache Technologies,CT5150,Gopi Ballav Acharya,CO,1.00,1.00,0,2026
+Cache Technologies,CT5156,Ubaid Ullah,CO,26.50,48.50,0,2026
+Cache Technologies,CT5168,Manas Gupta,CO,1.50,4.00,0,2026
+Cache Technologies,CT5174,Kuldeep Kumar,CO,53.00,0.00,0,2026
+Cache Technologies,CT5179,Amit Kumar,CO,0.50,1.00,0,2026
+Cache Technologies,CT5180,Ayush Khandelwal,CO,0.50,0.00,0,2026
+Cache Technologies,CT5190,Pranab Chandra Kalita,CO,8.00,0.00,0,2026
+Cache Technologies,CT5219,Varun Vohra,CO,0.00,0.50,0,2026
+Cache Technologies,CT5231,Nitin,CO,30.00,24.00,0,2026
+Cache Technologies,CT5241,Sonu Kumar Singh,CO,16.50,1.00,0,2026
+Cache Technologies,CT5242,Naresh Kumar,CO,32.00,40.50,0,2026
+Cache Technologies,CT5246,Himanshu Popli,CO,2.00,0.00,0,2026
+Cache Technologies,CT5249,Aakash Chaudhary,CO,0.00,0.50,0,2026
+Cache Technologies,CT5251,Baskar Perumal,CO,18.50,0.00,0,2026
+Cache Technologies,CT5252,Sajjad Mahiboob Shaikh,CO,2.50,0.00,0,2026
+Cache Technologies,CT5259,Ashish Das,CO,6.50,3.00,0,2026
+Cache Technologies,CT5262,Mohd Zeeshan,CO,1.00,0.00,0,2026
+Cache Technologies,CT5265,Vikky panwar,CO,2.00,0.00,0,2026
+Cache Technologies,CT5274,Akash Kumar,CO,26.00,17.50,0,2026
+Cache Technologies,CT5280,Vikram Singh,CO,1.00,0.00,0,2026
+Cache Technologies,CT5282,Syed Saba Hayat,CO,3.00,0.50,0,2026
+Cache Technologies,CT5283,Mayank Arya,CO,2.00,1.00,0,2026
+Cache Technologies,CT5289,Hari Krishna Reddy,CO,8.00,0.00,0,2026
+Cache Technologies,CT5290,Rohit Krishna Kumar,CO,5.00,1.00,0,2026
+Cache Technologies,CT5303,Paras Saini,CO,0.50,0.50,0,2026
+Cache Technologies,CT5304,Sandhya,CO,1.00,0.00,0,2026
+Cache Technologies,CT5336,Ritesh Raj,CO,0.00,0.50,0,2026
+Cache Technologies,CT5365,Vaibhav  Srivastava,CO,0.00,2.00,0,2026
+Cache Technologies,CT5382,Anuj  Kumar,CO,1.00,0.00,0,2026
+Cache Technologies,CT5384,Abhishek Sharma,CO,2.00,1.00,0,2026
+Cache Technologies,CT5391,Shivang Trivedi,CO,1.50,0.00,0,2026
+Cache Technologies,CT5393,Rishabh Patel,CO,6.50,5.00,0,2026

@@ -1880,9 +1880,18 @@ export type BulkAssignSalaryResult = {
  * For each Excel row: create/update a salary structure from Monthly CTC + employer
  * contribution (Excel 60/50 split), then assign it to the employee by code.
  */
+export type BulkAssignSalaryProgress = {
+  done: number;
+  total: number;
+  currentCode: string;
+  assigned: number;
+  skipped: number;
+};
+
 export async function bulkAssignSalariesFromImport(
   rows: NormalizedSalaryAssignRow[],
   employees: HrMasterOption[],
+  onProgress?: (progress: BulkAssignSalaryProgress) => void,
 ): Promise<BulkAssignSalaryResult> {
   const result: BulkAssignSalaryResult = {
     createdStructures: 0,
@@ -1931,13 +1940,29 @@ export async function bulkAssignSalariesFromImport(
   }
 
   const today = nowIso().slice(0, 10);
+  const total = rows.length;
 
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
+    onProgress?.({
+      done: i,
+      total,
+      currentCode: row.employeeCode,
+      assigned: result.assigned,
+      skipped: result.skipped,
+    });
     const emp = findEmployee(row.employeeCode);
     if (!emp) {
       result.notFound += 1;
       result.skipped += 1;
       result.errors.push(`Row ${row.rowNumber}: employee ${row.employeeCode} not found`);
+      onProgress?.({
+        done: i + 1,
+        total,
+        currentCode: row.employeeCode,
+        assigned: result.assigned,
+        skipped: result.skipped,
+      });
       continue;
     }
     result.matched += 1;
@@ -1974,6 +1999,13 @@ export async function bulkAssignSalariesFromImport(
       result.errors.push(
         `Row ${row.rowNumber} (${liveCode}): Special allowance negative — check CTC vs employer contribution`,
       );
+      onProgress?.({
+        done: i + 1,
+        total,
+        currentCode: liveCode,
+        assigned: result.assigned,
+        skipped: result.skipped,
+      });
       continue;
     }
 
@@ -2024,6 +2056,13 @@ export async function bulkAssignSalariesFromImport(
           err instanceof Error ? err.message : "unknown error"
         }`,
       );
+      onProgress?.({
+        done: i + 1,
+        total,
+        currentCode: row.employeeCode,
+        assigned: result.assigned,
+        skipped: result.skipped,
+      });
       continue;
     }
 
@@ -2057,6 +2096,14 @@ export async function bulkAssignSalariesFromImport(
         }`,
       );
     }
+
+    onProgress?.({
+      done: i + 1,
+      total,
+      currentCode: row.employeeCode,
+      assigned: result.assigned,
+      skipped: result.skipped,
+    });
   }
 
   appendPayrollAudit({

@@ -34,6 +34,35 @@ def _slugify(name: str) -> str:
     return raw[:40] or "ROLE"
 
 
+_PERMISSION_CATALOG_CACHE: dict[str, tuple[str, str, str]] | None = None
+
+
+def _permission_catalog() -> dict[str, tuple[str, str, str]]:
+    """code -> (resource, action, module) from every module permission list."""
+    global _PERMISSION_CATALOG_CACHE
+    if _PERMISSION_CATALOG_CACHE is not None:
+        return _PERMISSION_CATALOG_CACHE
+    catalog: dict[str, tuple[str, str, str]] = {}
+    try:
+        from modules.hr.permissions import HR_PERMISSIONS
+        from modules.organization.permissions import ORGANIZATION_PERMISSIONS
+        from modules.payroll.permissions import PAYROLL_PERMISSIONS
+        from modules.recruitment.permissions import RECRUITMENT_PERMISSIONS
+
+        for listing in (
+            HR_PERMISSIONS,
+            ORGANIZATION_PERMISSIONS,
+            PAYROLL_PERMISSIONS,
+            RECRUITMENT_PERMISSIONS,
+        ):
+            for code, resource, action, module in listing:
+                catalog.setdefault(code, (resource, action, module))
+    except Exception:  # pragma: no cover - catalog is best-effort
+        pass
+    _PERMISSION_CATALOG_CACHE = catalog
+    return catalog
+
+
 class AccessRoleService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -48,6 +77,14 @@ class AccessRoleService:
         self._repo.ensure_schema()
         existing = self._repo.get_by_code(ctx.tenant_id, SYSTEM_ADMIN_ROLE_CODE)
         if existing is not None:
+            # System Admin is locked to full access — heal any earlier edit that
+            # trimmed its sidebar keys so "Admin" always means full access.
+            full_nav = full_admin_nav_keys()
+            if list(existing.nav_keys or []) != full_nav:
+                existing.nav_keys = full_nav
+            full_actions = full_admin_area_actions()
+            if dict(existing.area_actions or {}) != full_actions:
+                existing.area_actions = full_actions
             self._sync_sec_role(
                 ctx,
                 existing,
@@ -172,18 +209,18 @@ class AccessRoleService:
         if description is not None:
             row.description = description.strip() or None
 
+        previous_nav = list(row.nav_keys or [])
         actions = (
             self._normalize_area_actions(area_actions)
             if area_actions is not None
             else dict(row.area_actions or {})
         )
         if row.is_system:
-            # System Admin always keeps full grants; allow nav-only tweaks? Keep full.
+            # System Admin is locked: full areas, full permissions, full sidebar.
+            # (Trim the sidebar via a custom role instead of editing Admin.)
             actions = full_admin_area_actions()
             perms = full_admin_permissions()
-            nav = full_admin_nav_keys() if nav_keys is None else normalize_hr_nav_keys(nav_keys)
-            if not nav:
-                nav = full_admin_nav_keys()
+            nav = full_admin_nav_keys()
         else:
             perms, nav = resolve_permissions_and_nav(actions, nav_keys)
             if not perms:
@@ -203,8 +240,8 @@ class AccessRoleService:
             user_id=ctx.user_id,
             details_json={"role_id": str(row.id)},
         )
-        # Invalidate users currently on this role.
-        self._invalidate_assignees(ctx.tenant_id, row.id)
+        # Invalidate users currently on this role (keeps personal sidebar tweaks).
+        self._invalidate_assignees(ctx.tenant_id, row.id, previous_nav_keys=previous_nav)
         return self._to_record(row)
 
     def delete(self, ctx: TenantContext, role_id: UUID) -> None:
@@ -282,9 +319,18 @@ class AccessRoleService:
         nav = normalize_hr_nav_keys(list(role.nav_keys or [])) or full_admin_nav_keys()
         return nav, role.id, role.role_name
 
-    def _invalidate_assignees(self, tenant_id: UUID, access_role_id: UUID) -> None:
+    def _invalidate_assignees(
+        self,
+        tenant_id: UUID,
+        access_role_id: UUID,
+        *,
+        previous_nav_keys: list[str] | None = None,
+    ) -> None:
         from modules.hr.models.hr_admin_nav_access import HrAdminNavAccess
 
+        role = self._repo.get(tenant_id, access_role_id)
+        new_nav = list(role.nav_keys or []) if role else []
+        previous = list(previous_nav_keys or [])
         rows = self._db.scalars(
             select(HrAdminNavAccess).where(
                 HrAdminNavAccess.tenant_id == tenant_id,
@@ -293,12 +339,10 @@ class AccessRoleService:
             )
         ).all()
         for row in rows:
-            # Keep nav in sync with role definition when role is edited.
-            row.nav_keys = list(
-                self._repo.get(tenant_id, access_role_id).nav_keys  # type: ignore[union-attr]
-                if self._repo.get(tenant_id, access_role_id)
-                else row.nav_keys
-            )
+            # Propagate the role's new sidebar only to assignees who still use the
+            # role default; a person's fine-tuned sidebar (People tab) is kept.
+            if list(row.nav_keys or []) == previous:
+                row.nav_keys = new_nav
             self._rbac.invalidate_user(row.user_id)
 
     def _normalize_area_actions(
@@ -404,6 +448,54 @@ class AccessRoleService:
         self._db.flush()
         return row
 
+    def _ensure_permission_rows(self, permission_codes: list[str], *, actor_id: UUID | None) -> None:
+        """Create/reactivate sec_permission catalog rows for codes being granted.
+
+        Without this, codes missing from the catalog were silently dropped and a
+        "full" role quietly granted less than it promised.
+        """
+        codes = {str(c).strip() for c in permission_codes if str(c).strip()}
+        if not codes:
+            return
+        existing = {
+            row.permission_code: row
+            for row in self._db.scalars(
+                select(SecPermission).where(SecPermission.permission_code.in_(codes))
+            ).all()
+        }
+        catalog = _permission_catalog()
+        now = datetime.now(timezone.utc)
+        changed = False
+        for code in codes:
+            row = existing.get(code)
+            if row is not None:
+                if not row.is_active:
+                    row.is_active = True
+                    changed = True
+                continue
+            resource, action, module = catalog.get(code, ("", "", ""))
+            if not resource:
+                head, _, act = code.partition(":")
+                resource = head
+                action = act or "read"
+                module = head.split(".", 1)[0] if "." in head else head
+            self._db.add(
+                SecPermission(
+                    id=uuid4(),
+                    permission_code=code,
+                    resource=resource,
+                    action=action,
+                    module=module,
+                    description=None,
+                    is_active=True,
+                    created_at=now,
+                    created_by=actor_id,
+                )
+            )
+            changed = True
+        if changed:
+            self._db.flush()
+
     def _replace_role_permissions(
         self,
         *,
@@ -412,6 +504,7 @@ class AccessRoleService:
         permission_codes: list[str],
         granted_by: UUID | None,
     ) -> None:
+        self._ensure_permission_rows(permission_codes, actor_id=granted_by)
         self._db.execute(
             delete(SecRolePermission).where(
                 SecRolePermission.tenant_id == tenant_id,

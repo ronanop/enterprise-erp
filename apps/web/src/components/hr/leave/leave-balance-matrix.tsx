@@ -16,9 +16,102 @@ import {
   removeEmployeeLeaveBalance,
   type LeaveDirectory,
 } from "@/services/leave-management-service";
-import type { LeaveBalanceRecord, LeaveTypeRecord } from "@/types/leave-management";
+import type {
+  LeaveAdjustmentRecord,
+  LeaveBalanceRecord,
+  LeaveRequestRecord,
+  LeaveTypeRecord,
+} from "@/types/leave-management";
 import { DEFAULT_LEAVE_COLORS, isCompOffLeaveType } from "@/types/leave-management";
 import { formatApiError } from "@/services/api-client";
+
+type HistoryItem = {
+  id: string;
+  sortKey: string;
+  kind: "co_earned" | "co_availed" | "leave_taken" | "leave_pending" | "other";
+  title: string;
+  detail: string;
+};
+
+function formatLeaveDate(iso: string): string {
+  const raw = String(iso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw || "—";
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function stripHistoryPrefix(reason: string): string {
+  return reason.replace(/^\[history:[^\]]+\]\s*/i, "").trim();
+}
+
+function buildEmployeeHistory(
+  employeeId: string,
+  requests: LeaveRequestRecord[],
+  adjustments: LeaveAdjustmentRecord[],
+): HistoryItem[] {
+  const items: HistoryItem[] = [];
+
+  for (const adj of adjustments) {
+    if (adj.employeeId !== employeeId) continue;
+    const reason = adj.reason || "";
+    const isHistory = reason.startsWith("[history:");
+    if (!isHistory && adj.status !== "approved") continue;
+    let kind: HistoryItem["kind"] = "other";
+    if (reason.includes("[history:co_earned]")) kind = "co_earned";
+    else if (reason.includes("[history:co_availed]")) kind = "co_availed";
+    const monthKey = String(adj.adjustmentMonth || "").slice(0, 10);
+    items.push({
+      id: `adj:${adj.id}`,
+      sortKey: monthKey || adj.decidedAt || adj.id,
+      kind,
+      title:
+        kind === "co_earned"
+          ? "Comp Off earned"
+          : kind === "co_availed"
+            ? "Comp Off availed"
+            : `${adj.leaveTypeName || "Leave"} adjustment`,
+      detail: isHistory
+        ? stripHistoryPrefix(reason)
+        : `${adj.daysDelta >= 0 ? "+" : ""}${adj.daysDelta} day(s)${reason ? ` — ${reason}` : ""}`,
+    });
+  }
+
+  for (const req of requests) {
+    if (req.employeeId !== employeeId) continue;
+    const st = String(req.status || "").toLowerCase();
+    if (["cancelled", "rejected", "draft"].includes(st)) continue;
+    const taken = st === "approved";
+    const typeLabel = req.leaveTypeName || req.leaveTypeCode || "Leave";
+    const from = formatLeaveDate(req.fromDate);
+    const to = formatLeaveDate(req.toDate);
+    const range = req.fromDate === req.toDate ? from : `${from} → ${to}`;
+    items.push({
+      id: `req:${req.id}`,
+      sortKey: String(req.fromDate || req.appliedOn || req.id).slice(0, 10),
+      kind: taken ? "leave_taken" : "leave_pending",
+      title: taken ? `${typeLabel} availed` : `${typeLabel} applied (pending)`,
+      detail: `${req.totalDays} day(s) on ${range}${req.reason ? ` — ${req.reason}` : ""}`,
+    });
+  }
+
+  return items.sort((a, b) => b.sortKey.localeCompare(a.sortKey) || a.title.localeCompare(b.title));
+}
+
+function historyKindClass(kind: HistoryItem["kind"]): string {
+  switch (kind) {
+    case "co_earned":
+      return "border-emerald-200 bg-emerald-50/80 text-emerald-950";
+    case "co_availed":
+      return "border-amber-200 bg-amber-50/80 text-amber-950";
+    case "leave_taken":
+      return "border-sky-200 bg-sky-50/70 text-sky-950";
+    case "leave_pending":
+      return "border-border/70 bg-muted/40 text-foreground";
+    default:
+      return "border-border/60 bg-card text-foreground";
+  }
+}
 
 type EmployeeRow = {
   id: string;
@@ -516,6 +609,15 @@ function EmployeeLeaveBalanceDrawer({
 
   const unassignedTypes = leaveTypes.filter((t) => !balanceByType.has(t.id));
 
+  const historyItems = useMemo(() => {
+    if (!employee) return [] as HistoryItem[];
+    return buildEmployeeHistory(
+      employee.id,
+      directory.requests ?? [],
+      directory.adjustments ?? [],
+    );
+  }, [employee, directory.requests, directory.adjustments]);
+
   const branchId =
     employee?.branchId ||
     yearBalances[0]?.branchId ||
@@ -568,7 +670,7 @@ function EmployeeLeaveBalanceDrawer({
       onClose={onClose}
       wide
       title={employee ? `Leave balances - ${employee.name}` : "Leave balances"}
-      description="All leave types from Leave Setup, with monthly or yearly credit from policy. Same balances as ESS."
+      description="Totals left / used, plus day-wise Comp Off earn & avail history. Same live balances as ESS."
       footer={
         <Button type="button" variant="outline" className="cursor-pointer" onClick={onClose}>
           Close
@@ -610,6 +712,8 @@ function EmployeeLeaveBalanceDrawer({
                   const bal = balanceByType.get(t.id);
                   const policy = leaveTypePolicyCredit(t);
                   const amounts = defaultAssignAmounts(t, year);
+                  const totalStock = bal ? Number(bal.opening) + Number(bal.accrued) : 0;
+                  const isCo = isCompOffLeaveType(t.code, t.name);
                   return (
                     <li
                       key={t.id}
@@ -622,15 +726,25 @@ function EmployeeLeaveBalanceDrawer({
                           <span className="font-mono text-[10px] text-muted-foreground">({t.code})</span>
                         </p>
                         <p className="mt-0.5 text-[10px] text-muted-foreground">
-                          Policy: {policy.label}
-                          {policy.mode === "monthly" ? ` · credited to date ≈ ${amounts.accruedDays}` : null}
+                          {isCo
+                            ? "Earned from OT / holiday / weekly-off work (Timelabs + iConnect)."
+                            : `Policy: ${policy.label}${
+                                policy.mode === "monthly" ? ` · credited to date ≈ ${amounts.accruedDays}` : ""
+                              }`}
                         </p>
                         {bal ? (
-                          <p className="mt-1 text-[11px] tabular-nums text-foreground">
-                            Opening {bal.opening} · Accrued {bal.accrued} · Used {bal.used} ·{" "}
-                            <span className="font-semibold">Left {bal.available}</span>
-                            {bal.pending ? ` · Pending ${bal.pending}` : ""}
-                          </p>
+                          <div className="mt-1 space-y-0.5 text-[11px] tabular-nums text-foreground">
+                            <p>
+                              Total in stock <span className="font-semibold">{totalStock}</span>
+                              {" · "}Used <span className="font-semibold">{bal.used}</span>
+                              {" · "}
+                              <span className="font-semibold text-primary">Left {bal.available}</span>
+                              {bal.pending ? ` · Pending ${bal.pending}` : ""}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              Opening {bal.opening} + Accrued {bal.accrued} − Used {bal.used} = Left {bal.available}
+                            </p>
+                          </div>
                         ) : (
                           <p className="mt-1 text-[11px] text-muted-foreground">Not assigned for this employee yet</p>
                         )}
@@ -668,6 +782,37 @@ function EmployeeLeaveBalanceDrawer({
                     </li>
                   );
                 })}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Activity history
+            </h3>
+            <p className="text-[10px] text-muted-foreground">
+              Comp Off earn / avail days from Timelabs migration, plus Casual / Sick / other leave applications in
+              iConnect.
+            </p>
+            {!historyItems.length ? (
+              <p className="rounded-lg border border-dashed border-border/70 px-3 py-3 text-[11px] text-muted-foreground">
+                No day-wise history yet for this employee. Comp Off earn/avail appears after Timelabs migration;
+                Casual / Sick leave dates appear when leave requests are approved in iConnect.
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {historyItems.map((item) => (
+                  <li
+                    key={item.id}
+                    className={cn(
+                      "rounded-lg border px-3 py-2 text-[11px] transition-colors duration-200",
+                      historyKindClass(item.kind),
+                    )}
+                  >
+                    <p className="font-semibold">{item.title}</p>
+                    <p className="mt-0.5 leading-snug opacity-90">{item.detail}</p>
+                  </li>
+                ))}
               </ul>
             )}
           </section>

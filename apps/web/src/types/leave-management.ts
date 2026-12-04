@@ -113,6 +113,20 @@ export type CompOffRecord = {
   reason: string;
 };
 
+/** Leave adjustment / migrated Timelabs history row (display ledger). */
+export type LeaveAdjustmentRecord = {
+  id: string;
+  employeeId: string;
+  leaveTypeId: string;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  adjustmentMonth: string;
+  daysDelta: number;
+  reason: string;
+  status: string;
+  decidedAt: string | null;
+};
+
 export type EncashmentRecord = {
   id: string;
   employeeId: string;

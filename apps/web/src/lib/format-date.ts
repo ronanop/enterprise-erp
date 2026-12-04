@@ -1,4 +1,4 @@
-/** Date helpers for HR UI — store ISO (yyyy-mm-dd), display Indian dd/mm/yyyy. */
+/** Date helpers for HR UI — store ISO (yyyy-mm-dd), display Indian dd-mm-yyyy. */
 
 const WEEKDAY_ONLY =
   /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s*$/i;
@@ -48,11 +48,11 @@ export function pickIsoDate(...values: unknown[]): string {
   return "";
 }
 
-/** Display as `dd/mm/yyyy` (e.g. 22/02/1990). Never returns weekday junk. */
+/** Display as `dd-mm-yyyy` (e.g. 22-02-1990). Never returns weekday junk. */
 export function formatDateDdMmYyyy(value: unknown): string {
   const iso = toIsoDate(value);
   if (!iso) return "";
   const [y, m, d] = iso.split("-");
   if (!y || !m || !d) return "";
-  return `${d}/${m}/${y}`;
+  return `${d}-${m}-${y}`;
 }

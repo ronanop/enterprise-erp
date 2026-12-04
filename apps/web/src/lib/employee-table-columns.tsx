@@ -6,6 +6,7 @@ import {
   formatRelationshipLabel,
 } from "@/config/hr-master-options";
 import type { EmployeeTableColumnKey } from "@/hooks/use-employee-table-prefs";
+import { formatDateDdMmYyyy } from "@/lib/format-date";
 import type { EmployeeRecord } from "@/types/employee-management";
 
 /** Prefer employee-code prefix when company_id is mis-tagged (common CT* → wrong entity). */
@@ -181,13 +182,15 @@ export function renderEmployeeCell(key: EmployeeTableColumnKey, row: EmployeeRec
     case "leavePolicy":
       return dash(row.extension.employment.leavePolicyName);
     case "dob":
-      return dash(row.extension.personal.dateOfBirth);
+      return dash(formatDateDdMmYyyy(row.extension.personal.dateOfBirth));
     case "maritalStatus":
       return dash(row.extension.personal.maritalStatus);
     case "joiningDate":
-      return dash(row.joiningDate || row.extension.employment.joiningDate);
+      return dash(
+        formatDateDdMmYyyy(row.joiningDate || row.extension.employment.joiningDate),
+      );
     case "confirmationDate":
-      return dash(row.extension.employment.confirmationDate);
+      return dash(formatDateDdMmYyyy(row.extension.employment.confirmationDate));
     case "status":
       return <HrStatusBadge status={lifecycleLabel(row.lifecycleStatus)} />;
     default: {

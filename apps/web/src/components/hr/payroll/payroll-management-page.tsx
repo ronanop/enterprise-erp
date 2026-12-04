@@ -1000,7 +1000,7 @@ export function PayrollManagementPage() {
         onClose={() => setBulkAssignOpen(false)}
         employees={employees}
         onImported={() => {
-          setBulkAssignOpen(false);
+          // Keep the import drawer open so progress + summary stay visible.
           refresh();
         }}
       />

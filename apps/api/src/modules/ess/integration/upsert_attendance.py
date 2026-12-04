@@ -34,10 +34,20 @@ _VALID_STATUS = {
     "miss_punch",
 }
 _VALID_SOURCE = {"manual", "biometric", "mobile", "web", "device"}
-# Only ESS app / WFH punches are imported into HRMS attendance (not biometric dumps).
-_APP_OR_WFH_SOURCES = frozenset(
-    {"mobile", "web", "ess", "app", "ess_app", "employee_app"}
+# Import ESS app punches, WFH, and remote manual marks into HRMS attendance.
+# Biometric dumps stay excluded — those come from our devices.
+_IMPORTABLE_SOURCES = frozenset(
+    {
+        "mobile",
+        "web",
+        "ess",
+        "app",
+        "ess_app",
+        "employee_app",
+        "manual",
+    }
 )
+_APP_OR_WFH_SOURCES = _IMPORTABLE_SOURCES  # back-compat alias for tests/imports
 _WFH_STATUSES = frozenset({"work_from_home", "wfh"})
 
 
@@ -103,9 +113,12 @@ def _norm_source(value: Any, *, attendance_status: str | None = None) -> str:
 
 
 def is_ess_app_or_wfh_row(row: dict[str, Any]) -> bool:
-    """True only for ESS mobile app punches or work-from-home attendance."""
+    """True for ESS-importable rows: app punch, WFH, or remote manual attendance.
+
+    Biometric rows are excluded so device attendance is not double-imported.
+    """
     source = str(row.get("source") or "").strip().lower()
-    if source in _APP_OR_WFH_SOURCES:
+    if source in _IMPORTABLE_SOURCES:
         return True
     status = str(row.get("attendance_status") or row.get("status") or "").strip().lower()
     return status in _WFH_STATUSES
@@ -118,12 +131,17 @@ def map_attendance_row(row: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if not is_ess_app_or_wfh_row(row):
         return None
+    check_in_at = _parse_dt(row.get("check_in_at"))
+    check_out_at = _parse_dt(row.get("check_out_at"))
     status = _norm_status(row.get("attendance_status"))
+    # Remote feed sometimes labels punched days as absent — trust timestamps.
+    if status == "absent" and (check_in_at is not None or check_out_at is not None):
+        status = "present" if check_in_at and check_out_at else "miss_punch"
     return {
         "employee_code": code,
         "attendance_date": day,
-        "check_in_at": _parse_dt(row.get("check_in_at")),
-        "check_out_at": _parse_dt(row.get("check_out_at")),
+        "check_in_at": check_in_at,
+        "check_out_at": check_out_at,
         "attendance_status": status,
         "source": _norm_source(row.get("source"), attendance_status=status),
         "total_hours": _parse_hours(row.get("total_hours")),

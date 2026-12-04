@@ -43,6 +43,13 @@ export function AssignSalaryBulkImportDrawer({
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    currentCode: string;
+    assigned: number;
+    skipped: number;
+  } | null>(null);
   const [resultSummary, setResultSummary] = useState<string | null>(null);
 
   const previewRows = useMemo(() => {
@@ -72,6 +79,7 @@ export function AssignSalaryBulkImportDrawer({
     if (!file) return;
     setFileName(file.name);
     setResultSummary(null);
+    setProgress(null);
     try {
       const raw = await parseSpreadsheetFileAsMatrix(file);
       const working = extractDataMatrix(raw, "employee");
@@ -105,10 +113,20 @@ export function AssignSalaryBulkImportDrawer({
   }
 
   async function runImport() {
-    if (!rows.length || errors.length) return;
+    if (!rows.length || errors.length || busy) return;
     setBusy(true);
+    setResultSummary(null);
+    setProgress({
+      done: 0,
+      total: rows.length,
+      currentCode: rows[0]?.employeeCode ?? "",
+      assigned: 0,
+      skipped: 0,
+    });
     try {
-      const result = await bulkAssignSalariesFromImport(rows, employees);
+      const result = await bulkAssignSalariesFromImport(rows, employees, (p) => {
+        setProgress(p);
+      });
       // "updated N" = existing salary structures refreshed — not the same as matched employees.
       const msg = `Matched ${result.matched} · assigned ${result.assigned} · structures created ${result.createdStructures}, updated ${result.updatedStructures} · not found ${result.notFound} · skipped ${result.skipped}`;
       setResultSummary(msg);
@@ -122,6 +140,7 @@ export function AssignSalaryBulkImportDrawer({
       if (result.errors.length) {
         setErrors((e) => [...e, ...result.errors].slice(0, 80));
       }
+      // Keep drawer open so the user can see progress + summary; parent only refreshes data.
       if (result.assigned > 0) onImported();
     } catch (err) {
       toast(formatApiError(err, "Bulk assign failed"), "error");
@@ -131,6 +150,7 @@ export function AssignSalaryBulkImportDrawer({
   }
 
   function resetAndClose() {
+    if (busy) return;
     setFileName("");
     setMatrix([]);
     setHeaderIdx(-1);
@@ -139,6 +159,7 @@ export function AssignSalaryBulkImportDrawer({
     setRows([]);
     setErrors([]);
     setWarnings([]);
+    setProgress(null);
     setResultSummary(null);
     onClose();
   }
@@ -156,6 +177,7 @@ export function AssignSalaryBulkImportDrawer({
             type="button"
             variant="outline"
             className="cursor-pointer transition-colors duration-200"
+            disabled={busy}
             onClick={resetAndClose}
           >
             Close
@@ -339,6 +361,52 @@ export function AssignSalaryBulkImportDrawer({
                 +{rows.length - 12} more rows
               </p>
             ) : null}
+          </div>
+        ) : null}
+
+        {progress ? (
+          <div className="space-y-2 rounded-md border border-border bg-muted/30 px-3 py-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {busy
+                  ? `Processing ${progress.done} of ${progress.total}`
+                  : `Processed ${progress.done} of ${progress.total}`}
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {progress.total
+                  ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+                  : 0}
+                %
+              </span>
+            </div>
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={progress.total}
+              aria-valuenow={progress.done}
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-[width] duration-200"
+                style={{
+                  width: `${
+                    progress.total
+                      ? Math.min(100, (progress.done / progress.total) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {[
+                busy && progress.currentCode ? `Current: ${progress.currentCode}` : "",
+                `Assigned ${progress.assigned}`,
+                progress.skipped ? `skipped ${progress.skipped}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
           </div>
         ) : null}
 

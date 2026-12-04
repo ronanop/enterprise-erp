@@ -1,0 +1,80 @@
+entity,employee_code,employee_name,department,leave_type_code,balance_year,co_earned_approved,co_availed_used,co_applied_not_yet_used,co_remaining_import,pending_submitted_not_imported,rejected_excluded,import_action
+Cache Digitech,CDPL2650,Navneet Kumar,Accounts,CO,2026,2.50,0.00,0.00,2.50,1.50,0.00,IMPORT
+Cache Digitech,CDPL5188,AnishRaj Shashishankar Singh,Technical,CO,2026,9.00,3.00,0.00,6.00,0.00,0.00,IMPORT
+Cache Digitech,CDPL5205,Ravi Prakash,Technical,CO,2026,3.00,0.00,0.00,3.00,1.00,0.00,IMPORT
+Cache Digitech,CDPL5221,Gajendra Kumar Singh,SCM,CO,2026,1.00,0.00,0.00,1.00,0.00,0.00,IMPORT
+Cache Digitech,CDPL5253,Adnan Asif,Technical,CO,2026,1.00,0.00,0.00,1.00,0.00,0.00,IMPORT
+Cache Digitech,CDPL5270,Gourav Dhankar,Technical,CO,2026,3.00,1.00,1.00,1.00,0.50,0.00,IMPORT
+Cache Digitech,CDPL5296,Abhishek Raj,Technical,CO,2026,2.00,0.00,0.00,2.00,0.00,0.00,IMPORT
+Cache Digitech,CDPL5319,Aman Raj,Technical,CO,2026,18.50,15.00,0.00,3.50,1.00,0.00,IMPORT
+Cache Digitech,CDPL5346,Diya Paliwal,Technical,CO,2026,4.00,0.00,0.00,4.00,0.00,0.00,IMPORT
+Cache Digitech,CDPL5370,Vinay Pal Singh,Technical,CO,2026,1.00,1.00,0.00,0.00,0.00,0.00,IMPORT
+Cache Technologies,CT0235,Navneesh Kumar Maurya,Technical,CO,2026,8.00,2.00,0.00,6.00,0.00,7.00,IMPORT
+Cache Technologies,CT0239,Akash Mangaru Kushwaha,Technical,CO,2026,2.00,0.00,0.00,2.00,0.00,3.50,IMPORT
+Cache Technologies,CT0241,Ansari Sadique Azim,Technical,CO,2026,4.50,0.00,0.00,4.50,0.00,5.00,IMPORT
+Cache Technologies,CT0249,Chinthaparthi Jeju Reddy,Technical,CO,2026,7.00,0.00,0.00,7.00,0.00,5.00,IMPORT
+Cache Technologies,CT0250,NallamSetty Charam,Technical,CO,2026,11.00,0.00,0.00,11.00,1.50,15.50,IMPORT
+Cache Technologies,CT0251,Roshan Ragupathi,Technical,CO,2026,6.50,0.00,0.00,6.50,1.00,7.50,IMPORT
+Cache Technologies,CT0254,Avala Diwakar,Technical,CO,2026,8.50,0.00,0.00,8.50,1.00,7.50,IMPORT
+Cache Technologies,CT0255,Yelukur Raju,Technical,CO,2026,2.00,0.00,0.00,2.00,0.00,6.00,IMPORT
+Cache Technologies,CT0257,Mayur Mahadu Patil,Technical,CO,2026,5.50,0.00,0.00,5.50,1.00,12.00,IMPORT
+Cache Technologies,CT0260,Pendyala.Harish,Technical,CO,2026,4.50,0.00,0.00,4.50,0.00,5.00,IMPORT
+Cache Technologies,CT0261,Sangeeta Kumari,Technical,CO,2026,11.00,0.00,0.00,11.00,1.00,1.00,IMPORT
+Cache Technologies,CT0264,Mankush Mittal,Technical,CO,2026,7.00,0.00,0.00,7.00,1.00,12.50,IMPORT
+Cache Technologies,CT1929,Arun Kumar,Deployment,CO,2026,42.50,5.50,0.00,37.00,0.00,0.50,IMPORT
+Cache Technologies,CT2010,Suresh Joshi,Accounts,CO,2026,1.00,0.00,0.00,1.00,0.00,0.00,IMPORT
+Cache Technologies,CT2026,Bobby,Admin,CO,2026,16.00,0.00,0.00,16.00,0.00,0.50,IMPORT
+Cache Technologies,CT2273,Dinesh,Store,CO,2026,9.50,0.00,0.00,9.50,0.00,0.50,IMPORT
+Cache Technologies,CT2371,Pramod Chander Upreti,SCM,CO,2026,4.50,0.50,0.00,4.00,0.00,0.00,IMPORT
+Cache Technologies,CT2397,Chattrapal Umrao,Deployment,CO,2026,28.50,0.00,0.00,28.50,2.50,0.00,IMPORT
+Cache Technologies,CT2600,Anil Kumar,Admin,CO,2026,13.50,0.00,0.00,13.50,0.00,0.50,IMPORT
+Cache Technologies,CT2653,Harish Kumar,Admin,CO,2026,25.00,1.00,0.00,24.00,1.00,0.50,IMPORT
+Cache Technologies,CT2663,Nitin Kumar,Accounts,CO,2026,8.00,6.00,0.00,2.00,0.00,0.00,IMPORT
+Cache Technologies,CT2676,Jeetendra Kumar Prajapati,Deployment,CO,2026,12.50,0.00,0.00,12.50,0.00,0.50,IMPORT
+Cache Technologies,CT2686,Anurag Singh,Deployment,CO,2026,6.00,5.50,0.00,0.50,0.00,0.50,IMPORT
+Cache Technologies,CT2690,Shivam Arora,Design and Development,CO,2026,3.00,1.50,0.00,1.50,0.00,2.00,IMPORT
+Cache Technologies,CT2691,Praveen,Deployment,CO,2026,19.50,16.50,0.00,3.00,0.50,0.00,IMPORT
+Cache Technologies,CT2692,Safiyan khan,Deployment,CO,2026,22.00,16.00,0.00,6.00,0.00,0.50,IMPORT
+Cache Technologies,CT2695,Sachin Singh Panwar,Deployment,CO,2026,49.00,4.50,2.50,42.00,0.00,0.00,IMPORT
+Cache Technologies,CT2704,Dinesh Kumar,Deployment,CO,2026,13.00,11.00,1.00,1.00,0.00,0.50,IMPORT
+Cache Technologies,CT2705,Satveer,Deployment,CO,2026,31.50,14.00,0.00,17.50,0.00,1.00,IMPORT
+Cache Technologies,CT2711,Ombir,Deployment,CO,2026,37.00,1.00,0.00,36.00,0.00,0.00,IMPORT
+Cache Technologies,CT2714,Raju,Admin,CO,2026,9.50,0.00,0.00,9.50,0.00,0.50,IMPORT
+Cache Technologies,CT5096,Chandan Kumar Patel,Deployment,CO,2026,11.00,0.00,0.00,11.00,1.00,0.50,IMPORT
+Cache Technologies,CT5103,Haseen Ahmad,Deployment,CO,2026,3.50,0.00,0.00,3.50,0.00,1.00,IMPORT
+Cache Technologies,CT5105,Omprakash Singh,Deployment,CO,2026,62.00,10.00,0.00,52.00,0.50,0.50,IMPORT
+Cache Technologies,CT5121,Anand Nath Pandey,Deployment,CO,2026,40.00,8.00,0.00,32.00,0.00,0.00,IMPORT
+Cache Technologies,CT5127,Balu.k,Deployment,CO,2026,34.00,0.00,0.00,34.00,0.00,0.00,IMPORT
+Cache Technologies,CT5141,Ujjawal Baghel,Design and Development,CO,2026,22.50,6.00,0.00,16.50,0.00,1.00,IMPORT
+Cache Technologies,CT5150,Gopi Ballav Acharya,Accounts,CO,2026,2.00,1.00,0.00,1.00,1.00,0.00,IMPORT
+Cache Technologies,CT5156,Ubaid Ullah,IT Support,CO,2026,77.00,48.50,2.00,26.50,2.50,1.50,IMPORT
+Cache Technologies,CT5168,Manas Gupta,Accounts,CO,2026,5.50,4.00,0.00,1.50,0.00,0.00,IMPORT
+Cache Technologies,CT5174,Kuldeep Kumar,Technical,CO,2026,53.00,0.00,0.00,53.00,1.50,1.00,IMPORT
+Cache Technologies,CT5179,Amit Kumar,Accounts,CO,2026,1.50,1.00,0.00,0.50,0.00,0.00,IMPORT
+Cache Technologies,CT5180,Ayush Khandelwal,SCM,CO,2026,0.50,0.00,0.00,0.50,0.00,0.00,IMPORT
+Cache Technologies,CT5190,Pranab Chandra Kalita,Deployment,CO,2026,8.00,0.00,0.00,8.00,0.00,1.50,IMPORT
+Cache Technologies,CT5219,Varun Vohra,Sales,CO,2026,0.50,0.50,0.00,0.00,0.00,2.50,IMPORT
+Cache Technologies,CT5231,Nitin,Deployment,CO,2026,54.00,24.00,0.00,30.00,2.00,0.00,IMPORT
+Cache Technologies,CT5241,Sonu Kumar Singh,Technical,CO,2026,17.50,1.00,0.00,16.50,0.50,3.50,IMPORT
+Cache Technologies,CT5242,Naresh Kumar,Deployment,CO,2026,72.50,40.50,0.00,32.00,1.00,0.00,IMPORT
+Cache Technologies,CT5246,Himanshu Popli,Technical,CO,2026,2.00,0.00,0.00,2.00,0.00,1.00,IMPORT
+Cache Technologies,CT5249,Aakash Chaudhary,SCM,CO,2026,0.50,0.50,0.00,0.00,0.00,0.50,IMPORT
+Cache Technologies,CT5251,Baskar Perumal,Technical,CO,2026,18.50,0.00,0.00,18.50,1.00,1.00,IMPORT
+Cache Technologies,CT5252,Sajjad Mahiboob Shaikh,Technical,CO,2026,2.50,0.00,0.00,2.50,0.00,4.00,IMPORT
+Cache Technologies,CT5259,Ashish Das,Technical,CO,2026,9.50,3.00,0.00,6.50,0.00,4.00,IMPORT
+Cache Technologies,CT5262,Mohd Zeeshan,Technical,CO,2026,1.00,0.00,0.00,1.00,0.00,7.50,IMPORT
+Cache Technologies,CT5265,Vikky panwar,Admin,CO,2026,2.00,0.00,0.00,2.00,0.00,1.00,IMPORT
+Cache Technologies,CT5274,Akash Kumar,Technical,CO,2026,43.50,17.50,0.00,26.00,0.00,1.00,IMPORT
+Cache Technologies,CT5280,Vikram Singh,Admin,CO,2026,1.00,0.00,0.00,1.00,0.00,1.00,IMPORT
+Cache Technologies,CT5282,Syed Saba Hayat,Technical,CO,2026,3.50,0.50,0.00,3.00,0.00,0.50,IMPORT
+Cache Technologies,CT5283,Mayank Arya,Technical,CO,2026,3.00,1.00,0.00,2.00,0.00,2.50,IMPORT
+Cache Technologies,CT5289,Hari Krishna Reddy,Technical,CO,2026,8.00,0.00,0.00,8.00,0.00,10.00,IMPORT
+Cache Technologies,CT5290,Rohit Krishna Kumar,Technical,CO,2026,6.00,1.00,0.00,5.00,1.00,12.00,IMPORT
+Cache Technologies,CT5303,Paras Saini,IT Support,CO,2026,1.00,0.50,0.00,0.50,0.00,0.50,IMPORT
+Cache Technologies,CT5304,Sandhya,Admin,CO,2026,1.00,0.00,0.00,1.00,0.00,0.50,IMPORT
+Cache Technologies,CT5336,Ritesh Raj,Technical,CO,2026,0.50,0.50,0.00,0.00,0.00,0.00,IMPORT
+Cache Technologies,CT5365,Vaibhav  Srivastava,Technical,CO,2026,2.00,2.00,0.00,0.00,0.00,0.00,IMPORT
+Cache Technologies,CT5382,Anuj  Kumar,Technical,CO,2026,1.00,0.00,0.00,1.00,0.00,0.00,IMPORT
+Cache Technologies,CT5384,Abhishek Sharma,Technical,CO,2026,3.00,1.00,0.00,2.00,0.00,0.00,IMPORT
+Cache Technologies,CT5391,Shivang Trivedi,Technical,CO,2026,1.50,0.00,0.00,1.50,1.00,0.00,IMPORT
+Cache Technologies,CT5393,Rishabh Patel,Technical,CO,2026,11.50,5.00,0.00,6.50,2.50,0.00,IMPORT
