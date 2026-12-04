@@ -179,3 +179,18 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["src/tests"]
 pythonpath = ["src"]
+# standalone-HRMS tree does not ship full ERP modules (asset/crm/finance/…).
+# Keep those tests in the repo for full builds, but skip collection here.
+addopts = [
+    "--ignore=src/tests/integration/agent_read",
+    "--ignore=src/tests/integration/mcp_server",
+    "--ignore=src/tests/security/asset",
+    "--ignore=src/tests/security/crm",
+    "--ignore=src/tests/security/finance",
+    "--ignore=src/tests/security/inventory",
+    "--ignore=src/tests/security/manufacturing",
+    "--ignore=src/tests/security/procurement",
+    "--ignore=src/tests/security/quality",
+    "--ignore=src/tests/unit/master_data/test_master_asset_update_audit_json.py",
+    "--ignore=src/tests/unit/shared/test_antivirus_and_dedupe.py",
+]

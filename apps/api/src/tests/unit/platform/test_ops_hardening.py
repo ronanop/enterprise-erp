@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import importlib.util
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from modules.platform import celery_idempotent
 from modules.platform.connectors.outbound_http import OutboundBlockedError, guard_outbound_url
+
+_HAS_FULL_ERP_MODULES = all(
+    importlib.util.find_spec(name) is not None
+    for name in ("modules.asset", "modules.finance", "modules.procurement")
+)
 
 
 def test_system_job_runs_once_per_window() -> None:
@@ -85,6 +91,10 @@ def test_outbound_guard_requires_allowlist_outside_development() -> None:
             guard_outbound_url("https://hooks.example.com/x")
 
 
+@pytest.mark.skipif(
+    not _HAS_FULL_ERP_MODULES,
+    reason="asset/finance/procurement modules not shipped in standalone-HRMS build",
+)
 def test_policy_matrix_matches_module_workflow_codes() -> None:
     from modules.asset.domain.workflow_codes import WORKFLOW_CODES as AST
     from modules.finance.domain.enums import WORKFLOW_CODES as FIN
