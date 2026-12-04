@@ -1,0 +1,95 @@
+# enterprise-erp — GitLab CI (Docker executor)
+stages:
+  - lint
+  - test
+  - build
+
+default:
+  interruptible: true
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_ROOT_USER_ACTION: ignore
+  NPM_CONFIG_FUND: "false"
+  NPM_CONFIG_AUDIT: "false"
+
+# ─── API ───────────────────────────────────────────────
+
+.api_base:
+  image: python:3.13-slim
+  before_script:
+    - cd apps/api
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
+    - pip install "pytest>=8.3.0,<9.0" "pytest-asyncio>=0.24.0,<1.0" "ruff>=0.9.0,<1.0"
+
+api:lint:
+  extends: .api_base
+  stage: lint
+  script:
+    - ruff check src
+    - ruff format --check src
+
+api:test:
+  extends: .api_base
+  stage: test
+  script:
+    - pytest -q --tb=short
+  artifacts:
+    when: on_failure
+    paths:
+      - apps/api/.pytest_cache/
+    expire_in: 3 days
+
+# ─── Web (Node 22 for ESLint 9 / Next 16) ───────────────
+
+.web_base:
+  image: node:22-bookworm-slim
+  before_script:
+    - cd apps/web
+    - npm ci
+
+web:lint:
+  extends: .web_base
+  stage: lint
+  script:
+    - npm run lint
+    - npm run typecheck
+
+web:test:
+  extends: .web_base
+  stage: test
+  script:
+    - npm test
+
+# ─── Docker image builds ───────────────────────────────
+
+api:build:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - docker info
+  script:
+    - docker build -t erp-api:$CI_COMMIT_SHORT_SHA -f apps/api/Dockerfile apps/api
+  rules:
+    - if: $CI_COMMIT_BRANCH == "gitlab-ci"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+web:build:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - docker info
+  script:
+    - docker build -t erp-web:$CI_COMMIT_SHORT_SHA -f apps/web/Dockerfile apps/web
+  rules:
+    - if: $CI_COMMIT_BRANCH == "gitlab-ci"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
