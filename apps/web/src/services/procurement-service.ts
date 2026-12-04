@@ -2893,3 +2893,22 @@ export async function updateVendorAddresses(input: {
   const row = (res.data ?? res) as Record<string, unknown>;
   return toVendorOption(row, { addressEntries });
 }
+
+export async function deleteVendorOption(vendorId: string): Promise<void> {
+  await apiClient(`/vendors/${vendorId}`, { method: "DELETE" });
+  invalidateClientCache("erp.procurement.vendor-options");
+}
+
+/** One request for the whole selection so the per-minute write limit does not stop halfway. */
+export async function deleteVendorOptions(vendorIds: string[]): Promise<void> {
+  if (vendorIds.length === 0) return;
+  if (vendorIds.length === 1) {
+    await deleteVendorOption(vendorIds[0]);
+    return;
+  }
+  await apiClient("/vendors/bulk-delete", {
+    method: "POST",
+    body: { vendor_ids: vendorIds },
+  });
+  invalidateClientCache("erp.procurement.vendor-options");
+}

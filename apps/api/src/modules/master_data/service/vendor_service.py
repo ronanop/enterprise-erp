@@ -140,3 +140,8 @@ class VendorService:
             operation="delete",
             performed_by=ctx.user_id,
         )
+
+    def delete_vendors(self, ctx: TenantContext, vendor_ids: list[UUID]) -> None:
+        """Soft-delete many vendors in the caller's transaction (one request)."""
+        for vendor_id in vendor_ids:
+            self.delete_vendor(ctx, vendor_id)

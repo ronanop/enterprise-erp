@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, Fragment } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
   createVendorOption,
+  deleteVendorOptions,
   formatInr,
   invalidateProcurementListCache,
   listPurchaseOrders,
@@ -88,6 +89,11 @@ export function VendorsListPage() {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VendorOption | null>(null);
   const [draft, setDraft] = useState<VendorFormDraft>(emptyVendorFormDraft());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async (force = false) => {
     if (force) invalidateProcurementListCache();
@@ -145,6 +151,27 @@ export function VendorsListPage() {
     });
   }, [rows, query]);
 
+  const selectedVisibleCount = useMemo(
+    () => filtered.filter((row) => selectedIds.has(row.id)).length,
+    [filtered, selectedIds],
+  );
+  const allVisibleSelected = filtered.length > 0 && selectedVisibleCount === filtered.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const valid = new Set(rows.map((row) => row.id));
+      const next = new Set([...current].filter((id) => valid.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [rows]);
+
   function openAddDialog() {
     setEditing(null);
     setDialogError(null);
@@ -172,6 +199,56 @@ export function VendorsListPage() {
         a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
       ),
     );
+  }
+
+  function toggleSelected(vendorId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(vendorId)) next.delete(vendorId);
+      else next.add(vendorId);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) {
+        for (const row of filtered) next.delete(row.id);
+      } else {
+        for (const row of filtered) next.add(row.id);
+      }
+      return next;
+    });
+  }
+
+  function openDeleteDialog(ids: string[]) {
+    if (ids.length === 0) return;
+    setDeleteError(null);
+    setPendingDeleteIds(ids);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDeleteIds || pendingDeleteIds.length === 0) return;
+    const removing = pendingDeleteIds;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteVendorOptions(removing);
+      const removed = new Set(removing);
+      setRows((current) => current.filter((row) => !removed.has(row.id)));
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        for (const id of removing) next.delete(id);
+        return next;
+      });
+      setExpandedVendorId((current) => (current && removed.has(current) ? null : current));
+      setPendingDeleteIds(null);
+    } catch (err) {
+      setDeleteError(formatApiError(err, "Failed to delete vendors"));
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   function toggleExpanded(vendorId: string) {
@@ -302,9 +379,26 @@ export function VendorsListPage() {
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5">
-          <p className="text-xs text-muted-foreground">
-            {filtered.length} vendors · {orders.length} purchase orders linked
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs text-muted-foreground">
+              {filtered.length} vendors
+              {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ""}
+            </p>
+            {selectedIds.size > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="cursor-pointer transition-colors duration-200"
+                onClick={() =>
+                  openDeleteDialog(rows.map((row) => row.id).filter((id) => selectedIds.has(id)))
+                }
+              >
+                <Trash2 className="mr-1.5 size-3.5" />
+                Delete selected
+              </Button>
+            ) : null}
+          </div>
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -314,9 +408,20 @@ export function VendorsListPage() {
           />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
+          <table className="w-full min-w-[1120px] text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
+                <th className="w-10 px-3 py-2 font-medium">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    className="size-4 cursor-pointer accent-[#0369A1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0369A1]/40"
+                    checked={allVisibleSelected}
+                    disabled={filtered.length === 0}
+                    aria-label="Select all vendors"
+                    onChange={toggleAllVisible}
+                  />
+                </th>
                 <th className="w-10 px-3 py-2 font-medium" />
                 <th className="px-3 py-2 font-medium">S.No</th>
                 <th className="px-3 py-2 font-medium">Vendor name</th>
@@ -325,19 +430,20 @@ export function VendorsListPage() {
                 <th className="px-3 py-2 font-medium">POs</th>
                 <th className="px-3 py-2 font-medium">PO total</th>
                 <th className="px-3 py-2 font-medium">Edit</th>
+                <th className="px-3 py-2 font-medium">Delete</th>
               </tr>
             </thead>
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     Loading vendors…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     No vendors yet. Use Add vendor or Import vendors.
                   </td>
                 </tr>
@@ -357,7 +463,21 @@ export function VendorsListPage() {
                     : primaryAddress || "-";
                 return (
                   <Fragment key={row.id}>
-                    <tr className="border-b border-border/70 transition-colors duration-150 hover:bg-muted/30">
+                    <tr
+                      className={cn(
+                        "border-b border-border/70 transition-colors duration-150 hover:bg-muted/30",
+                        selectedIds.has(row.id) && "bg-sky-50/80",
+                      )}
+                    >
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          className="size-4 cursor-pointer accent-[#0369A1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0369A1]/40"
+                          checked={selectedIds.has(row.id)}
+                          aria-label={`Select ${row.label}`}
+                          onChange={() => toggleSelected(row.id)}
+                        />
+                      </td>
                       <td className="px-2 py-2">
                         <button
                           type="button"
@@ -420,10 +540,23 @@ export function VendorsListPage() {
                           Edit
                         </button>
                       </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          className={cn(
+                            buttonVariants({ size: "sm", variant: "destructive" }),
+                            "cursor-pointer gap-1.5 transition-colors duration-200",
+                          )}
+                          onClick={() => openDeleteDialog([row.id])}
+                        >
+                          <Trash2 className="size-3.5" />
+                          Delete
+                        </button>
+                      </td>
                     </tr>
                     {expanded && summary ? (
                       <tr className="border-b border-border/70 bg-muted/20">
-                        <td colSpan={8} className="px-3 py-3">
+                        <td colSpan={10} className="px-3 py-3">
                           <div className="rounded-md border border-border bg-card">
                             <div className="border-b border-border px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                               Purchase orders with {row.label}
@@ -534,6 +667,45 @@ export function VendorsListPage() {
             markRequired={false}
           />
         </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={pendingDeleteIds != null}
+        title={(pendingDeleteIds?.length ?? 0) > 1 ? "Delete vendors" : "Delete vendor"}
+        description={(() => {
+          const ids = pendingDeleteIds ?? [];
+          if (ids.length === 0) return undefined;
+          if (ids.length === 1) {
+            const name = rows.find((row) => row.id === ids[0])?.label ?? "this vendor";
+            const poCount = poByVendor[ids[0]]?.count ?? 0;
+            return poCount > 0
+              ? `${name} has ${poCount} linked purchase orders. The vendor leaves this list. Those purchase orders stay on record.`
+              : `Remove ${name} from the vendor list.`;
+          }
+          const withOrders = ids.filter((id) => (poByVendor[id]?.count ?? 0) > 0).length;
+          return withOrders > 0
+            ? `Remove ${ids.length} vendors from the list. ${withOrders} of them have purchase orders, and those orders stay on record.`
+            : `Remove ${ids.length} vendors from the list.`;
+        })()}
+        confirmLabel={
+          (pendingDeleteIds?.length ?? 0) > 1
+            ? `Delete ${pendingDeleteIds?.length} vendors`
+            : "Delete vendor"
+        }
+        tone="destructive"
+        busy={deleteBusy}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => {
+          if (deleteBusy) return;
+          setPendingDeleteIds(null);
+          setDeleteError(null);
+        }}
+      >
+        {deleteError ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
+            {deleteError}
+          </p>
+        ) : null}
       </ConfirmDialog>
 
       <VendorImportDialog

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.foundation.dependencies import require_any_permission, require_permission
+from modules.foundation.dependencies import require_any_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.master_data.dependencies import (
     PaginationParams,
@@ -17,6 +17,7 @@ from modules.master_data.dependencies import (
 )
 from modules.master_data.schemas import (
     VendorBulkCreateRequest,
+    VendorBulkDeleteRequest,
     VendorCreateRequest,
     VendorResponse,
     VendorUpdateRequest,
@@ -80,6 +81,20 @@ def import_vendors(
     )
 
 
+@router.post("/bulk-delete", response_model=APIResponse[None])
+def bulk_delete_vendors(
+    body: VendorBulkDeleteRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_any_permission("master.vendor:delete", "procurement.order:update")),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[None]:
+    VendorService(db).delete_vendors(ctx, body.vendor_ids)
+    db.commit()
+    return APIResponse(message="Vendors deleted", data=None)
+
+
 @router.get("/{vendor_id}", response_model=APIResponse[VendorResponse])
 def get_vendor(
     vendor_id: UUID,
@@ -111,7 +126,10 @@ def update_vendor(
 @router.delete("/{vendor_id}", response_model=APIResponse[None])
 def delete_vendor(
     vendor_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("master.vendor:delete"))],
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_any_permission("master.vendor:delete", "procurement.order:update")),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[None]:
     VendorService(db).delete_vendor(ctx, vendor_id)

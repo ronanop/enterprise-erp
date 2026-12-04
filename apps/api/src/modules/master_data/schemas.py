@@ -164,6 +164,10 @@ class VendorBulkCreateRequest(BaseModel):
     vendors: list[VendorCreateRequest] = Field(min_length=1, max_length=1000)
 
 
+class VendorBulkDeleteRequest(BaseModel):
+    vendor_ids: list[UUID] = Field(min_length=1, max_length=1000)
+
+
 class VendorUpdateRequest(BaseModel):
     version: int
     branch_id: UUID | None = None
