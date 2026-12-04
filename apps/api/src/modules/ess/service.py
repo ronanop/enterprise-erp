@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 
 from core.config import get_settings
 from core.exceptions import AppException, ConflictException, ForbiddenException, NotFoundException
+from modules.ess.adapters.asset_adapter import EssAssetAdapter
+from modules.ess.adapters.hr_adapter import EssHrAdapter
 from modules.ess.employee_document_storage import (
     DocumentDownload,
     load_document_download,
     save_employee_document_bytes,
 )
-from shared.text_safety import assert_safe_plain_text
-from shared.upload_safety import UnsafeUploadError, validate_upload
+from modules.ess.geofence import Geofence, evaluate_geofence, haversine_meters
 from modules.ess.schemas import (
     EssAnnouncementItem,
     EssAssetItem,
@@ -39,8 +40,8 @@ from modules.ess.schemas import (
     EssLeaveRequestResponse,
     EssLeaveTypeResponse,
     EssMeResponse,
-    EssNotificationResponse,
     EssNotificationPollResponse,
+    EssNotificationResponse,
     EssPayslipDetail,
     EssPayslipSummary,
     EssPerformanceItem,
@@ -56,8 +57,6 @@ from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.notification import NtfEvent
 from modules.foundation.repository.base import utcnow
 from modules.foundation.service.notification_href import sanitize_inbox_href
-from modules.ess.adapters.asset_adapter import EssAssetAdapter
-from modules.ess.adapters.hr_adapter import EssHrAdapter
 from modules.hr.domain.enums import HolidayCalendarStatus
 from modules.hr.service.attendance_correction_service import AttendanceCorrectionService
 from modules.hr.service.attendance_policy_service import AttendanceRuleService
@@ -71,12 +70,15 @@ from modules.hr.service.leave_service import (
     LeaveRequestService,
     LeaveTypeService,
 )
-from modules.ess.geofence import Geofence, evaluate_geofence, haversine_meters
 from modules.master_data.domain.entities import EmployeeEntity
+from modules.master_data.models.employee import MasterEmployee
 from modules.master_data.repository.employee_repository import EmployeeRepository
 from modules.organization.models.branch import OrgBranch
 from modules.organization.models.hierarchy import OrgLocation
 from modules.payroll.service.payslip_service import PayslipService
+from shared.text_safety import assert_safe_plain_text
+from shared.upload_safety import UnsafeUploadError, validate_upload
+
 
 def _business_now() -> datetime:
     """Current time in the configured business timezone (aware)."""
@@ -132,7 +134,9 @@ def _payslip_ess_fields(payslip_json: dict | None) -> dict:
         "period_start": period.get("start"),
         "period_end": period.get("end"),
         "export_text": pj.get("export_text"),
-        "attendance_summary": pj.get("attendance") if isinstance(pj.get("attendance"), dict) else None,
+        "attendance_summary": pj.get("attendance")
+        if isinstance(pj.get("attendance"), dict)
+        else None,
         "earnings": pj.get("earnings") if isinstance(pj.get("earnings"), list) else None,
         "deductions": pj.get("deductions") if isinstance(pj.get("deductions"), list) else None,
     }
@@ -179,7 +183,7 @@ class EssService:
         return employee
 
     def get_me(self, ctx: TenantContext) -> EssMeResponse:
-        from modules.foundation.models.security import SecRole, SecUserRole, SecUser
+        from modules.foundation.models.security import SecRole, SecUser, SecUserRole
         from modules.foundation.service.rbac_service import RBACService
 
         emp = self.resolve_employee(ctx)
@@ -205,9 +209,7 @@ class EssService:
         else:
             ess_role = "employee"
         can_approve_team_leave = is_manager or "hr.leave:approve" in perms
-        pending_approvals_count = (
-            self.count_pending_approvals(ctx) if can_approve_team_leave else 0
-        )
+        pending_approvals_count = self.count_pending_approvals(ctx) if can_approve_team_leave else 0
         user = self._db.get(SecUser, ctx.user_id)
         must_change_password = bool(user and getattr(user, "must_change_password", False))
         pending_policy_count = self._compliance().pending_policy_count(ctx)
@@ -283,9 +285,7 @@ class EssService:
         emp = self.resolve_employee(ctx)
         rows = self._leave_balances.list(ctx, emp.company_id)
         return [
-            EssLeaveBalanceResponse.model_validate(row)
-            for row in rows
-            if row.employee_id == emp.id
+            EssLeaveBalanceResponse.model_validate(row) for row in rows if row.employee_id == emp.id
         ]
 
     def list_leave_requests(self, ctx: TenantContext) -> list[EssLeaveRequestResponse]:
@@ -347,7 +347,7 @@ class EssService:
     def attendance_summary(self, ctx: TenantContext, *, month: str):
         from modules.ess.schemas import EssAttendanceSummaryResponse
 
-        emp = self.resolve_employee(ctx)
+        self.resolve_employee(ctx)
         year_s, mon_s = month.split("-", 1)
         year, mon = int(year_s), int(mon_s)
         rows = self.list_attendance(ctx)
@@ -410,7 +410,9 @@ class EssService:
         rows = WfhRequestService(self._db).list(ctx, emp.company_id)
         return WfhRequestService.is_approved_wfh_day(rows, emp.id, day)
 
-    def _validate_punch_image(self, ctx: TenantContext, body: EssPunchRequest | None, policy) -> str | None:
+    def _validate_punch_image(
+        self, ctx: TenantContext, body: EssPunchRequest | None, policy
+    ) -> str | None:
         """Returns selfie fingerprint hash when image provided / required."""
         from modules.ess.face_utils import fingerprints_match, image_fingerprint
 
@@ -520,9 +522,7 @@ class EssService:
         return EssHrAdapter(self._db).resolve_shift(ctx, employee_id=emp.id, day=day)
 
     @staticmethod
-    def _shift_window(
-        shift, day: date, tz: ZoneInfo
-    ) -> tuple[datetime, datetime]:
+    def _shift_window(shift, day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
         start = datetime.combine(day, shift.start_time, tzinfo=tz)
         end = datetime.combine(day, shift.end_time, tzinfo=tz)
         if shift.is_overnight or end <= start:
@@ -530,7 +530,12 @@ class EssService:
         return start, end
 
     def _check_in_status_fields(
-        self, shift, local_now: datetime, *, ctx: TenantContext | None = None, company_id: UUID | None = None
+        self,
+        shift,
+        local_now: datetime,
+        *,
+        ctx: TenantContext | None = None,
+        company_id: UUID | None = None,
     ) -> dict:
         if shift is None:
             return {"attendance_status": "present", "shift_id": None, "late_minutes": None}
@@ -668,9 +673,7 @@ class EssService:
                 **check_in_fields,
                 **geo_fields,
             )
-            return EssPunchResponse(
-                action="check_in", attendance=_attendance_response(created)
-            )
+            return EssPunchResponse(action="check_in", attendance=_attendance_response(created))
 
         current = rows[0]
         if getattr(current, "status", None) == "locked":
@@ -690,9 +693,7 @@ class EssService:
                 **check_in_fields,
                 **geo_fields,
             )
-            return EssPunchResponse(
-                action="check_in", attendance=_attendance_response(updated_in)
-            )
+            return EssPunchResponse(action="check_in", attendance=_attendance_response(updated_in))
 
         total_hours = compute_total_hours(check_in, now_utc)
         checkout_fields = self._check_out_ot_fields(
@@ -714,11 +715,11 @@ class EssService:
         )
         self._maybe_credit_holiday_compoff(ctx, emp, today, updated)
         self._maybe_credit_ot_compoff(ctx, emp, today, updated)
-        return EssPunchResponse(
-            action="check_out", attendance=_attendance_response(updated)
-        )
+        return EssPunchResponse(action="check_out", attendance=_attendance_response(updated))
 
-    def _maybe_credit_holiday_compoff(self, ctx: TenantContext, emp, today: date, attendance_row) -> None:
+    def _maybe_credit_holiday_compoff(
+        self, ctx: TenantContext, emp, today: date, attendance_row
+    ) -> None:
         """If employee worked (checked out) on a published holiday, credit 1 Comp Off day."""
         notes = str(getattr(attendance_row, "notes", None) or "")
         if "holiday_compoff_credited" in notes:
@@ -757,7 +758,9 @@ class EssService:
         except Exception:
             pass
 
-    def _maybe_credit_ot_compoff(self, ctx: TenantContext, emp, today: date, attendance_row) -> None:
+    def _maybe_credit_ot_compoff(
+        self, ctx: TenantContext, emp, today: date, attendance_row
+    ) -> None:
         """Credit Comp Off from OT / week-off hours using attendance-rule thresholds."""
         notes = str(getattr(attendance_row, "notes", None) or "")
         if "ot_compoff_credited" in notes or "holiday_compoff_credited" in notes:
@@ -888,9 +891,7 @@ class EssService:
         emp = self.resolve_employee(ctx)
         row = WfhRequestService(self._db).get(ctx, row_id)
         self._ensure_direct_report(ctx, row.employee_id)
-        return WfhRequestService(self._db).manager_approve(
-            ctx, row_id, approver_employee_id=emp.id
-        )
+        return WfhRequestService(self._db).manager_approve(ctx, row_id, approver_employee_id=emp.id)
 
     def reject_team_wfh(self, ctx: TenantContext, row_id: UUID):
         from modules.hr.service.wfh_service import WfhRequestService
@@ -1048,9 +1049,7 @@ class EssService:
             if row.employee_id == emp.id and getattr(row, "status", "active") != "archived"
         ]
 
-    _ESS_DOC_TYPES = frozenset(
-        {"id_proof", "address_proof", "contract", "certificate", "other"}
-    )
+    _ESS_DOC_TYPES = frozenset({"id_proof", "address_proof", "contract", "certificate", "other"})
 
     def get_document(self, ctx: TenantContext, document_id: UUID) -> EssDocumentResponse:
         emp = self.resolve_employee(ctx)
@@ -1081,9 +1080,7 @@ class EssService:
             raise AppException("Empty file")
 
         try:
-            document_name = assert_safe_plain_text(
-                body.document_name, field="document_name"
-            )
+            document_name = assert_safe_plain_text(body.document_name, field="document_name")
             safe_name, _media = validate_upload(
                 file_name=body.file_name,
                 content_type=body.content_type,
@@ -1115,9 +1112,7 @@ class EssService:
         )
         return EssDocumentResponse.model_validate(row)
 
-    def resolve_document_download(
-        self, ctx: TenantContext, document_id: UUID
-    ) -> DocumentDownload:
+    def resolve_document_download(self, ctx: TenantContext, document_id: UUID) -> DocumentDownload:
         """Return a filesystem path or S3 bytes payload for download."""
         doc = self.get_document(ctx, document_id)
         return load_document_download(doc.storage_uri, doc.document_name)
@@ -1129,8 +1124,7 @@ class EssService:
         return [
             EssHolidayCalendarResponse.model_validate(row)
             for row in rows
-            if row.status == published
-            and (row.branch_id is None or row.branch_id == emp.branch_id)
+            if row.status == published and (row.branch_id is None or row.branch_id == emp.branch_id)
         ]
 
     def list_notifications(self, ctx: TenantContext) -> list[EssNotificationResponse]:
@@ -1233,7 +1227,9 @@ class EssService:
             relationship=None,
         )
 
-    def update_emergency(self, ctx: TenantContext, body: EssEmergencyUpdate) -> EssEmergencyContactResponse:
+    def update_emergency(
+        self, ctx: TenantContext, body: EssEmergencyUpdate
+    ) -> EssEmergencyContactResponse:
         emp = self.resolve_employee(ctx)
         profile = self._profiles.get_orm_by_employee_id(ctx, emp.id)
         fields = body.model_dump(exclude_unset=True)
@@ -1242,7 +1238,11 @@ class EssService:
         return self.get_emergency(ctx)
 
     def _parse_education(self, raw) -> list[EssEducationItem]:
-        items = raw if isinstance(raw, list) else (raw.get("items") if isinstance(raw, dict) else []) or []
+        items = (
+            raw
+            if isinstance(raw, list)
+            else (raw.get("items") if isinstance(raw, dict) else []) or []
+        )
         out: list[EssEducationItem] = []
         for i, item in enumerate(items):
             if not isinstance(item, dict):
@@ -1264,7 +1264,11 @@ class EssService:
         return out
 
     def _parse_skills(self, raw) -> list[EssSkillItem]:
-        items = raw if isinstance(raw, list) else (raw.get("items") if isinstance(raw, dict) else []) or []
+        items = (
+            raw
+            if isinstance(raw, list)
+            else (raw.get("items") if isinstance(raw, dict) else []) or []
+        )
         out: list[EssSkillItem] = []
         for i, item in enumerate(items):
             if isinstance(item, str):
@@ -1312,9 +1316,7 @@ class EssService:
 
     def list_team_leave(self, ctx: TenantContext) -> list[EssTeamLeaveItem]:
         emp = self.resolve_employee(ctx)
-        reports = list(
-            EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id)
-        )
+        reports = list(EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id))
         if not reports:
             return []
         report_ids = {r.id for r in reports}
@@ -1346,8 +1348,7 @@ class EssService:
         emp = self.resolve_employee(ctx)
         row = self._leave_requests.get(ctx, row_id)
         reports = {
-            r.id
-            for r in EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id)
+            r.id for r in EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id)
         }
         if row.employee_id not in reports:
             raise ForbiddenException("Not a direct report leave request")
@@ -1357,8 +1358,7 @@ class EssService:
         emp = self.resolve_employee(ctx)
         row = self._leave_requests.get(ctx, row_id)
         reports = {
-            r.id
-            for r in EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id)
+            r.id for r in EssHrAdapter(self._db).list_direct_reports(manager_employee_id=emp.id)
         }
         if row.employee_id not in reports:
             raise ForbiddenException("Not a direct report leave request")
@@ -1651,7 +1651,9 @@ class EssService:
                     EssAnnouncementItem(
                         id=f"{cal.id}-{idx}",
                         title=name,
-                        body=str(item.get("description") or f"Upcoming holiday ({cal.calendar_name})"),
+                        body=str(
+                            item.get("description") or f"Upcoming holiday ({cal.calendar_name})"
+                        ),
                         tag="Events",
                         pinned=hdate == today if hdate else False,
                         published_on=hdate,

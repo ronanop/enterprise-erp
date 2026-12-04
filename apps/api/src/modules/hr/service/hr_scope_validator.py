@@ -43,10 +43,12 @@ class HrScopeValidator(HrScopedRepository):
             return allowed[0]
         # Platform / module-wide admin with no session company: use first live company.
         row = self.db.scalar(
-            select(OrgCompany).where(
+            select(OrgCompany)
+            .where(
                 OrgCompany.tenant_id == ctx.tenant_id,
                 OrgCompany.is_deleted.is_(False),
-            ).limit(1)
+            )
+            .limit(1)
         )
         if row is not None:
             return row.id

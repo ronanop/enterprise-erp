@@ -15,7 +15,9 @@ class HolidayCalendarRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrHolidayCalendar | None:
-        stmt = select(HrHolidayCalendar).where(HrHolidayCalendar.id == row_id, HrHolidayCalendar.is_deleted.is_(False))
+        stmt = select(HrHolidayCalendar).where(
+            HrHolidayCalendar.id == row_id, HrHolidayCalendar.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrHolidayCalendar, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

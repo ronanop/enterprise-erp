@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType
 from modules.hr.models import HrPerformanceReview
@@ -16,6 +15,7 @@ from modules.hr.repository.performance_review_repository import PerformanceRevie
 from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import AppraisalEngine, GoalEngine, PerformanceReviewEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PerformanceService:
@@ -94,7 +94,14 @@ class GoalService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._repo.list_rows(ctx, cid)
 
-    def create(self, ctx: TenantContext, *, performance_review_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        performance_review_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         review = self._reviews.get(ctx, performance_review_id)
         if review is None:
             raise NotFoundException("Performance review not found")
@@ -120,7 +127,14 @@ class AppraisalService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._repo.list_rows(ctx, cid)
 
-    def create(self, ctx: TenantContext, *, performance_review_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        performance_review_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         review = self._reviews.get(ctx, performance_review_id)
         if review is None:
             raise NotFoundException("Performance review not found")

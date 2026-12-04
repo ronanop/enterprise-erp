@@ -37,10 +37,7 @@ def mask_email(value: str | None) -> str:
     local, _, domain = text.partition("@")
     if not local:
         return f"*@{domain}"
-    if len(local) == 1:
-        masked_local = "*"
-    else:
-        masked_local = local[0] + ("*" * (len(local) - 1))
+    masked_local = "*" if len(local) == 1 else local[0] + "*" * (len(local) - 1)
     return f"{masked_local}@{domain}"
 
 
@@ -220,9 +217,7 @@ def apply_masks_to_portal(portal: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def restore_portal_pii(
-    portal: dict[str, Any] | None, pii: dict[str, Any] | None
-) -> dict[str, Any]:
+def restore_portal_pii(portal: dict[str, Any] | None, pii: dict[str, Any] | None) -> dict[str, Any]:
     """Merge clear-text PII back into portal (for candidate resume editing / hire)."""
     out = deepcopy(portal) if isinstance(portal, dict) else {}
     src = pii if isinstance(pii, dict) else {}

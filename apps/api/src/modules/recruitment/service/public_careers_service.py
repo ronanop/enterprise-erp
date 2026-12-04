@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -97,8 +98,7 @@ class PublicCareersService:
             for r in self._db.scalars(stmt).all()
             if not _is_demo_job_code(r.document_number)
             # Public careers board is for outsiders only (external postings).
-            and str(getattr(r, "posting_audience", "external") or "external").lower()
-            != "internal"
+            and str(getattr(r, "posting_audience", "external") or "external").lower() != "internal"
         ]
         branch_ids = {r.branch_id for r in rows if getattr(r, "branch_id", None)}
         branch_location: dict[UUID, str] = {}
@@ -118,8 +118,12 @@ class PublicCareersService:
                 "priority": r.priority,
                 "openings": r.openings_count,
                 "filled": r.filled_count,
-                "experience_min": float(r.min_experience_years) if r.min_experience_years is not None else None,
-                "experience_max": float(r.max_experience_years) if r.max_experience_years is not None else None,
+                "experience_min": float(r.min_experience_years)
+                if r.min_experience_years is not None
+                else None,
+                "experience_max": float(r.max_experience_years)
+                if r.max_experience_years is not None
+                else None,
                 "salary_min": float(r.salary_band_min) if r.salary_band_min is not None else None,
                 "salary_max": float(r.salary_band_max) if r.salary_band_max is not None else None,
                 "currency_code": r.currency_code or "INR",
@@ -205,9 +209,7 @@ class PublicCareersService:
         )
         profile["source"] = _CAREERS_SOURCE_CODE
 
-        source_id = self._ensure_careers_source(
-            ctx, company_id=job.company_id, branch_id=branch_id
-        )
+        source_id = self._ensure_careers_source(ctx, company_id=job.company_id, branch_id=branch_id)
 
         existing = self._db.scalar(
             select(RecCandidate).where(
@@ -324,18 +326,10 @@ class PublicCareersService:
         resume_name: str | None,
         resume_text: str | None,
     ) -> dict:
-        clean_skills = [
-            s.strip()
-            for s in (skills or [])
-            if isinstance(s, str) and s.strip()
-        ]
+        clean_skills = [s.strip() for s in (skills or []) if isinstance(s, str) and s.strip()]
         alt = re.sub(r"\D", "", alternate_phone or "")[-10:]
         pin = re.sub(r"\D", "", pincode or "")[:6]
-        location_parts = [
-            p
-            for p in [(address or "").strip(), (state or "").strip(), pin]
-            if p
-        ]
+        location_parts = [p for p in [(address or "").strip(), (state or "").strip(), pin] if p]
         out: dict = {
             "resume_file_name": (resume_name or "").strip() or None,
             "alternate_phone": alt or None,
@@ -366,10 +360,8 @@ class PublicCareersService:
         if profile.get("current_designation"):
             cand.current_title = str(profile["current_designation"])[:255]
         if profile.get("experience_years") is not None:
-            try:
+            with contextlib.suppress(InvalidOperation, ValueError, TypeError):
                 cand.total_experience_years = Decimal(str(profile["experience_years"]))
-            except (InvalidOperation, ValueError, TypeError):
-                pass
         # Keep a compact skills line for ATS sync fallbacks when resume join misses
         skills = profile.get("skills") if isinstance(profile.get("skills"), list) else []
         if skills:

@@ -33,7 +33,9 @@ class JobPostingService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(RecEntityType.JOB_POSTING, cid, RecJobPosting, "document_number")
+        doc = self._numbers.generate(
+            RecEntityType.JOB_POSTING, cid, RecJobPosting, "document_number"
+        )
         return self._repo.create(ctx, company_id=cid, document_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):

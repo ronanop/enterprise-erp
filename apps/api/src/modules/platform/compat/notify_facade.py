@@ -33,7 +33,10 @@ class PlatformNotifyFacade:
         idempotency_key: str | None = None,
         aggregate_id: UUID | None = None,
     ):
-        key = idempotency_key or f"notify:{event_type}:{recipient_user_id or recipient_address}:{template_code}"
+        key = (
+            idempotency_key
+            or f"notify:{event_type}:{recipient_user_id or recipient_address}:{template_code}"
+        )
         if self._use_outbox:
             return enqueue_notify(
                 self._db,

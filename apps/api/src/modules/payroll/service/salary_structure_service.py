@@ -12,7 +12,9 @@ from modules.payroll.domain.exceptions import InvalidSalaryStructureState
 from modules.payroll.domain.salary_structure_calculator import compute_ctc_split
 from modules.payroll.models import PaySalaryStructure
 from modules.payroll.repository.employee_salary_repository import EmployeeSalaryRepository
-from modules.payroll.repository.salary_structure_line_repository import SalaryStructureLineRepository
+from modules.payroll.repository.salary_structure_line_repository import (
+    SalaryStructureLineRepository,
+)
 from modules.payroll.repository.salary_structure_repository import SalaryStructureRepository
 from modules.payroll.service.engines import SalaryStructureEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator

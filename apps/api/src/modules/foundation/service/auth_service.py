@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from core.exceptions import TooManyRequestsException, UnauthorizedException
 from core.redis import SessionStore
+from modules.foundation.domain.erp_modules import ADMIN_USER_TYPES, resolve_session_user_type
 from modules.foundation.domain.exceptions import (
     InvalidCredentialsException,
     PasswordResetTokenInvalidException,
 )
-from modules.foundation.domain.erp_modules import ADMIN_USER_TYPES, resolve_session_user_type
 from modules.foundation.models.security import SecRole, SecUser, SecUserRole
 from modules.foundation.repository.session_repository import SessionRepository
 from modules.foundation.repository.user_repository import UserRepository
@@ -140,15 +140,9 @@ class AuthService:
                     user_id=None,
                     ip_address=ip_address,
                 )
-                raise TooManyRequestsException(
-                    "Too many sign-in attempts. Try again later."
-                )
+                raise TooManyRequestsException("Too many sign-in attempts. Try again later.")
 
-        if (
-            not allow_demo
-            and identifier.lower() in demo_emails
-            and password == demo_password
-        ):
+        if not allow_demo and identifier.lower() in demo_emails and password == demo_password:
             self._audit.log_security_event(
                 tenant_id=None,
                 event_type="auth.demo_login_blocked",
@@ -181,11 +175,7 @@ class AuthService:
                     self._users.lock_account(user, locked_until)
             raise InvalidCredentialsException()
 
-        if (
-            not allow_demo
-            and password == demo_password
-            and user.email.lower() in demo_emails
-        ):
+        if not allow_demo and password == demo_password and user.email.lower() in demo_emails:
             raise InvalidCredentialsException()
 
         # Generic failures only — do not reveal inactive/locked account state.
@@ -268,25 +258,24 @@ class AuthService:
             and settings.ess_dob_password_enabled
             and profile
             and profile.date_of_birth
-        ):
-            if verify_ess_dob_password(password, employee.employee_code, profile.date_of_birth):
-                password_valid = True
-                if user is None:
-                    user = SecUser(
-                        tenant_id=employee.tenant_id,
-                        email=employee.email or f"{emp_code.lower()}@{code.lower()}.local",
-                        display_name=f"{employee.first_name} {employee.last_name or ''}".strip(),
-                        user_type="employee",
-                        status="active",
-                        password_hash=PasswordHasher.hash_password(password, validate=False),
-                    )
-                    self._db.add(user)
-                    self._db.flush()
-                    employee.user_id = user.id
-                    self._db.flush()
-                else:
-                    user.password_hash = PasswordHasher.hash_password(password, validate=False)
-                    self._db.flush()
+        ) and verify_ess_dob_password(password, employee.employee_code, profile.date_of_birth):
+            password_valid = True
+            if user is None:
+                user = SecUser(
+                    tenant_id=employee.tenant_id,
+                    email=employee.email or f"{emp_code.lower()}@{code.lower()}.local",
+                    display_name=f"{employee.first_name} {employee.last_name or ''}".strip(),
+                    user_type="employee",
+                    status="active",
+                    password_hash=PasswordHasher.hash_password(password, validate=False),
+                )
+                self._db.add(user)
+                self._db.flush()
+                employee.user_id = user.id
+                self._db.flush()
+            else:
+                user.password_hash = PasswordHasher.hash_password(password, validate=False)
+                self._db.flush()
 
         if user is None or user.is_deleted or not password_valid:
             if user:
@@ -481,7 +470,9 @@ class AuthService:
         # Same temp-password migration window as login (legacy Cache@123 vs CacheDigi#123).
         if not current_ok and user.must_change_password:
             for stored in ("CacheDigi#123", "Cache@123"):
-                if PasswordHasher.verify_password(stored, user.password_hash) and current_password in {
+                if PasswordHasher.verify_password(
+                    stored, user.password_hash
+                ) and current_password in {
                     stored,
                     "Cache@123",
                     "cache@123",

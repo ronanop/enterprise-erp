@@ -1,14 +1,15 @@
 """Separation service - completes via Master Data identity sync; FNF via payroll."""
 
+import contextlib
 import copy
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType, NoticeStatus
 from modules.hr.domain.exceptions import InvalidEmploymentState, InvalidSeparationState
@@ -17,6 +18,7 @@ from modules.hr.repository.separation_repository import SeparationRepository
 from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import EmploymentEngine, SeparationEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from shared.input_validation import UnsafeInputError, assert_safe_filename
 from shared.text_safety import assert_safe_plain_text
 
@@ -141,11 +143,17 @@ class SeparationService:
             performed_by=ctx.user_id,
         )
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         self._scope.validate_branch_access(ctx, branch_id)
-        cid = self._scope.resolve_create_company_id(
-            ctx, branch_id=branch_id, company_id=company_id
-        )
+        cid = self._scope.resolve_create_company_id(ctx, branch_id=branch_id, company_id=company_id)
         self._master.get_employee(ctx, employee_id)
         doc = self._numbers.generate(HrEntityType.SEPARATION, cid, HrSeparation, "document_number")
         clearance = fields.pop("clearance_json", None) or default_clearance()
@@ -246,9 +254,7 @@ class SeparationService:
             self._engine.hr_approve(row)
             stage_key = "hr"
         else:
-            raise InvalidSeparationState(
-                "stage must be one of: manager, it, accounts, hr"
-            )
+            raise InvalidSeparationState("stage must be one of: manager, it, accounts, hr")
 
         update_kwargs: dict = {"status": row.status}
         clearance = self._clearance_for_update(row)
@@ -360,10 +366,8 @@ class SeparationService:
         except Exception:
             pass
         if stage_key == "manager" and (updated.notice_status or "") == NoticeStatus.PENDING.value:
-            try:
+            with contextlib.suppress(InvalidSeparationState):
                 updated = self.start_notice(ctx, row_id)
-            except InvalidSeparationState:
-                pass
         if stage_key == "hr":
             self._notify_fnf_after_hr(ctx, updated)
         return updated
@@ -386,8 +390,10 @@ class SeparationService:
             emp = self._find_employment(ctx, row.company_id, row.employee_id)
             days = emp.notice_period_days if emp is not None else 30
         start = notice_start_date or date.today()
-        expected = row.expected_exit_date or row.requested_last_working_date or (
-            start + timedelta(days=int(days or 0))
+        expected = (
+            row.expected_exit_date
+            or row.requested_last_working_date
+            or (start + timedelta(days=int(days or 0)))
         )
         self._sync_employment_notice(ctx, row)
         updated = self._repo.update(
@@ -440,7 +446,11 @@ class SeparationService:
                 title=f"On Notice - {doc}",
                 body=f"Employee is On Notice until {lwd}. Complete remaining exit approvals.",
                 kind="separation",
-                extra={"separation_id": str(row.id), "document_number": doc, "href": "/hr/separation"},
+                extra={
+                    "separation_id": str(row.id),
+                    "document_number": doc,
+                    "href": "/hr/separation",
+                },
                 exclude_user_ids={ctx.user_id} if ctx.user_id else None,
             )
         except Exception:
@@ -479,7 +489,11 @@ class SeparationService:
             entity_id=row_id,
             operation="direct_exit",
             performed_by=ctx.user_id,
-            new_value={"notice_status": notice_status, "last_working_date": str(lwd), "remarks": remarks},
+            new_value={
+                "notice_status": notice_status,
+                "last_working_date": str(lwd),
+                "remarks": remarks,
+            },
         )
         try:
             from modules.hr.service.hr_notify import notify_employee
@@ -495,11 +509,19 @@ class SeparationService:
                 title="Marked as directly exited",
                 body=(
                     f"Offboarding {doc} was marked as a direct exit"
-                    + (" without serving remaining notice." if from_on_notice else " (notice not served).")
+                    + (
+                        " without serving remaining notice."
+                        if from_on_notice
+                        else " (notice not served)."
+                    )
                     + " Full & final settlement will follow."
                 ),
                 kind="separation",
-                extra={"separation_id": str(row.id), "document_number": doc, "href": "/hr/separation"},
+                extra={
+                    "separation_id": str(row.id),
+                    "document_number": doc,
+                    "href": "/hr/separation",
+                },
             )
         except Exception:
             pass
@@ -517,7 +539,12 @@ class SeparationService:
         row = self.get(ctx, row_id)
         if row.notice_status != NoticeStatus.ON_NOTICE.value:
             raise InvalidSeparationState("Confirm last working day only while On Notice")
-        lwd = last_working_date or row.expected_exit_date or row.requested_last_working_date or date.today()
+        lwd = (
+            last_working_date
+            or row.expected_exit_date
+            or row.requested_last_working_date
+            or date.today()
+        )
         self._sync_employment_separated(ctx, row)
         updated = self._repo.update(
             ctx,
@@ -545,12 +572,15 @@ class SeparationService:
         rows = list(self._db.scalars(stmt).all())
         if not rows:
             return None
-        rank = {s: i for i, s in enumerate(
-            (
-                *EmploymentEngine.ACTIVE_SET,
-                "separated",
+        rank = {
+            s: i
+            for i, s in enumerate(
+                (
+                    *EmploymentEngine.ACTIVE_SET,
+                    "separated",
+                )
             )
-        )}
+        }
         rows.sort(key=lambda r: rank.get(r.status, 99))
         return rows[0]
 
@@ -563,25 +593,19 @@ class SeparationService:
         try:
             EmploymentService(self._db).start_notice(ctx, emp.id)
         except (InvalidEmploymentState, Exception):
-            try:
+            with contextlib.suppress(Exception):
                 self._master.update_employee_status(ctx, row.employee_id, "notice_period")
-            except Exception:
-                pass
 
     def _sync_employment_separated(self, ctx: TenantContext, row: HrSeparation) -> None:
         from modules.hr.service.employment_service import EmploymentService
 
         emp = self._find_employment(ctx, row.company_id, row.employee_id)
         if emp is not None:
-            try:
+            with contextlib.suppress(InvalidEmploymentState, Exception):
                 EmploymentService(self._db).mark_separated(ctx, emp.id)
-            except (InvalidEmploymentState, Exception):
-                pass
         status = "terminated" if row.separation_type in {"termination", "death"} else "resigned"
-        try:
+        with contextlib.suppress(Exception):
             self._master.update_employee_status(ctx, row.employee_id, status)
-        except Exception:
-            pass
 
     def _notify_fnf_after_hr(self, ctx: TenantContext, row: HrSeparation) -> None:
         if row.fnf_status in {"settled", "waived"}:
@@ -591,9 +615,12 @@ class SeparationService:
             return
         if (row.notice_status or "") == NoticeStatus.ON_NOTICE.value:
             try:
-                from modules.hr.service.hr_notify import notify_employee, notify_users_with_permission
+                from modules.hr.service.hr_notify import (
+                    notify_employee,
+                    notify_users_with_permission,
+                )
 
-                lwd = (row.expected_exit_date or row.requested_last_working_date)
+                lwd = row.expected_exit_date or row.requested_last_working_date
                 lwd_s = lwd.isoformat() if lwd else "last working day"
                 notify_employee(
                     self._db,
@@ -658,7 +685,11 @@ class SeparationService:
                 title=f"FNF pending - {doc}",
                 body="Employee has exited. Prepare and settle full & final.",
                 kind="separation",
-                extra={"separation_id": str(row.id), "document_number": doc, "href": "/hr/separation"},
+                extra={
+                    "separation_id": str(row.id),
+                    "document_number": doc,
+                    "href": "/hr/separation",
+                },
                 exclude_user_ids={ctx.user_id} if ctx.user_id else None,
             )
         except Exception:
@@ -678,7 +709,10 @@ class SeparationService:
     def _ensure_clearance(self, row: HrSeparation) -> dict:
         clearance = dict(row.clearance_json or {})
         if not isinstance(clearance.get("checklist"), list) or not clearance["checklist"]:
-            clearance = {**default_clearance(), **{k: v for k, v in clearance.items() if k != "checklist"}}
+            clearance = {
+                **default_clearance(),
+                **{k: v for k, v in clearance.items() if k != "checklist"},
+            }
             if "exit_interview" not in clearance:
                 clearance["exit_interview"] = None
         if not isinstance(clearance.get("documents"), list):
@@ -787,12 +821,8 @@ class SeparationService:
             title = assert_safe_plain_text(name or "", field="name")
             if not title:
                 raise InvalidSeparationState("Document name is required")
-            safe_notes = (
-                assert_safe_plain_text(notes, field="notes") if notes else None
-            )
-            safe_file_name = (
-                assert_safe_filename(file_name, required=False) if file_name else None
-            )
+            safe_notes = assert_safe_plain_text(notes, field="notes") if notes else None
+            safe_file_name = assert_safe_filename(file_name, required=False) if file_name else None
         except (UnsafeInputError, ValueError) as exc:
             raise InvalidSeparationState(str(exc)) from exc
         clearance = self._clearance_for_update(row)
@@ -857,6 +887,7 @@ class SeparationService:
 
         from sqlalchemy import select
 
+        from modules.hr.adapters.payroll_port import HrPayrollAdapter
         from modules.hr.models import HrEmployment
         from modules.hr.service.fnf_amounts import (
             basic_from_gross,
@@ -864,20 +895,16 @@ class SeparationService:
             compute_leave_encashment,
             daily_rate_from_gross,
         )
-        from modules.hr.adapters.payroll_port import HrPayrollAdapter
         from modules.payroll.service.payroll_run_service import PayrollRunService
 
         row = self.get(ctx, row_id)
         if row.status != "hr_approved":
             raise InvalidSeparationState(
-                "FNF can be prepared only after HR approval "
-                "(Manager → IT → Accounts → HR)"
+                "FNF can be prepared only after HR approval (Manager → IT → Accounts → HR)"
             )
         clearance = self._ensure_clearance(row)
         if not clearance.get("exit_interview"):
-            raise InvalidSeparationState(
-                "Record the exit interview before preparing FNF"
-            )
+            raise InvalidSeparationState("Record the exit interview before preparing FNF")
         if row.fnf_status in {"settled", "waived"}:
             raise InvalidSeparationState(f"FNF already {row.fnf_status}")
 
@@ -945,10 +972,10 @@ class SeparationService:
                 },
             )
         elif extra > 0 and employment is not None:
+            from modules.payroll.domain.enums import RunLineStatus
             from modules.payroll.repository.payroll_run_line_repository import (
                 PayrollRunLineRepository,
             )
-            from modules.payroll.domain.enums import RunLineStatus
 
             PayrollRunLineRepository(self._db).create(
                 ctx,
@@ -1057,18 +1084,22 @@ class SeparationService:
             clearance_json=clearance,
         )
 
-    def complete(self, ctx: TenantContext, row_id: UUID, *, approved_last_working_date: date | None = None):
+    def complete(
+        self, ctx: TenantContext, row_id: UUID, *, approved_last_working_date: date | None = None
+    ):
         row = self.get(ctx, row_id)
         clearance = self._ensure_clearance(row)
         if not clearance.get("exit_interview"):
             raise InvalidSeparationState("Exit interview is required before completing separation")
         if row.fnf_status not in {"settled", "waived"}:
-            raise InvalidSeparationState(
-                "Settle or waive FNF before completing separation"
-            )
+            raise InvalidSeparationState("Settle or waive FNF before completing separation")
         self._require_signed_exit_agreements(ctx, row_id)
         self._engine.complete(row)
-        lwd = approved_last_working_date or row.approved_last_working_date or row.requested_last_working_date
+        lwd = (
+            approved_last_working_date
+            or row.approved_last_working_date
+            or row.requested_last_working_date
+        )
         updated = self._repo.update(
             ctx,
             row_id,

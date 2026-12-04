@@ -121,9 +121,7 @@ class EssIntegrationClient:
         except httpx.HTTPError as exc:
             raise EssIntegrationClientError(f"HTTP error calling {url}: {exc}") from exc
         if resp.status_code >= 400:
-            raise EssIntegrationClientError(
-                f"{url} returned {resp.status_code}: {resp.text[:300]}"
-            )
+            raise EssIntegrationClientError(f"{url} returned {resp.status_code}: {resp.text[:300]}")
         try:
             return resp.json()
         except ValueError as exc:

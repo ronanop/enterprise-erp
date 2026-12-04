@@ -1,4 +1,3 @@
-
 """Recruitment ORM mixin bundles per ERD_13."""
 
 from database.mixins import (

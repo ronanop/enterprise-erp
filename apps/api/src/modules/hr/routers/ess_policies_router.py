@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from modules.foundation.dependencies import get_db, get_tenant_context, require_permission
+from modules.foundation.dependencies import get_db, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.schemas import (
     EssPolicyAdminCreate,
@@ -47,9 +47,7 @@ def update_ess_policy(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employee_profile:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = EssPolicyAdminService(db).update(
-        ctx, row_id, **body.model_dump(exclude_none=True)
-    )
+    row = EssPolicyAdminService(db).update(ctx, row_id, **body.model_dump(exclude_none=True))
     db.commit()
     return APIResponse(message="Updated", data=EssPolicyAdminResponse.model_validate(row))
 

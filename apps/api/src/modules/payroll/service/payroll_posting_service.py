@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.adapters.finance_port import PayrollFinanceAdapter
 from modules.payroll.domain.enums import PayEntityType
 from modules.payroll.models import PayPayrollPosting
@@ -15,6 +14,7 @@ from modules.payroll.repository.payroll_posting_repository import PayrollPosting
 from modules.payroll.service.document_number_service import DocumentNumberService
 from modules.payroll.service.engines import PayrollPostingEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayrollPostingService:
@@ -36,18 +36,26 @@ class PayrollPostingService:
             raise NotFoundException("Payroll posting not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
-        doc = self._numbers.generate(PayEntityType.PAYROLL_POSTING, cid, PayPayrollPosting, "document_number")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        doc = self._numbers.generate(
+            PayEntityType.PAYROLL_POSTING, cid, PayPayrollPosting, "document_number"
+        )
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def submit(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)
         self._engine.submit(row)
         return self._repo.update(ctx, row_id, status=row.status)
 
-    def post(self, ctx: TenantContext, row_id: UUID, *, debit_account_id: UUID, credit_account_id: UUID):
+    def post(
+        self, ctx: TenantContext, row_id: UUID, *, debit_account_id: UUID, credit_account_id: UUID
+    ):
         row = self.get(ctx, row_id)
         amount = Decimal(str(row.debit_total))
         try:
@@ -74,4 +82,6 @@ class PayrollPostingService:
             return updated
         except Exception as exc:  # noqa: BLE001
             self._engine.mark_failed(row, str(exc))
-            return self._repo.update(ctx, row_id, status=row.status, error_message=row.error_message)
+            return self._repo.update(
+                ctx, row_id, status=row.status, error_message=row.error_message
+            )

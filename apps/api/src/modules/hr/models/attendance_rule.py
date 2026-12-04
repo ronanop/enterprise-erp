@@ -14,7 +14,8 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -48,8 +49,12 @@ class HrAttendanceRule(Base, *HrMasterMixin):
     rule_name: Mapped[str] = mapped_column(String(255), nullable=False)
     grace_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
     late_mark_after_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
-    half_day_hours: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("4.00"))
-    full_day_hours: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("8.00"))
+    half_day_hours: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("4.00")
+    )
+    full_day_hours: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("8.00")
+    )
     early_leave_half_day_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=120)
     overtime_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     geofence_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -69,7 +74,9 @@ class HrAttendanceRule(Base, *HrMasterMixin):
     applies_to_all_shifts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     arrival_window_start: Mapped[time | None] = mapped_column(Time, nullable=True)
     arrival_ok_until: Mapped[time | None] = mapped_column(Time, nullable=True)
-    arrival_after_status: Mapped[str] = mapped_column(String(30), nullable=False, default="half_day")
+    arrival_after_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="half_day"
+    )
     # Per-shift overrides: [{shift_id, shift_code, window_start, ok_until, after_status}]
     shift_windows_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

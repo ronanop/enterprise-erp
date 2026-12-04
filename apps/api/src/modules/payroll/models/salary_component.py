@@ -57,5 +57,7 @@ class PaySalaryComponent(Base, *PayMasterMixin):
     is_taxable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_statutory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     gl_expense_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    gl_liability_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    gl_liability_account_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)

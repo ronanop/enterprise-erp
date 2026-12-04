@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 # Tags, event handlers, and active URL schemes commonly used in XSS payloads.
 _HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>", re.IGNORECASE)
@@ -36,9 +36,9 @@ def contains_unsafe_markup(value: str | None) -> bool:
         return True
     # Angle-bracket iframe/script fragments without a full closing tag.
     lowered = text.lower()
-    if "<script" in lowered or "<iframe" in lowered or "<img" in lowered or "<svg" in lowered:
-        return True
-    return False
+    return bool(
+        "<script" in lowered or "<iframe" in lowered or "<img" in lowered or "<svg" in lowered
+    )
 
 
 def assert_safe_plain_text(value: str, *, field: str = "value") -> str:

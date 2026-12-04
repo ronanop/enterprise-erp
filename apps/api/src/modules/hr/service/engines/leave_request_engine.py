@@ -21,7 +21,9 @@ class LeaveRequestEngine:
             LeaveRequestStatus.MANAGER_APPROVED.value,
             LeaveRequestStatus.SUBMITTED.value,
         }:
-            raise InvalidLeaveRequestState("Leave must be submitted or manager-approved for HR approval")
+            raise InvalidLeaveRequestState(
+                "Leave must be submitted or manager-approved for HR approval"
+            )
         row.status = LeaveRequestStatus.APPROVED.value
 
     def reject(self, row) -> None:

@@ -41,9 +41,7 @@ def has_module_wide_data_access(ctx: TenantContext, module_key: str) -> bool:
     # Legacy flags (migration / older tests).
     if key == "procurement" and ctx.procurement_tenant_wide:
         return True
-    if key == "hr" and ctx.tenant_wide:
-        return True
-    return False
+    return bool(key == "hr" and ctx.tenant_wide)
 
 
 def has_tenant_wide_data_access(ctx: TenantContext, module_key: str | None = None) -> bool:
@@ -184,7 +182,5 @@ def apply_org_scope_filter(
     """Company + optional branch scope for a module list query (tenant filter separate)."""
     if hasattr(model, "company_id"):
         stmt = apply_company_scope(stmt, model, ctx, module_key=module_key)
-    stmt = apply_branch_scope(
-        stmt, model, ctx, module_key=module_key, branch_scoped=branch_scoped
-    )
+    stmt = apply_branch_scope(stmt, model, ctx, module_key=module_key, branch_scoped=branch_scoped)
     return stmt

@@ -116,8 +116,7 @@ class HrEssInboxService:
                     occurred_at=occurred,
                     detail=(
                         f"{row.start_date} → {row.end_date} · "
-                        f"{row.days_count} day(s)"
-                        + (f" · {reason}" if reason else "")
+                        f"{row.days_count} day(s)" + (f" · {reason}" if reason else "")
                     ),
                     pending=pending,
                     available_actions=_leave_actions(st),
@@ -147,8 +146,7 @@ class HrEssInboxService:
                     occurred_at=occurred,
                     detail=(
                         f"Earned {row.earned_date} · {row.extra_hours}h OT → "
-                        f"{row.requested_days} day(s)"
-                        + (f" · {row.reason}" if row.reason else "")
+                        f"{row.requested_days} day(s)" + (f" · {row.reason}" if row.reason else "")
                     ),
                     pending=pending,
                     available_actions=_compoff_actions(st),
@@ -207,10 +205,7 @@ class HrEssInboxService:
                     employee_name=_emp_name(self._master, ctx, row.employee_id),
                     document_number=getattr(row, "document_number", None),
                     occurred_at=occurred,
-                    detail=(
-                        f"{getattr(row, 'allotment_date', '')} · "
-                        f"{getattr(row, 'hours', '')}h"
-                    ),
+                    detail=(f"{getattr(row, 'allotment_date', '')} · {getattr(row, 'hours', '')}h"),
                     pending=pending,
                     available_actions=_ot_actions(st),
                     api_path="/hr/ot-allotments",

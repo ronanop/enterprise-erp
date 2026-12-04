@@ -13,8 +13,8 @@ from core.exceptions import AppException, ConflictException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
 from modules.foundation.schemas import UserResponse
-from modules.foundation.service.organization_assignment_service import OrganizationAssignmentService
 from modules.foundation.service.org_context_service import OrgContextService
+from modules.foundation.service.organization_assignment_service import OrganizationAssignmentService
 from modules.foundation.service.user_employee_link_service import UserEmployeeLinkService
 from modules.foundation.service.user_service import UserService
 

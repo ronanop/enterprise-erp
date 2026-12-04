@@ -9,7 +9,6 @@ import jwt
 from core.config import settings
 from core.exceptions import UnauthorizedException
 
-
 _DEFAULT_JWT_SECRET = "change-me-in-production"
 
 

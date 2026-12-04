@@ -35,23 +35,45 @@ class PaySalaryStructure(Base, *PayMasterMixin):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
 
     gross_ctc: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    basic_percent: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False, default=Decimal("0.6000"))
+    basic_percent: Mapped[Decimal] = mapped_column(
+        Numeric(9, 4), nullable=False, default=Decimal("0.6000")
+    )
     hra_percent_of_basic: Mapped[Decimal] = mapped_column(
         Numeric(9, 4), nullable=False, default=Decimal("0.5000")
     )
-    telephone_allowance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    telephone_allowance: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
     employer_contribution: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False, default=Decimal("1800")
     )
-    basic_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    hra_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    special_allowance: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    ctc_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    pf_percent: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False, default=Decimal("0.1200"))
-    pf_wage_ceiling: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("25000"))
-    pf_fixed_ceiling: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("3000"))
-    edli_admin_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
-    esi_percent: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False, default=Decimal("0.0075"))
+    basic_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
+    hra_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
+    special_allowance: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
+    ctc_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
+    pf_percent: Mapped[Decimal] = mapped_column(
+        Numeric(9, 4), nullable=False, default=Decimal("0.1200")
+    )
+    pf_wage_ceiling: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("25000")
+    )
+    pf_fixed_ceiling: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("3000")
+    )
+    edli_admin_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
+    esi_percent: Mapped[Decimal] = mapped_column(
+        Numeric(9, 4), nullable=False, default=Decimal("0.0075")
+    )
     esi_monthly_ceiling: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False, default=Decimal("21000")
     )

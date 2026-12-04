@@ -46,7 +46,9 @@ class RecInterview(Base, *RecTransactionMixin):
         index=True,
     )
     interview_type: Mapped[str] = mapped_column(String(30), nullable=False)
-    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    scheduled_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     duration_minutes: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     meeting_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

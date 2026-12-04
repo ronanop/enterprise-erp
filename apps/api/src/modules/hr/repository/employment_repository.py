@@ -15,7 +15,9 @@ class EmploymentRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrEmployment | None:
-        stmt = select(HrEmployment).where(HrEmployment.id == row_id, HrEmployment.is_deleted.is_(False))
+        stmt = select(HrEmployment).where(
+            HrEmployment.id == row_id, HrEmployment.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrEmployment, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

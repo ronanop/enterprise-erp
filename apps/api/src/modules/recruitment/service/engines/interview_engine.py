@@ -23,4 +23,3 @@ class InterviewEngine:
 
     def mark_no_show(self, row) -> None:
         row.status = InterviewStatus.NO_SHOW.value
-

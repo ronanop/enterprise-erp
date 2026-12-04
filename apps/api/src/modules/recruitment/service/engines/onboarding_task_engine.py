@@ -20,4 +20,3 @@ class OnboardingTaskEngine:
 
     def cancel(self, row) -> None:
         row.status = OnboardingTaskStatus.CANCELLED.value
-

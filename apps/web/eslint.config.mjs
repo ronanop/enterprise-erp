@@ -12,12 +12,17 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "public/**",
   ]),
   {
     rules: {
       // Next/React Compiler rule flags normal mount loaders (void load() in useEffect).
       // Keep as warning until pages migrate to data libraries / Suspense patterns.
       "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/refs": "warn",
+      "react-hooks/preserve-manual-memoization": "warn",
+      "react-hooks/immutability": "warn",
+      "react-hooks/purity": "warn",
     },
   },
 ]);

@@ -8,7 +8,7 @@ import re
 import secrets
 import socket
 import threading
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
@@ -27,19 +27,15 @@ except ModuleNotFoundError:  # optional runtime dep (pyzk) - not always in the A
     class ZKNetworkError(Exception):
         """Fallback when pyzk is not installed."""
 
+
+import contextlib
+
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.base import hash_token
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import AttendanceSource
 from modules.hr.domain.exceptions import InvalidLeaveRequestState
-from modules.hr.schemas import (
-    BiometricDeviceFeedResponse,
-    BiometricDeviceLiveLogItem,
-    BiometricDeviceResponse,
-    BiometricPunchResponse,
-)
 from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.repository.compoff_bio_repository import (
     BiometricDeviceRepository,
@@ -50,11 +46,17 @@ from modules.hr.repository.employment_repository import EmploymentRepository
 from modules.hr.repository.management_group_repository import ManagementGroupRepository
 from modules.hr.repository.shift_assignment_repository import ShiftAssignmentRepository
 from modules.hr.repository.shift_repository import ShiftRepository
-from modules.hr.service.attendance_service import AttendanceService
+from modules.hr.schemas import (
+    BiometricDeviceFeedResponse,
+    BiometricDeviceResponse,
+    BiometricPunchResponse,
+)
 from modules.hr.service.attendance_policy_apply import AttendancePolicyApplyService
 from modules.hr.service.attendance_policy_service import AttendanceRuleService
+from modules.hr.service.attendance_service import AttendanceService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.hr.service.leave_service import LeaveBalanceService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class CompoffRequestService:
@@ -79,8 +81,12 @@ class CompoffRequestService:
 
     def suggest_days(self, ctx: TenantContext, company_id: UUID, hours: Decimal) -> Decimal:
         rule = self._rules.get_active(ctx, company_id)
-        half = Decimal(str(getattr(rule, "compoff_half_day_hours", 4) or 4)) if rule else Decimal("4")
-        full = Decimal(str(getattr(rule, "compoff_full_day_hours", 8) or 8)) if rule else Decimal("8")
+        half = (
+            Decimal(str(getattr(rule, "compoff_half_day_hours", 4) or 4)) if rule else Decimal("4")
+        )
+        full = (
+            Decimal(str(getattr(rule, "compoff_full_day_hours", 8) or 8)) if rule else Decimal("8")
+        )
         if hours >= full:
             return Decimal("1")
         if hours >= half:
@@ -106,7 +112,11 @@ class CompoffRequestService:
         hours = Decimal(str(extra_hours))
         if hours <= 0:
             raise AppException("extra_hours must be positive")
-        days = Decimal(str(requested_days)) if requested_days is not None else self.suggest_days(ctx, cid, hours)
+        days = (
+            Decimal(str(requested_days))
+            if requested_days is not None
+            else self.suggest_days(ctx, cid, hours)
+        )
         if days <= 0:
             raise AppException("Hours below Comp Off half-day threshold")
         return self._repo.create(
@@ -144,10 +154,14 @@ class CompoffRequestService:
             pass
         return updated
 
-    def manager_approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def manager_approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status != "submitted":
-            raise InvalidLeaveRequestState("Only submitted Comp Off requests can be manager-approved")
+            raise InvalidLeaveRequestState(
+                "Only submitted Comp Off requests can be manager-approved"
+            )
         return self._repo.update(
             ctx,
             row_id,
@@ -155,10 +169,14 @@ class CompoffRequestService:
             manager_approver_id=approver_employee_id,
         )
 
-    def approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status not in {"submitted", "manager_approved"}:
-            raise InvalidLeaveRequestState("Comp Off must be submitted or manager-approved for HR allocation")
+            raise InvalidLeaveRequestState(
+                "Comp Off must be submitted or manager-approved for HR allocation"
+            )
         self._balances.credit_compoff(
             ctx,
             branch_id=row.branch_id,
@@ -203,7 +221,9 @@ class CompoffRequestService:
     def reject(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
         row = self.get(ctx, row_id)
         if row.status not in {"submitted", "manager_approved"}:
-            raise InvalidLeaveRequestState("Only submitted/manager-approved Comp Off can be rejected")
+            raise InvalidLeaveRequestState(
+                "Only submitted/manager-approved Comp Off can be rejected"
+            )
         return self._repo.update(
             ctx,
             row_id,
@@ -243,9 +263,7 @@ def _today_cutoff(now_local: datetime | None = None) -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-_IPV4 = re.compile(
-    r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$"
-)
+_IPV4 = re.compile(r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$")
 
 
 def _clean_ipv4(value: str | None, label: str) -> str | None:
@@ -304,10 +322,8 @@ class BiometricDeviceService:
         except Exception as exc:  # noqa: BLE001 - probe must never fail the feed
             return False, f"Cannot reach {host}:{port_i} - {exc}"
         finally:
-            try:
+            with contextlib.suppress(OSError):
                 sock.close()
-            except OSError:
-                pass
 
     def get(self, ctx: TenantContext, row_id: UUID):
         row = self._repo.get(ctx, row_id)
@@ -419,9 +435,7 @@ class BiometricDeviceService:
             emp_code: str | None = p.employee_code_raw
             if p.employee_id and p.employee_id in emp_by_id:
                 emp = emp_by_id[p.employee_id]
-                emp_name = " ".join(
-                    x for x in (emp.first_name, emp.last_name) if x
-                ).strip() or None
+                emp_name = " ".join(x for x in (emp.first_name, emp.last_name) if x).strip() or None
                 emp_code = str(emp.employee_code or p.employee_code_raw) or None
             punches.append(
                 self._punch_to_response(
@@ -463,7 +477,9 @@ class BiometricDeviceService:
             ingested_records=[],
         )
 
-    def _device_meta_map(self, ctx: TenantContext, company_id: UUID | None) -> dict[str, tuple[str | None, str | None]]:
+    def _device_meta_map(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> dict[str, tuple[str | None, str | None]]:
         """device_code → (device_name, location_text)."""
         out: dict[str, tuple[str | None, str | None]] = {}
         for d in self._repo.list_rows(ctx, company_id):
@@ -531,14 +547,21 @@ class BiometricDeviceService:
         emp_code: str | None = None
         try:
             emp = self._master.get_employee(ctx, employee_id)
-            emp_name = " ".join(
-                x for x in (getattr(emp, "first_name", None), getattr(emp, "last_name", None)) if x
-            ).strip() or None
+            emp_name = (
+                " ".join(
+                    x
+                    for x in (getattr(emp, "first_name", None), getattr(emp, "last_name", None))
+                    if x
+                ).strip()
+                or None
+            )
             emp_code = str(getattr(emp, "employee_code", None) or "") or None
         except Exception:
             pass
         return [
-            self._punch_to_response(p, device_meta=device_meta, emp_code=emp_code, emp_name=emp_name)
+            self._punch_to_response(
+                p, device_meta=device_meta, emp_code=emp_code, emp_name=emp_name
+            )
             for p in rows
         ]
 
@@ -655,9 +678,7 @@ class BiometricDeviceService:
         # Module-wide HR admins resolve company_id as None — create must use branch.company_id.
         self._repo.ensure_adms_columns()
         self._scope.validate_branch_access(ctx, branch_id)
-        cid = self._scope.resolve_create_company_id(
-            ctx, branch_id=branch_id, company_id=company_id
-        )
+        cid = self._scope.resolve_create_company_id(ctx, branch_id=branch_id, company_id=company_id)
         if device_model not in {"fingerprint_k40_timelabs", "fingerprint_k40_zkteco_pro"}:
             raise AppException(f"Unsupported biometric device model: {device_model}")
         code = (device_code or "").strip()
@@ -808,13 +829,9 @@ class BiometricDeviceService:
                     )
 
         next_mode = fields.get("sync_mode", row.sync_mode if row else "pull")
-        next_ip = fields["ip_address"] if "ip_address" in fields else (row.ip_address if row else None)
-        next_port = fields["port"] if "port" in fields else (row.port if row else None)
-        next_serial = (
-            fields["serial_number"]
-            if "serial_number" in fields
-            else (row.serial_number if row else None)
-        )
+        next_ip = fields.get("ip_address", row.ip_address if row else None)
+        next_port = fields.get("port", row.port if row else None)
+        next_serial = fields.get("serial_number", row.serial_number if row else None)
         self._validate_sync_requirements(
             sync_mode=self._normalize_sync_mode(str(next_mode or "pull")),
             ip_address=str(next_ip).strip() if next_ip else None,
@@ -933,10 +950,8 @@ class BiometricDeviceService:
                         text("SELECT pg_advisory_unlock(hashtext(:k))"), {"k": lock_key}
                     )
                 except Exception:  # noqa: BLE001 - session is closing anyway
-                    try:
+                    with contextlib.suppress(Exception):
                         self._db.rollback()
-                    except Exception:  # noqa: BLE001
-                        pass
 
     def _fetch_punches_for_device_locked(self, ctx: TenantContext, device) -> dict:
         """TCP pull + ingest for one registered device row.
@@ -1005,13 +1020,9 @@ class BiometricDeviceService:
                     last_err = exc
                 finally:
                     if conn is not None:
-                        try:
+                        with contextlib.suppress(OSError, ZKNetworkError, ZKErrorResponse):
                             conn.disconnect()
-                        except (OSError, ZKNetworkError, ZKErrorResponse):
-                            pass
-            raise AppException(
-                f"Cannot fetch punches from {host}:{port_i}. {last_err}"
-            )
+            raise AppException(f"Cannot fetch punches from {host}:{port_i}. {last_err}")
 
         # Run inline — ThreadPoolExecutor.__exit__ waits for the worker and on
         # Windows a timed-out ZK dump can block the API for minutes after timeout.
@@ -1082,9 +1093,7 @@ class BiometricDeviceService:
                 "total": 0,
             }
         # Relink unmatched punches only inside the same lookback window.
-        relinked = self._relink_unmatched_punches(
-            ctx, device, since=cutoff.date()
-        )
+        relinked = self._relink_unmatched_punches(ctx, device, since=cutoff.date())
         result["created"] = int(result.get("created") or 0) + int(relinked.get("created") or 0)
         result["updated"] = int(result.get("updated") or 0) + int(relinked.get("updated") or 0)
         result["relinked"] = int(relinked.get("relinked") or 0)
@@ -1288,10 +1297,8 @@ class BiometricDeviceService:
                 if isinstance(raw, datetime):
                     stamps.append(raw)
                 elif raw:
-                    try:
+                    with contextlib.suppress(ValueError):
                         stamps.append(datetime.fromisoformat(str(raw).replace("Z", "+00:00")))
-                    except ValueError:
-                        pass
             # Deduplicate while preserving order
             seen: set[datetime] = set()
             unique_stamps: list[datetime] = []
@@ -1308,7 +1315,9 @@ class BiometricDeviceService:
 
             emp_branch = resolved_branch_id
             if emp is not None:
-                emp_branch = UUID(str(punch.get("branch_id") or emp.branch_id or resolved_branch_id))
+                emp_branch = UUID(
+                    str(punch.get("branch_id") or emp.branch_id or resolved_branch_id)
+                )
             if emp_branch is None:
                 skipped += 1
                 continue
@@ -1420,7 +1429,9 @@ class BiometricDeviceService:
             punch.updated_by = ctx.user_id
             punch.version = int(punch.version or 1) + 1
             relinked += 1
-            emp_branch = UUID(str(getattr(emp, "branch_id", None) or punch.branch_id or device.branch_id))
+            emp_branch = UUID(
+                str(getattr(emp, "branch_id", None) or punch.branch_id or device.branch_id)
+            )
             day = punch.attendance_date or punch.punched_at.date()
             rebuild_keys.add((emp.id, day, emp_branch))
 
@@ -1472,9 +1483,7 @@ class BiometricDeviceService:
             if meta and meta[1]:
                 first_loc = meta[1]
                 break
-        shift_id = self.resolve_shift_for_employee(
-            ctx, company_id, employee_id, attendance_date
-        )
+        shift_id = self.resolve_shift_for_employee(ctx, company_id, employee_id, attendance_date)
         rule = self._policy.resolve_rule_for_employee(ctx, company_id, employee_id)
         aggregated = self._policy.aggregate_punches(rule, events=events)
         applied = self._policy.apply_to_fields(

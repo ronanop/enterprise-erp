@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.models import PayStatutoryContribution
 from modules.payroll.repository.statutory_contribution_repository import (
     StatutoryContributionRepository,
 )
 from modules.payroll.service.engines import StatutoryContributionEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class StatutoryContributionService:
@@ -35,7 +35,7 @@ class StatutoryContributionService:
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="pay_statutory_contribution",

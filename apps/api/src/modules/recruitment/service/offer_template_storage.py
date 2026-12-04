@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from core.blob_store import FILE_URI_PREFIX, load_bytes, store_bytes
 from core import object_storage
+from core.blob_store import FILE_URI_PREFIX, load_bytes, store_bytes
 from core.exceptions import AppException, NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
 
@@ -101,7 +101,9 @@ def list_templates(ctx: TenantContext) -> list[dict[str, Any]]:
     return out
 
 
-def get_template(ctx: TenantContext, template_id: str, *, include_pdf: bool = True) -> dict[str, Any]:
+def get_template(
+    ctx: TenantContext, template_id: str, *, include_pdf: bool = True
+) -> dict[str, Any]:
     rows = _load_index(ctx.tenant_id)
     row = next((r for r in rows if str(r.get("id")) == template_id), None)
     if row is None:

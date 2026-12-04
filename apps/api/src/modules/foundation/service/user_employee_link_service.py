@@ -12,10 +12,10 @@ from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
 from modules.foundation.service.org_context_service import OrgContextService
 from modules.master_data.published import EmployeeCommands, EmployeeRead
-from security.field_crypto import pii_lookup
 from modules.master_data.repository.employee_repository import EmployeeRepository
 from modules.master_data.service.employee_service import EmployeeService
 from modules.organization.repository.hierarchy_repository import DepartmentRepository
+from security.field_crypto import pii_lookup
 
 EMPLOYEE_CODE_PREFIX = "EMP-"
 

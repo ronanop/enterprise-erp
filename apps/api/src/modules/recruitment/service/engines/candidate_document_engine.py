@@ -15,4 +15,3 @@ class CandidateDocumentEngine:
 
     def archive(self, row) -> None:
         row.status = CandidateDocumentStatus.ARCHIVED.value
-

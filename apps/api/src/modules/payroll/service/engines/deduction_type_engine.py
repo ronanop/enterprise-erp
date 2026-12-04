@@ -8,4 +8,3 @@ from modules.payroll.domain.enums import (
 class DeductionTypeEngine:
     def deactivate(self, row) -> None:
         row.status = ActiveInactive.INACTIVE.value
-

@@ -1,7 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
-from modules.payroll.domain.payslip_document_builder import build_payslip_document, format_payslip_text
+from modules.payroll.domain.payslip_document_builder import (
+    build_payslip_document,
+    format_payslip_text,
+)
 
 
 def test_payslip_document_and_text():

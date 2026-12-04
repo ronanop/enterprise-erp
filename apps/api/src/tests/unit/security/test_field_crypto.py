@@ -1,6 +1,13 @@
 """HR PII field encryption."""
 
-from security.field_crypto import decrypt_json, decrypt_str, encrypt_json, encrypt_str, is_encrypted, pii_lookup
+from security.field_crypto import (
+    decrypt_json,
+    decrypt_str,
+    encrypt_json,
+    encrypt_str,
+    is_encrypted,
+    pii_lookup,
+)
 
 
 def test_encrypt_and_decrypt_roundtrip() -> None:

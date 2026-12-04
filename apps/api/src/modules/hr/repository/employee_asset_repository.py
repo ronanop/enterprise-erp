@@ -68,9 +68,7 @@ class EmployeeAssetRepository(HrScopedRepository):
             )
         )
 
-    def list_reassignable(
-        self, tenant_id: UUID, branch_id: UUID | None
-    ) -> list[HrEmployeeAsset]:
+    def list_reassignable(self, tenant_id: UUID, branch_id: UUID | None) -> list[HrEmployeeAsset]:
         stmt = select(HrEmployeeAsset).where(
             HrEmployeeAsset.tenant_id == tenant_id,
             HrEmployeeAsset.is_deleted.is_(False),

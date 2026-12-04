@@ -15,7 +15,9 @@ class OfferApprovalRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecOfferApproval | None:
-        stmt = select(RecOfferApproval).where(RecOfferApproval.id == row_id, RecOfferApproval.is_deleted.is_(False))
+        stmt = select(RecOfferApproval).where(
+            RecOfferApproval.id == row_id, RecOfferApproval.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecOfferApproval, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

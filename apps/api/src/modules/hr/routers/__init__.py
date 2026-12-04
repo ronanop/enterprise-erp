@@ -28,6 +28,18 @@ from modules.hr.schemas import (
     AttendanceRuleResponse,
     AttendanceRuleUpdate,
     AttendanceUpdate,
+    BiometricDeviceCreate,
+    BiometricDeviceFeedResponse,
+    BiometricDevicePingResponse,
+    BiometricDeviceResponse,
+    BiometricDeviceUpdate,
+    BiometricDownloadResponse,
+    BiometricPunchResponse,
+    CarryForwardRequest,
+    CarryForwardResponse,
+    CompOffCreditRequest,
+    CompoffRequestCreate,
+    CompoffRequestResponse,
     DepartmentAssignmentCreate,
     DepartmentAssignmentResponse,
     DesignationAssignmentCreate,
@@ -35,23 +47,24 @@ from modules.hr.schemas import (
     DesignationCreate,
     DesignationResponse,
     DesignationUpdate,
+    DeviceSyncRequest,
+    DeviceSyncResponse,
     EmployeeDocumentCreate,
     EmployeeDocumentResponse,
+    EmployeeFeatureAccessResponse,
     EmployeeProfileCreate,
     EmployeeProfileResponse,
     EmployeeProfileUpdate,
+    EmploymentActivateRequest,
     EmploymentCreate,
     EmploymentResponse,
     EmploymentUpdate,
+    ExitAgreementDeclineRequest,
+    ExitAgreementIssueRequest,
+    ExitAgreementResponse,
+    ExitAgreementSignRequest,
     GoalCreate,
     GoalResponse,
-    KpiCreate,
-    KpiResponse,
-    KpiUpdate,
-    OkrCreate,
-    OkrKeyResultIn,
-    OkrResponse,
-    OkrUpdate,
     GradeCreate,
     GradeResponse,
     GradeUpdate,
@@ -62,6 +75,9 @@ from modules.hr.schemas import (
     JobLevelCreate,
     JobLevelResponse,
     JobLevelUpdate,
+    KpiCreate,
+    KpiResponse,
+    KpiUpdate,
     LeaveAdjustmentCreate,
     LeaveAdjustmentResponse,
     LeaveApproveRequest,
@@ -70,9 +86,6 @@ from modules.hr.schemas import (
     LeaveBalanceImportResponse,
     LeaveBalanceResponse,
     LeaveBalanceUpdate,
-    CompOffCreditRequest,
-    CarryForwardRequest,
-    CarryForwardResponse,
     LeaveRequestCreate,
     LeaveRequestResponse,
     LeaveTypeCreate,
@@ -82,56 +95,43 @@ from modules.hr.schemas import (
     ManagementGroupCreate,
     ManagementGroupResponse,
     ManagementGroupUpdate,
-    EmployeeFeatureAccessResponse,
+    OkrCreate,
+    OkrKeyResultIn,
+    OkrResponse,
+    OkrUpdate,
     OnDutyRequestCreate,
     OnDutyRequestResponse,
     OtAllotmentCreate,
     OtAllotmentResponse,
-    CompoffRequestCreate,
-    CompoffRequestResponse,
-    BiometricDeviceCreate,
-    BiometricDeviceFeedResponse,
-    BiometricDevicePingResponse,
-    BiometricDeviceResponse,
-    BiometricDeviceUpdate,
-    BiometricPunchResponse,
-    DeviceSyncRequest,
-    BiometricDownloadResponse,
-    DeviceSyncResponse,
-    ShiftRotationCreate,
-    ShiftRotationResponse,
-    ShiftSwapCreate,
-    ShiftSwapResponse,
     PerformanceReviewCreate,
     PerformanceReviewResponse,
     ProbationExtendRequest,
     ProbationStartRequest,
-    EmploymentActivateRequest,
     ReportSummaryResponse,
     RosterEntryCreate,
     RosterEntryResponse,
     RosterEntryUpdate,
     SeparationApproveRequest,
-    SeparationSubmitRequest,
+    SeparationChecklistUpdate,
     SeparationCompleteRequest,
     SeparationConfirmLwdRequest,
-    SeparationDirectExitRequest,
-    SeparationStartNoticeRequest,
-    SeparationWaiveFnfRequest,
-    SeparationChecklistUpdate,
     SeparationCreate,
+    SeparationDirectExitRequest,
     SeparationDocumentUploadRequest,
     SeparationExitInterviewRequest,
     SeparationResponse,
-    ExitAgreementDeclineRequest,
-    ExitAgreementIssueRequest,
-    ExitAgreementResponse,
-    ExitAgreementSignRequest,
+    SeparationStartNoticeRequest,
+    SeparationSubmitRequest,
+    SeparationWaiveFnfRequest,
     ShiftAssignmentCreate,
     ShiftAssignmentResponse,
     ShiftAssignmentUpdate,
     ShiftCreate,
     ShiftResponse,
+    ShiftRotationCreate,
+    ShiftRotationResponse,
+    ShiftSwapCreate,
+    ShiftSwapResponse,
     ShiftUpdate,
     TrainingAssignRequest,
     TrainingAttendanceResponse,
@@ -159,6 +159,7 @@ from modules.hr.service import (
     EmployeeDocumentService,
     EmployeeProfileService,
     EmploymentService,
+    ExitAgreementService,
     GoalService,
     HolidayCalendarService,
     HRReportService,
@@ -167,7 +168,6 @@ from modules.hr.service import (
     LeaveRequestService,
     LeaveTypeService,
     PerformanceService,
-    ExitAgreementService,
     RosterEntryService,
     SeparationService,
     ShiftAssignmentService,
@@ -181,19 +181,23 @@ from modules.hr.service.attendance_policy_service import (
     AttendanceRuleService,
     WeeklyOffPolicyService,
 )
-from modules.hr.service.on_duty_ot_service import OnDutyRequestService, OtAllotmentService
 from modules.hr.service.compoff_bio_service import BiometricDeviceService, CompoffRequestService
-from modules.hr.service.shift_swap_rotation_service import ShiftRotationService, ShiftSwapService
-from modules.hr.service.management_group_service import ManagementGroupService
 from modules.hr.service.kpi_okr_service import KpiService, OkrService
+from modules.hr.service.management_group_service import ManagementGroupService
+from modules.hr.service.on_duty_ot_service import OnDutyRequestService, OtAllotmentService
+from modules.hr.service.shift_swap_rotation_service import ShiftRotationService, ShiftSwapService
 from shared.schemas import APIResponse
 
 designations_router = APIRouter(prefix="/designations", tags=["HR - Designations"])
 employee_profiles_router = APIRouter(prefix="/employee-profiles", tags=["HR - Employee Profiles"])
 employment_router = APIRouter(prefix="/employment", tags=["HR - Employment"])
 management_groups_router = APIRouter(prefix="/management-groups", tags=["HR - Management Groups"])
-department_assignments_router = APIRouter(prefix="/department-assignments", tags=["HR - Department Assignments"])
-designation_assignments_router = APIRouter(prefix="/designation-assignments", tags=["HR - Designation Assignments"])
+department_assignments_router = APIRouter(
+    prefix="/department-assignments", tags=["HR - Department Assignments"]
+)
+designation_assignments_router = APIRouter(
+    prefix="/designation-assignments", tags=["HR - Designation Assignments"]
+)
 shifts_router = APIRouter(prefix="/shifts", tags=["HR - Shifts"])
 shift_assignments_router = APIRouter(prefix="/shift-assignments", tags=["HR - Shift Assignments"])
 roster_entries_router = APIRouter(prefix="/roster-entries", tags=["HR - Roster Entries"])
@@ -214,23 +218,27 @@ attendance_corrections_router = APIRouter(
 weekly_off_policies_router = APIRouter(
     prefix="/weekly-off-policies", tags=["HR - Weekly Off Policies"]
 )
-attendance_rules_router = APIRouter(
-    prefix="/attendance-rules", tags=["HR - Attendance Rules"]
-)
+attendance_rules_router = APIRouter(prefix="/attendance-rules", tags=["HR - Attendance Rules"])
 on_duty_router = APIRouter(prefix="/on-duty-requests", tags=["HR - On Duty"])
 ot_allotments_router = APIRouter(prefix="/ot-allotments", tags=["HR - OT Allotments"])
 compoff_requests_router = APIRouter(prefix="/compoff-requests", tags=["HR - Comp Off Requests"])
 biometric_devices_router = APIRouter(prefix="/biometric-devices", tags=["HR - Biometric Devices"])
 shift_rotations_router = APIRouter(prefix="/shift-rotations", tags=["HR - Shift Rotations"])
 shift_swaps_router = APIRouter(prefix="/shift-swaps", tags=["HR - Shift Swaps"])
-employee_documents_router = APIRouter(prefix="/employee-documents", tags=["HR - Employee Documents"])
-performance_reviews_router = APIRouter(prefix="/performance-reviews", tags=["HR - Performance Reviews"])
+employee_documents_router = APIRouter(
+    prefix="/employee-documents", tags=["HR - Employee Documents"]
+)
+performance_reviews_router = APIRouter(
+    prefix="/performance-reviews", tags=["HR - Performance Reviews"]
+)
 goals_router = APIRouter(prefix="/goals", tags=["HR - Goals"])
 kpis_router = APIRouter(prefix="/kpis", tags=["HR - KPIs"])
 okrs_router = APIRouter(prefix="/okrs", tags=["HR - OKRs"])
 appraisals_router = APIRouter(prefix="/appraisals", tags=["HR - Appraisals"])
 training_router = APIRouter(prefix="/training", tags=["HR - Training"])
-training_attendance_router = APIRouter(prefix="/training-attendance", tags=["HR - Training Attendance"])
+training_attendance_router = APIRouter(
+    prefix="/training-attendance", tags=["HR - Training Attendance"]
+)
 training_rooms_router = APIRouter(prefix="/training-rooms", tags=["HR - Training Rooms"])
 training_requests_router = APIRouter(prefix="/training-requests", tags=["HR - Training Requests"])
 separation_router = APIRouter(prefix="/separation", tags=["HR - Separation"])
@@ -245,7 +253,9 @@ def list_designations(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(DesignationService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(DesignationService(db).list(ctx, company_id), pagination)
+    )
 
 
 @designations_router.post("", response_model=APIResponse[DesignationResponse])
@@ -264,7 +274,9 @@ def update_designation(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.designation:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=DesignationService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=DesignationService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @designations_router.delete("/{row_id}", response_model=APIResponse[None])
@@ -284,7 +296,9 @@ def list_profiles(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(EmployeeProfileService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(EmployeeProfileService(db).list(ctx, company_id), pagination)
+    )
 
 
 @employee_profiles_router.post("", response_model=APIResponse[EmployeeProfileResponse])
@@ -293,7 +307,9 @@ def create_profile(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employee_profile:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EmployeeProfileService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=EmployeeProfileService(db).create(ctx, **body.model_dump())
+    )
 
 
 @employee_profiles_router.patch("/{row_id}", response_model=APIResponse[EmployeeProfileResponse])
@@ -303,7 +319,10 @@ def update_profile(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employee_profile:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EmployeeProfileService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK",
+        data=EmployeeProfileService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
 
 @employee_profiles_router.post(
@@ -352,7 +371,9 @@ def create_management_group(
 ):
     svc = ManagementGroupService(db)
     row = svc.create(ctx, **body.model_dump())
-    return APIResponse(message="OK", data=ManagementGroupResponse.model_validate(svc.serialize(ctx, row)))
+    return APIResponse(
+        message="OK", data=ManagementGroupResponse.model_validate(svc.serialize(ctx, row))
+    )
 
 
 @management_groups_router.patch("/{row_id}", response_model=APIResponse[ManagementGroupResponse])
@@ -364,7 +385,9 @@ def update_management_group(
 ):
     svc = ManagementGroupService(db)
     row = svc.update(ctx, row_id, **extract_update_fields(body))
-    return APIResponse(message="OK", data=ManagementGroupResponse.model_validate(svc.serialize(ctx, row)))
+    return APIResponse(
+        message="OK", data=ManagementGroupResponse.model_validate(svc.serialize(ctx, row))
+    )
 
 
 @management_groups_router.delete("/{row_id}", response_model=APIResponse[None])
@@ -421,10 +444,14 @@ def update_employment(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EmploymentService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=EmploymentService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
-@employment_router.post("/{row_id}/start-onboarding", response_model=APIResponse[EmploymentResponse])
+@employment_router.post(
+    "/{row_id}/start-onboarding", response_model=APIResponse[EmploymentResponse]
+)
 def start_onboarding_employment(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:update"))],
@@ -478,7 +505,9 @@ def confirm_employment(
     return APIResponse(message="OK", data=EmploymentService(db).confirm(ctx, row_id))
 
 
-@employment_router.post("/{row_id}/extend-probation", response_model=APIResponse[EmploymentResponse])
+@employment_router.post(
+    "/{row_id}/extend-probation", response_model=APIResponse[EmploymentResponse]
+)
 def extend_probation_employment(
     row_id: UUID,
     body: ProbationExtendRequest,
@@ -527,7 +556,9 @@ def end_employment(
     return APIResponse(message="OK", data=EmploymentService(db).end(ctx, row_id))
 
 
-@employment_router.get("/lifecycle/{employee_id}", response_model=APIResponse[list[LifecycleEventResponse]])
+@employment_router.get(
+    "/lifecycle/{employee_id}", response_model=APIResponse[list[LifecycleEventResponse]]
+)
 def list_lifecycle_events(
     employee_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:read"))],
@@ -536,14 +567,19 @@ def list_lifecycle_events(
     return APIResponse(message="OK", data=EmploymentService(db).list_lifecycle(ctx, employee_id))
 
 
-@department_assignments_router.get("", response_model=APIResponse[list[DepartmentAssignmentResponse]])
+@department_assignments_router.get(
+    "", response_model=APIResponse[list[DepartmentAssignmentResponse]]
+)
 def list_dept_asg(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:read"))],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(DepartmentAssignmentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=paginate(DepartmentAssignmentService(db).list(ctx, company_id), pagination),
+    )
 
 
 @department_assignments_router.post("", response_model=APIResponse[DepartmentAssignmentResponse])
@@ -552,17 +588,24 @@ def create_dept_asg(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=DepartmentAssignmentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=DepartmentAssignmentService(db).create(ctx, **body.model_dump())
+    )
 
 
-@designation_assignments_router.get("", response_model=APIResponse[list[DesignationAssignmentResponse]])
+@designation_assignments_router.get(
+    "", response_model=APIResponse[list[DesignationAssignmentResponse]]
+)
 def list_desig_asg(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:read"))],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(DesignationAssignmentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=paginate(DesignationAssignmentService(db).list(ctx, company_id), pagination),
+    )
 
 
 @designation_assignments_router.post("", response_model=APIResponse[DesignationAssignmentResponse])
@@ -571,7 +614,9 @@ def create_desig_asg(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.employment:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=DesignationAssignmentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=DesignationAssignmentService(db).create(ctx, **body.model_dump())
+    )
 
 
 @shifts_router.get("", response_model=APIResponse[list[ShiftResponse]])
@@ -581,7 +626,9 @@ def list_shifts(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ShiftService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ShiftService(db).list(ctx, company_id), pagination)
+    )
 
 
 @shifts_router.post("", response_model=APIResponse[ShiftResponse])
@@ -600,7 +647,9 @@ def update_shift(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.shift:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=ShiftService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=ShiftService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @shift_assignments_router.get("", response_model=APIResponse[list[ShiftAssignmentResponse]])
@@ -610,7 +659,9 @@ def list_sfa(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ShiftAssignmentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ShiftAssignmentService(db).list(ctx, company_id), pagination)
+    )
 
 
 @shift_assignments_router.get("/{row_id}", response_model=APIResponse[ShiftAssignmentResponse])
@@ -628,7 +679,9 @@ def create_sfa(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.shift_assignment:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=ShiftAssignmentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=ShiftAssignmentService(db).create(ctx, **body.model_dump())
+    )
 
 
 @shift_assignments_router.patch("/{row_id}", response_model=APIResponse[ShiftAssignmentResponse])
@@ -644,7 +697,9 @@ def update_sfa(
     )
 
 
-@shift_assignments_router.post("/{row_id}/submit", response_model=APIResponse[ShiftAssignmentResponse])
+@shift_assignments_router.post(
+    "/{row_id}/submit", response_model=APIResponse[ShiftAssignmentResponse]
+)
 def submit_sfa(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.shift_assignment:submit"))],
@@ -653,7 +708,9 @@ def submit_sfa(
     return APIResponse(message="OK", data=ShiftAssignmentService(db).submit(ctx, row_id))
 
 
-@shift_assignments_router.post("/{row_id}/approve", response_model=APIResponse[ShiftAssignmentResponse])
+@shift_assignments_router.post(
+    "/{row_id}/approve", response_model=APIResponse[ShiftAssignmentResponse]
+)
 def approve_sfa(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.shift_assignment:approve"))],
@@ -733,7 +790,9 @@ def list_holidays(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(HolidayCalendarService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(HolidayCalendarService(db).list(ctx, company_id), pagination)
+    )
 
 
 @holiday_calendars_router.post("", response_model=APIResponse[HolidayCalendarResponse])
@@ -742,7 +801,9 @@ def create_holiday(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.holiday_calendar:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=HolidayCalendarService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=HolidayCalendarService(db).create(ctx, **body.model_dump())
+    )
 
 
 @holiday_calendars_router.patch("/{row_id}", response_model=APIResponse[HolidayCalendarResponse])
@@ -752,10 +813,15 @@ def update_holiday(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.holiday_calendar:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=HolidayCalendarService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK",
+        data=HolidayCalendarService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
 
-@holiday_calendars_router.post("/{row_id}/publish", response_model=APIResponse[HolidayCalendarResponse])
+@holiday_calendars_router.post(
+    "/{row_id}/publish", response_model=APIResponse[HolidayCalendarResponse]
+)
 def publish_holiday(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.holiday_calendar:update"))],
@@ -764,7 +830,9 @@ def publish_holiday(
     return APIResponse(message="OK", data=HolidayCalendarService(db).publish(ctx, row_id))
 
 
-@holiday_calendars_router.post("/{row_id}/archive", response_model=APIResponse[HolidayCalendarResponse])
+@holiday_calendars_router.post(
+    "/{row_id}/archive", response_model=APIResponse[HolidayCalendarResponse]
+)
 def archive_holiday(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.holiday_calendar:update"))],
@@ -790,7 +858,9 @@ def list_leave_types(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeaveTypeService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(LeaveTypeService(db).list(ctx, company_id), pagination)
+    )
 
 
 @leave_types_router.post("", response_model=APIResponse[LeaveTypeResponse])
@@ -809,7 +879,9 @@ def update_leave_type(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave_type:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeaveTypeService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=LeaveTypeService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @leave_types_router.delete("/{row_id}", response_model=APIResponse[None])
@@ -829,7 +901,9 @@ def list_balances(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeaveBalanceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(LeaveBalanceService(db).list(ctx, company_id), pagination)
+    )
 
 
 @leave_balances_router.post("", response_model=APIResponse[LeaveBalanceResponse])
@@ -908,7 +982,9 @@ def list_leave_requests(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeaveRequestService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(LeaveRequestService(db).list(ctx, company_id), pagination)
+    )
 
 
 @leave_requests_router.post("", response_model=APIResponse[LeaveRequestResponse])
@@ -936,10 +1012,14 @@ def approve_leave(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeaveRequestService(db).approve(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=LeaveRequestService(db).approve(ctx, row_id, **body.model_dump())
+    )
 
 
-@leave_requests_router.post("/{row_id}/manager-approve", response_model=APIResponse[LeaveRequestResponse])
+@leave_requests_router.post(
+    "/{row_id}/manager-approve", response_model=APIResponse[LeaveRequestResponse]
+)
 def manager_approve_leave(
     row_id: UUID,
     body: LeaveApproveRequest,
@@ -959,7 +1039,9 @@ def reject_leave(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeaveRequestService(db).reject(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=LeaveRequestService(db).reject(ctx, row_id, **body.model_dump())
+    )
 
 
 @leave_adjustments_router.get("", response_model=APIResponse[list[LeaveAdjustmentResponse]])
@@ -981,22 +1063,30 @@ def create_leave_adjustment(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeaveAdjustmentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=LeaveAdjustmentService(db).create(ctx, **body.model_dump())
+    )
 
 
 @leave_adjustments_router.post("/apply", response_model=APIResponse[LeaveAdjustmentResponse])
 def apply_leave_adjustment(
     body: LeaveAdjustmentCreate,
-    ctx: Annotated[TenantContext, Depends(require_any_permission("hr.leave:approve", "hr.leave:update"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_any_permission("hr.leave:approve", "hr.leave:update"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(
         message="Leave adjustment applied",
-        data=LeaveAdjustmentService(db).create_and_apply(ctx, **body.model_dump(exclude={"status"})),
+        data=LeaveAdjustmentService(db).create_and_apply(
+            ctx, **body.model_dump(exclude={"status"})
+        ),
     )
 
 
-@leave_adjustments_router.post("/{row_id}/submit", response_model=APIResponse[LeaveAdjustmentResponse])
+@leave_adjustments_router.post(
+    "/{row_id}/submit", response_model=APIResponse[LeaveAdjustmentResponse]
+)
 def submit_leave_adjustment(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:submit"))],
@@ -1005,7 +1095,9 @@ def submit_leave_adjustment(
     return APIResponse(message="OK", data=LeaveAdjustmentService(db).submit(ctx, row_id))
 
 
-@leave_adjustments_router.post("/{row_id}/approve", response_model=APIResponse[LeaveAdjustmentResponse])
+@leave_adjustments_router.post(
+    "/{row_id}/approve", response_model=APIResponse[LeaveAdjustmentResponse]
+)
 def approve_leave_adjustment(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:approve"))],
@@ -1014,7 +1106,9 @@ def approve_leave_adjustment(
     return APIResponse(message="OK", data=LeaveAdjustmentService(db).approve(ctx, row_id))
 
 
-@leave_adjustments_router.post("/{row_id}/reject", response_model=APIResponse[LeaveAdjustmentResponse])
+@leave_adjustments_router.post(
+    "/{row_id}/reject", response_model=APIResponse[LeaveAdjustmentResponse]
+)
 def reject_leave_adjustment(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:approve"))],
@@ -1089,7 +1183,9 @@ def update_attendance(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=AttendanceService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=AttendanceService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @attendance_router.post("/{row_id}/lock", response_model=APIResponse[AttendanceResponse])
@@ -1101,7 +1197,9 @@ def lock_attendance(
     return APIResponse(message="OK", data=AttendanceService(db).lock(ctx, row_id))
 
 
-@attendance_corrections_router.get("", response_model=APIResponse[list[AttendanceCorrectionResponse]])
+@attendance_corrections_router.get(
+    "", response_model=APIResponse[list[AttendanceCorrectionResponse]]
+)
 def list_attendance_corrections(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -1386,7 +1484,9 @@ def create_compoff_request(
     )
 
 
-@compoff_requests_router.post("/{row_id}/submit", response_model=APIResponse[CompoffRequestResponse])
+@compoff_requests_router.post(
+    "/{row_id}/submit", response_model=APIResponse[CompoffRequestResponse]
+)
 def submit_compoff_request(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:update"))],
@@ -1410,7 +1510,9 @@ def manager_approve_compoff_request(
     )
 
 
-@compoff_requests_router.post("/{row_id}/approve", response_model=APIResponse[CompoffRequestResponse])
+@compoff_requests_router.post(
+    "/{row_id}/approve", response_model=APIResponse[CompoffRequestResponse]
+)
 def approve_compoff_request(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:update"))],
@@ -1419,7 +1521,9 @@ def approve_compoff_request(
     return APIResponse(message="OK", data=CompoffRequestService(db).approve(ctx, row_id))
 
 
-@compoff_requests_router.post("/{row_id}/reject", response_model=APIResponse[CompoffRequestResponse])
+@compoff_requests_router.post(
+    "/{row_id}/reject", response_model=APIResponse[CompoffRequestResponse]
+)
 def reject_compoff_request(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.leave:update"))],
@@ -1594,7 +1698,9 @@ def ping_biometric_device(
     )
 
 
-@biometric_devices_router.get("/{row_id}/live-feed", response_model=APIResponse[BiometricDeviceFeedResponse])
+@biometric_devices_router.get(
+    "/{row_id}/live-feed", response_model=APIResponse[BiometricDeviceFeedResponse]
+)
 def biometric_device_live_feed(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:read"))],
@@ -1604,9 +1710,7 @@ def biometric_device_live_feed(
 ):
     return APIResponse(
         message="OK",
-        data=BiometricDeviceService(db).live_feed(
-            ctx, row_id, days=days, skip_probe=skip_probe
-        ),
+        data=BiometricDeviceService(db).live_feed(ctx, row_id, days=days, skip_probe=skip_probe),
     )
 
 
@@ -1766,7 +1870,9 @@ def list_docs(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(EmployeeDocumentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(EmployeeDocumentService(db).list(ctx, company_id), pagination)
+    )
 
 
 @employee_documents_router.post("", response_model=APIResponse[EmployeeDocumentResponse])
@@ -1775,10 +1881,14 @@ def create_doc(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.document:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EmployeeDocumentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=EmployeeDocumentService(db).create(ctx, **body.model_dump())
+    )
 
 
-@employee_documents_router.post("/{row_id}/verify", response_model=APIResponse[EmployeeDocumentResponse])
+@employee_documents_router.post(
+    "/{row_id}/verify", response_model=APIResponse[EmployeeDocumentResponse]
+)
 def verify_doc(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.document:verify"))],
@@ -1794,7 +1904,9 @@ def list_reviews(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(PerformanceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(PerformanceService(db).list(ctx, company_id), pagination)
+    )
 
 
 @performance_reviews_router.post("", response_model=APIResponse[PerformanceReviewResponse])
@@ -1806,7 +1918,9 @@ def create_review(
     return APIResponse(message="OK", data=PerformanceService(db).create(ctx, **body.model_dump()))
 
 
-@performance_reviews_router.post("/{row_id}/submit", response_model=APIResponse[PerformanceReviewResponse])
+@performance_reviews_router.post(
+    "/{row_id}/submit", response_model=APIResponse[PerformanceReviewResponse]
+)
 def submit_review(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.performance:submit"))],
@@ -1815,7 +1929,9 @@ def submit_review(
     return APIResponse(message="OK", data=PerformanceService(db).submit(ctx, row_id))
 
 
-@performance_reviews_router.post("/{row_id}/approve", response_model=APIResponse[PerformanceReviewResponse])
+@performance_reviews_router.post(
+    "/{row_id}/approve", response_model=APIResponse[PerformanceReviewResponse]
+)
 def approve_review(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("hr.performance:approve"))],
@@ -1831,7 +1947,9 @@ def list_goals(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(GoalService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(GoalService(db).list(ctx, company_id), pagination)
+    )
 
 
 @goals_router.post("", response_model=APIResponse[GoalResponse])
@@ -1947,7 +2065,9 @@ def update_okr(
 ):
     fields = extract_update_fields(body)
     if "key_results" in body.model_dump(exclude_unset=True):
-        fields["key_results"] = [kr.model_dump() if hasattr(kr, "model_dump") else kr for kr in (body.key_results or [])]
+        fields["key_results"] = [
+            kr.model_dump() if hasattr(kr, "model_dump") else kr for kr in (body.key_results or [])
+        ]
     row = OkrService(db).update(ctx, row_id, **fields)
     return APIResponse(message="OK", data=_okr_response(row))
 
@@ -2003,7 +2123,9 @@ def list_appraisals(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(AppraisalService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(AppraisalService(db).list(ctx, company_id), pagination)
+    )
 
 
 @appraisals_router.post("", response_model=APIResponse[AppraisalResponse])
@@ -2022,7 +2144,9 @@ def list_training(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TrainingService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TrainingService(db).list(ctx, company_id), pagination)
+    )
 
 
 @training_router.post("", response_model=APIResponse[TrainingResponse])
@@ -2031,7 +2155,9 @@ def create_training(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.training:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TrainingService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="OK", data=TrainingService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
 
 
 @training_router.patch("/{row_id}", response_model=APIResponse[TrainingResponse])
@@ -2041,7 +2167,9 @@ def update_training(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.training:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TrainingService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=TrainingService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @training_router.delete("/{row_id}", response_model=APIResponse[None])
@@ -2061,7 +2189,9 @@ def assign_training(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.training:assign"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TrainingService(db).assign(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=TrainingService(db).assign(ctx, row_id, **body.model_dump())
+    )
 
 
 @training_attendance_router.get("", response_model=APIResponse[list[TrainingAttendanceResponse]])
@@ -2071,7 +2201,9 @@ def list_training_attendance(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TrainingAttendanceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TrainingAttendanceService(db).list(ctx, company_id), pagination)
+    )
 
 
 @training_rooms_router.get("", response_model=APIResponse[list[TrainingRoomResponse]])
@@ -2081,7 +2213,9 @@ def list_training_rooms(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TrainingRoomService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TrainingRoomService(db).list(ctx, company_id), pagination)
+    )
 
 
 @training_rooms_router.post("", response_model=APIResponse[TrainingRoomResponse])
@@ -2090,7 +2224,9 @@ def create_training_room(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.training:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TrainingRoomService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="OK", data=TrainingRoomService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
 
 
 @training_rooms_router.patch("/{row_id}", response_model=APIResponse[TrainingRoomResponse])
@@ -2113,7 +2249,9 @@ def list_training_requests(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TrainingRequestService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TrainingRequestService(db).list(ctx, company_id), pagination)
+    )
 
 
 @training_requests_router.post("", response_model=APIResponse[TrainingRequestResponse])
@@ -2135,7 +2273,9 @@ def create_training_request(
     return APIResponse(message="OK", data=TrainingRequestService(db).create(ctx, **payload))
 
 
-@training_requests_router.post("/{row_id}/approve", response_model=APIResponse[TrainingRequestResponse])
+@training_requests_router.post(
+    "/{row_id}/approve", response_model=APIResponse[TrainingRequestResponse]
+)
 def approve_training_request(
     row_id: UUID,
     body: TrainingRequestDecision,
@@ -2148,7 +2288,9 @@ def approve_training_request(
     )
 
 
-@training_requests_router.post("/{row_id}/reject", response_model=APIResponse[TrainingRequestResponse])
+@training_requests_router.post(
+    "/{row_id}/reject", response_model=APIResponse[TrainingRequestResponse]
+)
 def reject_training_request(
     row_id: UUID,
     body: TrainingRequestDecision,
@@ -2168,7 +2310,9 @@ def list_separation(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(SeparationService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(SeparationService(db).list(ctx, company_id), pagination)
+    )
 
 
 @separation_router.post("", response_model=APIResponse[SeparationResponse])
@@ -2197,7 +2341,9 @@ def submit_separation(
     db: Annotated[Session, Depends(get_db)],
     body: SeparationSubmitRequest = SeparationSubmitRequest(),
 ):
-    return APIResponse(message="OK", data=SeparationService(db).submit(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=SeparationService(db).submit(ctx, row_id, **body.model_dump())
+    )
 
 
 @separation_router.post("/{row_id}/approve", response_model=APIResponse[SeparationResponse])
@@ -2207,7 +2353,9 @@ def approve_separation(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.separation:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=SeparationService(db).approve(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=SeparationService(db).approve(ctx, row_id, **body.model_dump())
+    )
 
 
 @separation_router.post("/{row_id}/complete", response_model=APIResponse[SeparationResponse])
@@ -2217,7 +2365,9 @@ def complete_separation(
     ctx: Annotated[TenantContext, Depends(require_permission("hr.separation:complete"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=SeparationService(db).complete(ctx, row_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=SeparationService(db).complete(ctx, row_id, **body.model_dump())
+    )
 
 
 @separation_router.post("/{row_id}/start-notice", response_model=APIResponse[SeparationResponse])
@@ -2343,9 +2493,7 @@ def list_exit_agreements(
     )
 
 
-@separation_router.post(
-    "/{row_id}/agreements", response_model=APIResponse[ExitAgreementResponse]
-)
+@separation_router.post("/{row_id}/agreements", response_model=APIResponse[ExitAgreementResponse])
 def issue_exit_agreement(
     row_id: UUID,
     body: ExitAgreementIssueRequest,
@@ -2455,7 +2603,9 @@ def list_hr_ess_inbox(
 ):
     from modules.hr.service.ess_inbox_service import HrEssInboxService
 
-    return APIResponse(message="OK", data=HrEssInboxService(db).list_inbox(ctx, company_id=company_id))
+    return APIResponse(
+        message="OK", data=HrEssInboxService(db).list_inbox(ctx, company_id=company_id)
+    )
 
 
 # --- Job Levels & Grades (Phase 3 masters) ---
@@ -2472,7 +2622,9 @@ def list_job_levels(
 ):
     from modules.hr.service.job_architecture_service import JobLevelService
 
-    return APIResponse(message="OK", data=paginate(JobLevelService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(JobLevelService(db).list(ctx, company_id), pagination)
+    )
 
 
 @job_levels_router.post("", response_model=APIResponse[JobLevelResponse])
@@ -2495,7 +2647,9 @@ def update_job_level(
 ):
     from modules.hr.service.job_architecture_service import JobLevelService
 
-    return APIResponse(message="OK", data=JobLevelService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=JobLevelService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
 
 
 @grades_router.get("", response_model=APIResponse[list[GradeResponse]])
@@ -2507,7 +2661,9 @@ def list_grades(
 ):
     from modules.hr.service.job_architecture_service import GradeService
 
-    return APIResponse(message="OK", data=paginate(GradeService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(GradeService(db).list(ctx, company_id), pagination)
+    )
 
 
 @grades_router.post("", response_model=APIResponse[GradeResponse])
@@ -2530,4 +2686,6 @@ def update_grade(
 ):
     from modules.hr.service.job_architecture_service import GradeService
 
-    return APIResponse(message="OK", data=GradeService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=GradeService(db).update(ctx, row_id, **extract_update_fields(body))
+    )

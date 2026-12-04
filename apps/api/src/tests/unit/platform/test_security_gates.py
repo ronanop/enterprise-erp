@@ -83,7 +83,11 @@ def test_every_route_permission_exists_in_catalog() -> None:
     from modules.platform.permission_catalog import all_permission_codes
 
     catalog = all_permission_codes()
-    missing = {code: where for code, where in _permission_codes_used_in_routes().items() if code not in catalog}
+    missing = {
+        code: where
+        for code, where in _permission_codes_used_in_routes().items()
+        if code not in catalog
+    }
     assert not missing, "Route permissions missing from catalog:\n" + "\n".join(
         f"{code}  ({where})" for code, where in sorted(missing.items())
     )
@@ -116,7 +120,9 @@ def test_openapi_contract_generates_with_unique_operations() -> None:
         if method in {"get", "post", "put", "patch", "delete"}
     ]
     assert operations, "OpenAPI schema has no operations"
-    duplicates = [oid for oid, n in Counter(op.get("operationId") for _, _, op in operations).items() if n > 1]
+    duplicates = [
+        oid for oid, n in Counter(op.get("operationId") for _, _, op in operations).items() if n > 1
+    ]
     assert not duplicates, f"Duplicate operationIds: {duplicates[:20]}"
     undocumented = [f"{m.upper()} {p}" for p, m, op in operations if not op.get("responses")]
     assert not undocumented, f"Operations without responses: {undocumented[:20]}"

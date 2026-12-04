@@ -69,8 +69,8 @@ class GradeService:
         if existing is None:
             raise NotFoundException("Grade not found")
         merged = {
-            "min_ctc": fields["min_ctc"] if "min_ctc" in fields else existing.min_ctc,
-            "max_ctc": fields["max_ctc"] if "max_ctc" in fields else existing.max_ctc,
+            "min_ctc": fields.get("min_ctc", existing.min_ctc),
+            "max_ctc": fields.get("max_ctc", existing.max_ctc),
         }
         _validate_ctc_band(merged)
         row = self._repo.update(ctx, row_id, **fields)

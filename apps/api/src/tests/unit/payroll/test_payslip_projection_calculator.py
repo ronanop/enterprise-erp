@@ -79,8 +79,7 @@ def test_scenario_a_joining_mid_fy_projection_starts_at_joining():
 def test_june_joiner_projection_starts_june_not_full_fy():
     """Joined June, ₹78,000/month → Jun–Mar = 10 months = ₹7,80,000 (not Apr–Mar)."""
     posted = tuple(
-        _month(f"2026-{m:02d}", gross=78_000, net=74_200, deductions=3_800)
-        for m in range(6, 12)
+        _month(f"2026-{m:02d}", gross=78_000, net=74_200, deductions=3_800) for m in range(6, 12)
     )
     summary = compute_fy_summary(
         ProjectionInput(
@@ -147,9 +146,7 @@ def test_scenario_b_november_ytd_sums_processed_months_not_current_only():
 
 
 def test_scenario_c_lop_counted_once_in_projection():
-    posted = (
-        _month("2026-11", gross=193_717, net=191_917, deductions=5_083, lop=3_283, pf=1_800),
-    )
+    posted = (_month("2026-11", gross=193_717, net=191_917, deductions=5_083, lop=3_283, pf=1_800),)
     summary = compute_fy_summary(
         ProjectionInput(
             current_month="2026-11",
@@ -169,9 +166,7 @@ def test_scenario_c_lop_counted_once_in_projection():
 
 
 def test_scenario_d_tds_balance_and_remaining_schedule():
-    posted = (
-        _month("2026-11", gross=193_717, net=191_917, deductions=1_800, pf=1_800),
-    )
+    posted = (_month("2026-11", gross=193_717, net=191_917, deductions=1_800, pf=1_800),)
     summary = compute_fy_summary(
         ProjectionInput(
             current_month="2026-11",
@@ -246,9 +241,7 @@ def test_scenario_f_draft_and_void_excluded_from_ytd():
 
 def test_projection_is_joining_to_fy_end_not_annualised():
     """Projection must not annualise a mid-FY joiner to a full 12 months."""
-    posted = (
-        _month("2026-11", gross=193_717, net=191_917, deductions=1_800),
-    )
+    posted = (_month("2026-11", gross=193_717, net=191_917, deductions=1_800),)
     summary = compute_fy_summary(
         ProjectionInput(
             current_month="2026-11",

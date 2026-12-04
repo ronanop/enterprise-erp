@@ -35,9 +35,7 @@ _VALID_STATUS = {
 }
 _VALID_SOURCE = {"manual", "biometric", "mobile", "web", "device"}
 # Only ESS app / WFH punches are imported into HRMS attendance (not biometric dumps).
-_APP_OR_WFH_SOURCES = frozenset(
-    {"mobile", "web", "ess", "app", "ess_app", "employee_app"}
-)
+_APP_OR_WFH_SOURCES = frozenset({"mobile", "web", "ess", "app", "ess_app", "employee_app"})
 _WFH_STATUSES = frozenset({"work_from_home", "wfh"})
 
 
@@ -155,7 +153,7 @@ class AttendanceUpsertService:
         remote_id: str | None,
     ) -> None:
         """Persist ESS check-in/out as punch rows so UI punches list shows source=ess."""
-        marker = f"source:ess"
+        marker = "source:ess"
         if remote_id:
             marker = f"{marker};ess_remote_id:{remote_id}"
         for punched_at in (check_in_at, check_out_at):
@@ -215,9 +213,7 @@ class AttendanceUpsertService:
                 ctx, ctx.company_id, mapped["employee_code"]
             )
             if emp is None:
-                logger.info(
-                    "ESS attendance skip unknown employee_code=%s", mapped["employee_code"]
-                )
+                logger.info("ESS attendance skip unknown employee_code=%s", mapped["employee_code"])
                 stats["skipped"] += 1
                 continue
 
@@ -242,7 +238,10 @@ class AttendanceUpsertService:
                     attendance_date=mapped["attendance_date"],
                     include_deleted=True,
                 )
-            if existing is not None and getattr(existing, "status", None) == AttendanceRecordStatus.LOCKED.value:
+            if (
+                existing is not None
+                and getattr(existing, "status", None) == AttendanceRecordStatus.LOCKED.value
+            ):
                 stats["skipped"] += 1
                 continue
 
@@ -308,7 +307,13 @@ class AttendanceUpsertService:
                     "shift_id": fields.get("shift_id"),
                 },
             )
-            for key in ("attendance_status", "late_minutes", "total_hours", "check_in_at", "check_out_at"):
+            for key in (
+                "attendance_status",
+                "late_minutes",
+                "total_hours",
+                "check_in_at",
+                "check_out_at",
+            ):
                 if key in applied and applied[key] is not None:
                     fields[key] = applied[key]
 

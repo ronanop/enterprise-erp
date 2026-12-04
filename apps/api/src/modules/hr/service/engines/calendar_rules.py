@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Sequence
+from typing import Any
 from zoneinfo import ZoneInfo
 
 # Biometric / shift wall-clock comparisons (India).
@@ -76,10 +77,7 @@ def holiday_dates_from_json(holidays_json) -> set[date]:
         return out
     for item in items:
         raw = None
-        if isinstance(item, dict):
-            raw = item.get("date") or item.get("holiday_date")
-        else:
-            raw = item
+        raw = item.get("date") or item.get("holiday_date") if isinstance(item, dict) else item
         if not raw:
             continue
         try:
@@ -184,7 +182,9 @@ def resolve_arrival_status(
     if shift_start is not None:
         start_dt = datetime.combine(local.date(), shift_start)
         punched_dt = datetime.combine(local.date(), punched)
-        late_minutes = max(0, int((punched_dt - start_dt).total_seconds() // 60) - int(grace_minutes or 0))
+        late_minutes = max(
+            0, int((punched_dt - start_dt).total_seconds() // 60) - int(grace_minutes or 0)
+        )
 
     if not window:
         if late_minutes > int(late_mark_after_minutes or 0):
@@ -306,7 +306,9 @@ def resolve_status_from_hours(
     if hours > 0 and hours < half:
         return "absent"
 
-    if early_leave_minutes is not None and early_leave_minutes >= int(early_leave_half_day_minutes or 120):
+    if early_leave_minutes is not None and early_leave_minutes >= int(
+        early_leave_half_day_minutes or 120
+    ):
         if status in {"present", "late", "on_duty", "work_from_home", "half_day"}:
             return "half_day"
 
@@ -327,7 +329,6 @@ def expand_non_working_dates(
     holidays = set(holiday_dates or [])
     out: set[date] = set()
     cur = start
-    from datetime import timedelta
 
     while cur <= end:
         if is_weekly_off_day(

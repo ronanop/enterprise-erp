@@ -3,7 +3,8 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -14,7 +15,9 @@ class HrTrainingRoom(Base, *HrMasterMixin):
     __tablename__ = "hr_training_room"
     __table_args__ = (
         UniqueConstraint("company_id", "room_code", name="uk_hr_trn_room_company_code"),
-        CheckConstraint("status IN ('active','inactive','maintenance')", name="ck_hr_trn_room_status"),
+        CheckConstraint(
+            "status IN ('active','inactive','maintenance')", name="ck_hr_trn_room_status"
+        ),
         {"schema": "hr"},
     )
 

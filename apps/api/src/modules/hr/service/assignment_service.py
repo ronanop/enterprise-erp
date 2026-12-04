@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.adapters.organization_port import HrOrganizationAdapter
 from modules.hr.repository.department_assignment_repository import DepartmentAssignmentRepository
@@ -15,6 +14,7 @@ from modules.hr.repository.designation_assignment_repository import DesignationA
 from modules.hr.repository.designation_repository import DesignationRepository
 from modules.hr.service.engines import DepartmentAssignmentEngine, DesignationAssignmentEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class DepartmentAssignmentService:

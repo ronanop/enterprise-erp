@@ -82,7 +82,6 @@ def mark_read(
     return APIResponse(message="Notification marked read", data=_inbox_response(item))
 
 
-
 def _template_dict(t) -> dict:
     return {
         "id": str(t.id),
@@ -241,7 +240,9 @@ def send_notification(
     )
     db.commit()
     return APIResponse(
-        message="Notification queued" if event.status == "queued" else f"Notification {event.status}",
+        message="Notification queued"
+        if event.status == "queued"
+        else f"Notification {event.status}",
         data={"id": str(event.id), "status": event.status},
     )
 

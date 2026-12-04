@@ -38,7 +38,9 @@ class HrAssetAdapter:
             return asset
         return None
 
-    def list_employee_assignments(self, tenant_id: UUID, employee_id: UUID) -> list[HrEmployeeAsset]:
+    def list_employee_assignments(
+        self, tenant_id: UUID, employee_id: UUID
+    ) -> list[HrEmployeeAsset]:
         return self._repo.list_for_employee(tenant_id, employee_id)
 
     def list_custodian_assets(self, tenant_id: UUID, employee_id: UUID) -> list[HrEmployeeAsset]:

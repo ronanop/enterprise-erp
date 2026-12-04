@@ -14,4 +14,3 @@ class OfferApprovalEngine:
 
     def cancel(self, row) -> None:
         row.status = OfferApprovalStatus.CANCELLED.value
-

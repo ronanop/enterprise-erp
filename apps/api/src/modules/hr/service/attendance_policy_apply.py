@@ -199,7 +199,9 @@ class AttendancePolicyApplyService:
 
         shift_id = out.get("shift_id")
         shift_uuid = UUID(str(shift_id)) if shift_id else None
-        shift_start, shift_grace, shift_id_str, shift_code = self._shift_context(ctx, shift_id=shift_uuid)
+        shift_start, shift_grace, shift_id_str, shift_code = self._shift_context(
+            ctx, shift_id=shift_uuid
+        )
 
         late_minutes: int | None = None
         status = explicit_status or "present"

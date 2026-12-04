@@ -33,7 +33,15 @@ class EmployeeDocumentService:
             raise NotFoundException("Employee document not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, employee_id)

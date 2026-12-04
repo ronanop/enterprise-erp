@@ -15,12 +15,16 @@ class StatutoryContributionRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayStatutoryContribution | None:
-        stmt = select(PayStatutoryContribution).where(PayStatutoryContribution.id == row_id, PayStatutoryContribution.is_deleted.is_(False))
+        stmt = select(PayStatutoryContribution).where(
+            PayStatutoryContribution.id == row_id, PayStatutoryContribution.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayStatutoryContribution, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
     def list_rows(self, ctx: TenantContext, company_id: UUID | None):
-        stmt = select(PayStatutoryContribution).where(PayStatutoryContribution.is_deleted.is_(False))
+        stmt = select(PayStatutoryContribution).where(
+            PayStatutoryContribution.is_deleted.is_(False)
+        )
         if company_id is not None:
             stmt = stmt.where(PayStatutoryContribution.company_id == company_id)
         stmt = self.apply_pay_filter(stmt, PayStatutoryContribution, ctx, branch_scoped=False)

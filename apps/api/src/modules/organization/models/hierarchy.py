@@ -3,7 +3,15 @@
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -124,9 +132,7 @@ class OrgLocation(Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, 
 class OrgCostCenter(Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin):
     __tablename__ = "org_cost_center"
     __table_args__ = (
-        UniqueConstraint(
-            "company_id", "cost_center_code", name="uk_org_cost_center_company_code"
-        ),
+        UniqueConstraint("company_id", "cost_center_code", name="uk_org_cost_center_company_code"),
         CheckConstraint(
             "status IN ('draft','active','inactive')",
             name="ck_org_cost_center_status",

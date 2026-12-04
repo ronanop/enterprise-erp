@@ -58,12 +58,16 @@ class OfferService:
             raise NotFoundException("Offer not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         doc = self._numbers.generate(RecEntityType.OFFER, cid, RecOffer, "document_number")
         pending_letter = fields.pop("offer_letter_uri", None)
-        row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        row = self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
         if pending_letter:
             stored = _persist_offer_letter_uri(ctx.tenant_id, row.id, pending_letter)
             if stored:

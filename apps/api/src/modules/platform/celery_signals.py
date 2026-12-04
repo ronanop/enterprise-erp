@@ -24,13 +24,17 @@ def _on_publish(headers: dict | None = None, **_: object) -> None:
 
 def _on_prerun(task_id: str | None = None, task=None, **_: object) -> None:
     request = getattr(task, "request", None)
-    inherited = getattr(request, _HEADER, None) or (getattr(request, "headers", None) or {}).get(_HEADER)
+    inherited = getattr(request, _HEADER, None) or (getattr(request, "headers", None) or {}).get(
+        _HEADER
+    )
     set_request_id(inherited or task_id)
     if task_id:
         _started[task_id] = time.perf_counter()
 
 
-def _on_postrun(task_id: str | None = None, task=None, state: str | None = None, **_: object) -> None:
+def _on_postrun(
+    task_id: str | None = None, task=None, state: str | None = None, **_: object
+) -> None:
     started = _started.pop(task_id, None) if task_id else None
     logger.info(
         "task completed",
@@ -44,7 +48,9 @@ def _on_postrun(task_id: str | None = None, task=None, state: str | None = None,
     )
 
 
-def _on_failure(task_id: str | None = None, exception: BaseException | None = None, sender=None, **_: object) -> None:
+def _on_failure(
+    task_id: str | None = None, exception: BaseException | None = None, sender=None, **_: object
+) -> None:
     logger.error(
         "task failed",
         extra={

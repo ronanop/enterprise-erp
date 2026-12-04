@@ -22,4 +22,3 @@ class PayrollPostingEngine:
     def mark_failed(self, row, message: str) -> None:
         row.status = PostingStatus.FAILED.value
         row.error_message = message
-

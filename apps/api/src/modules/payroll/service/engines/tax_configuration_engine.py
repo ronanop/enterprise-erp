@@ -18,4 +18,3 @@ class TaxConfigurationEngine:
         if row.status != TaxConfigurationStatus.ACTIVE.value:
             raise InvalidTaxConfigurationState("Only active tax config can archive")
         row.status = TaxConfigurationStatus.ARCHIVED.value
-

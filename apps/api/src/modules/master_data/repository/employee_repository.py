@@ -70,9 +70,7 @@ class EmployeeRepository(MasterScopedRepository):
             row = self.db.scalar(stmt.where(MasterEmployee.employee_code.ilike(compact)))
             if row is not None:
                 return row
-        return self.db.scalar(
-            stmt.where(MasterEmployee.employee_code.ilike(code))
-        )
+        return self.db.scalar(stmt.where(MasterEmployee.employee_code.ilike(code)))
 
     def find_by_code_digits(
         self,

@@ -16,9 +16,14 @@ from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN, MODULE_ROLE_MEMBER
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.audit import AuditEvent, AuditLog
-from modules.foundation.models.security import SecRole, SecUser, SecUserModule, SecUserOrgScope, SecUserRole
+from modules.foundation.models.security import (
+    SecRole,
+    SecUser,
+    SecUserModule,
+    SecUserOrgScope,
+    SecUserRole,
+)
 from modules.foundation.repository.user_module_repository import UserModuleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
 from modules.foundation.service.user_service import UserService
 from modules.hr.domain.access_role_catalog import SYSTEM_ADMIN_ROLE_CODE
@@ -34,10 +39,11 @@ from modules.hr.schemas import (
     HrNavAccessRecord,
 )
 from modules.hr.service.access_role_service import AccessRoleService
-from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.hr.service.hr_module_admin import HrModuleAdminService
+from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.organization.models.company import OrgCompany
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from security.password import PasswordHasher
 from shared.email_utils import send_smtp_email
 
@@ -574,7 +580,6 @@ class HrSuperadminService:
         emp = self._employee(ctx, employee_id)
         login_created = False
         temporary_password: str | None = None
-        email_sent = False
 
         user: SecUser | None = None
         if emp.user_id:
@@ -638,9 +643,7 @@ class HrSuperadminService:
                 default_company_id=emp.company_id,
             )
             self._rbac.invalidate_user(user.id)
-            self._users.revoke_all_sessions(
-                ctx.tenant_id, user.id, revoked_by=ctx.user_id
-            )
+            self._users.revoke_all_sessions(ctx.tenant_id, user.id, revoked_by=ctx.user_id)
             # Do not SMTP here — Hostinger hangs/timeouts were rolling back
             # the whole assign. Password is returned in the API; use Passwords
             # tab to email later.
@@ -696,9 +699,7 @@ class HrSuperadminService:
         if access_role_id is None:
             self._apply_access_role(ctx, user.id, None)
         ids = self._resolve_company_ids(ctx, emp, company_ids, require_nonempty=True)
-        applied = self._apply_entity_scopes(
-            ctx, user.id, ids, default_company_id=emp.company_id
-        )
+        applied = self._apply_entity_scopes(ctx, user.id, ids, default_company_id=emp.company_id)
         # Always re-auth so Redis session company / all_companies cannot outlive new scopes.
         self._users.revoke_all_sessions(ctx.tenant_id, user.id, revoked_by=ctx.user_id)
         self._rbac.invalidate_user(user.id)
@@ -710,9 +711,7 @@ class HrSuperadminService:
         password = generate_hr_login_password()
         self._apply_password(ctx, user, password)
         display_name = f"{emp.first_name} {emp.last_name}".strip()
-        _keys, _unrestricted, _rid, access_role_name = self._nav_fields(
-            ctx.tenant_id, user.id
-        )
+        _keys, _unrestricted, _rid, access_role_name = self._nav_fields(ctx.tenant_id, user.id)
         # Never fail the reset when SMTP is down — return the temp password instead.
         email_sent = self._send_login_password_email(
             display_name=display_name,
@@ -743,8 +742,12 @@ class HrSuperadminService:
         if row is not None and row.role == MODULE_ROLE_MEMBER:
             self._modules.delete_assignment(row)
 
-        self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_ADMIN_ROLE_CODE, revoked_by=ctx.user_id)
-        self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id)
+        self._revoke_role_link(
+            ctx.tenant_id, emp.user_id, HR_ADMIN_ROLE_CODE, revoked_by=ctx.user_id
+        )
+        self._revoke_role_link(
+            ctx.tenant_id, emp.user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id
+        )
         self._revoke_role_link(
             ctx.tenant_id, emp.user_id, SYSTEM_ADMIN_ROLE_CODE, revoked_by=ctx.user_id
         )
@@ -758,13 +761,9 @@ class HrSuperadminService:
                 )
         self._nav.soft_delete(ctx.tenant_id, emp.user_id, ctx.user_id)
         home = [emp.company_id] if emp.company_id else []
-        self._apply_entity_scopes(
-            ctx, emp.user_id, home, default_company_id=emp.company_id
-        )
+        self._apply_entity_scopes(ctx, emp.user_id, home, default_company_id=emp.company_id)
         self._rbac.invalidate_user(emp.user_id)
-        self._users.revoke_all_sessions(
-            ctx.tenant_id, emp.user_id, revoked_by=ctx.user_id
-        )
+        self._users.revoke_all_sessions(ctx.tenant_id, emp.user_id, revoked_by=ctx.user_id)
         self._audit.log_security_event(
             tenant_id=ctx.tenant_id,
             event_type="hr.module_user.revoked",

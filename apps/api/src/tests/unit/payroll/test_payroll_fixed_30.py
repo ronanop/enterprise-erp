@@ -71,8 +71,8 @@ def test_working_day_count_does_not_change_divisor():
 
 def test_case_h_sandwich_off_leave_surrounding_weekend():
     fri = date(2026, 7, 24)
-    sat = date(2026, 7, 25)
-    sun = date(2026, 7, 26)
+    date(2026, 7, 25)
+    date(2026, 7, 26)
     mon = date(2026, 7, 27)
     dates = sandwich_off_dates(
         date(2026, 7, 20),
@@ -166,7 +166,11 @@ def test_pf_not_reduced_when_salary_prorated():
 
 
 def test_case_m_pf_percentage():
-    policy = _policy(pf_mode="percentage", pf_employee_percent=Decimal("0.12"), pf_employer_percent=Decimal("0.12"))
+    policy = _policy(
+        pf_mode="percentage",
+        pf_employee_percent=Decimal("0.12"),
+        pf_employer_percent=Decimal("0.12"),
+    )
     basic, _, _ = split_earnings(Decimal("30000"), policy)
     pf = compute_pf(policy, gross=Decimal("30000"), basic=basic)
     assert pf["pf_employee"] == Decimal("1800.0000")

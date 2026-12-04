@@ -12,7 +12,6 @@ from modules.foundation.adapters.smtp_email_adapter import EmailAttachment, Smtp
 from modules.foundation.models.notification import NtfDelivery, NtfEvent, NtfTemplate
 from modules.foundation.repository.base import utcnow
 
-
 _VAR_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
 

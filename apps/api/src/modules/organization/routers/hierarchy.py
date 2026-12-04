@@ -85,9 +85,7 @@ def update_branch(
     ctx: Annotated[TenantContext, Depends(require_permission("organization.branch:update"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[BranchResponse]:
-    branch = BranchService(db).update_branch(
-        ctx, branch_id, **body.model_dump(exclude_unset=True)
-    )
+    branch = BranchService(db).update_branch(ctx, branch_id, **body.model_dump(exclude_unset=True))
     db.commit()
     return APIResponse(message="Branch updated", data=BranchResponse(**branch.__dict__))
 
@@ -111,9 +109,9 @@ def list_departments(
     branch_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = MAX_PAGE_SIZE,
 ) -> APIResponse[list[DepartmentResponse]]:
-    depts = DepartmentService(db).list_departments(
-        ctx, company_id=company_id, branch_id=branch_id
-    )[:limit]
+    depts = DepartmentService(db).list_departments(ctx, company_id=company_id, branch_id=branch_id)[
+        :limit
+    ]
     return APIResponse(
         message="Departments retrieved",
         data=[DepartmentService.to_response(d) for d in depts],
@@ -140,7 +138,9 @@ def replace_department_modules(
 ) -> APIResponse[DepartmentResponse]:
     dept = DepartmentService(db).replace_modules(ctx, department_id, body.module_keys)
     db.commit()
-    return APIResponse(message="Department modules updated", data=DepartmentService.to_response(dept))
+    return APIResponse(
+        message="Department modules updated", data=DepartmentService.to_response(dept)
+    )
 
 
 @departments_router.put("/{department_id}", response_model=APIResponse[DepartmentResponse])
@@ -182,9 +182,7 @@ def list_business_units(
 @business_units_router.post("", response_model=APIResponse[dict])
 def create_business_unit(
     body: BusinessUnitCreateRequest,
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("organization.business_unit:create"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("organization.business_unit:create"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[dict]:
     unit = BusinessUnitService(db).create_unit(ctx, **body.model_dump())

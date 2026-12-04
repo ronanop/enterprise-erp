@@ -15,7 +15,9 @@ class JobRequisitionRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecJobRequisition | None:
-        stmt = select(RecJobRequisition).where(RecJobRequisition.id == row_id, RecJobRequisition.is_deleted.is_(False))
+        stmt = select(RecJobRequisition).where(
+            RecJobRequisition.id == row_id, RecJobRequisition.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecJobRequisition, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

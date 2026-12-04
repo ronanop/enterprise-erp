@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.models.company import OrgCompany
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.service.company_service import CompanyService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 def normalize_employee_code_prefix(raw: str | None) -> str | None:

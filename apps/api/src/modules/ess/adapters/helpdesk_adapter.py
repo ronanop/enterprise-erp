@@ -20,9 +20,7 @@ class EssHelpdeskAdapter:
     def list_requester_tickets(
         self, ctx: TenantContext, *, company_id: UUID, employee_id: UUID, limit: int = 100
     ) -> list[HrSupportTicket]:
-        return self._repo.list_for_requester(
-            ctx.tenant_id, company_id, employee_id, limit=limit
-        )
+        return self._repo.list_for_requester(ctx.tenant_id, company_id, employee_id, limit=limit)
 
     def get_ticket(self, ticket_id: UUID) -> HrSupportTicket | None:
         return self._repo.get(ticket_id)

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from core.exceptions import ConflictException, NotFoundException, ValidationException
 from modules.foundation.domain.erp_modules import ERP_MODULE_KEY_SET
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.domain.entities import DepartmentEntity
 from modules.organization.repository.department_module_repository import DepartmentModuleRepository
 from modules.organization.repository.hierarchy_repository import (
@@ -20,6 +19,7 @@ from modules.organization.repository.hierarchy_repository import (
 )
 from modules.organization.schemas import DepartmentResponse
 from modules.organization.service.org_scope_validator import OrgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class DepartmentService:
@@ -110,7 +110,9 @@ class DepartmentService:
         )
         return dept
 
-    def update_department(self, ctx: TenantContext, department_id: UUID, **fields) -> DepartmentEntity:
+    def update_department(
+        self, ctx: TenantContext, department_id: UUID, **fields
+    ) -> DepartmentEntity:
         dept = self._repo.update(ctx, department_id, **fields)
         if dept is None:
             raise NotFoundException("Department not found")

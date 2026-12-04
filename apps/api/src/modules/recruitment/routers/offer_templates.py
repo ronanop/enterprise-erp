@@ -40,7 +40,9 @@ def get_offer_template(
     template_id: str,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.offer:read"))],
 ):
-    return APIResponse(message="OK", data=templates.get_template(ctx, template_id, include_pdf=True))
+    return APIResponse(
+        message="OK", data=templates.get_template(ctx, template_id, include_pdf=True)
+    )
 
 
 @offer_templates_router.post("", response_model=APIResponse[dict[str, Any]])

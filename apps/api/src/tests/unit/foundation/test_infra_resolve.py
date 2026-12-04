@@ -40,7 +40,9 @@ def test_keeps_vm_primary_when_reachable(monkeypatch) -> None:
     source = infra_resolve.apply_infra_fallback(settings)
 
     assert source == "primary"
-    assert settings.database_url.startswith("postgresql+psycopg://erp-postgres:erp-postgres@172.16.200.30")
+    assert settings.database_url.startswith(
+        "postgresql+psycopg://erp-postgres:erp-postgres@172.16.200.30"
+    )
     assert settings.redis_url == "redis://172.16.200.30:6379/0"
     assert settings.s3_endpoint_url == "http://172.16.200.30:9000"
 

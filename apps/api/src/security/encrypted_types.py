@@ -43,10 +43,7 @@ class EncryptedDate(TypeDecorator):
             return None
         if isinstance(value, datetime):
             value = value.date()
-        if isinstance(value, date):
-            plain = value.isoformat()
-        else:
-            plain = str(value)[:10]
+        plain = value.isoformat() if isinstance(value, date) else str(value)[:10]
         return encrypt_str(plain)
 
     def process_result_value(self, value: str | None, dialect: Any) -> date | None:
@@ -67,7 +64,11 @@ class EncryptedJSON(TypeDecorator):
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
         if value is None:
             return None
-        if isinstance(value, dict) and set(value.keys()) == {"enc"} and is_encrypted(value.get("enc")):
+        if (
+            isinstance(value, dict)
+            and set(value.keys()) == {"enc"}
+            and is_encrypted(value.get("enc"))
+        ):
             return value
         return json_ciphertext_envelope(value)
 

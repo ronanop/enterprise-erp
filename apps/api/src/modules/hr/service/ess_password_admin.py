@@ -2,13 +2,13 @@
 
 from uuid import UUID
 
+from modules.hr.service.hr_master_data_adapter import HrMasterDataAdapter
 from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
 from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.hr.service.hr_master_data_adapter import HrMasterDataAdapter
 
 
 def force_ess_password_reset(db: Session, ctx: TenantContext, employee_id: UUID) -> dict:

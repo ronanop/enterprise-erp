@@ -9,12 +9,12 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.domain.payroll_policy_spec import default_company_payroll_policy_fields
 from modules.payroll.models.payroll_policy import PayPayrollPolicy
 from modules.payroll.repository.payroll_policy_repository import PayrollPolicyRepository
 from modules.payroll.service.engines.payroll_policy_engine import PayrollPolicyEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayrollPolicyService:
@@ -41,7 +41,9 @@ class PayrollPolicyService:
             raise NotFoundException("Payroll policy not found")
         return row
 
-    def get_active(self, ctx: TenantContext, company_id: UUID | None = None) -> PayPayrollPolicy | None:
+    def get_active(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> PayPayrollPolicy | None:
         cid = self._scope.resolve_company_id(ctx, company_id)
         if cid is None:
             return None

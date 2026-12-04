@@ -46,9 +46,7 @@ class DepartmentRepository(OrgScopedRepository):
             stmt = stmt.where(OrgDepartment.branch_id == branch_id)
         return [self._to_entity(r) for r in self.db.scalars(stmt).all()]
 
-    def find_by_name(
-        self, ctx: TenantContext, department_name: str
-    ) -> DepartmentEntity | None:
+    def find_by_name(self, ctx: TenantContext, department_name: str) -> DepartmentEntity | None:
         key = (department_name or "").strip().lower()
         if not key:
             return None

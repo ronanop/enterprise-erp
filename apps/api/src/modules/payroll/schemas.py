@@ -1,7 +1,7 @@
 """Payroll Pydantic schemas."""
 
-from decimal import Decimal
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -23,6 +23,7 @@ class PayrollPeriodCreate(BaseModel):
     payment_date: date | None = None
     status: str | None = "open"
 
+
 class PayrollPeriodGenerateRequest(BaseModel):
     company_id: UUID | None = None
     payroll_year: int
@@ -31,11 +32,13 @@ class PayrollPeriodGenerateRequest(BaseModel):
     cycle_start_day: int | None = None
     skip_existing: bool = True
 
+
 class PayrollPeriodUpdate(BaseModel):
     period_name: str | None = None
     payment_date: date | None = None
     status: str | None = None
     version: int | None = None
+
 
 class PayrollPeriodResponse(OrmModel):
     id: UUID
@@ -50,6 +53,7 @@ class PayrollPeriodResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class SalaryStructureCreate(BaseModel):
     company_id: UUID | None = None
@@ -72,6 +76,7 @@ class SalaryStructureCreate(BaseModel):
     esi_percent: Decimal = Decimal("0.0075")
     esi_monthly_ceiling: Decimal = Decimal("21000")
 
+
 class SalaryStructureUpdate(BaseModel):
     structure_name: str | None = None
     effective_from: date | None = None
@@ -90,6 +95,7 @@ class SalaryStructureUpdate(BaseModel):
     edli_admin_amount: Decimal | None = None
     esi_percent: Decimal | None = None
     esi_monthly_ceiling: Decimal | None = None
+
 
 class SalaryStructureResponse(OrmModel):
     id: UUID
@@ -118,13 +124,16 @@ class SalaryStructureResponse(OrmModel):
     esi_percent: Decimal = Decimal("0.0075")
     esi_monthly_ceiling: Decimal = Decimal("21000")
 
+
 class SalaryComponentCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class SalaryComponentUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class SalaryComponentResponse(OrmModel):
     id: UUID
@@ -144,13 +153,16 @@ class SalaryComponentResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class SalaryStructureLineCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class SalaryStructureLineUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class SalaryStructureLineResponse(OrmModel):
     id: UUID
@@ -163,6 +175,7 @@ class SalaryStructureLineResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class EmployeeSalaryCreate(BaseModel):
     company_id: UUID | None = None
@@ -179,6 +192,7 @@ class EmployeeSalaryCreate(BaseModel):
     status: str | None = "active"
     document_number: str | None = None
 
+
 class EmployeeSalaryUpdate(BaseModel):
     salary_structure_id: UUID | None = None
     effective_from: date | None = None
@@ -188,6 +202,7 @@ class EmployeeSalaryUpdate(BaseModel):
     currency_code: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class EmployeeSalaryResponse(OrmModel):
     id: UUID
@@ -252,9 +267,11 @@ class EarningTypeCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class EarningTypeUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class EarningTypeResponse(OrmModel):
     id: UUID
@@ -266,13 +283,16 @@ class EarningTypeResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DeductionTypeCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DeductionTypeUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DeductionTypeResponse(OrmModel):
     id: UUID
@@ -284,13 +304,16 @@ class DeductionTypeResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class TaxConfigurationCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class TaxConfigurationUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class TaxConfigurationResponse(OrmModel):
     id: UUID
@@ -305,13 +328,16 @@ class TaxConfigurationResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class StatutoryContributionCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class StatutoryContributionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class StatutoryContributionResponse(OrmModel):
     id: UUID
@@ -328,6 +354,7 @@ class StatutoryContributionResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class PayrollRunCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -338,9 +365,11 @@ class PayrollRunCreate(BaseModel):
     target_employee_id: UUID | None = None
     status: str | None = None
 
+
 class PayrollRunUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class PayrollRunResponse(OrmModel):
     id: UUID
@@ -361,14 +390,17 @@ class PayrollRunResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PayrollRunLineCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class PayrollRunLineUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class PayrollRunLineResponse(OrmModel):
     id: UUID
@@ -393,6 +425,7 @@ class PayrollRunLineResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PayslipCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -408,6 +441,7 @@ class PayslipCreate(BaseModel):
     payment_status: str | None = "unpaid"
     status: str | None = "generated"
 
+
 class PayslipUpdate(BaseModel):
     status: str | None = None
     delivery_status: str | None = None
@@ -415,8 +449,10 @@ class PayslipUpdate(BaseModel):
     payslip_json: dict | None = None
     version: int | None = None
 
+
 class GeneratePayslipsRequest(BaseModel):
     issue: bool = False
+
 
 class PayslipResponse(OrmModel):
     id: UUID
@@ -442,6 +478,7 @@ class PayslipResponse(OrmModel):
     # Computed FY YTD / annual projection / tax summary (not persisted).
     fy_summary: dict | None = None
 
+
 class BonusCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -451,12 +488,14 @@ class BonusCreate(BaseModel):
     amount: Decimal
     status: str | None = "draft"
 
+
 class BonusUpdate(BaseModel):
     status: str | None = None
     amount: Decimal | None = None
     bonus_type: str | None = None
     payroll_period_id: UUID | None = None
     version: int | None = None
+
 
 class BonusResponse(OrmModel):
     id: UUID
@@ -472,6 +511,7 @@ class BonusResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ReimbursementCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -481,10 +521,12 @@ class ReimbursementCreate(BaseModel):
     payroll_period_id: UUID | None = None
     status: str | None = None
 
+
 class ReimbursementUpdate(BaseModel):
     status: str | None = None
     approved_amount: Decimal | None = None
     version: int | None = None
+
 
 class ReimbursementResponse(OrmModel):
     id: UUID
@@ -501,6 +543,7 @@ class ReimbursementResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class LoanCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -515,9 +558,11 @@ class LoanCreate(BaseModel):
     outstanding_amount: Decimal | None = None
     status: str | None = None
 
+
 class LoanUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class LoanResponse(OrmModel):
     id: UUID
@@ -538,14 +583,17 @@ class LoanResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class LoanInstallmentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class LoanInstallmentUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class LoanInstallmentResponse(OrmModel):
     id: UUID
@@ -562,6 +610,7 @@ class LoanInstallmentResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PayrollAdjustmentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -573,12 +622,14 @@ class PayrollAdjustmentCreate(BaseModel):
     reason: str | None = None
     status: str | None = "draft"
 
+
 class PayrollAdjustmentUpdate(BaseModel):
     status: str | None = None
     amount: Decimal | None = None
     reason: str | None = None
     adjustment_type: str | None = None
     version: int | None = None
+
 
 class PayrollAdjustmentResponse(OrmModel):
     id: UUID
@@ -594,14 +645,17 @@ class PayrollAdjustmentResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PayrollPostingCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class PayrollPostingUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class PayrollPostingResponse(OrmModel):
     id: UUID
@@ -623,13 +677,16 @@ class PayrollPostingResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PayrollSummaryCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class PayrollSummaryUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class PayrollSummaryResponse(OrmModel):
     id: UUID

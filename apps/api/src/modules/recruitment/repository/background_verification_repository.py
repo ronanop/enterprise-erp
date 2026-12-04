@@ -15,12 +15,16 @@ class BackgroundVerificationRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecBackgroundVerification | None:
-        stmt = select(RecBackgroundVerification).where(RecBackgroundVerification.id == row_id, RecBackgroundVerification.is_deleted.is_(False))
+        stmt = select(RecBackgroundVerification).where(
+            RecBackgroundVerification.id == row_id, RecBackgroundVerification.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecBackgroundVerification, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
     def list_rows(self, ctx: TenantContext, company_id: UUID | None):
-        stmt = select(RecBackgroundVerification).where(RecBackgroundVerification.is_deleted.is_(False))
+        stmt = select(RecBackgroundVerification).where(
+            RecBackgroundVerification.is_deleted.is_(False)
+        )
         if company_id is not None:
             stmt = stmt.where(RecBackgroundVerification.company_id == company_id)
         stmt = self.apply_rec_filter(stmt, RecBackgroundVerification, ctx, branch_scoped=True)
@@ -38,7 +42,9 @@ class BackgroundVerificationRepository(RecScopedRepository):
         self.db.flush()
         return row
 
-    def update(self, ctx: TenantContext, row_id: UUID, **fields) -> RecBackgroundVerification | None:
+    def update(
+        self, ctx: TenantContext, row_id: UUID, **fields
+    ) -> RecBackgroundVerification | None:
         row = self.get(ctx, row_id)
         if row is None:
             return None

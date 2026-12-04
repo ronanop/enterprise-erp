@@ -59,7 +59,9 @@ class LeaveAdjustEventRepository(HrScopedRepository):
         if payroll_run_id is not None:
             stmt = stmt.where(HrLeaveAdjustEvent.payroll_run_id == payroll_run_id)
         stmt = self.apply_hr_filter(stmt, HrLeaveAdjustEvent, ctx, branch_scoped=True)
-        stmt = stmt.order_by(HrLeaveAdjustEvent.confirmed_at.desc(), HrLeaveAdjustEvent.attendance_date.desc())
+        stmt = stmt.order_by(
+            HrLeaveAdjustEvent.confirmed_at.desc(), HrLeaveAdjustEvent.attendance_date.desc()
+        )
         return list(self.db.scalars(stmt).all())
 
     def create(self, ctx: TenantContext, **fields) -> HrLeaveAdjustEvent:

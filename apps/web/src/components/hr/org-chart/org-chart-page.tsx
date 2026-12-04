@@ -98,7 +98,7 @@ function OrgStem() {
 const MAX_ORG_DEPTH = 8;
 
 function OrgChildrenRow({
-  children,
+  nodes,
   childrenByManager,
   byId,
   activeId,
@@ -106,7 +106,7 @@ function OrgChildrenRow({
   depth,
   ancestry,
 }: {
-  children: OrgChildLink[];
+  nodes: OrgChildLink[];
   childrenByManager: Map<string, OrgChildLink[]>;
   byId: Map<string, PeopleRoleRow>;
   activeId: string | null;
@@ -114,19 +114,19 @@ function OrgChildrenRow({
   depth: number;
   ancestry: Set<string>;
 }) {
-  const multi = children.length > 1;
+  const multi = nodes.length > 1;
 
   return (
     <div className="flex flex-col items-center">
       <ul className="flex flex-wrap justify-center">
-        {children.map((childLink, index) => {
+        {nodes.map((childLink, index) => {
           const child = byId.get(childLink.id);
           if (!child) return null;
           if (ancestry.has(child.id)) return null;
           const grand = childrenByManager.get(child.id) ?? [];
           const canExpand = depth < MAX_ORG_DEPTH && grand.length > 0;
           const isFirst = index === 0;
-          const isLast = index === children.length - 1;
+          const isLast = index === nodes.length - 1;
           return (
             <li key={child.id} className="relative flex flex-col items-center px-2.5 pt-4">
               <span
@@ -155,7 +155,7 @@ function OrgChildrenRow({
                   />
                   <OrgStem />
                   <OrgChildrenRow
-                    children={grand}
+                    nodes={grand}
                     childrenByManager={childrenByManager}
                     byId={byId}
                     activeId={activeId}
@@ -184,32 +184,32 @@ function OrgChildrenRow({
 
 function OrgBranch({
   parent,
-  children,
+  nodes,
   childrenByManager,
   byId,
   activeId,
   onSelect,
 }: {
   parent: PeopleRoleRow;
-  children: OrgChildLink[];
+  nodes: OrgChildLink[];
   childrenByManager: Map<string, OrgChildLink[]>;
   byId: Map<string, PeopleRoleRow>;
   activeId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const reportingCount = children.filter((c) => c.kind === "reporting").length;
-  const designationCount = children.filter((c) => c.kind === "designation").length;
+  const reportingCount = nodes.filter((c) => c.kind === "reporting").length;
+  const designationCount = nodes.filter((c) => c.kind === "designation").length;
 
   return (
     <div className="flex flex-col items-center">
       <OrgPersonCard
         row={parent}
         active={parent.id === activeId}
-        reportCount={children.length}
+        reportCount={nodes.length}
         onSelect={onSelect}
       />
 
-      {children.length === 0 ? (
+      {nodes.length === 0 ? (
         <div className="mt-5 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-6 text-center">
           <p className="text-sm font-medium text-foreground">No direct reports</p>
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -230,7 +230,7 @@ function OrgBranch({
             </p>
           ) : null}
           <OrgChildrenRow
-            children={children}
+            nodes={nodes}
             childrenByManager={childrenByManager}
             byId={byId}
             activeId={activeId}
@@ -653,7 +653,7 @@ export function OrgChartPage() {
 
                   <OrgBranch
                     parent={selected}
-                    children={directReports}
+                    nodes={directReports}
                     childrenByManager={childrenByManager}
                     byId={byId}
                     activeId={selectedId}

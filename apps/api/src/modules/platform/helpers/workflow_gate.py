@@ -22,7 +22,9 @@ logger = logging.getLogger(__name__)
 
 
 def _tenant_override(db: Session, tenant_id: UUID, entity_name: str) -> str | None:
-    setting = SettingRepository(db).get_by_key(tenant_id, f"{WORKFLOW_CODE_SETTING_PREFIX}{entity_name}")
+    setting = SettingRepository(db).get_by_key(
+        tenant_id, f"{WORKFLOW_CODE_SETTING_PREFIX}{entity_name}"
+    )
     if setting is None or not setting.setting_value:
         return None
     return str(setting.setting_value).strip() or None

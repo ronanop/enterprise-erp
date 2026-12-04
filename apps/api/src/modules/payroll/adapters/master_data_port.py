@@ -15,7 +15,9 @@ class PayrollMasterDataAdapter:
     def get_employee(self, ctx: TenantContext, employee_id: UUID):
         return self._employees.get_employee(ctx, employee_id)
 
-    def employee_labels(self, ctx: TenantContext, employee_ids: list[UUID]) -> dict[UUID, tuple[str, str]]:
+    def employee_labels(
+        self, ctx: TenantContext, employee_ids: list[UUID]
+    ) -> dict[UUID, tuple[str, str]]:
         wanted = {eid for eid in employee_ids if eid is not None}
         if not wanted:
             return {}

@@ -13,15 +13,11 @@ def _weekend(day: date) -> bool:
 
 
 def test_unauthorized_flank_skips_approved_leave():
-    assert (
-        is_unauthorized_flank(attendance_status="absent", has_approved_leave=True) is False
-    )
+    assert is_unauthorized_flank(attendance_status="absent", has_approved_leave=True) is False
 
 
 def test_unauthorized_flank_absent_without_leave():
-    assert (
-        is_unauthorized_flank(attendance_status="absent", has_approved_leave=False) is True
-    )
+    assert is_unauthorized_flank(attendance_status="absent", has_approved_leave=False) is True
 
 
 def test_unauthorized_flank_missing_row_without_leave():
@@ -29,9 +25,7 @@ def test_unauthorized_flank_missing_row_without_leave():
 
 
 def test_unauthorized_flank_present_is_not_sandwich():
-    assert (
-        is_unauthorized_flank(attendance_status="present", has_approved_leave=False) is False
-    )
+    assert is_unauthorized_flank(attendance_status="present", has_approved_leave=False) is False
 
 
 def test_sandwich_applies_when_both_flanks_absent_without_leave():

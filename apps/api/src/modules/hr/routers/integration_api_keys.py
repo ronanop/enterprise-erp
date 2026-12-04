@@ -11,8 +11,8 @@ from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.dependencies import get_db
 from modules.hr.routers.superadmin import require_hr_superadmin_access
 from modules.hr.schemas import (
-    HrIntegrationApiKeyCreateRequest,
     HrIntegrationApiKeyCreated,
+    HrIntegrationApiKeyCreateRequest,
     HrIntegrationApiKeyRecord,
     HrIntegrationAttendanceResponse,
     HrIntegrationCatalog,
@@ -66,7 +66,9 @@ def create_integration_api_key(
         ttl_days=body.ttl_days,
         attendance_limit=body.attendance_limit,
     )
-    return APIResponse(message="API key created — copy it now; it will not be shown again", data=data)
+    return APIResponse(
+        message="API key created — copy it now; it will not be shown again", data=data
+    )
 
 
 @superadmin_api_keys_router.delete("/{key_id}", response_model=APIResponse[None])
@@ -79,7 +81,9 @@ def revoke_integration_api_key(
     return APIResponse(message="API key revoked", data=None)
 
 
-@integration_public_router.get("/employees", response_model=APIResponse[HrIntegrationEmployeesResponse])
+@integration_public_router.get(
+    "/employees", response_model=APIResponse[HrIntegrationEmployeesResponse]
+)
 def integration_list_employees(
     db: Annotated[Session, Depends(get_db)],
     x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
@@ -106,7 +110,9 @@ def integration_list_employees(
     )
 
 
-@integration_public_router.get("/attendance", response_model=APIResponse[HrIntegrationAttendanceResponse])
+@integration_public_router.get(
+    "/attendance", response_model=APIResponse[HrIntegrationAttendanceResponse]
+)
 def integration_list_attendance(
     db: Annotated[Session, Depends(get_db)],
     x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,

@@ -12,4 +12,3 @@ class ResumeEngine:
 
     def archive(self, row) -> None:
         row.status = ResumeStatus.ARCHIVED.value
-

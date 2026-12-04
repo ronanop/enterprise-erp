@@ -223,9 +223,7 @@ def resolve_permissions_and_nav(
         any_enabled = True
         nav_set.update(area.nav_keys)
         perm_set.update(
-            filter_permissions_for_actions(
-                area.permissions, view=view, edit=edit, delete=delete
-            )
+            filter_permissions_for_actions(area.permissions, view=view, edit=edit, delete=delete)
         )
 
     if any_enabled:

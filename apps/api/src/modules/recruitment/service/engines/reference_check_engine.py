@@ -17,4 +17,3 @@ class ReferenceCheckEngine:
 
     def cancel(self, row) -> None:
         row.status = ReferenceCheckStatus.CANCELLED.value
-

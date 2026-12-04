@@ -12,10 +12,10 @@ from modules.foundation.domain.org_data_scope import (
     is_platform_admin,
 )
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
 from modules.organization.service.org_scope_validator import OrgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 ORGANIZATION_MODULE_KEY = "organization"
 
@@ -158,7 +158,9 @@ class OrgContextService:
             return
         if ctx.admin_module_keys:
             return
-        company_ids = {row.company_id for row in self._scopes.list_user_scopes(ctx.user_id, ctx.tenant_id)}
+        company_ids = {
+            row.company_id for row in self._scopes.list_user_scopes(ctx.user_id, ctx.tenant_id)
+        }
         if len(company_ids) >= 2:
             return
         raise ForbiddenException(

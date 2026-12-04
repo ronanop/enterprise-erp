@@ -1,5 +1,6 @@
 """RBAC service with Redis permission cache."""
 
+import contextlib
 from uuid import UUID
 
 import redis
@@ -22,17 +23,13 @@ class RBACService:
         except redis.RedisError:
             pass
         permissions = self._engine.get_user_permission_codes(user_id, tenant_id)
-        try:
+        with contextlib.suppress(redis.RedisError):
             self._store.set_permissions(user_id, permissions)
-        except redis.RedisError:
-            pass
         return permissions
 
     def has_permission(self, user_id: UUID, tenant_id: UUID, permission_code: str) -> bool:
         return permission_code in self.get_user_permissions(user_id, tenant_id)
 
     def invalidate_user(self, user_id: UUID) -> None:
-        try:
+        with contextlib.suppress(redis.RedisError):
             self._store.invalidate_permissions(user_id)
-        except redis.RedisError:
-            pass

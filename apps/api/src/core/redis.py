@@ -181,9 +181,7 @@ class SessionStore:
         self, exchange_code: str, payload: dict[str, Any], *, ttl_seconds: int = 120
     ) -> None:
         try:
-            self._client.setex(
-                f"oauth:exchange:{exchange_code}", ttl_seconds, json.dumps(payload)
-            )
+            self._client.setex(f"oauth:exchange:{exchange_code}", ttl_seconds, json.dumps(payload))
         except RedisError as exc:
             logger.error("Redis unavailable for set_oauth_exchange: %s", exc)
             raise RedisUnavailableException(

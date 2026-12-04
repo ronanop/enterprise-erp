@@ -54,9 +54,7 @@ def save_bg_portal(
     body: BgPortalSaveBody,
     db: Annotated[Session, Depends(get_db)],
 ):
-    data = PublicBgCheckService(db).save_portal(
-        token, body.portal, access_token=body.access_token
-    )
+    data = PublicBgCheckService(db).save_portal(token, body.portal, access_token=body.access_token)
     db.commit()
     return APIResponse(message="Saved", data=data)
 

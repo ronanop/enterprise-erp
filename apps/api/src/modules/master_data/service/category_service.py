@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.domain.enums import MasterEntityType
 from modules.master_data.models.category import MasterProductCategory
 from modules.master_data.repository.category_repository import CategoryRepository
 from modules.master_data.service.code_generator_service import CodeGeneratorService
 from modules.master_data.service.duplicate_checker_service import DuplicateCheckerService
 from modules.master_data.service.master_scope_validator import MasterScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class CategoryService:

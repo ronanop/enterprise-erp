@@ -14,15 +14,11 @@ from modules.hr.domain.enums import HolidayCalendarStatus
 from modules.hr.repository.attendance_rule_repository import AttendanceRuleRepository
 from modules.hr.repository.holiday_calendar_repository import HolidayCalendarRepository
 from modules.hr.repository.weekly_off_policy_repository import WeeklyOffPolicyRepository
+from modules.hr.service.attendance_policy_apply import AttendancePolicyApplyService
 from modules.hr.service.engines.calendar_rules import (
-    aggregate_biometric_punches,
     holiday_dates_from_json,
     is_weekly_off_day,
-    pick_arrival_window,
-    resolve_arrival_status,
-    resolve_status_from_hours,
 )
-from modules.hr.service.attendance_policy_apply import AttendancePolicyApplyService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 
 _ALLOWED_RULES = {
@@ -156,7 +152,11 @@ class AttendanceRuleService:
         from datetime import time as time_cls
 
         parts = raw.split(":")
-        return time_cls(int(parts[0]), int(parts[1]) if len(parts) > 1 else 0, int(parts[2]) if len(parts) > 2 else 0)
+        return time_cls(
+            int(parts[0]),
+            int(parts[1]) if len(parts) > 1 else 0,
+            int(parts[2]) if len(parts) > 2 else 0,
+        )
 
     @staticmethod
     def _normalize_windows(value):
@@ -199,7 +199,9 @@ class AttendanceRuleService:
             fields["late_mark_after_minutes"] = fields.pop("late_mark_after")
         fields.pop("late_mark_after", None)
         if "arrival_window_start" in fields:
-            fields["arrival_window_start"] = self._normalize_time_field(fields["arrival_window_start"])
+            fields["arrival_window_start"] = self._normalize_time_field(
+                fields["arrival_window_start"]
+            )
         if "arrival_ok_until" in fields:
             fields["arrival_ok_until"] = self._normalize_time_field(fields["arrival_ok_until"])
         if "shift_windows_json" in fields:
@@ -233,7 +235,9 @@ class AttendanceRuleService:
             fields["late_mark_after_minutes"] = fields.pop("late_mark_after")
         fields.pop("late_mark_after", None)
         if "arrival_window_start" in fields:
-            fields["arrival_window_start"] = self._normalize_time_field(fields["arrival_window_start"])
+            fields["arrival_window_start"] = self._normalize_time_field(
+                fields["arrival_window_start"]
+            )
         if "arrival_ok_until" in fields:
             fields["arrival_ok_until"] = self._normalize_time_field(fields["arrival_ok_until"])
         if "shift_windows_json" in fields:

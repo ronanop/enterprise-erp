@@ -11,7 +11,6 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from modules.ess.dependencies import get_db, get_tenant_context
-from modules.foundation.dependencies import require_permission
 from modules.ess.schemas import (
     EssAnnouncementItem,
     EssApprovalItem,
@@ -24,45 +23,45 @@ from modules.ess.schemas import (
     EssAttendanceSummaryResponse,
     EssBankResponse,
     EssBankUpdate,
+    EssChangePasswordBody,
+    EssCompoffCreate,
+    EssCompoffResponse,
+    EssDeviceTokenRegister,
     EssDocumentResponse,
     EssDocumentUploadBody,
     EssEducationSkillsResponse,
     EssEducationSkillsUpdate,
     EssEmergencyContactResponse,
     EssEmergencyUpdate,
+    EssFaceEnabledBody,
     EssFaceImageBody,
     EssFaceStatusResponse,
     EssFaceVerifyResponse,
-    EssFaceEnabledBody,
     EssHolidayCalendarResponse,
     EssKycResponse,
     EssLeaveBalanceResponse,
     EssLeaveRequestCreate,
     EssLeaveRequestResponse,
     EssLeaveTypeResponse,
-    EssMeResponse,
-    EssMeUpdate,
     EssMeetingBookingCreate,
     EssMeetingBookingResponse,
     EssMeetingRoomAvailability,
     EssMeetingRoomItem,
-    EssNotificationResponse,
+    EssMeResponse,
+    EssMeUpdate,
     EssNotificationPollResponse,
+    EssNotificationResponse,
     EssOnDutyCreate,
     EssOnDutyResponse,
-    EssChangePasswordBody,
-    EssCompoffCreate,
-    EssCompoffResponse,
-    EssDeviceTokenRegister,
     EssPayslipDetail,
     EssPayslipSummary,
     EssPerformanceItem,
-    EssPunchRequest,
-    EssPunchResponse,
-    EssPunchPolicyResponse,
     EssPolicyAckResponse,
     EssPolicyItem,
     EssPolicyWalkthrough,
+    EssPunchPolicyResponse,
+    EssPunchRequest,
+    EssPunchResponse,
     EssSeparationCreate,
     EssSeparationItem,
     EssSupportTicketCommentCreate,
@@ -77,6 +76,7 @@ from modules.ess.schemas import (
     EssWfhResponse,
 )
 from modules.ess.service import EssService
+from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from shared.schemas import APIResponse
 
@@ -476,9 +476,7 @@ def download_document(
     db: Annotated[Session, Depends(get_db)],
 ):
     download = EssService(db).resolve_document_download(ctx, document_id)
-    headers = {
-        "Content-Disposition": f'attachment; filename="{quote(download.filename)}"'
-    }
+    headers = {"Content-Disposition": f'attachment; filename="{quote(download.filename)}"'}
     if download.path:
         return FileResponse(
             download.path,
@@ -615,7 +613,9 @@ def list_team_leave(
     return APIResponse(message="OK", data=EssService(db).list_team_leave(ctx))
 
 
-@ess_router.post("/team-leave/{row_id}/manager-approve", response_model=APIResponse[EssLeaveRequestResponse])
+@ess_router.post(
+    "/team-leave/{row_id}/manager-approve", response_model=APIResponse[EssLeaveRequestResponse]
+)
 def manager_approve_team_leave(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -831,22 +831,30 @@ def list_meeting_rooms(
     return APIResponse(message="OK", data=EssService(db).list_meeting_rooms(ctx))
 
 
-@ess_router.get("/meeting-rooms/availability", response_model=APIResponse[list[EssMeetingRoomAvailability]])
+@ess_router.get(
+    "/meeting-rooms/availability", response_model=APIResponse[list[EssMeetingRoomAvailability]]
+)
 def meeting_room_availability(
     on_date: date,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EssService(db).meeting_room_availability(ctx, on_date=on_date))
+    return APIResponse(
+        message="OK", data=EssService(db).meeting_room_availability(ctx, on_date=on_date)
+    )
 
 
-@ess_router.get("/meeting-rooms/bookings", response_model=APIResponse[list[EssMeetingBookingResponse]])
+@ess_router.get(
+    "/meeting-rooms/bookings", response_model=APIResponse[list[EssMeetingBookingResponse]]
+)
 def list_meeting_bookings(
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     on_date: date | None = None,
 ):
-    return APIResponse(message="OK", data=EssService(db).list_meeting_bookings(ctx, on_date=on_date))
+    return APIResponse(
+        message="OK", data=EssService(db).list_meeting_bookings(ctx, on_date=on_date)
+    )
 
 
 @ess_router.post("/meeting-rooms/bookings", response_model=APIResponse[EssMeetingBookingResponse])
@@ -934,7 +942,9 @@ def list_support_ticket_comments(
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=EssService(db).list_support_ticket_comments(ctx, ticket_id))
+    return APIResponse(
+        message="OK", data=EssService(db).list_support_ticket_comments(ctx, ticket_id)
+    )
 
 
 @ess_router.post(
@@ -969,7 +979,9 @@ def get_ess_policy_walkthrough(
     return APIResponse(message="OK", data=EssService(db).get_policy_walkthrough(ctx, policy_id))
 
 
-@ess_router.post("/policies/{policy_id}/acknowledge", response_model=APIResponse[EssPolicyAckResponse])
+@ess_router.post(
+    "/policies/{policy_id}/acknowledge", response_model=APIResponse[EssPolicyAckResponse]
+)
 def acknowledge_ess_policy(
     policy_id: UUID,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],

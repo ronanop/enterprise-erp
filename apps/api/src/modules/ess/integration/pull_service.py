@@ -8,8 +8,8 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from modules.ess.integration.client import EssIntegrationClient, EssIntegrationClientError
 from modules.ess.integration import cursors
+from modules.ess.integration.client import EssIntegrationClient, EssIntegrationClientError
 from modules.ess.integration.upsert_attendance import AttendanceUpsertService
 from modules.ess.integration.upsert_leave import LeaveUpsertService
 from modules.foundation.domain.value_objects import TenantContext
@@ -113,7 +113,11 @@ class EssIntegrationPullService:
                 summary["errors"].append(f"leave-requests: {exc}")
                 summary["leave_requests"] = {"error": str(exc)}
 
-        if summary["errors"] and summary.get("attendance") is None and summary.get("leave_requests") is None:
+        if (
+            summary["errors"]
+            and summary.get("attendance") is None
+            and summary.get("leave_requests") is None
+        ):
             summary["status"] = "error"
         elif summary["errors"]:
             summary["status"] = "partial"

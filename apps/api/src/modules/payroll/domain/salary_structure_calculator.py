@@ -167,9 +167,13 @@ def tds_for_the_year(annual_salary: Decimal) -> Decimal:
     else:
         tax_after_rebate = min(base_tax, ni - Decimal("1200000"))
     if ni > Decimal("10000000"):
-        total_before_cess = min(tax_after_rebate * Decimal("1.15"), Decimal("2838000") + (ni - Decimal("10000000")))
+        total_before_cess = min(
+            tax_after_rebate * Decimal("1.15"), Decimal("2838000") + (ni - Decimal("10000000"))
+        )
     elif ni > Decimal("5000000"):
-        total_before_cess = min(tax_after_rebate * Decimal("1.1"), Decimal("1080000") + (ni - Decimal("5000000")))
+        total_before_cess = min(
+            tax_after_rebate * Decimal("1.1"), Decimal("1080000") + (ni - Decimal("5000000"))
+        )
     else:
         total_before_cess = tax_after_rebate
     return rupee(total_before_cess * Decimal("1.04"))

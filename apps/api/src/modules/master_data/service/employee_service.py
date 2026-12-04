@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.domain.enums import MasterEntityType
 from modules.master_data.models.employee import MasterEmployee
 from modules.master_data.repository.employee_repository import EmployeeRepository
@@ -17,6 +16,7 @@ from modules.master_data.service.governance_service import GovernanceService
 from modules.master_data.service.master_scope_validator import MasterScopeValidator
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.repository.hierarchy_repository import DepartmentRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class EmployeeService:
@@ -125,7 +125,9 @@ class EmployeeService:
                     return self.get_employee(ctx, ct[0].id)
         return None
 
-    def allocate_next_employee_code(self, ctx: TenantContext, company_id: UUID | None = None) -> str:
+    def allocate_next_employee_code(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> str:
         """Next employee code for a company.
 
         Prefers Legal Entity ``employee_code_prefix`` (e.g. CDPL / CT), then
@@ -136,14 +138,8 @@ class EmployeeService:
         emp_prefix = ""
         company_code = ""
         if company is not None:
-            emp_prefix = (
-                str(getattr(company, "employee_code_prefix", "") or "")
-                .strip()
-                .upper()
-            )
-            company_code = (
-                str(getattr(company, "company_code", "") or "").strip().upper()
-            )
+            emp_prefix = str(getattr(company, "employee_code_prefix", "") or "").strip().upper()
+            company_code = str(getattr(company, "company_code", "") or "").strip().upper()
         prefix = emp_prefix or company_code or "EMP"
         return self._codes.generate(
             MasterEntityType.EMPLOYEE,

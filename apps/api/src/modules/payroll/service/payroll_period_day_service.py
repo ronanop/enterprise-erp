@@ -10,14 +10,14 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
+from modules.hr.domain.sandwich_rules import sandwich_off_dates
 from modules.hr.repository.employment_repository import EmploymentRepository
 from modules.hr.repository.holiday_calendar_repository import HolidayCalendarRepository
-from modules.hr.repository.management_group_repository import ManagementGroupRepository
 from modules.hr.repository.leave_type_repository import LeaveTypeRepository
+from modules.hr.repository.management_group_repository import ManagementGroupRepository
 from modules.hr.repository.roster_entry_repository import RosterEntryRepository
 from modules.hr.repository.shift_assignment_repository import ShiftAssignmentRepository
 from modules.hr.repository.weekly_off_policy_repository import WeeklyOffPolicyRepository
-from modules.hr.domain.sandwich_rules import sandwich_off_dates
 from modules.hr.service.engines.calendar_rules import holiday_dates_from_json, is_weekly_off_day
 from modules.payroll.domain.enums import PayrollPeriodDayDenominator
 from modules.payroll.domain.payroll_day_ledger import (
@@ -99,9 +99,7 @@ class PayrollPeriodDayService:
             attendance_rules=rules,
         )
         cache.sandwich_enabled = bool(resolved.get("sandwich_enabled"))
-        cache.sandwich_triggers = str(
-            resolved.get("sandwich_triggers") or "both"
-        )
+        cache.sandwich_triggers = str(resolved.get("sandwich_triggers") or "both")
         cache.sandwich_off_becomes = str(resolved.get("sandwich_off_becomes") or "lop")
         if not cache.sandwich_enabled:
             cache.sandwich_enabled = any(
@@ -134,9 +132,10 @@ class PayrollPeriodDayService:
         if cache.company_weekly_off is None and not cache.weekly_off_by_id:
             for policy in self._weekly_off.list_rows(ctx, None):
                 cache.weekly_off_by_id[policy.id] = policy
-                if bool(getattr(policy, "is_default", False)) and str(
-                    getattr(policy, "status", "")
-                ).lower() == "active":
+                if (
+                    bool(getattr(policy, "is_default", False))
+                    and str(getattr(policy, "status", "")).lower() == "active"
+                ):
                     cache.company_weekly_off = policy
             if cache.company_weekly_off is None:
                 for policy in cache.weekly_off_by_id.values():

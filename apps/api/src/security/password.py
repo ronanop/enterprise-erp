@@ -8,9 +8,7 @@ import bcrypt
 
 from modules.foundation.domain.exceptions import InvalidPasswordPolicyException
 
-_PASSWORD_POLICY = re.compile(
-    r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$"
-)
+_PASSWORD_POLICY = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$")
 _PASSWORD_SPECIAL = "!#$%*-_=+"
 
 

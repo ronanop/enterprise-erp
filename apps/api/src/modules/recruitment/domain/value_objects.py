@@ -1,4 +1,3 @@
-
 """Recruitment value objects."""
 
 from dataclasses import dataclass

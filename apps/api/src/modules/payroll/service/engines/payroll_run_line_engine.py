@@ -18,4 +18,3 @@ class PayrollRunLineEngine:
         if row.status == RunLineStatus.LOCKED.value:
             raise InvalidPayrollRunLineState("Line already locked")
         row.status = RunLineStatus.LOCKED.value
-

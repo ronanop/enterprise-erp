@@ -3,7 +3,12 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
-from modules.platform.encryption import decrypt_field, encrypt_field, mask_field, should_encrypt_field
+from modules.platform.encryption import (
+    decrypt_field,
+    encrypt_field,
+    mask_field,
+    should_encrypt_field,
+)
 from modules.platform.evolution import EXTRACT_STATUS, K8S_READY
 from modules.platform.helpers.numbering import next_document_number
 

@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType
 from modules.hr.models import HrTraining, HrTrainingRequest, HrTrainingRoom
@@ -21,6 +20,7 @@ from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import TrainingAttendanceEngine, TrainingEngine
 from modules.hr.service.hr_notify import notify_training_enrollment
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,9 @@ class TrainingService:
             old_value={"training_code": row.training_code, "training_name": row.training_name},
         )
 
-    def _sync_attendees(self, ctx: TenantContext, row: HrTraining, employee_ids: list[UUID]) -> None:
+    def _sync_attendees(
+        self, ctx: TenantContext, row: HrTraining, employee_ids: list[UUID]
+    ) -> None:
         wanted = {UUID(str(emp_id)) for emp_id in employee_ids}
         existing = self._attendance.list_for_training(ctx, row.id, include_deleted=True)
         by_emp = {rec.employee_id: rec for rec in existing}
@@ -299,7 +301,9 @@ class TrainingRequestService:
             raise NotFoundException("Meeting request not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, fields["requested_by_employee_id"])

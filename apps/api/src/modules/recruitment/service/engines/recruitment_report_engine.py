@@ -13,4 +13,3 @@ class RecruitmentReportEngine:
         if row.status != RecruitmentReportStatus.DRAFT.value:
             raise InvalidRecruitmentReportState("Only draft reports can finalize")
         row.status = RecruitmentReportStatus.FINALIZED.value
-

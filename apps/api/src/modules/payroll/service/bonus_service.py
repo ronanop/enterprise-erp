@@ -31,11 +31,15 @@ class BonusService:
             raise NotFoundException("Bonus not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         doc = self._numbers.generate(PayEntityType.BONUS, cid, PayBonus, "document_number")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def submit(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)

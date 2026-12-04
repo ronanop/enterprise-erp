@@ -34,8 +34,8 @@ def test_hr_employee_includes_scoped_workspace_reads() -> None:
 
 
 def test_generated_hr_login_password_meets_policy() -> None:
-    from security.password import validate_password_policy
     from modules.hr.service.superadmin_service import generate_hr_login_password
+    from security.password import validate_password_policy
 
     for _ in range(20):
         password = generate_hr_login_password()
@@ -74,4 +74,3 @@ def test_hr_admin_nav_request_normalizes_in_schema() -> None:
 
     body = HrAdminNavRequest(nav_keys=["dashboard", "payroll-run"])
     assert body.nav_keys == ["dashboard", "payroll-run"]
-

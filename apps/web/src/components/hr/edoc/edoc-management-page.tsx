@@ -176,7 +176,7 @@ export function EdocManagementPage() {
         const signatureFileName = c.portal?.policies?.signatureFileName;
         const signatureDataUrl = c.portal?.policies?.signatureDataUrl;
         const fromCase = c.portal?.policies?.signedDocuments ?? [];
-        let fromIdb = await getSignedPolicyDocsForCase(c.id);
+        const fromIdb = await getSignedPolicyDocsForCase(c.id);
         const signedSource = fromIdb.length
           ? fromIdb
           : fromCase.filter((s) => Boolean(s.fileDataUrl));

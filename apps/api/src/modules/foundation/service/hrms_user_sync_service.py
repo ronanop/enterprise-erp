@@ -93,9 +93,7 @@ class HrmsUserSyncService:
     def sync(self, *, tenant_id: UUID, actor_user_id: UUID | None) -> HrmsUserSyncResult:
         # Include soft-deleted rows so offboarded people can deactivate their login.
         employees = list(
-            self._db.scalars(
-                select(EmployeeRead).where(EmployeeRead.tenant_id == tenant_id)
-            ).all()
+            self._db.scalars(select(EmployeeRead).where(EmployeeRead.tenant_id == tenant_id)).all()
         )
         live = [emp for emp in employees if not emp.is_deleted]
         # Stable order so an employee present in several entities always maps the same way.

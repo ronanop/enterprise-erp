@@ -15,7 +15,9 @@ class LeaveBalanceRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrLeaveBalance | None:
-        stmt = select(HrLeaveBalance).where(HrLeaveBalance.id == row_id, HrLeaveBalance.is_deleted.is_(False))
+        stmt = select(HrLeaveBalance).where(
+            HrLeaveBalance.id == row_id, HrLeaveBalance.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrLeaveBalance, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
@@ -79,7 +81,9 @@ class LeaveBalanceRepository(HrScopedRepository):
         self.db.flush()
         return row
 
-    def revive_and_update(self, ctx: TenantContext, row: HrLeaveBalance, **fields) -> HrLeaveBalance:
+    def revive_and_update(
+        self, ctx: TenantContext, row: HrLeaveBalance, **fields
+    ) -> HrLeaveBalance:
         row.is_deleted = False
         row.deleted_at = None
         row.deleted_by = None

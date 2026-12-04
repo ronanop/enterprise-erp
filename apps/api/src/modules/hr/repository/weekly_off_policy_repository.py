@@ -54,7 +54,11 @@ class WeeklyOffPolicyRepository(HrScopedRepository):
         if row is None:
             return None
         for k, v in fields.items():
-            if v is not None or k in {"rules_json", "custom_weekdays_json", "alternate_saturday_start"}:
+            if v is not None or k in {
+                "rules_json",
+                "custom_weekdays_json",
+                "alternate_saturday_start",
+            }:
                 setattr(row, k, v)
         row.updated_at = utcnow()
         row.updated_by = ctx.user_id

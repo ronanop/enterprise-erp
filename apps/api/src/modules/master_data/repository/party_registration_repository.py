@@ -104,9 +104,7 @@ class PartyRegistrationRepository(MasterScopedRepository):
         self.db.flush()
         return True
 
-    def _get_row(
-        self, ctx: TenantContext, registration_id: UUID
-    ) -> MasterPartyRegistration | None:
+    def _get_row(self, ctx: TenantContext, registration_id: UUID) -> MasterPartyRegistration | None:
         stmt = select(MasterPartyRegistration).where(
             MasterPartyRegistration.id == registration_id,
             MasterPartyRegistration.tenant_id == ctx.tenant_id,

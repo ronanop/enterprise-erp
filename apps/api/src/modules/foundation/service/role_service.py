@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.repository.role_repository import PermissionRepository, RoleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class RoleService:

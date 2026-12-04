@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.foundation.models.security import SecPermission, SecRole, SecRolePermission, SecUserRole
+from modules.foundation.models.security import (
+    SecPermission,
+    SecRole,
+    SecRolePermission,
+    SecUserRole,
+)
 from modules.foundation.service.rbac_service import RBACService
 from modules.hr.domain.access_role_catalog import (
     ACCESS_AREA_BY_ID,
@@ -258,7 +263,9 @@ class AccessRoleService:
                 permissions=(
                     full_admin_permissions()
                     if role.is_system
-                    else resolve_permissions_and_nav(dict(role.area_actions or {}), list(role.nav_keys or []))[0]
+                    else resolve_permissions_and_nav(
+                        dict(role.area_actions or {}), list(role.nav_keys or [])
+                    )[0]
                 ),
                 role_name=role.role_name,
             )

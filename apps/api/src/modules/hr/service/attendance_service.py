@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import AttendanceRecordStatus
 from modules.hr.repository.attendance_repository import AttendanceRepository
@@ -18,6 +17,7 @@ from modules.hr.service.engines import AttendanceEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.master_data.models.employee import MasterEmployee
 from modules.organization.models.hierarchy import OrgDepartment
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class AttendanceService:
@@ -43,12 +43,16 @@ class AttendanceService:
             ).all()
         }
         dept_ids = {e.department_id for e in employees.values() if e.department_id}
-        departments = {
-            d.id: d
-            for d in self._db.scalars(
-                select(OrgDepartment).where(OrgDepartment.id.in_(list(dept_ids)))
-            ).all()
-        } if dept_ids else {}
+        departments = (
+            {
+                d.id: d
+                for d in self._db.scalars(
+                    select(OrgDepartment).where(OrgDepartment.id.in_(list(dept_ids)))
+                ).all()
+            }
+            if dept_ids
+            else {}
+        )
 
         out: list[AttendanceResponse] = []
         for row in rows:
@@ -117,7 +121,15 @@ class AttendanceService:
             raise NotFoundException("Attendance not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         # Never allow company_id=None on insert (module-wide admins often have no session company).
         # Prefer: explicit → employee master → branch → write-scope fallback.
         fields.pop("company_id", None)
@@ -167,11 +179,19 @@ class AttendanceService:
             "early_leave_minutes": fields.get("early_leave_minutes", row.early_leave_minutes),
         }
         applied = self._policy.apply_to_fields(ctx, row.company_id, row.employee_id, merged)
-        for key in ("attendance_status", "late_minutes", "total_hours", "check_in_at", "check_out_at"):
+        for key in (
+            "attendance_status",
+            "late_minutes",
+            "total_hours",
+            "check_in_at",
+            "check_out_at",
+        ):
             if key in applied and applied[key] is not None:
                 fields[key] = applied[key]
         self._engine.adjust(row)
-        return self._repo.update(ctx, row_id, status=AttendanceRecordStatus.ADJUSTED.value, **fields)
+        return self._repo.update(
+            ctx, row_id, status=AttendanceRecordStatus.ADJUSTED.value, **fields
+        )
 
     def reapply_hours_statuses(
         self,
@@ -205,9 +225,7 @@ class AttendanceService:
                 "shift_id": row.shift_id,
                 "early_leave_minutes": row.early_leave_minutes,
             }
-            applied = self._policy.apply_to_fields(
-                ctx, row.company_id, row.employee_id, merged
-            )
+            applied = self._policy.apply_to_fields(ctx, row.company_id, row.employee_id, merged)
             next_status = (applied.get("attendance_status") or prev or "present").strip().lower()
             if next_status == prev:
                 skipped += 1

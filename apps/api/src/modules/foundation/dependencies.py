@@ -1,5 +1,6 @@
 """FastAPI dependencies for foundation module."""
 
+import contextlib
 from collections.abc import Callable
 from typing import Annotated
 from uuid import UUID
@@ -75,15 +76,11 @@ def get_tenant_context(
             "user_id": str(payload["sub"]),
             "tenant_id": str(payload["tenant_id"]),
         }
-        try:
+        with contextlib.suppress(redis.RedisError):
             store.set_session(session_id, cached)
-        except redis.RedisError:
-            pass
     else:
-        try:
+        with contextlib.suppress(redis.RedisError):
             store.touch_session(session_id)
-        except redis.RedisError:
-            pass
     company_id = UUID(cached["company_id"]) if cached.get("company_id") else None
     branch_id = UUID(cached["branch_id"]) if cached.get("branch_id") else None
     all_companies = bool(cached.get("all_companies"))

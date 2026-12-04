@@ -26,7 +26,9 @@ class PayslipRepository(PayScopedRepository):
         stmt = self.apply_pay_filter(stmt, PayPayslip, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 
-    def list_for_employee(self, ctx: TenantContext, employee_id: UUID, company_id: UUID | None = None):
+    def list_for_employee(
+        self, ctx: TenantContext, employee_id: UUID, company_id: UUID | None = None
+    ):
         stmt = select(PayPayslip).where(
             PayPayslip.is_deleted.is_(False),
             PayPayslip.employee_id == employee_id,

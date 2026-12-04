@@ -57,7 +57,11 @@ PAYROLL_PERMISSIONS: list[tuple[str, str, str, str]] = [
 
 PAYROLL_EXECUTIVE_PERMISSIONS = list(
     dict.fromkeys(
-        [p[0] for p in PAYROLL_PERMISSIONS if p[2] in {"read", "create", "update", "calculate", "issue", "export"}]
+        [
+            p[0]
+            for p in PAYROLL_PERMISSIONS
+            if p[2] in {"read", "create", "update", "calculate", "issue", "export"}
+        ]
     )
 )
 

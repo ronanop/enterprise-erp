@@ -65,7 +65,7 @@ TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Hello {{user_name}},</p>"
         + "<p>You have been given access to <strong>{{module_name}}</strong> "
         + "on iConnect Plus ERP as <strong>{{role_label}}</strong>.</p>"
-        + "<p>Sign in at: <a href=\"{{login_url}}\">{{login_url}}</a></p>"
+        + '<p>Sign in at: <a href="{{login_url}}">{{login_url}}</a></p>'
         + "<p>Use your work email: <strong>{{user_email}}</strong></p>"
         + _SIGNATURE
         + _SHELL_CLOSE,
@@ -80,7 +80,7 @@ TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<strong>{{module_name}}</strong> as <strong>{{role_label}}</strong>.</p>"
         + "<p><strong>Sign in</strong></p>"
         + "<ul>"
-        + "<li>URL: <a href=\"{{login_url}}\">{{login_url}}</a></li>"
+        + '<li>URL: <a href="{{login_url}}">{{login_url}}</a></li>'
         + "<li>Email: <strong>{{user_email}}</strong></li>"
         + "<li>Temporary password: "
         + '<code style="font-size:15px;letter-spacing:0.02em;user-select:all;'
@@ -98,7 +98,7 @@ TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Hello {{user_name}},</p>"
         + "<p>An ERP administrator reset your iConnect Plus password.</p>"
         + "<ul>"
-        + "<li>URL: <a href=\"{{login_url}}\">{{login_url}}</a></li>"
+        + '<li>URL: <a href="{{login_url}}">{{login_url}}</a></li>'
         + "<li>Email: <strong>{{user_email}}</strong></li>"
         + "<li>Temporary password: "
         + '<code style="font-size:15px;letter-spacing:0.02em;user-select:all;'
@@ -159,7 +159,9 @@ class OrgAccessEmailService:
         try:
             tpl = self._ensure(tenant_id, template_code, created_by)
             enriched = dict(payload)
-            enriched.setdefault("_subject", render_template(tpl.subject_template, enriched) or template_code)
+            enriched.setdefault(
+                "_subject", render_template(tpl.subject_template, enriched) or template_code
+            )
             enriched.setdefault("_body", render_template(tpl.body_template, enriched))
             self._notif.send(
                 tenant_id=tenant_id,

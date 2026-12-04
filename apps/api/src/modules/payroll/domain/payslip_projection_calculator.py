@@ -20,10 +20,11 @@ Rules:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Iterable, Literal
+from typing import Literal
 
 from modules.payroll.domain.salary_structure_calculator import (
     round_up_rupee,
@@ -163,9 +164,7 @@ def fy_year_label(month_key: str, fiscal_start_month: int = 4) -> str:
     return f"{month_name(start)} – {month_name(f'{end_year}-{end_month:02d}')}"
 
 
-def ytd_label(
-    month_key: str, fiscal_start_month: int = 4, joining_date: date | None = None
-) -> str:
+def ytd_label(month_key: str, fiscal_start_month: int = 4, joining_date: date | None = None) -> str:
     start = projection_start_key(month_key, fiscal_start_month, joining_date)
     return f"{month_name(start)} – {month_name(month_key)}"
 
@@ -225,9 +224,13 @@ def old_regime_tax_on_taxable(taxable_income: Decimal) -> Decimal:
     if ti <= Decimal("500000"):
         tax = max(_d(0), tax - Decimal("12500"))
     if ti > Decimal("10000000"):
-        total_before_cess = min(tax * Decimal("1.15"), tax + (ti - Decimal("10000000")) * Decimal("0.37"))
+        total_before_cess = min(
+            tax * Decimal("1.15"), tax + (ti - Decimal("10000000")) * Decimal("0.37")
+        )
     elif ti > Decimal("5000000"):
-        total_before_cess = min(tax * Decimal("1.1"), tax + (ti - Decimal("5000000")) * Decimal("0.37"))
+        total_before_cess = min(
+            tax * Decimal("1.1"), tax + (ti - Decimal("5000000")) * Decimal("0.37")
+        )
     else:
         total_before_cess = tax
     return rupee(total_before_cess * Decimal("1.04"))
@@ -288,7 +291,12 @@ def snapshot_from_payslip_payload(
     gross_d = _d(gross)
     # When earnings were prorated into gross, restore implied LOP once.
     lop = lop_listed
-    if lop <= 0 and factor > 0 and factor < Decimal("0.999") and abs(posted_earn_sum - gross_d) < Decimal("2"):
+    if (
+        lop <= 0
+        and factor > 0
+        and factor < Decimal("0.999")
+        and abs(posted_earn_sum - gross_d) < Decimal("2")
+    ):
         full = posted_earn_sum / factor if factor else posted_earn_sum
         lop = max(_d(0), full - gross_d)
 
@@ -409,9 +417,7 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     missing_months = len(
         [k for k in month_keys_between(proj_start, current) if k not in posted_any_keys]
     )
-    projected_earnings = (
-        ytd_earnings + recurring_earnings * Decimal(months_left + missing_months)
-    )
+    projected_earnings = ytd_earnings + recurring_earnings * Decimal(months_left + missing_months)
 
     current_had_tds = any(_d(row.tds) > 0 and row.month_key[:7] == current for row in pool)
     posted_month_tds = next(

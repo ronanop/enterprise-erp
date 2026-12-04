@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.domain.enums import PayrollPeriodStatus
 from modules.payroll.domain.payroll_period_calendar import (
     default_payment_date,
@@ -23,6 +22,7 @@ from modules.payroll.repository.payroll_period_repository import PayrollPeriodRe
 from modules.payroll.service.engines import PayrollPeriodEngine
 from modules.payroll.service.payroll_policy_service import PayrollPolicyService
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayrollPeriodService:
@@ -57,7 +57,11 @@ class PayrollPeriodService:
         payroll_month: int,
         cycle_start_day: int | None = None,
     ) -> dict:
-        start_day = cycle_start_day if cycle_start_day is not None else self._cycle_start_day(ctx, company_id)
+        start_day = (
+            cycle_start_day
+            if cycle_start_day is not None
+            else self._cycle_start_day(ctx, company_id)
+        )
         start, end = payroll_period_bounds_day_to_day(
             payroll_year, payroll_month, cycle_start_day=start_day
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
@@ -516,20 +517,18 @@ class EmployeeImportService:
                     branch_id = self._default_branch(ctx, company.id, branch_by_company)
                     first_name, last_name = _split_name(name)
 
-                    previous_code = str(
-                        raw.get("previous_employee_code")
-                        or raw.get("old_employee_code")
-                        or ""
-                    ).strip().upper()
+                    previous_code = (
+                        str(raw.get("previous_employee_code") or raw.get("old_employee_code") or "")
+                        .strip()
+                        .upper()
+                    )
                     designation_name = str(raw.get("designation") or "Staff").strip() or "Staff"
                     base_location = str(raw.get("base_location") or "").strip()
                     manager_raw = str(raw.get("reporting_manager") or "").strip()
                     email = str(raw.get("email") or "").strip()
                     mobile = str(raw.get("mobile") or "").strip() or "0000000000"
                     joining_raw = str(raw.get("joining_date") or "").strip()
-                    dob_raw = str(
-                        raw.get("dob") or raw.get("date_of_birth") or ""
-                    ).strip()
+                    dob_raw = str(raw.get("dob") or raw.get("date_of_birth") or "").strip()
                     joining = _parse_optional_date(joining_raw)
                     gender_raw = str(raw.get("gender") or "").strip()
                     gender = _normalize_gender(gender_raw)
@@ -661,13 +660,14 @@ class EmployeeImportService:
                                 update_fields["branch_id"] = branch_id
                                 update_fields["department_id"] = dept_id
                                 work_branch_id = branch_id
-                            elif existing.department_id != dept_id:
-                                update_fields["department_id"] = dept_id
-                            elif not self._department_belongs_to_branch(
-                                ctx,
-                                existing.department_id,
-                                existing.branch_id or branch_id,
-                                company_id=existing.company_id or company.id,
+                            elif (
+                                existing.department_id != dept_id
+                                or not self._department_belongs_to_branch(
+                                    ctx,
+                                    existing.department_id,
+                                    existing.branch_id or branch_id,
+                                    company_id=existing.company_id or company.id,
+                                )
                             ):
                                 update_fields["department_id"] = dept_id
                         # Rename CDPL… → CT… / CCPL… / VPL… when Excel has New E codes.
@@ -850,9 +850,7 @@ class EmployeeImportService:
                 msg = str(exc)
                 # Department/branch mismatches must not block name/code/RM imports.
                 if "department" in msg.lower() and "branch" in msg.lower():
-                    warnings.append(
-                        f"Row {idx}: {exc} — retried without department/branch change"
-                    )
+                    warnings.append(f"Row {idx}: {exc} — retried without department/branch change")
                     dept_cache.clear()
                     try:
                         with self._db.begin_nested():
@@ -860,11 +858,15 @@ class EmployeeImportService:
                             name_retry = str(raw.get("name") or "").strip()
                             if emp_code_retry and name_retry:
                                 existing_retry = self._find_by_code_any(ctx, emp_code_retry)
-                                prev_retry = str(
-                                    raw.get("previous_employee_code")
-                                    or raw.get("old_employee_code")
-                                    or ""
-                                ).strip().upper()
+                                prev_retry = (
+                                    str(
+                                        raw.get("previous_employee_code")
+                                        or raw.get("old_employee_code")
+                                        or ""
+                                    )
+                                    .strip()
+                                    .upper()
+                                )
                                 if existing_retry is None and prev_retry:
                                     existing_retry = self._find_by_code_any(ctx, prev_retry)
                                 if existing_retry is not None:
@@ -1162,9 +1164,7 @@ class EmployeeImportService:
                 legal = _norm(getattr(c, "legal_name", "") or "")
                 code = _norm(getattr(c, "company_code", "") or "")
                 prefix = _effective_emp_prefix(c).lower()
-                if n in {name, legal, code, prefix} or (
-                    len(n) > 3 and (n in name or n in legal)
-                ):
+                if n in {name, legal, code, prefix} or (len(n) > 3 and (n in name or n in legal)):
                     return c
 
         # 3) Legacy digitech/technology aliases (Entity text only)
@@ -1206,10 +1206,12 @@ class EmployeeImportService:
 
         # Reactivate a soft-deleted branch if present (common after org cleanup).
         existing = self._db.scalar(
-            select(OrgBranch).where(
+            select(OrgBranch)
+            .where(
                 OrgBranch.tenant_id == ctx.tenant_id,
                 OrgBranch.company_id == company_id,
-            ).order_by(OrgBranch.is_deleted.asc(), OrgBranch.created_at.asc())
+            )
+            .order_by(OrgBranch.is_deleted.asc(), OrgBranch.created_at.asc())
         )
         if existing is not None:
             existing.is_deleted = False
@@ -1267,9 +1269,7 @@ class EmployeeImportService:
 
         name = department_raw.strip() or SHARED_IMPORT_DEPARTMENT
         dept_id = self._ensure_department(ctx, company_id, branch_id, name, dept_cache)
-        if not self._department_belongs_to_branch(
-            ctx, dept_id, branch_id, company_id=company_id
-        ):
+        if not self._department_belongs_to_branch(ctx, dept_id, branch_id, company_id=company_id):
             return self._ensure_department(
                 ctx, company_id, branch_id, SHARED_IMPORT_DEPARTMENT, dept_cache
             )
@@ -1288,9 +1288,7 @@ class EmployeeImportService:
             return False
         if row.branch_id != branch_id:
             return False
-        if company_id is not None and row.company_id != company_id:
-            return False
-        return True
+        return not (company_id is not None and row.company_id != company_id)
 
     def _ensure_department(
         self,
@@ -1329,7 +1327,8 @@ class EmployeeImportService:
 
         # Reactivate soft-deleted row on this branch with same name or code.
         revived = self._db.scalar(
-            select(OrgDepartment).where(
+            select(OrgDepartment)
+            .where(
                 OrgDepartment.tenant_id == ctx.tenant_id,
                 OrgDepartment.branch_id == branch_id,
                 OrgDepartment.is_deleted.is_(True),
@@ -1337,7 +1336,8 @@ class EmployeeImportService:
                     (OrgDepartment.department_code == code)
                     | (OrgDepartment.department_name.ilike(clean))
                 ),
-            ).order_by(OrgDepartment.updated_at.desc())
+            )
+            .order_by(OrgDepartment.updated_at.desc())
         )
         if revived is not None:
             revived.is_deleted = False
@@ -1489,14 +1489,13 @@ class EmployeeImportService:
 
         locs = self._locations.list_locations(ctx, company_id=company_id)
         for loc in locs:
-            if _norm(loc.location_name) == key[1] or _norm(
-                getattr(loc, "branch_name", "") or ""
-            ) == key[1]:
+            if (
+                _norm(loc.location_name) == key[1]
+                or _norm(getattr(loc, "branch_name", "") or "") == key[1]
+            ):
                 if getattr(loc, "status", None) == "draft":
-                    try:
+                    with contextlib.suppress(Exception):
                         self._locations.update_location(ctx, loc.id, status="active")
-                    except Exception:  # noqa: BLE001
-                        pass
                 pair = (loc.id, loc.location_name)
                 cache[key] = pair
                 return pair
@@ -1525,9 +1524,7 @@ class EmployeeImportService:
         cache[key] = pair
         return pair
 
-    def _email_available(
-        self, company_id: UUID, email: str, *, exclude_id: UUID | None
-    ) -> bool:
+    def _email_available(self, company_id: UUID, email: str, *, exclude_id: UUID | None) -> bool:
         key = pii_lookup(email)
         if not key:
             return True
@@ -1561,10 +1558,7 @@ class EmployeeImportService:
             if self._email_available(company_id, candidate, exclude_id=exclude_id):
                 note = None
                 if preferred:
-                    note = (
-                        f"email '{preferred}' already used in company — "
-                        f"saved as {candidate}"
-                    )
+                    note = f"email '{preferred}' already used in company — saved as {candidate}"
                 return candidate, note
         # Extremely unlikely fallback
         fallback = f"import-{uuid4().hex}@import.cache.local"
@@ -1681,9 +1675,7 @@ class EmployeeImportService:
         current_email = str(row.email) if row is not None and row.email else ""
         if move_email != current_email or (
             row is not None
-            and not self._email_available(
-                target_company_id, current_email, exclude_id=employee_id
-            )
+            and not self._email_available(target_company_id, current_email, exclude_id=employee_id)
         ):
             self._force_employee_email(employee_id, move_email)
 

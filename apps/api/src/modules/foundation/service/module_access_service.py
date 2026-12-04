@@ -38,7 +38,9 @@ class ModuleAccessService:
             raise AppException(f"Unknown module key: {module_key}")
         return key
 
-    def _set_admin(self, ctx: TenantContext, user: UserEntity, module_key: str, *, grant: bool) -> None:
+    def _set_admin(
+        self, ctx: TenantContext, user: UserEntity, module_key: str, *, grant: bool
+    ) -> None:
         keys = set(user.admin_module_keys)
         if grant:
             keys.add(module_key)

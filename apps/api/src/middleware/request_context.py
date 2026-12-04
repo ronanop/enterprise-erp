@@ -4,7 +4,8 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy.exc import DBAPIError, OperationalError, TimeoutError as SATimeoutError
+from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -13,12 +14,8 @@ from core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_INTERNAL_ERROR_BODY = (
-    b'{"success":false,"message":"Internal server error","errors":[]}'
-)
-_UNAVAILABLE_BODY = (
-    b'{"success":false,"message":"Database temporarily unavailable","errors":[]}'
-)
+_INTERNAL_ERROR_BODY = b'{"success":false,"message":"Internal server error","errors":[]}'
+_UNAVAILABLE_BODY = b'{"success":false,"message":"Database temporarily unavailable","errors":[]}'
 
 
 def _json_error_response(
@@ -152,7 +149,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 matched = "procurement.pr_to_po"
             elif "/procurement/" in path and ("grn" in path or "receipts" in path):
                 matched = "procurement.grn_post"
-            elif "/sales/" in path and "invoices" in path and request.method in {"POST", "PUT", "PATCH"}:
+            elif (
+                "/sales/" in path
+                and "invoices" in path
+                and request.method in {"POST", "PUT", "PATCH"}
+            ):
                 matched = "finance.invoice_post"
             elif "/payroll/" in path and "runs" in path:
                 matched = "payroll.run"

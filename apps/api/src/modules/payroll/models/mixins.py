@@ -1,4 +1,3 @@
-
 """Payroll ORM mixin bundles per ERD_12."""
 
 from database.mixins import (

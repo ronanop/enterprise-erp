@@ -1770,6 +1770,7 @@ class HrEssInboxItemResponse(OrmModel):
     available_actions: list[str]
     api_path: str
 
+
 class EmployeeImportRow(BaseModel):
     """Normalized Excel row for workforce bulk import."""
 
@@ -2198,4 +2199,3 @@ class HrIntegrationAttendanceResponse(BaseModel):
     date_from: str | None = None
     date_to: str | None = None
     rows: list[HrIntegrationAttendanceRow]
-

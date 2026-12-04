@@ -38,7 +38,15 @@ class InventoryStockAdapter:
         source_document_id: UUID,
         source_line_id: UUID | None = None,
     ) -> StockMovementResultDTO:
-        _ = (ctx, key, source_module, source_document_type, source_document_id, source_line_id, self._db)
+        _ = (
+            ctx,
+            key,
+            source_module,
+            source_document_type,
+            source_document_id,
+            source_line_id,
+            self._db,
+        )
         return _empty_result(quantity)
 
     def release(
@@ -52,7 +60,15 @@ class InventoryStockAdapter:
         source_document_id: UUID,
         source_line_id: UUID | None = None,
     ) -> StockMovementResultDTO:
-        _ = (ctx, key, source_module, source_document_type, source_document_id, source_line_id, self._db)
+        _ = (
+            ctx,
+            key,
+            source_module,
+            source_document_type,
+            source_document_id,
+            source_line_id,
+            self._db,
+        )
         return _empty_result(quantity)
 
     def issue(
@@ -66,7 +82,15 @@ class InventoryStockAdapter:
         source_document_id: UUID,
         source_line_id: UUID | None = None,
     ) -> StockMovementResultDTO:
-        _ = (ctx, key, source_module, source_document_type, source_document_id, source_line_id, self._db)
+        _ = (
+            ctx,
+            key,
+            source_module,
+            source_document_type,
+            source_document_id,
+            source_line_id,
+            self._db,
+        )
         return _empty_result(quantity)
 
     def receive(
@@ -80,5 +104,13 @@ class InventoryStockAdapter:
         source_document_id: UUID,
         source_line_id: UUID | None = None,
     ) -> StockMovementResultDTO:
-        _ = (ctx, key, source_module, source_document_type, source_document_id, source_line_id, self._db)
+        _ = (
+            ctx,
+            key,
+            source_module,
+            source_document_type,
+            source_document_id,
+            source_line_id,
+            self._db,
+        )
         return _empty_result(quantity)

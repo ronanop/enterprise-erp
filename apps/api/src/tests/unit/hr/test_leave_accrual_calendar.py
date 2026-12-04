@@ -1,6 +1,9 @@
 from datetime import date
 
-from modules.hr.domain.leave_accrual_calendar import completed_calendar_month_yyyymm, leave_financial_year
+from modules.hr.domain.leave_accrual_calendar import (
+    completed_calendar_month_yyyymm,
+    leave_financial_year,
+)
 
 
 def test_completed_month_on_first_of_march():

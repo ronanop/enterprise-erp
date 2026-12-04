@@ -81,7 +81,11 @@ def content_hash(body: str) -> str:
 
 
 def _lwd(ctx: AgreementContext) -> str:
-    return ctx.last_working_date.strftime("%d %B %Y") if ctx.last_working_date else "the last working day"
+    return (
+        ctx.last_working_date.strftime("%d %B %Y")
+        if ctx.last_working_date
+        else "the last working day"
+    )
 
 
 def render_noc(ctx: AgreementContext) -> str:

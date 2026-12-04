@@ -9,9 +9,9 @@ from core.config import settings
 from core.constants import API_V1_PREFIX, APP_DESCRIPTION
 from core.exceptions import register_exception_handlers
 from core.logging import setup_logging
-from middleware.rate_limit import RateLimitMiddleware
-from middleware.input_validation import InputValidationMiddleware
 from middleware.hr_api_alias import HrToHrmsAliasMiddleware
+from middleware.input_validation import InputValidationMiddleware
+from middleware.rate_limit import RateLimitMiddleware
 from middleware.request_context import RequestContextMiddleware
 from middleware.security_headers import SecurityHeadersMiddleware
 from shared.router import api_v1_router

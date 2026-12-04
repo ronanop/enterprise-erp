@@ -15,12 +15,17 @@ class EmployeeSalaryComponentRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayEmployeeSalaryComponent | None:
-        stmt = select(PayEmployeeSalaryComponent).where(PayEmployeeSalaryComponent.id == row_id, PayEmployeeSalaryComponent.is_deleted.is_(False))
+        stmt = select(PayEmployeeSalaryComponent).where(
+            PayEmployeeSalaryComponent.id == row_id,
+            PayEmployeeSalaryComponent.is_deleted.is_(False),
+        )
         stmt = self.apply_pay_filter(stmt, PayEmployeeSalaryComponent, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
     def list_rows(self, ctx: TenantContext, company_id: UUID | None):
-        stmt = select(PayEmployeeSalaryComponent).where(PayEmployeeSalaryComponent.is_deleted.is_(False))
+        stmt = select(PayEmployeeSalaryComponent).where(
+            PayEmployeeSalaryComponent.is_deleted.is_(False)
+        )
         if company_id is not None:
             stmt = stmt.where(PayEmployeeSalaryComponent.company_id == company_id)
         stmt = self.apply_pay_filter(stmt, PayEmployeeSalaryComponent, ctx, branch_scoped=True)
@@ -38,7 +43,9 @@ class EmployeeSalaryComponentRepository(PayScopedRepository):
         self.db.flush()
         return row
 
-    def update(self, ctx: TenantContext, row_id: UUID, **fields) -> PayEmployeeSalaryComponent | None:
+    def update(
+        self, ctx: TenantContext, row_id: UUID, **fields
+    ) -> PayEmployeeSalaryComponent | None:
         row = self.get(ctx, row_id)
         if row is None:
             return None

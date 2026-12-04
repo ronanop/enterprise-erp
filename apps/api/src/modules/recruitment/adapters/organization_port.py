@@ -26,6 +26,4 @@ class RecruitmentOrganizationAdapter:
         company_id: UUID | None = None,
         branch_id: UUID | None = None,
     ):
-        return self._departments.list_departments(
-            ctx, company_id=company_id, branch_id=branch_id
-        )
+        return self._departments.list_departments(ctx, company_id=company_id, branch_id=branch_id)

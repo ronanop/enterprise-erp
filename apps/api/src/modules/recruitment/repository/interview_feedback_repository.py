@@ -15,7 +15,9 @@ class InterviewFeedbackRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecInterviewFeedback | None:
-        stmt = select(RecInterviewFeedback).where(RecInterviewFeedback.id == row_id, RecInterviewFeedback.is_deleted.is_(False))
+        stmt = select(RecInterviewFeedback).where(
+            RecInterviewFeedback.id == row_id, RecInterviewFeedback.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecInterviewFeedback, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

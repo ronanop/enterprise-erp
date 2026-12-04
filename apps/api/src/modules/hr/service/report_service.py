@@ -10,12 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
-from modules.hr.models import HrAttendance, HrEmployment, HrLeaveRequest, HrSeparation
+from modules.hr.models import HrEmployment
 from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.repository.leave_request_repository import LeaveRequestRepository
 from modules.hr.repository.separation_repository import SeparationRepository
 from modules.hr.service.hr_scope_validator import HrScopeValidator
-from modules.master_data.published import EmployeeRead
 
 REPORT_TYPES = {
     "attendance",
@@ -119,14 +118,25 @@ class HRReportService:
             "completed_separation_count": sum(1 for r in separations if r.status == "completed"),
         }
 
-    def _dataset(self, ctx: TenantContext, report_type: str, company_id: UUID | None) -> tuple[list[str], list[list], str]:
+    def _dataset(
+        self, ctx: TenantContext, report_type: str, company_id: UUID | None
+    ) -> tuple[list[str], list[list], str]:
         cid = self._scope.resolve_company_id(ctx, company_id)
         if report_type not in REPORT_TYPES:
             raise ValueError(f"Unknown report type '{report_type}'")
 
         if report_type == "attendance":
             rows = self._attendance.list_rows(ctx, cid)
-            headers = ["employee_id", "date", "status", "check_in", "check_out", "late_minutes", "ot_minutes", "early_leave"]
+            headers = [
+                "employee_id",
+                "date",
+                "status",
+                "check_in",
+                "check_out",
+                "late_minutes",
+                "ot_minutes",
+                "early_leave",
+            ]
             data = [
                 [
                     str(r.employee_id),
@@ -165,13 +175,25 @@ class HRReportService:
                 if r.attendance_status == "late" or (r.late_minutes or 0) > 0
             ]
             headers = ["employee_id", "date", "late_minutes", "status"]
-            data = [[str(r.employee_id), str(r.attendance_date), r.late_minutes or 0, r.attendance_status] for r in rows]
+            data = [
+                [
+                    str(r.employee_id),
+                    str(r.attendance_date),
+                    r.late_minutes or 0,
+                    r.attendance_status,
+                ]
+                for r in rows
+            ]
             return headers, data, "Late Coming Report"
 
         if report_type == "overtime":
-            rows = [r for r in self._attendance.list_rows(ctx, cid) if (r.overtime_minutes or 0) > 0]
+            rows = [
+                r for r in self._attendance.list_rows(ctx, cid) if (r.overtime_minutes or 0) > 0
+            ]
             headers = ["employee_id", "date", "overtime_minutes"]
-            data = [[str(r.employee_id), str(r.attendance_date), r.overtime_minutes or 0] for r in rows]
+            data = [
+                [str(r.employee_id), str(r.attendance_date), r.overtime_minutes or 0] for r in rows
+            ]
             return headers, data, "Overtime Report"
 
         employments = list(

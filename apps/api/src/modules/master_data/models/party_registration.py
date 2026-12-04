@@ -70,20 +70,14 @@ class MasterPartyRegistration(Base, *MasterBranchRecordMixin):
 
     kyc_documents_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     kyc_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
-    kyc_verified_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    kyc_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     kyc_verified_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
-    declared_annual_turnover: Mapped[float | None] = mapped_column(
-        Numeric(18, 2), nullable=True
-    )
+    declared_annual_turnover: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     requested_credit_limit: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     requested_credit_days: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     expected_monthly_spend: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
-    early_payment_discount_pct: Mapped[float | None] = mapped_column(
-        Numeric(6, 3), nullable=True
-    )
+    early_payment_discount_pct: Mapped[float | None] = mapped_column(Numeric(6, 3), nullable=True)
     currency_code: Mapped[str | None] = mapped_column(String(3), nullable=True)
 
     evaluation_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -100,12 +94,8 @@ class MasterPartyRegistration(Base, *MasterBranchRecordMixin):
 
     # Where the registration came from. Plain UUIDs - CRM owns those tables and
     # master data must not depend on another module's schema.
-    source_crm_company_id: Mapped[UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True), nullable=True
-    )
-    source_kyc_record_id: Mapped[UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True), nullable=True
-    )
+    source_crm_company_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    source_kyc_record_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     customer_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

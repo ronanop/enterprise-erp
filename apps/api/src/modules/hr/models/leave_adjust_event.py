@@ -44,7 +44,9 @@ class HrLeaveAdjustEvent(Base, *HrTransactionMixin):
     period_start: Mapped[date] = mapped_column(Date, nullable=False)
     period_end: Mapped[date] = mapped_column(Date, nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="attendance_tab")
-    payroll_run_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    payroll_run_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     leave_request_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("hr.hr_leave_request.id", ondelete="SET NULL"),

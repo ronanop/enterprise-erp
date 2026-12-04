@@ -70,9 +70,7 @@ class BranchRepository(OrgScopedRepository):
             stmt = stmt.where(OrgBranch.is_deleted.is_(False))
         return [str(c) for c in self.db.scalars(stmt).all() if c]
 
-    def code_exists(
-        self, ctx: TenantContext, *, company_id: UUID, branch_code: str
-    ) -> bool:
+    def code_exists(self, ctx: TenantContext, *, company_id: UUID, branch_code: str) -> bool:
         stmt = select(OrgBranch.id).where(
             OrgBranch.tenant_id == ctx.tenant_id,
             OrgBranch.company_id == company_id,

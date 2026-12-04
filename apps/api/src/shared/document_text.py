@@ -13,7 +13,18 @@ import threading
 from io import BytesIO
 from typing import Any
 
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif")
+IMAGE_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".bmp",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".heif",
+)
 
 # A PDF with less extractable text than this is treated as scanned.
 _MIN_PDF_TEXT_CHARS = 40
@@ -62,7 +73,9 @@ def text_from_excel(raw: bytes) -> str | None:
         parts: list[str] = []
         for sheet in workbook.worksheets:
             for row in sheet.iter_rows(values_only=True):
-                cells = [str(cell).strip() for cell in row if cell is not None and str(cell).strip()]
+                cells = [
+                    str(cell).strip() for cell in row if cell is not None and str(cell).strip()
+                ]
                 if cells:
                     parts.append(" ".join(cells))
         joined = "\n".join(parts).strip()
@@ -110,7 +123,7 @@ def _rapidocr_engine() -> Any:
 def _lines_top_to_bottom(boxes: Any, texts: Any) -> list[str]:
     """Group RapidOCR boxes into reading-order lines so labels stay next to their values."""
     items = []
-    for box, text in zip(boxes, texts):
+    for box, text in zip(boxes, texts, strict=False):
         ys = [point[1] for point in box]
         xs = [point[0] for point in box]
         items.append((min(ys), max(ys), min(xs), str(text)))

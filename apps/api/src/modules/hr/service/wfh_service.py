@@ -9,13 +9,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.exceptions import InvalidAttendanceState
 from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.repository.wfh_repository import WfhRequestRepository
 from modules.hr.service.attendance_service import AttendanceService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _PORTIONS = {"first_half", "second_half", "full_day"}
 
@@ -93,7 +93,9 @@ class WfhRequestService:
             pass
         return updated
 
-    def manager_approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def manager_approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status != "submitted":
             raise InvalidAttendanceState("Only submitted WFH requests can be manager-approved")

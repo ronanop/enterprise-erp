@@ -11,13 +11,13 @@ from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecRole, SecUser, SecUserModule, SecUserRole
 from modules.foundation.repository.user_module_repository import UserModuleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
 from modules.foundation.service.user_service import UserService
 from modules.hr.repository.hr_admin_nav_access_repository import HrAdminNavAccessRepository
 from modules.hr.service.hr_module_admin import HR_ADMIN_ROLE_CODE
 from modules.organization.models.company import OrgCompany
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 ASSET_MANAGER_ROLE_CODE = "ASSET_MANAGER"
 PROCUREMENT_MANAGER_ROLE_CODE = "PROCUREMENT_MANAGER"
@@ -50,7 +50,9 @@ class OrgModuleAdminSyncService:
     ) -> None:
         old_set = set(previous_admin_keys)
         new_set = set(new_admin_keys)
-        ctx = TenantContext(tenant_id=tenant_id, user_id=actor_id or user_id, user_type="super_admin")
+        ctx = TenantContext(
+            tenant_id=tenant_id, user_id=actor_id or user_id, user_type="super_admin"
+        )
 
         if "hr" in new_set and "hr" not in old_set:
             self._promote_hr(ctx, user_id, actor_id)
@@ -107,9 +109,7 @@ class OrgModuleAdminSyncService:
             if "crm" in keys:
                 self.promote_crm_admin(tenant_id, user_id, None)
 
-    def promote_crm_member(
-        self, tenant_id: UUID, user_id: UUID, actor_id: UUID | None
-    ) -> None:
+    def promote_crm_member(self, tenant_id: UUID, user_id: UUID, actor_id: UUID | None) -> None:
         """CRM module user → sales-rep RBAC (tasks, deals, leads, My Jobs)."""
         self._ensure_role(tenant_id, user_id, CRM_SALES_REP_ROLE_CODE, actor_id)
         self._rbac.invalidate_user(user_id)
@@ -133,9 +133,7 @@ class OrgModuleAdminSyncService:
             new_value={"module": "crm"},
         )
 
-    def promote_crm_admin(
-        self, tenant_id: UUID, user_id: UUID, actor_id: UUID | None
-    ) -> None:
+    def promote_crm_admin(self, tenant_id: UUID, user_id: UUID, actor_id: UUID | None) -> None:
         self._ensure_role(tenant_id, user_id, CRM_ADMIN_ROLE_CODE, actor_id)
         # Admins do not need the sales-rep role; CRM_ADMIN covers task/deal APIs.
         self._revoke_role(tenant_id, user_id, CRM_SALES_REP_ROLE_CODE)
@@ -169,7 +167,9 @@ class OrgModuleAdminSyncService:
             )
         )
 
-    def _ensure_role(self, tenant_id: UUID, user_id: UUID, role_code: str, actor_id: UUID | None) -> None:
+    def _ensure_role(
+        self, tenant_id: UUID, user_id: UUID, role_code: str, actor_id: UUID | None
+    ) -> None:
         role = self._role(tenant_id, role_code)
         if role is None:
             return
@@ -297,7 +297,9 @@ class OrgModuleAdminSyncService:
             new_value={"module": "assets"},
         )
 
-    def _promote_procurement(self, ctx: TenantContext, user_id: UUID, actor_id: UUID | None) -> None:
+    def _promote_procurement(
+        self, ctx: TenantContext, user_id: UUID, actor_id: UUID | None
+    ) -> None:
         self._ensure_role(ctx.tenant_id, user_id, PROCUREMENT_MANAGER_ROLE_CODE, actor_id)
         company_ids = self._all_company_ids(ctx.tenant_id)
         user = self._db.get(SecUser, user_id)
@@ -375,7 +377,9 @@ class OrgModuleAdminSyncService:
                 default_company_id=default_company,
             )
         try:
-            from modules.foundation.service.user_employee_link_service import UserEmployeeLinkService
+            from modules.foundation.service.user_employee_link_service import (
+                UserEmployeeLinkService,
+            )
 
             if user is not None:
                 UserEmployeeLinkService(self._db).ensure_employee_for_user(
@@ -454,9 +458,7 @@ class OrgModuleAdminSyncService:
         if role_key == "field_engineer":
             self._ensure_field_engineer_role_exists(ctx.tenant_id)
             self._revoke_role(ctx.tenant_id, user_id, SERVICE_ENGINEER_ROLE_CODE)
-            self._ensure_role(
-                ctx.tenant_id, user_id, SERVICE_FIELD_ENGINEER_ROLE_CODE, actor_id
-            )
+            self._ensure_role(ctx.tenant_id, user_id, SERVICE_FIELD_ENGINEER_ROLE_CODE, actor_id)
             role_code = SERVICE_FIELD_ENGINEER_ROLE_CODE
         else:
             self._revoke_role(ctx.tenant_id, user_id, SERVICE_FIELD_ENGINEER_ROLE_CODE)
@@ -465,7 +467,9 @@ class OrgModuleAdminSyncService:
 
         user = self._db.get(SecUser, user_id)
         try:
-            from modules.foundation.service.user_employee_link_service import UserEmployeeLinkService
+            from modules.foundation.service.user_employee_link_service import (
+                UserEmployeeLinkService,
+            )
 
             if user is not None:
                 UserEmployeeLinkService(self._db).ensure_employee_for_user(
@@ -554,9 +558,7 @@ class OrgModuleAdminSyncService:
                 )
         self._db.flush()
 
-    def service_job_roles_for_users(
-        self, tenant_id: UUID, user_ids: list[UUID]
-    ) -> dict[UUID, str]:
+    def service_job_roles_for_users(self, tenant_id: UUID, user_ids: list[UUID]) -> dict[UUID, str]:
         """Map user_id → service_engineer | field_engineer (default service_engineer)."""
         if not user_ids:
             return {}

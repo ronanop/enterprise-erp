@@ -15,7 +15,9 @@ class ApplicationStageRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecApplicationStage | None:
-        stmt = select(RecApplicationStage).where(RecApplicationStage.id == row_id, RecApplicationStage.is_deleted.is_(False))
+        stmt = select(RecApplicationStage).where(
+            RecApplicationStage.id == row_id, RecApplicationStage.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecApplicationStage, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

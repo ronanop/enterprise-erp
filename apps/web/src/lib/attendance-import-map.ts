@@ -210,8 +210,8 @@ export function normalizeAttendanceDate(raw: string): string | null {
 
   const slash = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
   if (slash) {
-    let a = Number(slash[1]);
-    let b = Number(slash[2]);
+    const a = Number(slash[1]);
+    const b = Number(slash[2]);
     let y = Number(slash[3]);
     if (y < 100) y += 2000;
     let day: number;

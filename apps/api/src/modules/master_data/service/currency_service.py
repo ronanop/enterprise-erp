@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.models.reference import MasterCurrency
 from modules.master_data.repository.currency_repository import CurrencyRepository
 from modules.master_data.service.duplicate_checker_service import DuplicateCheckerService
 from modules.master_data.service.master_scope_validator import MasterScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class CurrencyService:

@@ -15,9 +15,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from core.exceptions import ValidationException, NotFoundException
+from core.exceptions import NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.domain.credit_evaluation import (
     DEFAULT_MONTHLY_INTEREST_RATE_PCT,
     DEFAULT_SUPPLIER_CREDIT_DAYS,
@@ -38,6 +37,7 @@ from modules.master_data.service.code_generator_service import CodeGeneratorServ
 from modules.master_data.service.customer_service import CustomerService
 from modules.master_data.service.master_scope_validator import MasterScopeValidator
 from modules.master_data.service.vendor_service import VendorService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 ENTITY_NAME = "master_party_registration"
 
@@ -271,8 +271,7 @@ class PartyRegistrationService:
         registration = self.get_registration(ctx, registration_id)
         if registration.status != PartyRegistrationStatus.SUBMITTED.value:
             raise ValidationException(
-                f"Only a submitted registration can be approved "
-                f"(currently {registration.status})"
+                f"Only a submitted registration can be approved (currently {registration.status})"
             )
         if registration.risk_band in BLOCKING_RISK_BANDS and not override_risk_band:
             raise ValidationException(
@@ -355,9 +354,7 @@ class PartyRegistrationService:
             PartyRegistrationStatus.CONVERTED.value,
             PartyRegistrationStatus.REJECTED.value,
         ):
-            raise ValidationException(
-                f"Registration is already {registration.status}"
-            )
+            raise ValidationException(f"Registration is already {registration.status}")
         if not reason:
             raise ValidationException("A rejection reason is required")
 

@@ -1,11 +1,11 @@
 """Pydantic schemas for foundation APIs."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from typing import Literal
-
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field
+
 
 def _login_id_field():
     """Sign-in id: work email or HRMS employee code (e.g. CT5345).
@@ -327,8 +327,6 @@ class NotificationInboxItemResponse(BaseModel):
 
 class NotificationUnreadCountResponse(BaseModel):
     unread_count: int
-
-
 
 
 class SettingUpsertRequest(BaseModel):

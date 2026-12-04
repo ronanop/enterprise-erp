@@ -4,11 +4,11 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-
 from modules.asset.domain.exceptions import InvalidAssetWorkflowState, SegregationOfDutiesError
 from modules.asset.service.asset_service import AssetService
 from modules.asset.service.assignment_service import AssignmentService
 from modules.asset.service.transfer_service import TransferService
+
 from modules.foundation.domain.value_objects import TenantContext
 
 
@@ -36,7 +36,9 @@ def test_creator_cannot_approve_asset(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_creator_cannot_approve_assignment(_flag) -> None:
     db = MagicMock()
     svc = AssignmentService(db)
@@ -50,7 +52,9 @@ def test_creator_cannot_approve_assignment(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_assignment_approve_requires_workflow_instance(_flag) -> None:
     db = MagicMock()
     svc = AssignmentService(db)
@@ -85,7 +89,9 @@ def test_asset_reject_disabled_when_governance_off(_flag) -> None:
         svc.reject(ctx, uuid4())
 
 
-@patch("modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_creator_cannot_approve_transfer(_flag) -> None:
     db = MagicMock()
     svc = TransferService(db)
@@ -99,7 +105,9 @@ def test_creator_cannot_approve_transfer(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_transfer_approve_requires_workflow_instance(_flag) -> None:
     db = MagicMock()
     svc = TransferService(db)
@@ -112,7 +120,9 @@ def test_transfer_approve_requires_workflow_instance(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=False
+)
 def test_transfer_reject_disabled_when_governance_off(_flag) -> None:
     db = MagicMock()
     svc = TransferService(db)
@@ -121,7 +131,9 @@ def test_transfer_reject_disabled_when_governance_off(_flag) -> None:
         svc.reject(ctx, uuid4())
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_creator_cannot_approve_maintenance(_flag) -> None:
     from modules.asset.service.maintenance_service import MaintenanceService
 
@@ -137,7 +149,9 @@ def test_creator_cannot_approve_maintenance(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_maintenance_approve_requires_workflow_instance(_flag) -> None:
     from modules.asset.service.maintenance_service import MaintenanceService
 
@@ -159,7 +173,9 @@ def test_maintenance_update_permission_is_catalogued() -> None:
     assert "asset.maintenance:update" in codes
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_creator_cannot_approve_disposal(_flag) -> None:
     from modules.asset.service.disposal_service import DisposalService
 
@@ -175,7 +191,9 @@ def test_creator_cannot_approve_disposal(_flag) -> None:
             svc.approve(ctx, uuid4())
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_disposal_approve_requires_workflow_instance(_flag) -> None:
     from modules.asset.service.disposal_service import DisposalService
 
@@ -310,7 +328,9 @@ def test_document_permissions_seeded() -> None:
     assert not any(code.startswith("asset.document:archive") for code in codes)
 
 
-@patch("modules.asset.service.revaluation_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.revaluation_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_revaluation_sod_blocks_self_approve(_flag) -> None:
     from modules.asset.service.revaluation_service import RevaluationService
 

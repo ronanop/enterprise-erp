@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ForbiddenException
 from modules.foundation.domain.org_data_scope import (
-    apply_company_scope,
     effective_company_ids,
     has_module_wide_data_access,
     is_platform_admin,

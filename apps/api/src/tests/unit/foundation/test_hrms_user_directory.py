@@ -63,8 +63,13 @@ def test_smtp_adapter_reports_not_configured() -> None:
 
 
 def test_login_accepts_user_id_or_email_key() -> None:
-    assert LoginRequest.model_validate({"user_id": "CT5345", "password": "Cache@123"}).email == "CT5345"
     assert (
-        LoginRequest.model_validate({"email": "moksh@cachedigitech.com", "password": "Cache@123"}).email
+        LoginRequest.model_validate({"user_id": "CT5345", "password": "Cache@123"}).email
+        == "CT5345"
+    )
+    assert (
+        LoginRequest.model_validate(
+            {"email": "moksh@cachedigitech.com", "password": "Cache@123"}
+        ).email
         == "moksh@cachedigitech.com"
     )

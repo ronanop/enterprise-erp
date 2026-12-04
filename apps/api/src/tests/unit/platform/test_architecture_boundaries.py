@@ -47,9 +47,8 @@ def _imported_modules(tree: ast.AST) -> list[str]:
 
 def _is_model_import(module_path: str, foreign_pkg: str) -> bool:
     """True if importing foreign package ORM models."""
-    return (
-        module_path == f"modules.{foreign_pkg}.models"
-        or module_path.startswith(f"modules.{foreign_pkg}.models.")
+    return module_path == f"modules.{foreign_pkg}.models" or module_path.startswith(
+        f"modules.{foreign_pkg}.models."
     )
 
 
@@ -123,6 +122,7 @@ def test_master_data_projections_reject_writes() -> None:
     session = SimpleNamespace(new={projection}, deleted=set(), dirty=set())
     with pytest.raises(PublishedReadOnlyError):
         _reject_projection_writes(session, None, None)
+
 
 def test_platform_ports_export_expected_protocols() -> None:
     from modules.platform.ports import (

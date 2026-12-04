@@ -109,9 +109,10 @@ def merge_portal_preserving_files(
     inc_pol = inc.get("policies") if isinstance(inc.get("policies"), dict) else {}
     if prior_pol or inc_pol:
         pol = {**prior_pol, **inc_pol}
-        if not str(pol.get("signatureDataUrl") or "").strip() and str(
-            prior_pol.get("signatureDataUrl") or ""
-        ).strip():
+        if (
+            not str(pol.get("signatureDataUrl") or "").strip()
+            and str(prior_pol.get("signatureDataUrl") or "").strip()
+        ):
             pol["signatureDataUrl"] = prior_pol.get("signatureDataUrl")
             pol["signatureMimeType"] = pol.get("signatureMimeType") or prior_pol.get(
                 "signatureMimeType"
@@ -136,10 +137,14 @@ def merge_portal_preserving_files(
                 pid = str(s.get("policyId") or "")
                 if str(s.get("fileDataUrl") or "").strip():
                     restored.append(s)
-                elif pid and prior_by_id.get(pid) and str(
-                    prior_by_id[pid].get("fileDataUrl") or ""
-                ).strip():
-                    restored.append({**prior_by_id[pid], **s, "fileDataUrl": prior_by_id[pid]["fileDataUrl"]})
+                elif (
+                    pid
+                    and prior_by_id.get(pid)
+                    and str(prior_by_id[pid].get("fileDataUrl") or "").strip()
+                ):
+                    restored.append(
+                        {**prior_by_id[pid], **s, "fileDataUrl": prior_by_id[pid]["fileDataUrl"]}
+                    )
                 else:
                     restored.append(s)
             pol["signedDocuments"] = restored
@@ -253,7 +258,9 @@ class DigitalOnboardingService:
             clear_email = (row.candidate_email if row else "") or ""
 
         if row is None:
-            case_code = str(case.get("caseCode") or case.get("case_code") or f"ONB-{uuid4().hex[:6].upper()}")
+            case_code = str(
+                case.get("caseCode") or case.get("case_code") or f"ONB-{uuid4().hex[:6].upper()}"
+            )
             existing_code = self._db.scalar(
                 select(HrDigitalOnboarding.id).where(
                     HrDigitalOnboarding.tenant_id == ctx.tenant_id,
@@ -312,7 +319,9 @@ class DigitalOnboardingService:
         if row.candidate_email:
             payload["candidateEmail"] = row.candidate_email
 
-        incoming_pii = payload.get("portalPii") if isinstance(payload.get("portalPii"), dict) else None
+        incoming_pii = (
+            payload.get("portalPii") if isinstance(payload.get("portalPii"), dict) else None
+        )
         seed_pii = merge_portal_pii(prior_pii, incoming_pii)
         if isinstance(payload.get("portal"), dict):
             # HR/client sync often omits bulky fileDataUrl — never wipe stored uploads
@@ -428,9 +437,16 @@ class DigitalOnboardingService:
             stored_pwd = str(inv.get("portalPassword") or "").strip()
             if not stored_pwd or stored_pwd != password_plain:
                 continue
-            login_email = str(
-                inv.get("loginEmail") or row.candidate_email or payload.get("candidateEmail") or ""
-            ).strip().lower()
+            login_email = (
+                str(
+                    inv.get("loginEmail")
+                    or row.candidate_email
+                    or payload.get("candidateEmail")
+                    or ""
+                )
+                .strip()
+                .lower()
+            )
             if login_email != email_norm:
                 continue
             if str(row.status or "") == "cancelled":
@@ -494,7 +510,9 @@ class DigitalOnboardingService:
         if include_pii:
             payload["portal"] = restore_portal_pii(portal, portal_pii)
             # Restore clear contact fields for candidate session when available
-            personal_pii = portal_pii.get("personal") if isinstance(portal_pii.get("personal"), dict) else {}
+            personal_pii = (
+                portal_pii.get("personal") if isinstance(portal_pii.get("personal"), dict) else {}
+            )
             if personal_pii.get("phone"):
                 payload["candidatePhone"] = personal_pii["phone"]
             if personal_pii.get("personalEmail") or personal_pii.get("email"):

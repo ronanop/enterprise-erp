@@ -543,9 +543,7 @@ def probation_reminders() -> dict:
         """Users with hr.employment:confirm, else employees whose designation looks like HR."""
         out: list[tuple] = []
         seen: set = set()
-        user_ids = RBACEngine(db).list_user_ids_with_permission(
-            tenant_id, "hr.employment:confirm"
-        )
+        user_ids = RBACEngine(db).list_user_ids_with_permission(tenant_id, "hr.employment:confirm")
         for uid in user_ids:
             user = db.get(SecUser, uid)
             if user is None or getattr(user, "is_deleted", False):
@@ -1001,7 +999,9 @@ def holiday_reminders() -> dict:
                     except ValueError:
                         hdate = None
                     if hdate == today:
-                        holiday_names.append(str(item.get("name") or item.get("title") or "Holiday"))
+                        holiday_names.append(
+                            str(item.get("name") or item.get("title") or "Holiday")
+                        )
         if not holiday_names:
             return {"status": "ok", "holidays": 0, "notifications_sent": 0}
 

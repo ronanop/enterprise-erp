@@ -62,7 +62,9 @@ class JobRequisitionService:
         self._scope.validate_company_access(ctx, cid)
         return cid
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         self._scope.validate_branch_access(ctx, branch_id)
         cid = self._resolve_create_company_id(ctx, branch_id=branch_id, company_id=company_id)
         audience = str(fields.get("posting_audience") or "external").strip().lower()
@@ -82,7 +84,9 @@ class JobRequisitionService:
             "document_number",
             tenant_id=ctx.tenant_id,
         )
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def attach_approval_evidence(
         self,
@@ -118,7 +122,9 @@ class JobRequisitionService:
             raise NotFoundException("Job requisition not found")
         return updated
 
-    def _notify_requisition(self, ctx: TenantContext, row: RecJobRequisition, *, title: str, body: str) -> None:
+    def _notify_requisition(
+        self, ctx: TenantContext, row: RecJobRequisition, *, title: str, body: str
+    ) -> None:
         try:
             from modules.hr.service.hr_notify import notify_users_with_permission
 

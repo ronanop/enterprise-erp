@@ -72,7 +72,8 @@ def allocate_leave_days(
             remaining=Decimal(str(p.remaining)),
         )
         for p in sorted(
-            pools, key=lambda x: leave_pool_rank(x.code) if leave_pool_rank(x.code) is not None else 99
+            pools,
+            key=lambda x: leave_pool_rank(x.code) if leave_pool_rank(x.code) is not None else 99,
         )
         if leave_pool_rank(p.code) is not None
     ]

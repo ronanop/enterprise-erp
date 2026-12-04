@@ -35,4 +35,3 @@ class BackgroundVerificationEngine:
 
     def cancel(self, row) -> None:
         row.status = BackgroundVerificationStatus.CANCELLED.value
-

@@ -37,9 +37,12 @@ class SettingService:
         is_encrypted: bool = False,
     ):
         store_value = setting_value
-        encrypt = is_encrypted or should_encrypt_field(setting_key) or any(
-            token in setting_key.lower()
-            for token in ("secret", "password", "token", "api_key")
+        encrypt = (
+            is_encrypted
+            or should_encrypt_field(setting_key)
+            or any(
+                token in setting_key.lower() for token in ("secret", "password", "token", "api_key")
+            )
         )
         if encrypt:
             store_value = encrypt_field(setting_value) or setting_value

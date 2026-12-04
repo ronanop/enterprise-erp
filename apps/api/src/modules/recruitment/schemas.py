@@ -53,6 +53,7 @@ class JobRequisitionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
 
+
 class JobRequisitionResponse(OrmModel):
     id: UUID
     document_number: str
@@ -83,6 +84,7 @@ class JobRequisitionResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class JobPostingCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -104,6 +106,7 @@ class JobPostingUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
 
+
 class JobPostingResponse(OrmModel):
     id: UUID
     branch_id: UUID | None
@@ -120,13 +123,16 @@ class JobPostingResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class RecruitmentSourceCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class RecruitmentSourceUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class RecruitmentSourceResponse(OrmModel):
     id: UUID
@@ -139,13 +145,16 @@ class RecruitmentSourceResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class RecruiterCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class RecruiterUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class RecruiterResponse(OrmModel):
     id: UUID
@@ -157,6 +166,7 @@ class RecruiterResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class CandidateCreate(BaseModel):
     company_id: UUID | None = None
@@ -187,6 +197,7 @@ class CandidateUpdate(BaseModel):
     highest_education: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class CandidateResponse(OrmModel):
     id: UUID
@@ -226,13 +237,16 @@ class CandidateResponse(OrmModel):
     skills: list[str] | None = None
     profile_json: dict | None = None
 
+
 class CandidateDocumentCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class CandidateDocumentUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class CandidateDocumentResponse(OrmModel):
     id: UUID
@@ -249,13 +263,16 @@ class CandidateDocumentResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ResumeCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ResumeUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ResumeResponse(OrmModel):
     id: UUID
@@ -270,6 +287,7 @@ class ResumeResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ApplicationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -282,6 +300,7 @@ class ApplicationCreate(BaseModel):
     current_stage_code: str | None = None
     status: str | None = None
 
+
 class ApplicationUpdate(BaseModel):
     status: str | None = None
     current_stage_code: str | None = None
@@ -290,14 +309,18 @@ class ApplicationUpdate(BaseModel):
     exited_at_stage: str | None = None
     version: int | None = None
 
+
 class ApplicationAdvanceRequest(BaseModel):
     stage: str
+
 
 class ApplicationRejectRequest(BaseModel):
     reason: str
 
+
 class ApplicationBackOutRequest(BaseModel):
     reason: str
+
 
 class ApplicationResponse(OrmModel):
     id: UUID
@@ -318,6 +341,7 @@ class ApplicationResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class PipelineStatsResponse(BaseModel):
     by_stage: dict[str, int]
     background_checks_pending: int
@@ -325,13 +349,16 @@ class PipelineStatsResponse(BaseModel):
     hired: int
     backout_rate: float
 
+
 class ApplicationStageCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ApplicationStageUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ApplicationStageResponse(OrmModel):
     id: UUID
@@ -347,6 +374,7 @@ class ApplicationStageResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class InterviewCreate(BaseModel):
     company_id: UUID | None = None
@@ -374,6 +402,7 @@ class InterviewUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
 
+
 class InterviewResponse(OrmModel):
     id: UUID
     document_number: str
@@ -392,13 +421,16 @@ class InterviewResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class InterviewFeedbackCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class InterviewFeedbackUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class InterviewFeedbackResponse(OrmModel):
     id: UUID
@@ -413,6 +445,7 @@ class InterviewFeedbackResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class OfferCreate(BaseModel):
     company_id: UUID | None = None
@@ -442,6 +475,7 @@ class OfferUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
 
+
 class OfferResponse(OrmModel):
     id: UUID
     document_number: str
@@ -465,13 +499,16 @@ class OfferResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class OfferApprovalCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class OfferApprovalUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class OfferApprovalResponse(OrmModel):
     id: UUID
@@ -486,14 +523,17 @@ class OfferApprovalResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class BackgroundVerificationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class BackgroundVerificationUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class BackgroundVerificationResponse(OrmModel):
     id: UUID
@@ -514,13 +554,16 @@ class BackgroundVerificationResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ReferenceCheckCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ReferenceCheckUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ReferenceCheckResponse(OrmModel):
     id: UUID
@@ -540,13 +583,16 @@ class ReferenceCheckResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class TalentPoolCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class TalentPoolUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class TalentPoolResponse(OrmModel):
     id: UUID
@@ -561,13 +607,16 @@ class TalentPoolResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class CandidateNoteCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class CandidateNoteUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class CandidateNoteResponse(OrmModel):
     id: UUID
@@ -582,14 +631,17 @@ class CandidateNoteResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class OnboardingCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class OnboardingUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class OnboardingResponse(OrmModel):
     id: UUID
@@ -612,13 +664,16 @@ class OnboardingResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class OnboardingTaskCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class OnboardingTaskUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class OnboardingTaskResponse(OrmModel):
     id: UUID
@@ -636,13 +691,16 @@ class OnboardingTaskResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class RecruitmentReportCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class RecruitmentReportUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class RecruitmentReportResponse(OrmModel):
     id: UUID
@@ -658,6 +716,7 @@ class RecruitmentReportResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class OnboardingCompleteRequest(BaseModel):
     designation: str

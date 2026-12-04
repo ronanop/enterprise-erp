@@ -99,7 +99,9 @@ class DigitalOnboardingClearResponse(BaseModel):
     message: str
 
 
-@digital_onboarding_router.post("/clear-all", response_model=APIResponse[DigitalOnboardingClearResponse])
+@digital_onboarding_router.post(
+    "/clear-all", response_model=APIResponse[DigitalOnboardingClearResponse]
+)
 def clear_all_digital_onboarding(
     ctx: Annotated[
         TenantContext,

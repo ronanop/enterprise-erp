@@ -1,6 +1,6 @@
 """PayrollRun lifecycle engine."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from modules.payroll.domain.enums import PayrollRunStatus, PfOnLopMode, SalaryProrationMode
 from modules.payroll.domain.exceptions import InvalidPayrollRunState
@@ -43,7 +43,10 @@ class PayrollRunEngine:
 
         monthly_gross = Decimal(str(gross_amount or 0))
         denom = Decimal(str(period_days if period_days is not None else _STANDARD_DAYS))
-        if str(resolved.get("salary_proration_mode") or "") == SalaryProrationMode.FIXED_30_DAY_FACTOR.value:
+        if (
+            str(resolved.get("salary_proration_mode") or "")
+            == SalaryProrationMode.FIXED_30_DAY_FACTOR.value
+        ):
             denom = FIXED_SALARY_DAYS
         if str(resolved.get("period_day_denominator") or "") == "fixed_30":
             denom = FIXED_SALARY_DAYS
@@ -93,9 +96,7 @@ class PayrollRunEngine:
                 + statutory["professional_tax"]
                 + ded_adj
             )
-            employer_contribution = _money(
-                statutory["pf_employer"] + statutory["esi_employer"]
-            )
+            employer_contribution = _money(statutory["pf_employer"] + statutory["esi_employer"])
             net_pay = _money(gross - total_deductions)
         else:
             pf_on_lop = str(resolved.get("pf_on_lop") or PfOnLopMode.FIXED.value)
@@ -122,7 +123,9 @@ class PayrollRunEngine:
             "incentives": float(labels.get("incentives", 0)),
             "pf_employee": float(statutory["pf_employee"]),
             "pf_employer": float(statutory["pf_employer"]),
-            "pf_total": float(statutory.get("pf_total", statutory["pf_employee"] + statutory["pf_employer"])),
+            "pf_total": float(
+                statutory.get("pf_total", statutory["pf_employee"] + statutory["pf_employer"])
+            ),
             "esi_employee": float(statutory.get("esi_employee", 0)),
             "professional_tax": float(statutory.get("professional_tax", 0)),
             "esi_employer": float(statutory.get("esi_employer", 0)),

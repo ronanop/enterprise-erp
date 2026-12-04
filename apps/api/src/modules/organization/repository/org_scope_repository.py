@@ -130,7 +130,9 @@ class OrgScopeRepository:
             seen.add(company_id)
             unique.append(company_id)
         self.delete_user_scopes(ctx.tenant_id, user_id)
-        default_id = default_company_id if default_company_id in seen else (unique[0] if unique else None)
+        default_id = (
+            default_company_id if default_company_id in seen else (unique[0] if unique else None)
+        )
         for company_id in unique:
             self.assign_scope(
                 ctx,

@@ -12,13 +12,13 @@ from modules.foundation.adapters.smtp_email_adapter import SmtpEmailAdapter
 from modules.foundation.domain.entities import NotificationInboxItem
 from modules.foundation.models.notification import NtfEvent, NtfTemplate
 from modules.foundation.repository.notification_repository import NotificationRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.foundation.service.notification_href import sanitize_inbox_href
 from modules.foundation.service.engines.email_delivery_engine import (
     EmailDeliveryEngine,
     render_template,
 )
+from modules.foundation.service.notification_href import sanitize_inbox_href
 from modules.foundation.tasks import send_notification_task
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class NotificationService:
@@ -168,8 +168,9 @@ class NotificationService:
         # Fan-out push deliveries when the user has registered device tokens
         if recipient_user_id is not None:
             try:
-                from modules.foundation.models.device_token import NtfDeviceToken
                 from sqlalchemy import select
+
+                from modules.foundation.models.device_token import NtfDeviceToken
 
                 tokens = list(
                     self._repo.db.scalars(
@@ -228,10 +229,17 @@ class NotificationService:
                 raise NotFoundException("Notification template not found")
             if tpl.channel != "email":
                 raise ValidationException("Template channel must be email")
-            subject = render_template(tpl.subject_template, {**payload, **{"subject": subject}}) or subject
-            body_html = render_template(tpl.body_template, {**payload, **{"body": body_html}}) or body_html
+            subject = (
+                render_template(tpl.subject_template, {**payload, **{"subject": subject}})
+                or subject
+            )
+            body_html = (
+                render_template(tpl.body_template, {**payload, **{"body": body_html}}) or body_html
+            )
         else:
-            tpl = self._repo.ensure_direct_email_template(tenant_id=tenant_id, created_by=created_by)
+            tpl = self._repo.ensure_direct_email_template(
+                tenant_id=tenant_id, created_by=created_by
+            )
 
         payload["_subject"] = subject
         payload["_body"] = body_html
@@ -280,7 +288,6 @@ class NotificationService:
             send_notification_task.delay(str(event_id), str(delivery_id))
         except Exception:  # noqa: BLE001 - fall back to sync if broker unavailable
             EmailDeliveryEngine(self._db).deliver(event_id, delivery_id)
-
 
     def list_inbox(
         self, *, tenant_id: UUID, user_id: UUID | None, limit: int = 50

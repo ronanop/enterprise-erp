@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from modules.asset.adapters.master_data_port import AssetMasterDataAdapter
 from modules.asset.service.assignment_service import AssignmentService
+
 from modules.foundation.domain.value_objects import TenantContext
 from modules.master_data.service.asset_service import (
     AssetService,
@@ -148,7 +149,9 @@ def test_update_master_asset_transfer_uuid_fields_do_not_break_audit() -> None:
     json.dumps(audit_value)
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False
+)
 def test_activate_assignment_with_linked_master_succeeds_json_safe_audit(_gov) -> None:
     """BUG-ASN-EMP-01: employee approve/activate with master_asset_id must not 500."""
     db = MagicMock()
@@ -196,9 +199,13 @@ def test_activate_assignment_with_linked_master_succeeds_json_safe_audit(_gov) -
                 with patch.object(asn_svc._assets, "update", return_value=asset):
                     with patch.object(asn_svc._repo, "update", return_value=assignment):
                         with patch.object(asn_svc._assignment_components, "activate_issued"):
-                            with patch.object(asn_svc._operational, "apply_action", return_value="ASSIGNED"):
+                            with patch.object(
+                                asn_svc._operational, "apply_action", return_value="ASSIGNED"
+                            ):
                                 with patch.object(asn_svc._audit, "log_entity_change"):
-                                    with patch.object(master_svc, "get_asset", return_value=master_row):
+                                    with patch.object(
+                                        master_svc, "get_asset", return_value=master_row
+                                    ):
                                         with patch.object(
                                             master_svc._repo, "update", return_value=master_row
                                         ) as master_repo:
@@ -214,7 +221,9 @@ def test_activate_assignment_with_linked_master_succeeds_json_safe_audit(_gov) -
     json.dumps(audit_value)
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False
+)
 def test_return_assignment_clears_master_custodian_none_safe(_gov) -> None:
     """Employee return with custodian_employee_id=None still succeeds through master update."""
     db = MagicMock()
@@ -246,14 +255,22 @@ def test_return_assignment_clears_master_custodian_none_safe(_gov) -> None:
 
     with patch.object(asn_svc, "get", return_value=row):
         with patch.object(asn_svc._validator, "validate_return_readiness"):
-            with patch.object(asn_svc._validator, "validate_return_request", return_value="return_to_ready"):
+            with patch.object(
+                asn_svc._validator, "validate_return_request", return_value="return_to_ready"
+            ):
                 with patch.object(asn_svc._assets, "lock_for_update", return_value=asset):
-                    with patch.object(asn_svc._operational, "apply_action", return_value="READY_TO_MOVE"):
+                    with patch.object(
+                        asn_svc._operational, "apply_action", return_value="READY_TO_MOVE"
+                    ):
                         with patch.object(asn_svc._assets, "get", return_value=asset):
                             with patch.object(asn_svc._assets, "update", return_value=asset):
-                                with patch.object(asn_svc._repo, "complete_return", return_value=row):
+                                with patch.object(
+                                    asn_svc._repo, "complete_return", return_value=row
+                                ):
                                     with patch.object(asn_svc._audit, "log_entity_change"):
-                                        with patch.object(master_svc, "get_asset", return_value=master_row):
+                                        with patch.object(
+                                            master_svc, "get_asset", return_value=master_row
+                                        ):
                                             with patch.object(
                                                 master_svc._repo, "update", return_value=master_row
                                             ) as master_repo:

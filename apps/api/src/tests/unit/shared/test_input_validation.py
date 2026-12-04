@@ -72,7 +72,6 @@ def test_validate_json_entries_allows_email_body_template() -> None:
     )
 
 
-
 def test_extract_multipart_filenames() -> None:
     body = (
         b"------boundary\r\n"

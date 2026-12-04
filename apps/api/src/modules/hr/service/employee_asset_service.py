@@ -126,7 +126,5 @@ class EmployeeAssetService:
             raise NotFoundException("Assignment not found")
         if asset.status not in _RETURNABLE_STATUSES:
             raise AppException("Only active assignments can be returned")
-        updated = self._assets.mark_returned(
-            ctx, asset, returned_at=datetime.now(timezone.utc)
-        )
+        updated = self._assets.mark_returned(ctx, asset, returned_at=datetime.now(timezone.utc))
         return self._to_item(updated)

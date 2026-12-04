@@ -9,7 +9,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import AppException, ForbiddenException, NotFoundException, UnauthorizedException
+from core.exceptions import (
+    AppException,
+    ForbiddenException,
+    NotFoundException,
+    UnauthorizedException,
+)
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.base import hash_token
 from modules.hr.integration_catalog import (
@@ -91,9 +96,7 @@ class HrIntegrationApiKeyService:
         resolved_limit: int | None = None
         if "attendance" in eps:
             resolved_limit = (
-                ATTENDANCE_LIMIT_DEFAULT
-                if attendance_limit is None
-                else int(attendance_limit)
+                ATTENDANCE_LIMIT_DEFAULT if attendance_limit is None else int(attendance_limit)
             )
             if resolved_limit < ATTENDANCE_LIMIT_MIN or resolved_limit > ATTENDANCE_LIMIT_MAX:
                 raise AppException(
@@ -189,23 +192,35 @@ class HrIntegrationApiKeyService:
         manager_ids = {e.reporting_manager_id for e in page_rows if e.reporting_manager_id}
         need_profile = bool({"gender", "date_of_birth"} & set(fields))
         need_employment = bool({"employment_type", "work_location"} & set(fields))
-        need_leaves = bool({"leave_balances", "leave_balance_total", "leave_used_total"} & set(fields))
+        need_leaves = bool(
+            {"leave_balances", "leave_balance_total", "leave_used_total"} & set(fields)
+        )
         need_salary = "salary" in fields
         need_payroll = "payroll" in fields
         need_payslip = "payslip" in fields
         need_shift = "shift" in fields
         today = datetime.now(timezone.utc).date()
 
-        dept_map = {
-            d.id: d.department_name
-            for d in self._db.scalars(
-                select(OrgDepartment).where(OrgDepartment.id.in_(dept_ids))
-            ).all()
-        } if dept_ids else {}
-        branch_map = {
-            b.id: b
-            for b in self._db.scalars(select(OrgBranch).where(OrgBranch.id.in_(branch_ids))).all()
-        } if branch_ids else {}
+        dept_map = (
+            {
+                d.id: d.department_name
+                for d in self._db.scalars(
+                    select(OrgDepartment).where(OrgDepartment.id.in_(dept_ids))
+                ).all()
+            }
+            if dept_ids
+            else {}
+        )
+        branch_map = (
+            {
+                b.id: b
+                for b in self._db.scalars(
+                    select(OrgBranch).where(OrgBranch.id.in_(branch_ids))
+                ).all()
+            }
+            if branch_ids
+            else {}
+        )
         # Geofence travels with the branch selection (existing keys get it
         # without recreation) and can also be selected on its own.
         need_geofence = bool({"branch", "geofence"} & set(fields))
@@ -226,10 +241,16 @@ class HrIntegrationApiKeyService:
             for loc in fence_locations:
                 locations_by_company.setdefault(loc.company_id, []).append(loc)
                 locations_by_branch.setdefault(loc.branch_id, []).append(loc)
-        company_map = {
-            c.id: c.company_name
-            for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
-        } if company_ids else {}
+        company_map = (
+            {
+                c.id: c.company_name
+                for c in self._db.scalars(
+                    select(OrgCompany).where(OrgCompany.id.in_(company_ids))
+                ).all()
+            }
+            if company_ids
+            else {}
+        )
         managers = (
             list(
                 self._db.scalars(
@@ -239,9 +260,7 @@ class HrIntegrationApiKeyService:
             if manager_ids
             else []
         )
-        manager_name_map = {
-            m.id: f"{m.first_name} {m.last_name}".strip() for m in managers
-        }
+        manager_name_map = {m.id: f"{m.first_name} {m.last_name}".strip() for m in managers}
         manager_code_map = {m.id: m.employee_code for m in managers}
 
         profile_map: dict[UUID, HrEmployeeProfile] = {}
@@ -332,7 +351,9 @@ class HrIntegrationApiKeyService:
                     "gross_amount": float(sal.gross_amount or 0),
                     "currency_code": sal.currency_code,
                     "status": sal.status,
-                    "effective_from": sal.effective_from.isoformat() if sal.effective_from else None,
+                    "effective_from": sal.effective_from.isoformat()
+                    if sal.effective_from
+                    else None,
                     "effective_to": sal.effective_to.isoformat() if sal.effective_to else None,
                     "structure_code": structure.structure_code if structure else None,
                     "structure_name": structure.structure_name if structure else None,
@@ -355,7 +376,9 @@ class HrIntegrationApiKeyService:
             runs = {
                 r.id: r
                 for r in (
-                    self._db.scalars(select(PayPayrollRun).where(PayPayrollRun.id.in_(run_ids))).all()
+                    self._db.scalars(
+                        select(PayPayrollRun).where(PayPayrollRun.id.in_(run_ids))
+                    ).all()
                     if run_ids
                     else []
                 )
@@ -461,7 +484,9 @@ class HrIntegrationApiKeyService:
                     "is_overnight": bool(sh.is_overnight) if sh else None,
                     "grace_minutes": sh.grace_minutes if sh else None,
                     "break_minutes": sh.break_minutes if sh else None,
-                    "effective_from": asn.effective_from.isoformat() if asn.effective_from else None,
+                    "effective_from": asn.effective_from.isoformat()
+                    if asn.effective_from
+                    else None,
                     "effective_to": asn.effective_to.isoformat() if asn.effective_to else None,
                     "assignment_status": asn.status,
                 }
@@ -526,9 +551,7 @@ class HrIntegrationApiKeyService:
                         }
                     )
                 emp_locations = (
-                    locations_by_branch.get(bid)
-                    if bid
-                    else None
+                    locations_by_branch.get(bid) if bid else None
                 ) or locations_by_company.get(emp.company_id, [])
                 for loc in emp_locations:
                     fences.append(
@@ -559,16 +582,12 @@ class HrIntegrationApiKeyService:
                 payload["gender"] = profile.gender if profile else None
             if "date_of_birth" in fields:
                 payload["date_of_birth"] = (
-                    profile.date_of_birth.isoformat()
-                    if profile and profile.date_of_birth
-                    else None
+                    profile.date_of_birth.isoformat() if profile and profile.date_of_birth else None
                 )
             if "employment_type" in fields:
                 payload["employment_type"] = employment.employment_type if employment else None
             if "work_location" in fields:
-                payload["work_location"] = (
-                    employment.work_location_text if employment else None
-                )
+                payload["work_location"] = employment.work_location_text if employment else None
             if "is_manager" in fields:
                 payload["is_manager"] = bool(emp.is_manager)
             if "leave_balances" in fields:
@@ -637,10 +656,16 @@ class HrIntegrationApiKeyService:
         page_pairs = pairs[start : start + page_size_eff]
 
         company_ids = {att.company_id for att, _emp in page_pairs if att.company_id}
-        company_map = {
-            c.id: c.company_name
-            for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
-        } if company_ids else {}
+        company_map = (
+            {
+                c.id: c.company_name
+                for c in self._db.scalars(
+                    select(OrgCompany).where(OrgCompany.id.in_(company_ids))
+                ).all()
+            }
+            if company_ids
+            else {}
+        )
 
         out: list[HrIntegrationAttendanceRow] = []
         for att, emp in page_pairs:

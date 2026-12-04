@@ -31,11 +31,15 @@ class WorkflowRepository(TenantScopedRepository):
     def get_definition_by_code(
         self, tenant_id: UUID, workflow_code: str
     ) -> WorkflowDefinitionEntity | None:
-        stmt = select(WfDefinition).where(
-            WfDefinition.tenant_id == tenant_id,
-            WfDefinition.workflow_code == workflow_code,
-            WfDefinition.is_active.is_(True),
-        ).order_by(WfDefinition.version_no.desc())
+        stmt = (
+            select(WfDefinition)
+            .where(
+                WfDefinition.tenant_id == tenant_id,
+                WfDefinition.workflow_code == workflow_code,
+                WfDefinition.is_active.is_(True),
+            )
+            .order_by(WfDefinition.version_no.desc())
+        )
         row = self.db.scalar(stmt)
         return self._def_to_entity(row) if row else None
 

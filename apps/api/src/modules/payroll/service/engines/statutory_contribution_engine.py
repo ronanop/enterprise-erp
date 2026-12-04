@@ -1,6 +1,6 @@
 """StatutoryContribution lifecycle engine."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from modules.payroll.domain.enums import (
     ActiveInactive,
@@ -47,7 +47,9 @@ class StatutoryContributionEngine:
         ceiling = Decimal(str(pf_wage_ceiling if pf_wage_ceiling is not None else _PF_WAGE_CEILING))
         ee_rate = Decimal(str(pf_employee_rate if pf_employee_rate is not None else _PF_RATE))
         er_rate = Decimal(str(pf_employer_rate if pf_employer_rate is not None else _PF_RATE))
-        capped = min(max(Decimal("0"), wage_in), ceiling) if ceiling > 0 else max(Decimal("0"), wage_in)
+        capped = (
+            min(max(Decimal("0"), wage_in), ceiling) if ceiling > 0 else max(Decimal("0"), wage_in)
+        )
         pf_employee = _money(capped * ee_rate)
         pf_employer = _money(capped * er_rate)
         esi_applies = statutory_esi and g <= _ESI_GROSS_CEILING

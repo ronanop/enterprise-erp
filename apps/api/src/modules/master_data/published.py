@@ -46,7 +46,9 @@ class EmployeeCommands:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def link_user(self, employee_id: UUID, user_id: UUID, *, updated_by: UUID | None = None) -> None:
+    def link_user(
+        self, employee_id: UUID, user_id: UUID, *, updated_by: UUID | None = None
+    ) -> None:
         row = self._row(employee_id)
         if row.user_id == user_id:
             return

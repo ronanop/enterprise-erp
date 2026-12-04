@@ -62,10 +62,12 @@ class CandidateService:
             return allowed[0]
         # Last resort: any active branch for this tenant
         branch = self._db.scalar(
-            select(OrgBranch).where(
+            select(OrgBranch)
+            .where(
                 OrgBranch.tenant_id == ctx.tenant_id,
                 OrgBranch.is_deleted.is_(False),
-            ).limit(1)
+            )
+            .limit(1)
         )
         if branch is not None and branch.company_id is not None:
             return branch.company_id
@@ -82,7 +84,9 @@ class CandidateService:
             tenant_id=ctx.tenant_id,
         )
         if not fields.get("full_name"):
-            fields["full_name"] = f"{fields.get('first_name', '')} {fields.get('last_name', '')}".strip()
+            fields["full_name"] = (
+                f"{fields.get('first_name', '')} {fields.get('last_name', '')}".strip()
+            )
         return self._repo.create(
             ctx,
             company_id=cid,

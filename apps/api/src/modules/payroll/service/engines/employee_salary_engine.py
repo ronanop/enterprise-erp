@@ -18,4 +18,3 @@ class EmployeeSalaryEngine:
         if row.status != EmployeeSalaryStatus.ACTIVE.value:
             raise InvalidEmployeeSalaryState("Only active salary can be ended")
         row.status = EmployeeSalaryStatus.ENDED.value
-

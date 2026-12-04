@@ -53,7 +53,9 @@ class EmploymentEngine:
             EmploymentStatus.ONBOARDING.value,
             EmploymentStatus.PROBATION.value,
         }:
-            raise InvalidEmploymentState("Employment must be draft/onboarding/probation to activate")
+            raise InvalidEmploymentState(
+                "Employment must be draft/onboarding/probation to activate"
+            )
         row.status = EmploymentStatus.ACTIVE.value
 
     def apply_confirm(self, row) -> None:

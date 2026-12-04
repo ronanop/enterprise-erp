@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 
 def payroll_period_bounds_day_to_day(
@@ -35,7 +35,9 @@ def payroll_period_code(payroll_year: int, payroll_month: int) -> str:
     return f"PAY-{payroll_year:04d}-{payroll_month:02d}"
 
 
-def payroll_period_display_name(start: date, end: date, payroll_year: int, payroll_month: int) -> str:
+def payroll_period_display_name(
+    start: date, end: date, payroll_year: int, payroll_month: int
+) -> str:
     month_names = (
         "Jan",
         "Feb",

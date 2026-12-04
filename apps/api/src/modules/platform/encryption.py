@@ -39,7 +39,9 @@ def _cipher() -> MultiFernet:
             raise RuntimeError(
                 "FIELD_ENCRYPTION_KEYS (or a non-default JWT_SECRET_KEY) is required outside development"
             )
-        logger.warning("FIELD_ENCRYPTION_KEYS not set; deriving field encryption key from JWT secret")
+        logger.warning(
+            "FIELD_ENCRYPTION_KEYS not set; deriving field encryption key from JWT secret"
+        )
     keys = [_derive(k) for k in dedicated]
     if jwt_secret:
         keys.append(_derive(jwt_secret))

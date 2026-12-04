@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.models import HrDesignation
 from modules.hr.repository.designation_repository import DesignationRepository
 from modules.hr.service.engines import DesignationEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class DesignationService:

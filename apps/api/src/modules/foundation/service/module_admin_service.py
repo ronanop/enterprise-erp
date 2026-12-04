@@ -20,12 +20,12 @@ from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
 from modules.foundation.repository.user_module_repository import UserModuleRepository
 from modules.foundation.repository.user_repository import UserRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.hrms_user_directory import HrmsUserDirectory
 from modules.foundation.service.org_module_admin_sync_service import (
     SERVICE_TEAM_JOB_ROLES,
     OrgModuleAdminSyncService,
 )
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ModuleAdminService:
@@ -80,7 +80,9 @@ class ModuleAdminService:
             if module_key == "service" and role != MODULE_ROLE_ADMIN:
                 item["service_job_role"] = job_roles.get(user.id, "service_engineer")
             out.append(item)
-        out.sort(key=lambda item: (item["role"] != MODULE_ROLE_ADMIN, str(item["display_name"]).lower()))
+        out.sort(
+            key=lambda item: (item["role"] != MODULE_ROLE_ADMIN, str(item["display_name"]).lower())
+        )
         return out
 
     def list_assignable_users(self, ctx: TenantContext, module_key: str) -> list[dict]:
@@ -141,9 +143,7 @@ class ModuleAdminService:
         if module_key == "service":
             resolved_job = (service_job_role or "service_engineer").strip().lower()
             if resolved_job not in SERVICE_TEAM_JOB_ROLES:
-                raise AppException(
-                    "service_job_role must be service_engineer or field_engineer"
-                )
+                raise AppException("service_job_role must be service_engineer or field_engineer")
 
         member_role = self._resolve_member_role(module_key, role)
 
@@ -265,9 +265,7 @@ class ModuleAdminService:
             raise NotFoundException("User not found")
         role_key = (service_job_role or "").strip().lower()
         if role_key not in SERVICE_TEAM_JOB_ROLES:
-            raise AppException(
-                "service_job_role must be service_engineer or field_engineer"
-            )
+            raise AppException("service_job_role must be service_engineer or field_engineer")
         try:
             OrgModuleAdminSyncService(self._db).assign_service_team_role(
                 ctx, user_id, role_key, ctx.user_id

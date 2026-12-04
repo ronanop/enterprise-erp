@@ -5,8 +5,10 @@ from fastapi import APIRouter
 from modules.hr.routers import (
     appraisals_router,
     attendance_corrections_router,
-    attendance_rules_router,
     attendance_router,
+    attendance_rules_router,
+    biometric_devices_router,
+    compoff_requests_router,
     department_assignments_router,
     designation_assignments_router,
     designations_router,
@@ -19,42 +21,40 @@ from modules.hr.routers import (
     holiday_calendars_router,
     job_levels_router,
     kpis_router,
+    leave_adjustments_router,
     leave_balances_router,
     leave_requests_router,
-    leave_adjustments_router,
     leave_types_router,
-    on_duty_router,
+    management_groups_router,
     okrs_router,
+    on_duty_router,
     ot_allotments_router,
-    compoff_requests_router,
-    biometric_devices_router,
-    shift_rotations_router,
-    shift_swaps_router,
     performance_reviews_router,
     reports_router,
     roster_entries_router,
     separation_router,
     shift_assignments_router,
+    shift_rotations_router,
+    shift_swaps_router,
     shifts_router,
     training_attendance_router,
     training_requests_router,
     training_rooms_router,
     training_router,
     weekly_off_policies_router,
-    management_groups_router,
 )
-from modules.hr.routers.ess_policies_router import ess_policies_router
+from modules.hr.routers.asset_data import superadmin_asset_data_router
+from modules.hr.routers.digital_onboarding import digital_onboarding_router
 from modules.hr.routers.employee_assets_router import employee_assets_router
 from modules.hr.routers.employee_import import employee_import_router
-from modules.hr.routers.digital_onboarding import digital_onboarding_router
-from modules.hr.routers.legal_entities import legal_entities_router
-from modules.hr.routers.leave_adjust import leave_adjust_router
-from modules.hr.routers.people_roles import people_roles_router
+from modules.hr.routers.ess_policies_router import ess_policies_router
 from modules.hr.routers.integration_api_keys import (
     integration_public_router,
     superadmin_api_keys_router,
 )
-from modules.hr.routers.asset_data import superadmin_asset_data_router
+from modules.hr.routers.leave_adjust import leave_adjust_router
+from modules.hr.routers.legal_entities import legal_entities_router
+from modules.hr.routers.people_roles import people_roles_router
 from modules.hr.routers.superadmin import hr_nav_access_router, superadmin_router
 
 # Browser Network tab filter: /hrms. UI routes stay under /hr/*. Legacy /api/v1/hr is aliased in middleware.

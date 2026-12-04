@@ -16,7 +16,9 @@ class AttendanceRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrAttendance | None:
-        stmt = select(HrAttendance).where(HrAttendance.id == row_id, HrAttendance.is_deleted.is_(False))
+        stmt = select(HrAttendance).where(
+            HrAttendance.id == row_id, HrAttendance.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrAttendance, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

@@ -25,8 +25,9 @@ def test_system_job_runs_once_per_window() -> None:
         calls.append(1)
         return {"ok": True}
 
-    with patch.object(celery_idempotent, "_claim", side_effect=fake_claim), patch.object(
-        celery_idempotent, "_finish"
+    with (
+        patch.object(celery_idempotent, "_claim", side_effect=fake_claim),
+        patch.object(celery_idempotent, "_finish"),
     ):
         assert job() == {"ok": True}
         assert job()["status"] == "skipped"
@@ -39,8 +40,9 @@ def test_system_job_releases_claim_on_failure() -> None:
         raise RuntimeError("boom")
 
     finish = MagicMock()
-    with patch.object(celery_idempotent, "_claim", return_value=True), patch.object(
-        celery_idempotent, "_finish", finish
+    with (
+        patch.object(celery_idempotent, "_claim", return_value=True),
+        patch.object(celery_idempotent, "_finish", finish),
     ):
         with pytest.raises(RuntimeError):
             job()
@@ -51,7 +53,9 @@ def test_slo_status_reports_burn() -> None:
     from modules.platform import slo
 
     samples = [(100.0, True)] * 98 + [(100.0, False)] * 2
-    with patch.object(slo, "path_samples", side_effect=lambda key: samples if key == "auth.login" else []):
+    with patch.object(
+        slo, "path_samples", side_effect=lambda key: samples if key == "auth.login" else []
+    ):
         status = {row["path_key"]: row for row in slo.slo_status()}
     login = status["auth.login"]
     assert login["error_pct"] == 2.0
@@ -62,7 +66,12 @@ def test_slo_status_reports_burn() -> None:
 
 @pytest.mark.parametrize(
     "url",
-    ["http://127.0.0.1/hook", "http://10.0.0.5/hook", "http://169.254.169.254/latest", "file:///etc/passwd"],
+    [
+        "http://127.0.0.1/hook",
+        "http://10.0.0.5/hook",
+        "http://169.254.169.254/latest",
+        "file:///etc/passwd",
+    ],
 )
 def test_outbound_guard_blocks_non_public_targets(url: str) -> None:
     with pytest.raises(OutboundBlockedError):
@@ -79,9 +88,10 @@ def test_outbound_guard_requires_allowlist_outside_development() -> None:
 def test_policy_matrix_matches_module_workflow_codes() -> None:
     from modules.asset.domain.workflow_codes import WORKFLOW_CODES as AST
     from modules.finance.domain.enums import WORKFLOW_CODES as FIN
+    from modules.procurement.domain.enums import WORKFLOW_CODES as PROC
+
     from modules.master_data.domain.enums import WORKFLOW_CODES as MDM
     from modules.platform.policies import policy_for_entity
-    from modules.procurement.domain.enums import WORKFLOW_CODES as PROC
 
     for codes in (AST, FIN, MDM, PROC):
         for entity, code in codes.items():

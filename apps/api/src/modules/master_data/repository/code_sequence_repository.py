@@ -24,10 +24,7 @@ class CodeSequenceRepository:
     ) -> str:
         default_prefix, default_pad = CODE_PREFIXES[entity_type]
         # Custom prefix is used as-is (e.g. CDPL000001). Built-in prefixes keep their hyphen.
-        if prefix is not None:
-            raw = prefix.strip().upper() or default_prefix
-        else:
-            raw = default_prefix
+        raw = prefix.strip().upper() or default_prefix if prefix is not None else default_prefix
         width = default_pad if pad_width is None else pad_width
         col = getattr(model, code_column)
         # Include soft-deleted rows: company+code uniqueness is not scoped to is_deleted.

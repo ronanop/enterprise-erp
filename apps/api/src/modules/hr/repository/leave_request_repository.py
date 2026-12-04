@@ -15,7 +15,9 @@ class LeaveRequestRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrLeaveRequest | None:
-        stmt = select(HrLeaveRequest).where(HrLeaveRequest.id == row_id, HrLeaveRequest.is_deleted.is_(False))
+        stmt = select(HrLeaveRequest).where(
+            HrLeaveRequest.id == row_id, HrLeaveRequest.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrLeaveRequest, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

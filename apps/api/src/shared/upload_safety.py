@@ -129,9 +129,7 @@ def is_inline_safe(file_name: str, content_type: str | None = None) -> bool:
     if ext not in INLINE_SAFE_EXTENSIONS:
         return False
     media = (content_type or "").split(";")[0].strip().lower()
-    if media in BLOCKED_CONTENT_TYPES:
-        return False
-    return True
+    return media not in BLOCKED_CONTENT_TYPES
 
 
 def _looks_like_html_or_svg(raw: bytes) -> bool:
@@ -222,9 +220,7 @@ def validate_upload(
                 f"Uploaded file exceeds the maximum size of {max_bytes // (1024 * 1024)} MB"
             )
         if _looks_like_html_or_svg(raw):
-            raise UnsafeUploadError(
-                "File content looks like HTML/SVG and cannot be uploaded"
-            )
+            raise UnsafeUploadError("File content looks like HTML/SVG and cannot be uploaded")
         if outlook_only and not _looks_like_outlook_mail_export(ext, raw):
             raise UnsafeUploadError(
                 "File content does not look like an Outlook email export (.msg/.eml)."

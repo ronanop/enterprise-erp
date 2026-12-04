@@ -27,7 +27,9 @@ class HRIntegrationService:
     def get_employee(self, ctx: TenantContext, employee_id: UUID):
         return self._master.get_employee(ctx, employee_id)
 
-    def payroll_employment_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
+    def payroll_employment_facts(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[dict]:
         cid = self._scope.resolve_company_id(ctx, company_id)
         rows = self._employment.list_rows(ctx, cid)
         return [
@@ -44,7 +46,9 @@ class HRIntegrationService:
             if r.status in {"active", "probation", "confirmed", "notice_period", "separated"}
         ]
 
-    def payroll_attendance_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
+    def payroll_attendance_facts(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[dict]:
         # Ignore company_id stamp — punches may live under a different entity than
         # employment / payroll period company (same issue as leave-adjust).
         _ = company_id

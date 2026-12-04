@@ -70,33 +70,31 @@ class ApplicationEngine:
         if target not in PIPELINE_ORDER:
             raise InvalidApplicationState(f"Invalid application stage '{stage}'")
 
-        current = normalize_stage(
-            row.current_stage_code or ApplicationPipelineStage.SOURCED.value
-        )
+        current = normalize_stage(row.current_stage_code or ApplicationPipelineStage.SOURCED.value)
         if target == current:
             return
 
         row.current_stage_code = target
-        if row.status in {
-            None,
-            "applied",
-            "screening",
-            "interview",
-            "selected",
-            "offer",
-            "on_hold",
-        }:
-            row.status = ApplicationStatus.ACTIVE.value
-        elif not row.status:
+        if (
+            row.status
+            in {
+                None,
+                "applied",
+                "screening",
+                "interview",
+                "selected",
+                "offer",
+                "on_hold",
+            }
+            or not row.status
+        ):
             row.status = ApplicationStatus.ACTIVE.value
 
     def reject(self, row, *, reason: str | None = None) -> None:
         cleaned = (reason or "").strip()
         if not cleaned:
             raise InvalidApplicationState("exit_reason is required when rejecting")
-        stage = normalize_stage(
-            row.current_stage_code or ApplicationPipelineStage.SOURCED.value
-        )
+        stage = normalize_stage(row.current_stage_code or ApplicationPipelineStage.SOURCED.value)
         row.status = ApplicationStatus.REJECTED.value
         row.exited_at_stage = stage
         row.exited_at = datetime.now(timezone.utc)
@@ -134,9 +132,7 @@ class ApplicationEngine:
         cleaned = (reason or "").strip()
         if not cleaned:
             raise InvalidApplicationState("exit_reason is required when declining an offer")
-        stage = normalize_stage(
-            row.current_stage_code or ApplicationPipelineStage.OFFER_SENT.value
-        )
+        stage = normalize_stage(row.current_stage_code or ApplicationPipelineStage.OFFER_SENT.value)
         row.status = ApplicationStatus.OFFER_DECLINED.value
         row.exited_at_stage = stage
         row.exited_at = datetime.now(timezone.utc)

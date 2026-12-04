@@ -11,7 +11,6 @@ import uuid
 from pathlib import Path
 
 from core import object_storage
-from core.config import get_settings
 
 FILE_URI_PREFIX = "file:"
 _API_ROOT = Path(__file__).resolve().parents[2]  # apps/api
@@ -92,7 +91,9 @@ def load_bytes(uri: str) -> tuple[bytes, str]:
 
     # Legacy absolute / relative disk paths from older recruitment uploads
     path = Path(value)
-    candidates = [path] if path.is_absolute() else [_API_ROOT / path, _API_ROOT / "src" / path, path]
+    candidates = (
+        [path] if path.is_absolute() else [_API_ROOT / path, _API_ROOT / "src" / path, path]
+    )
     for candidate in candidates:
         try:
             resolved = candidate.resolve()

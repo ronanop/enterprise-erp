@@ -2,7 +2,6 @@ from decimal import Decimal
 
 from modules.payroll.domain.payroll_policy_spec import default_company_payroll_policy_fields
 from modules.payroll.domain.payroll_salary_calculator import (
-    compute_net_and_deductions,
     compute_pf,
     split_earnings,
 )

@@ -67,8 +67,12 @@ class RecOnboarding(Base, *RecTransactionMixin):
         nullable=True,
         index=True,
     )
-    hr_employment_request_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    payroll_handoff_status: Mapped[str] = mapped_column(String(30), nullable=False, default="not_required")
+    hr_employment_request_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    payroll_handoff_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="not_required"
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
 
     workflow_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
@@ -77,4 +81,3 @@ class RecOnboarding(Base, *RecTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

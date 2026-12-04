@@ -116,9 +116,13 @@ def _fetch_all_assets() -> list[dict]:
     ) as client:
         while page <= _MAX_PAGES:
             try:
-                resp = client.get(url, headers=headers, params={"page": page, "page_size": page_size})
+                resp = client.get(
+                    url, headers=headers, params={"page": page, "page_size": page_size}
+                )
             except httpx.HTTPError as exc:
-                raise AssetApiError(f"Could not reach asset API ({_host_only(base)}): {exc}") from exc
+                raise AssetApiError(
+                    f"Could not reach asset API ({_host_only(base)}): {exc}"
+                ) from exc
             if resp.status_code >= 400:
                 raise AssetApiError(f"Asset API returned {resp.status_code}: {resp.text[:300]}")
             try:

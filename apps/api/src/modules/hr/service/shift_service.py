@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType, ShiftAssignmentStatus
 from modules.hr.models import HrShiftAssignment
@@ -16,6 +15,7 @@ from modules.hr.repository.shift_repository import ShiftRepository
 from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import ShiftAssignmentEngine, ShiftEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ShiftService:
@@ -96,9 +96,7 @@ class ShiftAssignmentService:
         **fields,
     ):
         self._scope.validate_branch_access(ctx, branch_id)
-        cid = self._scope.resolve_create_company_id(
-            ctx, branch_id=branch_id, company_id=company_id
-        )
+        cid = self._scope.resolve_create_company_id(ctx, branch_id=branch_id, company_id=company_id)
         self._master.get_employee(ctx, employee_id)
         if self._shifts.get(ctx, shift_id) is None:
             raise NotFoundException("Shift not found")

@@ -15,7 +15,9 @@ class EarningTypeRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayEarningType | None:
-        stmt = select(PayEarningType).where(PayEarningType.id == row_id, PayEarningType.is_deleted.is_(False))
+        stmt = select(PayEarningType).where(
+            PayEarningType.id == row_id, PayEarningType.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayEarningType, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

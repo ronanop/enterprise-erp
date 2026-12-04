@@ -49,9 +49,8 @@ def _is_large_binary_field(key_lower: str) -> bool:
         return True
     if key_lower.endswith("_base64") or key_lower.endswith("base64"):
         return True
-    if key_lower.endswith("dataurl") or key_lower.endswith("_data_url"):
-        return True
-    return False
+    return bool(key_lower.endswith("dataurl") or key_lower.endswith("_data_url"))
+
 
 _FILENAME_KEYS = frozenset(
     {
@@ -170,9 +169,7 @@ def validate_json_entries(
                     allow_markup=False,
                 )
             else:
-                validate_json_entries(
-                    value, max_string_length=max_string_length, path=child
-                )
+                validate_json_entries(value, max_string_length=max_string_length, path=child)
         return
     if isinstance(payload, list):
         for idx, item in enumerate(payload):

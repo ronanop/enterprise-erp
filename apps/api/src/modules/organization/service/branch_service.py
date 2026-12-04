@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.repository.branch_repository import BranchRepository
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.service.org_scope_validator import OrgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _CODE_RE = re.compile(r"^([A-Za-z]+)-(\d+)$")
 
@@ -75,9 +75,7 @@ class BranchService:
         geofence_radius_meters: int | None = None,
     ):
         if (latitude is None) != (longitude is None):
-            raise ConflictException(
-                "Geofence needs both latitude and longitude (or neither)."
-            )
+            raise ConflictException("Geofence needs both latitude and longitude (or neither).")
         if self._companies.get_by_id(ctx, company_id) is None:
             raise NotFoundException("Company not found")
         self._scope.validate_company_access(ctx, company_id)
@@ -105,7 +103,7 @@ class BranchService:
                 longitude=longitude,
                 geofence_radius_meters=geofence_radius_meters,
             )
-        except IntegrityError as exc:
+        except IntegrityError:
             self._repo.db.rollback()
             # Race: another request took the code - allocate again once
             existing_codes = self._repo.list_branch_codes(

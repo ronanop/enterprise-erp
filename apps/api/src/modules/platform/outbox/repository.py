@@ -13,9 +13,7 @@ class OutboxRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def get_by_idempotency(
-        self, tenant_id: UUID, idempotency_key: str
-    ) -> FndOutboxMessage | None:
+    def get_by_idempotency(self, tenant_id: UUID, idempotency_key: str) -> FndOutboxMessage | None:
         stmt = select(FndOutboxMessage).where(
             FndOutboxMessage.tenant_id == tenant_id,
             FndOutboxMessage.idempotency_key == idempotency_key,

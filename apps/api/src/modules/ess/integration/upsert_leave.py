@@ -363,9 +363,10 @@ class LeaveUpsertService:
 
             try:
                 if existing is None:
-                    doc = mapped.get("document_number") or f"ESS-{mapped.get('remote_id') or 'NEW'}"[
-                        :50
-                    ]
+                    doc = (
+                        mapped.get("document_number")
+                        or f"ESS-{mapped.get('remote_id') or 'NEW'}"[:50]
+                    )
                     # Ensure unique document_number within company
                     collision = self._db.scalar(
                         select(HrLeaveRequest).where(
@@ -387,10 +388,9 @@ class LeaveUpsertService:
                     stats["created"] += 1
                 else:
                     # Do not overwrite terminal local decisions with older remote drafts
-                    if (
-                        existing.status in {"approved", "rejected", "cancelled"}
-                        and fields["status"] in {"draft", "submitted"}
-                    ):
+                    if existing.status in {"approved", "rejected", "cancelled"} and fields[
+                        "status"
+                    ] in {"draft", "submitted"}:
                         stats["skipped"] += 1
                         continue
                     self._repo.update(ctx, existing.id, **fields)

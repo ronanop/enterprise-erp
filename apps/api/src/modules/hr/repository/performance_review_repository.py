@@ -15,7 +15,9 @@ class PerformanceReviewRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrPerformanceReview | None:
-        stmt = select(HrPerformanceReview).where(HrPerformanceReview.id == row_id, HrPerformanceReview.is_deleted.is_(False))
+        stmt = select(HrPerformanceReview).where(
+            HrPerformanceReview.id == row_id, HrPerformanceReview.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrPerformanceReview, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

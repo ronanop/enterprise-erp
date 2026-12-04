@@ -2,11 +2,11 @@
 
 import pytest
 from fastapi.testclient import TestClient
-
-from main import create_app
 from modules.mcp_server.bootstrap import get_mcp_server
 from modules.mcp_server.config_loader import load_exposed_endpoints_config
 from modules.mcp_server.tool_registry import list_registered_tool_names
+
+from main import create_app
 
 STUB_MARKER = "Stub response"
 
@@ -41,7 +41,9 @@ def test_mcp_registers_read_tools(client: TestClient, path: str, tool_name: str)
     _ = client
     names = list_registered_tool_names(get_mcp_server())
     assert tool_name in names
-    assert path in {e.path for e in load_exposed_endpoints_config().endpoints if e.tool_name == tool_name}
+    assert path in {
+        e.path for e in load_exposed_endpoints_config().endpoints if e.tool_name == tool_name
+    }
 
 
 @pytest.mark.parametrize(
@@ -52,9 +54,7 @@ def test_mcp_registers_read_tools(client: TestClient, path: str, tool_name: str)
         "/api/v1/agent/products",
     ],
 )
-def test_agent_list_endpoints_return_pagination_not_stubs(
-    client: TestClient, path: str
-) -> None:
+def test_agent_list_endpoints_return_pagination_not_stubs(client: TestClient, path: str) -> None:
     headers = _auth_headers(client)
     if headers is None:
         pytest.skip("Demo login unavailable (database or credentials)")

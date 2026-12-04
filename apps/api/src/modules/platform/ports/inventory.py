@@ -21,15 +21,13 @@ class IInventoryStock(Protocol):
         source_document_type: str,
         source_document_id: UUID,
         source_line_id: UUID | None = None,
-    ) -> StockMovementResultDTO:
-        ...
+    ) -> StockMovementResultDTO: ...
 
     def release(
         self,
         ctx: TenantContext,
         reservation_id: UUID,
-    ) -> StockMovementResultDTO:
-        ...
+    ) -> StockMovementResultDTO: ...
 
     def receive(
         self,
@@ -43,8 +41,7 @@ class IInventoryStock(Protocol):
         source_line_id: UUID | None = None,
         unit_cost: Decimal | None = None,
         quality_status: str = "available",
-    ) -> StockMovementResultDTO:
-        ...
+    ) -> StockMovementResultDTO: ...
 
     def issue(
         self,
@@ -57,5 +54,4 @@ class IInventoryStock(Protocol):
         source_document_id: UUID,
         source_line_id: UUID | None = None,
         reservation_id: UUID | None = None,
-    ) -> StockMovementResultDTO:
-        ...
+    ) -> StockMovementResultDTO: ...

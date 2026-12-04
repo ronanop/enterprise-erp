@@ -31,7 +31,11 @@ class PeopleRoleService:
         )
         if ctx.company_id:
             stmt = stmt.where(MasterEmployee.company_id == ctx.company_id)
-        rows = list(self._db.scalars(stmt.order_by(MasterEmployee.first_name, MasterEmployee.last_name)).all())
+        rows = list(
+            self._db.scalars(
+                stmt.order_by(MasterEmployee.first_name, MasterEmployee.last_name)
+            ).all()
+        )
         by_id = {r.id: r for r in rows}
         # HQ leaders (e.g. CEO) may sit on another company_id but are still RMs of scoped staff.
         missing_mgr_ids = {
@@ -66,9 +70,7 @@ class PeopleRoleService:
             ).all()
             report_counts = {mgr_id: int(n) for mgr_id, n in count_rows if mgr_id}
 
-        list_people = list(rows) + [
-            m for m in extras if m.id not in {r.id for r in rows}
-        ]
+        list_people = list(rows) + [m for m in extras if m.id not in {r.id for r in rows}]
         user_ids = [r.user_id for r in list_people if r.user_id]
         roles_by_user: dict[UUID, list[str]] = {uid: [] for uid in user_ids}
         if user_ids:
@@ -150,7 +152,9 @@ class PeopleRoleService:
                 "is_manager": bool(getattr(row, "is_manager", False)),
                 "is_recruiter": row.is_recruiter,
                 "is_hr": row.is_hr,
-                "reporting_manager_id": str(row.reporting_manager_id) if row.reporting_manager_id else None,
+                "reporting_manager_id": str(row.reporting_manager_id)
+                if row.reporting_manager_id
+                else None,
             },
         )
         return self._row_payload(ctx, row)

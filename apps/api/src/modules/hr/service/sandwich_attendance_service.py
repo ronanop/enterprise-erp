@@ -35,11 +35,13 @@ def resolve_company_sandwich_settings(db: Session, company_id: UUID) -> dict:
         from modules.payroll.models.payroll_policy import PayPayrollPolicy
 
         row = db.scalar(
-            select(PayPayrollPolicy).where(
+            select(PayPayrollPolicy)
+            .where(
                 PayPayrollPolicy.is_deleted.is_(False),
                 PayPayrollPolicy.company_id == company_id,
                 PayPayrollPolicy.status == "active",
-            ).limit(1)
+            )
+            .limit(1)
         )
         if row is not None:
             if bool(getattr(row, "sandwich_enabled", False)):
@@ -117,11 +119,15 @@ def apply_sandwich_for_employee(
     )
     by_date = {r.attendance_date: r for r in rows}
     status_map = {d: r.attendance_status for d, r in by_date.items()}
-    leave_dates = approved_dates if approved_dates is not None else approved_leave_dates(
-        db,
-        employee_id=employee_id,
-        window_start=window_start,
-        window_end=window_end,
+    leave_dates = (
+        approved_dates
+        if approved_dates is not None
+        else approved_leave_dates(
+            db,
+            employee_id=employee_id,
+            window_start=window_start,
+            window_end=window_end,
+        )
     )
     sandwich_dates = sandwich_off_dates(
         window_start,
@@ -135,7 +141,6 @@ def apply_sandwich_for_employee(
     become_lop = (off_becomes or "lop").strip().lower() != "leave"
 
     become_lop = (off_becomes or "lop").strip().lower() != "leave"
-    target_status = "absent" if become_lop else None
 
     applied = 0
     reversed_n = 0
@@ -296,7 +301,12 @@ def apply_sandwich_after_auto_absent(
         if emp.company_id and resolve_company_sandwich_settings(db, emp.company_id)["enabled"]
     }
     if not sandwich_companies:
-        return {"sandwich_applied": 0, "sandwich_reversed": 0, "sandwich_created": 0, "sandwich_employees": 0}
+        return {
+            "sandwich_applied": 0,
+            "sandwich_reversed": 0,
+            "sandwich_created": 0,
+            "sandwich_employees": 0,
+        }
 
     window_start = as_of - timedelta(days=14)
     window_end = as_of

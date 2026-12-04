@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from shared.schemas import APIResponse
 from modules.foundation.dependencies import require_any_permission, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.dependencies import get_db
@@ -18,6 +17,7 @@ from modules.hr.schemas import (
     EmployeeTagBackfillResponse,
 )
 from modules.hr.service.employee_import_service import EmployeeImportService
+from shared.schemas import APIResponse
 
 employee_import_router = APIRouter(prefix="/employees", tags=["HR - Employee Import"])
 

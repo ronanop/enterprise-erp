@@ -5,9 +5,9 @@ from __future__ import annotations
 import smtplib
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
-from typing import Sequence
 
 from core.config import settings
 from shared.email_utils import strip_html
@@ -49,7 +49,9 @@ class SmtpEmailAdapter:
         self._port = int(port if port is not None else settings.smtp_port)
         self._user = (user if user is not None else settings.smtp_user).strip()
         self._password = password if password is not None else settings.smtp_password
-        self._from_email = (from_email if from_email is not None else settings.smtp_from_address).strip()
+        self._from_email = (
+            from_email if from_email is not None else settings.smtp_from_address
+        ).strip()
         self._use_tls = settings.smtp_use_tls if use_tls is None else use_tls
 
     @property
@@ -109,7 +111,9 @@ class SmtpEmailAdapter:
 
         for attachment in attachments or []:
             filename = (attachment.filename or "attachment.bin").strip() or "attachment.bin"
-            maintype, _, subtype = (attachment.content_type or "application/octet-stream").partition("/")
+            maintype, _, subtype = (
+                attachment.content_type or "application/octet-stream"
+            ).partition("/")
             if not subtype:
                 maintype, subtype = "application", "octet-stream"
             msg.add_attachment(

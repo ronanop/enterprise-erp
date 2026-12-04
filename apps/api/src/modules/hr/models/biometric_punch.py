@@ -45,6 +45,8 @@ class HrBiometricPunch(Base, *HrTransactionMixin):
         index=True,
     )
     employee_code_raw: Mapped[str] = mapped_column(String(50), nullable=False)
-    punched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    punched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     attendance_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

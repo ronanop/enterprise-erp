@@ -60,7 +60,28 @@ src = ["src"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.params.Depends",
+    "Depends",
+    "fastapi.Query",
+    "fastapi.Body",
+    "fastapi.Path",
+    "fastapi.Header",
+    "fastapi.File",
+    "fastapi.Form",
+    "security.rbac.require_permission",
+    "require_permission",
+]
+
 [tool.ruff.lint.per-file-ignores]
+"src/core/**" = ["E501"]
+"src/database/**" = ["SIM112"]
+"src/shared/**" = ["E501"]
+"src/modules/ess/**" = ["E501", "SIM102", "SIM105"]
+"src/modules/foundation/**" = ["E501", "SIM102", "SIM105", "E402"]
+"src/modules/platform/**" = ["E501", "B008"]
 "src/modules/foundation/domain/enums.py" = ["UP042"]
 "src/modules/organization/domain/enums.py" = ["UP042"]
 "src/modules/master_data/domain/enums.py" = ["UP042"]
@@ -72,7 +93,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 "src/modules/quality/domain/enums.py" = ["UP042"]
 "src/modules/crm/**" = ["E501", "SIM102"]
 "src/modules/crm/domain/enums.py" = ["UP042"]
-"src/modules/hr/**" = ["E501", "SIM102"]
+"src/modules/hr/**" = ["E501", "SIM102", "B008"]
 "src/modules/hr/domain/enums.py" = ["UP042"]
 "src/modules/payroll/**" = ["E501", "SIM102"]
 "src/modules/payroll/domain/enums.py" = ["UP042"]

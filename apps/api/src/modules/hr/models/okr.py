@@ -3,7 +3,7 @@
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,7 +23,9 @@ class HrOkr(Base, *HrDetailMixin):
     owner: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     department: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     weightage: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("0"))
-    progress_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("0"))
+    progress_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0")
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)
 
     key_results: Mapped[list["HrOkrKeyResult"]] = relationship(
@@ -49,7 +51,9 @@ class HrOkrKeyResult(Base, *HrDetailMixin):
         index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    progress_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("0"))
+    progress_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("0")
+    )
     weightage: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("1"))
     sequence_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active")

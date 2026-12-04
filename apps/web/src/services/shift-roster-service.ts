@@ -1463,7 +1463,7 @@ export async function applyManagerRosterImport(
 ): Promise<void> {
   const all = readJson<RosterCell[]>(ROSTER_KEY, []);
   const clearSet = new Set(validation.clearKeys.map((k) => `${k.employeeId}|${k.date}`));
-  let next = all.filter((c) => !clearSet.has(`${c.employeeId}|${c.date}`));
+  const next = all.filter((c) => !clearSet.has(`${c.employeeId}|${c.date}`));
 
   for (const cell of validation.cells) {
     const idx = next.findIndex((c) => c.date === cell.date && c.employeeId === cell.employeeId);

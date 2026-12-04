@@ -5,13 +5,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-
-from main import create_app
 from modules.mcp_server.bootstrap import get_mcp_server
 from modules.mcp_server.config_loader import load_exposed_endpoints_config
 from modules.mcp_server.executor import execute_exposed_endpoint
 from modules.mcp_server.models import ExposedEndpoint
 from modules.mcp_server.tool_registry import list_registered_tool_names
+
+from main import create_app
 
 
 @pytest.fixture

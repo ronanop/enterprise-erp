@@ -22,9 +22,7 @@ class ExitAgreementRepository(HrScopedRepository):
         stmt = self.apply_hr_filter(stmt, HrExitAgreement, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def list_for_separation(
-        self, ctx: TenantContext, separation_id: UUID
-    ) -> list[HrExitAgreement]:
+    def list_for_separation(self, ctx: TenantContext, separation_id: UUID) -> list[HrExitAgreement]:
         stmt = (
             select(HrExitAgreement)
             .where(

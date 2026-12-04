@@ -21,9 +21,7 @@ class CompanyRepository(OrgScopedRepository):
     def list_companies(self, ctx: TenantContext) -> list[CompanyEntity]:
         stmt = select(OrgCompany)
         stmt = self.apply_tenant_filter(stmt, OrgCompany, ctx)
-        stmt = apply_company_scope(
-            stmt, OrgCompany, ctx, module_key=ORGANIZATION_MODULE_KEY
-        )
+        stmt = apply_company_scope(stmt, OrgCompany, ctx, module_key=ORGANIZATION_MODULE_KEY)
         return [self._to_entity(r) for r in self.db.scalars(stmt).all()]
 
     def list_permitted_companies(self, ctx: TenantContext) -> list[CompanyEntity]:

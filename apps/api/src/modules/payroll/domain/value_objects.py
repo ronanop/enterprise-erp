@@ -1,4 +1,3 @@
-
 """Payroll value objects."""
 
 from dataclasses import dataclass
