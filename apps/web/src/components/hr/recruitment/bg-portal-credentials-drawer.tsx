@@ -286,7 +286,9 @@ export function BgPortalCredentialsDrawer({
                     const fileName = meta.fileName || att?.filename || "document";
                     return (
                       <li
-                        key={String(meta.id || fileName || idx)}
+                        key={String(
+                          ("id" in meta && meta.id ? meta.id : null) || fileName || idx,
+                        )}
                         className="flex flex-wrap items-center gap-2 px-3 py-2.5"
                       >
                         <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">

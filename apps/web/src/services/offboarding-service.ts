@@ -1,4 +1,4 @@
-import { formatApiError, resourceService } from "@/services/api-client";
+import { ApiClientError, apiClient, formatApiError, resourceService } from "@/services/api-client";
 import { loadEmployeeDirectory } from "@/services/employee-management-service";
 import type { HrRow } from "@/services/hr-service";
 import { loadOnboardingDirectory } from "@/services/onboarding-management-service";

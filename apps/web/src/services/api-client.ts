@@ -10,6 +10,7 @@ import {
 import { clampListPageSize, rewriteHrmsApiPath } from "@/lib/hrms-api";
 import { env, getApiUrl, resolveApiUrl, setApiUrl } from "@/utils/env";
 import type { ApiResponse, ErrorResponse, TokenData, UserProfile } from "@/types/api";
+import type { OrgBranchOption } from "@/types/org-context";
 
 /** Rewrite technical / permission / infra errors into plain language for toasts and forms. */
 export function humanizeUserError(

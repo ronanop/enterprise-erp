@@ -386,7 +386,11 @@ async function loadShiftRosterDirectoryInner(): Promise<ShiftRosterDirectory> {
     const emp = empLookup.get(empId);
     const sh = shiftById.get(String(row.shift_id));
     const ax = assignExts[id];
-    const from = formatAssignDate(row.effective_from);
+    const from = formatAssignDate(
+      typeof row.effective_from === "string" || row.effective_from == null
+        ? row.effective_from
+        : String(row.effective_from),
+    );
     const toRaw = ax?.effectiveTo || String(row.effective_to ?? "");
     const to = formatAssignDate(toRaw);
     return {

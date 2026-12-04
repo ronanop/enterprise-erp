@@ -320,9 +320,6 @@ export function PayrollRunWorkspace({
           for (const k of rowIdentityKeys({
             employeeId: l.employeeId,
             code: displayEmpCode(l.employeeCode, l.employeeId),
-            name: l.employeeName,
-            department: l.department || "—",
-            monthlyCtc: l.monthlyCtc,
           })) {
             byKey.set(k, l);
           }

@@ -70,6 +70,12 @@ type StageChrome = {
 };
 
 const STAGE_CHROME: Record<PipelineStage, StageChrome> = {
+  sourced: {
+    headerBg: "bg-muted/60",
+    headerText: "text-muted-foreground",
+    icon: FileSearch,
+    countTone: "text-muted-foreground",
+  },
   screening: {
     headerBg: "bg-[#EEF6FF]",
     headerText: "text-[#1D4ED8]",

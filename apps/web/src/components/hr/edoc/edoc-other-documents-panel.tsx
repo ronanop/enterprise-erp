@@ -72,7 +72,7 @@ const AUDIENCE_OPTIONS: { value: SendTarget; label: string; hint: string }[] = [
 function employeeEmail(emp: EmployeeRecord): string {
   return (
     emp.extension?.personal?.personalEmail ||
-    emp.extension?.personal?.email ||
+    emp.extension?.personal?.officialEmail ||
     emp.officialEmail ||
     ""
   );

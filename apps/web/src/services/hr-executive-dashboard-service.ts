@@ -46,6 +46,8 @@ import type {
 import { DASHBOARD_ROLE_LABELS } from "@/types/hr-executive-dashboard";
 import { parseHolidaysJson } from "@/types/holiday-calendar";
 
+const ROLE_KEY = "erp_hr_executive_dashboard_role_v1";
+
 const DASHBOARD_CORE_SLICES: HrOverviewSlice[] = [
   "profiles",
   "employment",
@@ -352,12 +354,17 @@ function peopleFromHrOverview(overview: HrOverview): {
         String(profile.employee_name ?? "").trim() ||
         `${String(profile.first_name ?? "")} ${String(profile.last_name ?? "")}`.trim();
       const parts = display.split(/\s+/).filter(Boolean);
+      const joiningRaw = employment?.date_of_joining;
+      const joining =
+        joiningRaw == null || joiningRaw === ""
+          ? undefined
+          : String(joiningRaw).slice(0, 10);
       const emp: MasterEmployee = {
         id: empId,
         first_name: parts[0] ?? "",
         last_name: parts.slice(1).join(" "),
         employee_code: employeeCode,
-        date_of_joining: employment?.date_of_joining,
+        date_of_joining: joining,
         designation: String(profile.designation ?? ""),
         status: String(employment?.status ?? profile.status ?? "active"),
       };
@@ -368,9 +375,9 @@ function peopleFromHrOverview(overview: HrOverview): {
         managerName: "Unassigned",
         gender: String(profile.gender ?? "unspecified").toLowerCase(),
         dob: profile.date_of_birth,
-        doj: employment?.date_of_joining ?? undefined,
+        doj: joining,
         status: String(employment?.status ?? profile.status ?? "active").toLowerCase(),
-      } satisfies DashboardPerson;
+      } as DashboardPerson;
     })
     .filter((row): row is DashboardPerson => row !== null);
 

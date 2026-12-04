@@ -245,7 +245,9 @@ export function CaseDetailDrawer({
         });
         // Keep any hydrated-only docs not present after BG merge keying
         for (const d of hydrated.portal.documents) {
-          if (!mergedDocs.some((x) => x.id === d.id)) mergedDocs.push(d);
+          if (!mergedDocs.some((x) => x.id === d.id)) {
+            mergedDocs.push({ ...d, source: d.source ?? "onboarding" });
+          }
         }
         return {
           ...statusSource,
@@ -339,15 +341,17 @@ export function CaseDetailDrawer({
 
   if (!caseRow || !form) return null;
 
-  const hrTasks = caseRow.checklist.filter((t) => t.owner === "hr");
-  const mgrTasks = caseRow.checklist.filter((t) => t.owner === "manager");
-  const showChecklist = caseRow.status === "joined" && caseRow.checklist.length > 0;
-  const canApprove = canApproveOnboardingCase(caseRow);
-  const canComplete = canCompleteOnboardingCase(caseRow);
-  const isPendingJoin = caseRow.status === "pending_join";
+  const activeCase = caseRow;
+
+  const hrTasks = activeCase.checklist.filter((t) => t.owner === "hr");
+  const mgrTasks = activeCase.checklist.filter((t) => t.owner === "manager");
+  const showChecklist = activeCase.status === "joined" && activeCase.checklist.length > 0;
+  const canApprove = canApproveOnboardingCase(activeCase);
+  const canComplete = canCompleteOnboardingCase(activeCase);
+  const isPendingJoin = activeCase.status === "pending_join";
   const isActivated =
-    caseRow.status === "joined" || Boolean(caseRow.activatedAt);
-  const joiningNotReached = isPendingJoin && !isJoiningDateReached(caseRow.joiningDate);
+    activeCase.status === "joined" || Boolean(activeCase.activatedAt);
+  const joiningNotReached = isPendingJoin && !isJoiningDateReached(activeCase.joiningDate);
   const selectedManagementGroup =
     managementGroups.find((group) => group.id === managementGroupId) ?? undefined;
   const assignmentEditable = !["joined", "cancelled"].includes(caseRow.status);
@@ -368,11 +372,11 @@ export function CaseDetailDrawer({
     setActionBusy(true);
     try {
       if (canApprove) {
-        await onApprove(caseRow.id);
+        await onApprove(activeCase.id);
       }
       if (canApprove || canComplete) {
         await onComplete(
-          caseRow.id,
+          activeCase.id,
           selectedManagementGroup,
           form.employeeIdMode === "manual"
             ? form.assignedEmployeeCode.trim().toUpperCase()
@@ -381,7 +385,7 @@ export function CaseDetailDrawer({
         return;
       }
       if (isPendingJoin) {
-        await onActivate(caseRow.id, selectedManagementGroup);
+        await onActivate(activeCase.id, selectedManagementGroup);
       }
     } finally {
       setActionBusy(false);
@@ -468,7 +472,7 @@ export function CaseDetailDrawer({
         className="mb-3"
         tabs={drawerTabs}
         value={tab}
-        onChange={setTab}
+        onChange={(id) => setTab(id as typeof tab)}
       />
 
       {tab === "overview" ? (

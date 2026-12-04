@@ -17,6 +17,7 @@ const SOURCE_LABELS: Record<AttendanceSource, string> = {
   web: "Web",
   qr: "QR",
   face_recognition: "Face recognition",
+  device: "Device",
 };
 
 const SOURCES = Object.keys(SOURCE_LABELS) as AttendanceSource[];

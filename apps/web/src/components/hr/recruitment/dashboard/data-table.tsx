@@ -55,7 +55,7 @@ export function VerticalKebab({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <RowActionsMenu open={open} onOpenChange={setOpen} buttonSize="icon-xs" icon={MoreVertical}>
+    <RowActionsMenu open={open} onOpenChange={setOpen} buttonSize="icon-xs">
       {items.map((item) => (
         <RowActionsItem
           key={item.label}

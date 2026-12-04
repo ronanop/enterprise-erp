@@ -302,6 +302,7 @@ export async function loadHrMasterDirectory(): Promise<HrMasterDirectory> {
     employees: [],
     managementGroups: [],
     shifts: [],
+    companies: [],
   };
   const errors: string[] = [];
 

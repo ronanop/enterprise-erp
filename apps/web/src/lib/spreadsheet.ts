@@ -70,11 +70,12 @@ function rowsToSheetCells(rows: SpreadsheetRow[]) {
 }
 
 function normalizeSheetCell(cell: SpreadsheetCellValue) {
-  if (cell == null) return null;
+  if (cell == null) return "";
   if (typeof cell === "object" && "value" in cell) {
+  const value = cell.value == null ? "" : cell.value;
     return {
       ...cell,
-      value: cell.value == null ? null : cell.value,
+      value,
     };
   }
   if (typeof cell === "boolean" || typeof cell === "number") return cell;

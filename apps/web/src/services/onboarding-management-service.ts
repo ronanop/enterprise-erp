@@ -54,6 +54,7 @@ import {
   type DocumentKind,
   type OnboardingDocument,
   type OnboardingFilters,
+  type SignedPolicyDocument,
   type PortalPayload,
   type PortalStepId,
   type StartOnboardingInput,
@@ -327,6 +328,22 @@ const CASE_STATUS_RANK: Record<OnboardingCaseStatus, number> = {
   cancelled: 8,
 };
 
+function mergeSignedPolicyFileFields(
+  preferred: SignedPolicyDocument[],
+  fallback: SignedPolicyDocument[],
+): SignedPolicyDocument[] {
+  const byId = new Map(fallback.map((d) => [d.policyId, d]));
+  return preferred.map((d) => {
+    const prior = byId.get(d.policyId);
+    if (d.fileDataUrl?.trim() || !prior?.fileDataUrl?.trim()) return d;
+    return {
+      ...d,
+      fileDataUrl: prior.fileDataUrl,
+      mimeType: d.mimeType || prior.mimeType,
+    };
+  });
+}
+
 function mergeDocumentFileFields(
   preferred: OnboardingDocument[],
   fallback: OnboardingDocument[],
@@ -365,7 +382,7 @@ function mergePortalKeepingFiles(preferred: PortalPayload, fallback?: PortalPayl
       : priorPol?.signatureDataUrl,
     signatureMimeType: pol.signatureMimeType || priorPol?.signatureMimeType,
     signatureFileName: pol.signatureFileName || priorPol?.signatureFileName,
-    signedDocuments: mergeDocumentFileFields(
+    signedDocuments: mergeSignedPolicyFileFields(
       pol.signedDocuments ?? [],
       priorPol?.signedDocuments ?? [],
     ),

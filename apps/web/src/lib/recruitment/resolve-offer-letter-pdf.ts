@@ -45,7 +45,7 @@ export async function resolveOfferLetterPdfDataUrl(
   // 1b) Document content store (large PDFs stripped from localStorage)
   if (doc?.id) {
     const fromDocStore = await getDocumentContent(doc.id);
-    if (isSubstantialPdfDataUrl(fromDocStore)) {
+    if (fromDocStore && isSubstantialPdfDataUrl(fromDocStore)) {
       await saveOfferLetterPdf(offer.id, fromDocStore);
       return fromDocStore;
     }

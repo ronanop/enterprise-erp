@@ -67,7 +67,7 @@ function bundleFromEmployee(emp: EmployeeRecord): EmployeeDocBundle {
   const name = emp.displayName || emp.employeeCode || "Employee";
   const email = (
     emp.extension?.personal?.personalEmail ||
-    emp.extension?.personal?.email ||
+    emp.extension?.personal?.officialEmail ||
     emp.officialEmail ||
     ""
   ).toLowerCase();
@@ -142,7 +142,7 @@ export function EdocManagementPage() {
         const name = emp.displayName || emp.employeeCode || "Employee";
         const email = (
           emp.extension?.personal?.personalEmail ||
-          emp.extension?.personal?.email ||
+          emp.extension?.personal?.officialEmail ||
           emp.officialEmail ||
           ""
         ).toLowerCase();

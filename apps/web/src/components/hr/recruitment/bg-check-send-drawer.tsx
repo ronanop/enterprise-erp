@@ -127,6 +127,7 @@ export function BgCheckSendDrawer({
   if (!application || !candidate) return null;
 
   async function handleSend() {
+    if (!application || !candidate) return;
     const to = toAddress.trim();
     if (!to || !notes.trim()) return;
     setSaving(true);

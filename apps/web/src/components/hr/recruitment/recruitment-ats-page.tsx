@@ -923,7 +923,7 @@ export function RecruitmentAtsPage() {
                     (c) =>
                       c.candidateId === cand.id &&
                       c.status !== "cancelled" &&
-                      c.status !== "completed",
+                      c.status !== "joined",
                   );
                   if (already) {
                     toast(`Onboarding already started (${already.caseCode})`);
@@ -1058,7 +1058,7 @@ export function RecruitmentAtsPage() {
                     c.offerId === offer.id ||
                     (c.candidateId === offer.candidateId &&
                       c.status !== "cancelled" &&
-                      c.status !== "completed"),
+                      c.status !== "joined"),
                 );
                 if (already) {
                   toast(`Onboarding already started (${already.caseCode})`);
@@ -1584,7 +1584,7 @@ export function RecruitmentAtsPage() {
               (input.offerId && c.offerId === input.offerId) ||
               (c.candidateId === input.candidateId &&
                 c.status !== "cancelled" &&
-                c.status !== "completed"),
+                c.status !== "joined"),
           );
           if (already) {
             toast(`Onboarding already started (${already.caseCode})`);

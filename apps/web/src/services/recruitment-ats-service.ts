@@ -807,10 +807,11 @@ export async function loadAtsDirectory(): Promise<AtsDirectory> {
             deadline: String(r.target_hire_date ?? ""),
             priority: (String(r.priority ?? "medium").toLowerCase() as JobOpening["priority"]) || "medium",
             status,
-            postingAudience:
+            postingAudience: (
               String(r.posting_audience ?? "external").toLowerCase() === "internal"
                 ? "internal"
-                : "external",
+                : "external"
+            ) as JobOpening["postingAudience"],
             evidenceEmailFileName: String(r.evidence_email_file_name ?? "") || undefined,
             createdAt: String(r.created_at ?? r.posted_at ?? nowIso()),
             updatedAt: String(r.updated_at ?? r.created_at ?? nowIso()),

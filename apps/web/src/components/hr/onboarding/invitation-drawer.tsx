@@ -24,14 +24,16 @@ export function InvitationDrawer({ open, caseRow, onClose, onSend }: Props) {
 
   if (!caseRow) return null;
 
-  const rejectedDocs = caseRow.portal.documents.filter((d) => d.verifyStatus === "rejected");
+  const activeCase = caseRow;
+
+  const rejectedDocs = activeCase.portal.documents.filter((d) => d.verifyStatus === "rejected");
   const isReupload = rejectedDocs.length > 0;
   const hasSent = Boolean(caseRow.invitation?.sentAt);
 
   async function handleSend() {
     setSending(true);
     try {
-      await Promise.resolve(onSend(caseRow.id, "email", Number(expiryDays) || 14));
+      await Promise.resolve(onSend(activeCase.id, "email", Number(expiryDays) || 14));
       onClose();
     } finally {
       setSending(false);

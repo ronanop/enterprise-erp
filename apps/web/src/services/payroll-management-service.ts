@@ -2,6 +2,7 @@
  * Enterprise Payroll Management service - local rich store + payroll API merge.
  */
 
+import { devWarn } from "@/lib/dev-log";
 import { newUuid } from "@/lib/uuid";
 import { getStoredOrgContext } from "@/lib/org-context-storage";
 import { payrollTargetCompanyIds } from "@/lib/payroll-company";
@@ -67,7 +68,7 @@ function asNum(value: unknown, fallback = 0): number {
 
 function resolveEmployerContribution(
   input: Pick<SalaryStructure, "employerContribution"> & { pf?: number },
-  fallback = EXCEL_DEFAULTS.employerContribution,
+  fallback: number = EXCEL_DEFAULTS.employerContribution,
 ): number {
   // Never treat `pf` as employer contribution — after amountsFromSplit, `pf` is employee PF.
   if (input.employerContribution != null && Number.isFinite(Number(input.employerContribution))) {
@@ -2157,7 +2158,7 @@ export async function runPayroll(month: string, cutoverDay?: number): Promise<Pa
             currency_code: "INR",
             status: "draft",
           });
-          createdDoc = created.data;
+          createdDoc = created.data ?? undefined;
           runId = String(created.data?.id ?? "");
         }
         if (runId) {

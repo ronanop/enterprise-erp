@@ -2133,11 +2133,7 @@ export async function updateEmployeeRecord(  record: EmployeeRecord,
       bank_ifsc: nextExt.bank.ifsc || null,
       bank_name: nextExt.bank.bankName || null,
       bank_account_holder: nextExt.bank.accountHolderName || null,
-      education_json: nextExt.education.map((entry) => {
-        const education = { ...entry };
-        delete education.id;
-        return education;
-      }),
+      education_json: nextExt.education.map(({ id: _id, ...education }) => education),
       skills_json: mergeSkillsJsonWithTags(
         nextExt.previousEmployment,
         nextExt.tags ?? [],

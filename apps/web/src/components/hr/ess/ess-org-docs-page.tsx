@@ -57,7 +57,7 @@ export function EssOrgDocsPage() {
         records.find((r) => (r.officialEmail || "").toLowerCase() === email) ||
         records.find(
           (r) =>
-            (r.extension?.personal?.email || "").toLowerCase() === email ||
+            (r.extension?.personal?.officialEmail || "").toLowerCase() === email ||
             (r.extension?.personal?.personalEmail || "").toLowerCase() === email,
         );
 
