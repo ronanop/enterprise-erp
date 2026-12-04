@@ -88,10 +88,9 @@ def test_outbound_guard_requires_allowlist_outside_development() -> None:
 def test_policy_matrix_matches_module_workflow_codes() -> None:
     from modules.asset.domain.workflow_codes import WORKFLOW_CODES as AST
     from modules.finance.domain.enums import WORKFLOW_CODES as FIN
-    from modules.procurement.domain.enums import WORKFLOW_CODES as PROC
-
     from modules.master_data.domain.enums import WORKFLOW_CODES as MDM
     from modules.platform.policies import policy_for_entity
+    from modules.procurement.domain.enums import WORKFLOW_CODES as PROC
 
     for codes in (AST, FIN, MDM, PROC):
         for entity, code in codes.items():

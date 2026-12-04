@@ -4,6 +4,8 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+
+from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.domain.exceptions import SegregationOfDutiesError
 from modules.procurement.permissions import (
     BUYER_PERMISSIONS,
@@ -14,8 +16,6 @@ from modules.procurement.service.invoice_service import InvoiceService
 from modules.procurement.service.order_service import OrderService
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
 from modules.procurement.service.requisition_service import RequisitionService
-
-from modules.foundation.domain.value_objects import TenantContext
 
 
 def _ctx(user_id=None, tenant_id=None) -> TenantContext:

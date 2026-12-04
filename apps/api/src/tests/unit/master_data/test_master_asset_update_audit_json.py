@@ -9,7 +9,6 @@ from uuid import UUID, uuid4
 
 from modules.asset.adapters.master_data_port import AssetMasterDataAdapter
 from modules.asset.service.assignment_service import AssignmentService
-
 from modules.foundation.domain.value_objects import TenantContext
 from modules.master_data.service.asset_service import (
     AssetService,

@@ -21,7 +21,7 @@ variables:
     - cd apps/api
     - python -m pip install --upgrade pip
     - pip install -r requirements.txt
-    - pip install "pytest>=8.3.0,<9.0" "pytest-asyncio>=0.24.0,<1.0" "ruff>=0.9.0,<1.0"
+    - pip install "pytest>=8.3.0,<9.0" "pytest-asyncio==1.2.0" "ruff==0.9.10"
 
 api:lint:
   extends: .api_base

@@ -4,10 +4,10 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+
 from modules.finance.domain.exceptions import SegregationOfDutiesError
 from modules.finance.service.journal_service import JournalService
 from modules.finance.service.posting_service import PostingService
-
 from modules.foundation.domain.value_objects import TenantContext
 
 

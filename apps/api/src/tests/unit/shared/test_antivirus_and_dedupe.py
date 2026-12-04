@@ -7,7 +7,6 @@ from modules.crm.repository.contact_repository import (
     normalize_name,
     normalize_phone,
 )
-
 from shared.antivirus import ScanResult
 
 

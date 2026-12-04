@@ -4,11 +4,11 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+
 from modules.asset.domain.exceptions import InvalidAssetWorkflowState, SegregationOfDutiesError
 from modules.asset.service.asset_service import AssetService
 from modules.asset.service.assignment_service import AssignmentService
 from modules.asset.service.transfer_service import TransferService
-
 from modules.foundation.domain.value_objects import TenantContext
 
 
