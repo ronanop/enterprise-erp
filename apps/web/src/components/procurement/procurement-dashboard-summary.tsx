@@ -26,7 +26,6 @@ import {
   YAxis,
 } from "recharts";
 
-import { Exploded3dPieChart, type Exploded3dPieSlice } from "@/components/procurement/exploded-3d-pie";
 import { WrappedYAxisTick } from "@/utils/chart-axis-label";
 import { PoLifecycleChartCard } from "@/components/procurement/procurement-dashboard-charts";
 import { buttonVariants } from "@/components/ui/button";
@@ -313,17 +312,8 @@ function OverviewHistogram({
 /** Inventory chart accents - MASTER navy/sky + stock teal (no purple). */
 const STOCK_BAR_TOP = "#0369A1";
 const STOCK_BAR_REST = ["#0EA5E9", "#0D9488", "#14B8A6", "#64748B", "#94A3B8"];
-const OEM_PIE_COLORS = [
-  "#0369A1",
-  "#0D9488",
-  "#0284C7",
-  "#0F766E",
-  "#475569",
-  "#38BDF8",
-  "#2DD4BF",
-];
 
-type InventoryStatTint = "sky" | "teal" | "cyan";
+type InventoryStatTint = "sky" | "teal";
 
 const INVENTORY_STAT_TINT: Record<
   InventoryStatTint,
@@ -338,11 +328,6 @@ const INVENTORY_STAT_TINT: Record<
     card: "border-teal-200/80 bg-gradient-to-br from-teal-50 via-teal-50/70 to-white",
     icon: "bg-teal-100 text-teal-800",
     value: "text-teal-950",
-  },
-  cyan: {
-    card: "border-cyan-200/80 bg-gradient-to-br from-cyan-50 via-cyan-50/70 to-white",
-    icon: "bg-cyan-100 text-cyan-800",
-    value: "text-cyan-950",
   },
 };
 
@@ -369,36 +354,8 @@ function InventoryStockPanel({
     }));
   }, [summary]);
 
-  const oemSlices = useMemo((): Exploded3dPieSlice[] => {
-    const rows = summary?.byVendor ?? [];
-    const top = rows.slice(0, 5);
-    const rest = rows.slice(5);
-    const slices: Exploded3dPieSlice[] = top.map((row, index) => ({
-      key: row.vendorId || `oem-${index}`,
-      label: row.vendorLabel,
-      value: Math.max(row.stockValue, row.units),
-      color: OEM_PIE_COLORS[index % OEM_PIE_COLORS.length],
-    }));
-    if (rest.length > 0) {
-      const otherValue = rest.reduce(
-        (sum, row) => sum + Math.max(row.stockValue, row.units),
-        0,
-      );
-      if (otherValue > 0) {
-        slices.push({
-          key: "other-oems",
-          label: "Other OEMs",
-          value: otherValue,
-          color: OEM_PIE_COLORS[OEM_PIE_COLORS.length - 1],
-        });
-      }
-    }
-    return slices.filter((s) => s.value > 0);
-  }, [summary]);
-
   const totalUnits = summary?.totalUnits ?? 0;
   const totalStockValue = summary?.totalStockValue ?? 0;
-  const oemCount = summary?.byVendor.length ?? 0;
 
   return (
     <section
@@ -427,7 +384,7 @@ function InventoryStockPanel({
         </Link>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-2.5 xl:grid-cols-3">
+      <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <InventoryStat
           label="Stock value"
           value={loading ? "-" : formatInr(totalStockValue)}
@@ -440,15 +397,9 @@ function InventoryStockPanel({
           icon={Boxes}
           tint="teal"
         />
-        <InventoryStat
-          label="OEM coverage"
-          value={loading ? "-" : oemCount.toLocaleString("en-IN")}
-          icon={PackageCheck}
-          tint="cyan"
-        />
       </div>
 
-      <div className="grid items-stretch gap-4 lg:grid-cols-[58fr_42fr] lg:gap-5">
+      <div className="grid items-stretch gap-4">
         <div className="rounded-xl border border-sky-200/70 bg-gradient-to-b from-white via-sky-50/40 to-white px-2 py-3 shadow-sm">
           <div className="mb-1 flex items-center justify-between gap-2 px-2">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800/80">
@@ -543,28 +494,6 @@ function InventoryStockPanel({
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-teal-200/70 bg-gradient-to-b from-white via-teal-50/35 to-white px-3 py-3 shadow-sm">
-          <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-teal-800/80">
-            OEM coverage
-          </p>
-          {loading ? (
-            <div className="flex min-h-[210px] items-center justify-center text-sm text-muted-foreground">
-              Loading OEMs…
-            </div>
-          ) : oemSlices.length === 0 ? (
-            <div className="flex min-h-[210px] items-center justify-center text-sm text-muted-foreground">
-              No OEM stock mix yet
-            </div>
-          ) : (
-            <Exploded3dPieChart
-              slices={oemSlices}
-              ariaLabel="OEM coverage by stock value"
-              size={128}
-              layout="compact"
-            />
           )}
         </div>
       </div>

@@ -107,6 +107,10 @@ class VendorService:
         )
         return vendor
 
+    def create_vendors(self, ctx: TenantContext, vendors: list[dict]):
+        """Create many vendors in the caller's transaction (one request, not one per row)."""
+        return [self.create_vendor(ctx, **vendor) for vendor in vendors]
+
     def update_vendor(self, ctx: TenantContext, vendor_id: UUID, **fields):
         self.get_vendor(ctx, vendor_id)
         if "branch_id" in fields and fields["branch_id"] is not None:

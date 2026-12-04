@@ -15,7 +15,12 @@ from modules.master_data.dependencies import (
     get_pagination,
     paginate,
 )
-from modules.master_data.schemas import VendorCreateRequest, VendorResponse, VendorUpdateRequest
+from modules.master_data.schemas import (
+    VendorBulkCreateRequest,
+    VendorCreateRequest,
+    VendorResponse,
+    VendorUpdateRequest,
+)
 from modules.master_data.service.vendor_service import VendorService
 from shared.schemas import APIResponse
 
@@ -53,6 +58,26 @@ def create_vendor(
     vendor = VendorService(db).create_vendor(ctx, **body.model_dump())
     db.commit()
     return APIResponse(message="Vendor created", data=VendorResponse(**vendor.__dict__))
+
+
+@router.post("/import", response_model=APIResponse[list[VendorResponse]])
+def import_vendors(
+    body: VendorBulkCreateRequest,
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_any_permission("master.vendor:create", "procurement.order:create")),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[list[VendorResponse]]:
+    vendors = VendorService(db).create_vendors(
+        ctx,
+        [item.model_dump() for item in body.vendors],
+    )
+    db.commit()
+    return APIResponse(
+        message="Vendors imported",
+        data=[VendorResponse(**vendor.__dict__) for vendor in vendors],
+    )
 
 
 @router.get("/{vendor_id}", response_model=APIResponse[VendorResponse])

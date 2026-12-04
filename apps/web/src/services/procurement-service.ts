@@ -2696,13 +2696,22 @@ export function peekVendorOptionsFromCache(): VendorOption[] | null {
 
 export async function listVendorOptions(): Promise<VendorOption[]> {
   return cachedFetch(PROCUREMENT_VENDOR_OPTIONS_CACHE_KEY, 5 * 60_000, async () => {
-    const res = await resourceService.list<Record<string, unknown>>("/vendors");
-    const rows = normalizeRows(res.data);
+    const pageSize = 200;
+    const rows: Record<string, unknown>[] = [];
+    for (let page = 1; page <= 50; page += 1) {
+      const res = await resourceService.list<Record<string, unknown>>("/vendors", {
+        page,
+        page_size: pageSize,
+      });
+      const batch = normalizeRows(res.data);
+      rows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
     return rows.map((row) => toVendorOption(row)).filter((v) => v.id);
   });
 }
 
-export async function createVendorOption(input: {
+export type VendorOptionInput = {
   vendor_name: string;
   company_id: string;
   branch_id: string;
@@ -2715,24 +2724,33 @@ export async function createVendorOption(input: {
   contactLastName?: string;
   tax_number?: string | null;
   documents?: VendorDocument[];
-}): Promise<VendorOption> {
+};
+
+function vendorCreateBody(input: VendorOptionInput) {
   const addressEntries =
     input.addressEntries?.filter((e) => e.address.trim()) ||
     (input.addresses || []).map((address) => emptyAddressEntry({ address }));
-  const body = {
-    vendor_name: input.vendor_name.trim(),
-    vendor_type: input.vendor_type || "domestic",
-    company_id: input.company_id,
-    branch_id: input.branch_id,
-    tax_number: input.tax_number?.trim() || addressEntries[0]?.gstNumber || null,
-    email: input.email?.trim() || null,
-    mobile: input.mobile?.trim() || null,
-    address_json: buildVendorAddressJson(addressEntries, {
-      contactFirstName: input.contactFirstName,
-      contactLastName: input.contactLastName,
-      documents: input.documents,
-    }),
+  return {
+    addressEntries,
+    body: {
+      vendor_name: input.vendor_name.trim(),
+      vendor_type: input.vendor_type || "domestic",
+      company_id: input.company_id,
+      branch_id: input.branch_id,
+      tax_number: input.tax_number?.trim() || addressEntries[0]?.gstNumber || null,
+      email: input.email?.trim() || null,
+      mobile: input.mobile?.trim() || null,
+      address_json: buildVendorAddressJson(addressEntries, {
+        contactFirstName: input.contactFirstName,
+        contactLastName: input.contactLastName,
+        documents: input.documents,
+      }),
+    },
   };
+}
+
+export async function createVendorOption(input: VendorOptionInput): Promise<VendorOption> {
+  const { addressEntries, body } = vendorCreateBody(input);
   const res = await resourceService.create<Record<string, unknown>>("/vendors", body);
   invalidateClientCache("erp.procurement.vendor-options");
   const row = (res.data ?? res) as Record<string, unknown>;
@@ -2747,6 +2765,33 @@ export async function createVendorOption(input: {
     contactFirstName: input.contactFirstName,
     contactLastName: input.contactLastName,
     documents: input.documents,
+  });
+}
+
+/** One request for the whole file so the per-minute write limit does not stop halfway. */
+export async function importVendorOptions(inputs: VendorOptionInput[]): Promise<VendorOption[]> {
+  if (inputs.length === 0) return [];
+  const prepared = inputs.map((input) => ({ input, ...vendorCreateBody(input) }));
+  const res = await apiClient<Record<string, unknown>[]>("/vendors/import", {
+    method: "POST",
+    body: { vendors: prepared.map((item) => item.body) },
+  });
+  invalidateClientCache("erp.procurement.vendor-options");
+  const rows = Array.isArray(res.data) ? res.data : [];
+  return rows.map((row, index) => {
+    const item = prepared[index];
+    return toVendorOption(row, {
+      vendor_name: item?.input.vendor_name,
+      vendor_type: item?.input.vendor_type,
+      company_id: item?.input.company_id,
+      branch_id: item?.input.branch_id,
+      addressEntries: item?.addressEntries,
+      email: item?.input.email || undefined,
+      mobile: item?.input.mobile || undefined,
+      contactFirstName: item?.input.contactFirstName,
+      contactLastName: item?.input.contactLastName,
+      documents: item?.input.documents,
+    });
   });
 }
 

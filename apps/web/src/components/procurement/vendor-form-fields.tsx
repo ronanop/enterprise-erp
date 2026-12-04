@@ -253,7 +253,13 @@ type Props = {
   disabled?: boolean;
   showVendorType?: boolean;
   vendorNamePlaceholder?: string;
+  /** When false, no field is marked or treated as required. */
+  markRequired?: boolean;
 };
+
+function fieldLabel(label: string, markRequired: boolean) {
+  return markRequired ? `${label} *` : label;
+}
 
 function PostalAddressFields({
   title,
@@ -261,12 +267,14 @@ function PostalAddressFields({
   onChange,
   disabled,
   headerAction,
+  markRequired = true,
 }: {
   title: string;
   value: VendorPostalAddress;
   onChange: (next: VendorPostalAddress) => void;
   disabled?: boolean;
   headerAction?: ReactNode;
+  markRequired?: boolean;
 }) {
   return (
     <div className="space-y-3 rounded-md border border-border bg-muted/20 p-3.5">
@@ -277,7 +285,7 @@ function PostalAddressFields({
         {headerAction}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FinanceField label="Country *">
+        <FinanceField label={fieldLabel("Country", markRequired)}>
           <Input
             value={value.country}
             onChange={(e) => onChange({ ...value, country: e.target.value })}
@@ -285,7 +293,7 @@ function PostalAddressFields({
             disabled={disabled}
           />
         </FinanceField>
-        <FinanceField label="Pincode *">
+        <FinanceField label={fieldLabel("Pincode", markRequired)}>
           <Input
             value={value.pincode}
             onChange={(e) => onChange({ ...value, pincode: e.target.value })}
@@ -294,7 +302,7 @@ function PostalAddressFields({
           />
         </FinanceField>
       </div>
-      <FinanceField label="Street *">
+      <FinanceField label={fieldLabel("Street", markRequired)}>
         <Input
           value={value.street}
           onChange={(e) => onChange({ ...value, street: e.target.value })}
@@ -303,7 +311,7 @@ function PostalAddressFields({
         />
       </FinanceField>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FinanceField label="City *">
+        <FinanceField label={fieldLabel("City", markRequired)}>
           <Input
             value={value.city}
             onChange={(e) => onChange({ ...value, city: e.target.value })}
@@ -311,7 +319,7 @@ function PostalAddressFields({
             disabled={disabled}
           />
         </FinanceField>
-        <FinanceField label="State *">
+        <FinanceField label={fieldLabel("State", markRequired)}>
           <FinanceSelect
             value={value.state}
             onChange={(e) => onChange({ ...value, state: e.target.value })}
@@ -337,6 +345,7 @@ export function VendorAddressBlockFields({
   onRemove,
   canRemove,
   disabled,
+  markRequired = true,
 }: {
   index: number;
   block: VendorFormAddressBlock;
@@ -344,6 +353,7 @@ export function VendorAddressBlockFields({
   onRemove: () => void;
   canRemove: boolean;
   disabled?: boolean;
+  markRequired?: boolean;
 }) {
   const title = index === 0 ? "Primary address" : `Address ${index + 1}`;
 
@@ -369,7 +379,7 @@ export function VendorAddressBlockFields({
       </div>
 
       <PostalAddressFields
-        title="Vendor address *"
+        title={fieldLabel("Vendor address", markRequired)}
         value={block.billing}
         onChange={(vendorAddress) =>
           onChange({
@@ -379,13 +389,14 @@ export function VendorAddressBlockFields({
           })
         }
         disabled={disabled}
+        markRequired={markRequired}
       />
 
       <div className="space-y-3 rounded-md border border-border bg-muted/20 p-3.5">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Tax & supply
         </p>
-        <FinanceField label="GST number *">
+        <FinanceField label={fieldLabel("GST number", markRequired)}>
           <Input
             value={block.gstNumber}
             onChange={(e) => onChange({ ...block, gstNumber: e.target.value })}
@@ -394,7 +405,7 @@ export function VendorAddressBlockFields({
           />
         </FinanceField>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FinanceField label="Source of supply *">
+          <FinanceField label={fieldLabel("Source of supply", markRequired)}>
             <FinanceSelect
               value={block.sourceOfSupply}
               onChange={(e) =>
@@ -410,7 +421,7 @@ export function VendorAddressBlockFields({
               ))}
             </FinanceSelect>
           </FinanceField>
-          <FinanceField label="Destination of supply *">
+          <FinanceField label={fieldLabel("Destination of supply", markRequired)}>
             <FinanceSelect
               value={block.destinationOfSupply}
               onChange={(e) =>
@@ -438,6 +449,7 @@ export function VendorFormFields({
   disabled,
   showVendorType = true,
   vendorNamePlaceholder = "Vendor / OEM name",
+  markRequired = true,
 }: Props) {
   function updateAddress(index: number, next: VendorFormAddressBlock) {
     const addresses = [...value.addresses];
@@ -467,7 +479,7 @@ export function VendorFormFields({
           Primary contact
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <FinanceField label="First name *">
+          <FinanceField label={fieldLabel("First name", markRequired)}>
             <Input
               value={value.contactFirstName}
               onChange={(e) =>
@@ -477,7 +489,7 @@ export function VendorFormFields({
               disabled={disabled}
             />
           </FinanceField>
-          <FinanceField label="Last name *">
+          <FinanceField label={fieldLabel("Last name", markRequired)}>
             <Input
               value={value.contactLastName}
               onChange={(e) =>
@@ -491,7 +503,7 @@ export function VendorFormFields({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <FinanceField label="Vendor name *">
+        <FinanceField label={fieldLabel("Vendor name", markRequired)}>
           <Input
             value={value.vendorName}
             onChange={(e) => onChange({ ...value, vendorName: e.target.value })}
@@ -515,7 +527,7 @@ export function VendorFormFields({
         ) : (
           <div />
         )}
-        <FinanceField label="Email *">
+        <FinanceField label={fieldLabel("Email", markRequired)}>
           <Input
             type="email"
             value={value.email}
@@ -524,7 +536,7 @@ export function VendorFormFields({
             disabled={disabled}
           />
         </FinanceField>
-        <FinanceField label="Phone *">
+        <FinanceField label={fieldLabel("Phone", markRequired)}>
           <Input
             value={value.mobile}
             onChange={(e) => onChange({ ...value, mobile: e.target.value })}
@@ -537,7 +549,7 @@ export function VendorFormFields({
       <div className="space-y-3 rounded-md border border-border bg-muted/20 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Vendor documents *
+            {fieldLabel("Vendor documents", markRequired)}
           </p>
           <label
             className={
@@ -647,6 +659,7 @@ export function VendorFormFields({
             onRemove={() => removeAddress(index)}
             canRemove={value.addresses.length > 1}
             disabled={disabled}
+            markRequired={markRequired}
           />
         ))}
         <Button

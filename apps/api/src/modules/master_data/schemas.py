@@ -160,6 +160,10 @@ class VendorCreateRequest(BaseModel):
     address_json: AddressJson | None = None
 
 
+class VendorBulkCreateRequest(BaseModel):
+    vendors: list[VendorCreateRequest] = Field(min_length=1, max_length=1000)
+
+
 class VendorUpdateRequest(BaseModel):
     version: int
     branch_id: UUID | None = None

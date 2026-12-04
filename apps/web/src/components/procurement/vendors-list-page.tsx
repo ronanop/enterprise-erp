@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, Fragment } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Upload } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
@@ -11,11 +11,11 @@ import { procurementUi } from "@/components/procurement/procurement-ui";
 import {
   buildVendorAddressEntriesFromForm,
   emptyVendorFormDraft,
-  validateVendorFormDraft,
   vendorFormFromOption,
   VendorFormFields,
   type VendorFormDraft,
 } from "@/components/procurement/vendor-form-fields";
+import { VendorImportDialog } from "@/components/procurement/vendor-import-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,14 @@ type VendorPoSummary = {
   totalAmount: number;
   orders: ProcOrder[];
 };
+
+function cleanVendorAddress(value: string): string {
+  const parts = value
+    .split(",")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return parts.join(", ");
+}
 
 function groupOrdersByVendor(orders: ProcOrder[]): Record<string, VendorPoSummary> {
   const map: Record<string, VendorPoSummary> = {};
@@ -75,6 +83,7 @@ export function VendorsListPage() {
   const [expandedVendorId, setExpandedVendorId] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VendorOption | null>(null);
@@ -169,12 +178,16 @@ export function VendorsListPage() {
     setExpandedVendorId((current) => (current === vendorId ? null : vendorId));
   }
 
-  async function saveVendor() {
-    const validationError = validateVendorFormDraft(draft);
-    if (validationError) {
-      setDialogError(validationError);
-      return;
+  async function ensureOrgScope() {
+    let scope = orgScope;
+    if (!scope) {
+      scope = await resolveVendorOrgScope().catch(() => null);
+      if (scope) setOrgScope(scope);
     }
+    return scope;
+  }
+
+  async function saveVendor() {
     const name = draft.vendorName.trim();
     const addressEntries = buildVendorAddressEntriesFromForm(draft);
 
@@ -204,11 +217,7 @@ export function VendorsListPage() {
           vendorCode: updated.vendorCode || editing.vendorCode,
         });
       } else {
-        let scope = orgScope;
-        if (!scope) {
-          scope = await resolveVendorOrgScope().catch(() => null);
-          if (scope) setOrgScope(scope);
-        }
+        const scope = await ensureOrgScope();
         if (!scope?.company_id || !scope?.branch_id) {
           setDialogError("Could not resolve company/branch to create a vendor.");
           return;
@@ -246,6 +255,16 @@ export function VendorsListPage() {
         title="Vendors"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="cursor-pointer transition-colors duration-200"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="mr-1.5 size-3.5" />
+              Import vendors
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -319,7 +338,7 @@ export function VendorsListPage() {
               {!loading && filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
-                    No vendors yet. Use Add vendor to create one.
+                    No vendors yet. Use Add vendor or Import vendors.
                   </td>
                 </tr>
               ) : null}
@@ -328,6 +347,14 @@ export function VendorsListPage() {
                 const poCount = summary?.count ?? 0;
                 const poTotal = summary?.totalAmount ?? 0;
                 const expanded = expandedVendorId === row.id;
+                const addresses = row.addresses
+                  .map((address) => cleanVendorAddress(address))
+                  .filter(Boolean);
+                const primaryAddress = addresses[0] || cleanVendorAddress(row.address);
+                const addressLabel =
+                  addresses.length > 1
+                    ? `${primaryAddress} (+${addresses.length - 1} more)`
+                    : primaryAddress || "-";
                 return (
                   <Fragment key={row.id}>
                     <tr className="border-b border-border/70 transition-colors duration-150 hover:bg-muted/30">
@@ -357,10 +384,11 @@ export function VendorsListPage() {
                       <td className="px-3 py-2 font-medium">{row.label}</td>
                       <td className="px-3 py-2 capitalize">{row.vendorType || "-"}</td>
                       <td className="max-w-[280px] px-3 py-2">
-                        <div className="truncate" title={row.addresses.join(" | ") || row.address}>
-                          {row.addresses.length > 1
-                            ? `${row.addresses[0]} (+${row.addresses.length - 1} more)`
-                            : row.address || "-"}
+                        <div
+                          className="truncate"
+                          title={addresses.join(" | ") || primaryAddress || undefined}
+                        >
+                          {addressLabel}
                         </div>
                       </td>
                       <td className="px-3 py-2 tabular-nums">
@@ -464,7 +492,7 @@ export function VendorsListPage() {
         description={
           editing
             ? "Update contact, addresses, GST, documents, and supply details."
-            : "Enter contact and vendor details, upload at least one vendor document, and add addresses."
+            : "Enter any contact, vendor, document, or address details. Nothing on this form is required."
         }
         confirmLabel={editing ? "Save changes" : "Save vendor"}
         busy={dialogBusy}
@@ -473,6 +501,27 @@ export function VendorsListPage() {
         onCancel={closeDialog}
       >
         <div className="mt-4 space-y-4">
+          {!editing ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                Add many vendors from one Excel file.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="cursor-pointer transition-colors duration-200"
+                disabled={dialogBusy}
+                onClick={() => {
+                  closeDialog();
+                  setImportOpen(true);
+                }}
+              >
+                <Upload className="mr-1.5 size-3.5" />
+                Import vendors
+              </Button>
+            </div>
+          ) : null}
           {dialogError ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
               {dialogError}
@@ -482,9 +531,19 @@ export function VendorsListPage() {
             value={draft}
             onChange={setDraft}
             disabled={dialogBusy}
+            markRequired={false}
           />
         </div>
       </ConfirmDialog>
+
+      <VendorImportDialog
+        open={importOpen}
+        resolveScope={ensureOrgScope}
+        onCancel={() => setImportOpen(false)}
+        onImported={(created) => {
+          for (const vendor of created) upsertRow(vendor);
+        }}
+      />
     </div>
   );
 }
