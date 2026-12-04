@@ -26,7 +26,7 @@ pillow==11.3.0
 pyzk==0.9
 -r requirements-ocr.txt
 
-pytest==9.0.3
+pytest==8.3.5
 pytest-asyncio==1.2.0
-ruff==0.8.4
+ruff==0.9.10
 mypy==1.13.0
