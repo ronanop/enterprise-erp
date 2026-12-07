@@ -1,5 +1,11 @@
+import { Suspense } from "react";
+
 import { ObligationsPage } from "@/components/finance/obligations/obligations-page";
 
 export default function AccountsReceivablePage() {
-  return <ObligationsPage view="receivable" />;
+  return (
+    <Suspense fallback={null}>
+      <ObligationsPage view="receivable" />
+    </Suspense>
+  );
 }

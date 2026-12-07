@@ -1,17 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  BadgeCheck,
-  CalendarClock,
-  FileText,
-  HandCoins,
-  ListChecks,
-  Receipt,
-  RefreshCw,
-  Wallet,
-} from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { BadgeCheck, FileText, HandCoins, Receipt, RefreshCw } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import {
@@ -20,7 +11,6 @@ import {
   ObligationStatusBadge,
   OutstandingCell,
   SettledCell,
-  formatInrCompact,
   formatObligationDate,
   termsLabel,
 } from "@/components/finance/obligations/obligations-format";
@@ -28,7 +18,6 @@ import { SettlementDialog } from "@/components/finance/obligations/settlement-di
 import { SettlementHistoryDialog } from "@/components/finance/obligations/settlement-history";
 import { DataTable, type DataTableColumn } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { KpiCard, KpiStrip } from "@/components/shared/kpi-card";
 import { WorkspacePage } from "@/components/shared/workspace-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +30,20 @@ import {
   type ObligationRow,
   type ObligationStatus,
 } from "@/services/obligations-service";
+
+/** settled = fully paid/received; open = still outstanding (pending or partial). */
+export type SettlementFilter = "all" | "settled" | "open";
+
+function parseSettlementFilter(raw: string | null): SettlementFilter {
+  if (raw === "settled" || raw === "open") return raw;
+  return "all";
+}
+
+function matchesSettlement(row: ObligationRow, filter: SettlementFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "settled") return row.settlement_status === "settled";
+  return row.settlement_status !== "settled";
+}
 
 export type ObligationsView = "receivable" | "payable" | "all";
 
@@ -101,15 +104,6 @@ function KindBadge({ kind }: { kind: ObligationKind }) {
       Receivable
     </Badge>
   );
-}
-
-/** What is still to be paid / received on these rows (base currency). */
-function sumOutstanding(rows: readonly ObligationRow[]): number {
-  return rows.reduce((sum, row) => sum + (row.outstanding_amount_base ?? 0), 0);
-}
-
-function sumSettled(rows: readonly ObligationRow[]): number {
-  return rows.reduce((sum, row) => sum + row.settled_amount_base, 0);
 }
 
 type RowActions = {
@@ -246,13 +240,33 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
 
 export function ObligationsPage({ view }: { view: ObligationsView }) {
   const copy = VIEW_COPY[view];
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [rows, setRows] = useState<ObligationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ObligationStatus | "all">("all");
   const [kindFilter, setKindFilter] = useState<ObligationKind | "all">("all");
+  const [settlementFilter, setSettlementFilter] = useState<SettlementFilter>(() =>
+    parseSettlementFilter(searchParams.get("settlement")),
+  );
   const [settleRow, setSettleRow] = useState<ObligationRow | null>(null);
   const [historyRow, setHistoryRow] = useState<ObligationRow | null>(null);
+
+  useEffect(() => {
+    setSettlementFilter(parseSettlementFilter(searchParams.get("settlement")));
+  }, [searchParams]);
+
+  function applySettlementFilter(next: SettlementFilter) {
+    setSettlementFilter(next);
+    setStatusFilter("all");
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "all") params.delete("settlement");
+    else params.set("settlement", next);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -274,10 +288,11 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
     () =>
       rows.filter(
         (row) =>
+          matchesSettlement(row, settlementFilter) &&
           (statusFilter === "all" || row.status === statusFilter) &&
           (kindFilter === "all" || row.kind === kindFilter),
       ),
-    [kindFilter, rows, statusFilter],
+    [kindFilter, rows, settlementFilter, statusFilter],
   );
 
   const columns = useMemo(
@@ -291,13 +306,24 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
     );
   }
 
-  const overdue = rows.filter((row) => row.status === "overdue");
-  const dueSoon = rows.filter((row) => row.status === "due_soon");
-  const noTerms = rows.filter((row) => row.status === "no_terms");
-  const unvalued = rows.filter((row) => row.amount_base == null).length;
-  const noun = view === "payable" ? "GRNs" : view === "receivable" ? "deliveries" : "records";
-  const settledLabel = view === "payable" ? "Paid to date" : view === "receivable" ? "Received to date" : "Settled to date";
-  const settledCount = rows.filter((row) => row.settlement_status === "settled").length;
+  const settlementChips: Array<{ value: SettlementFilter; label: string }> =
+    view === "payable"
+      ? [
+          { value: "all", label: "All" },
+          { value: "open", label: "To pay" },
+          { value: "settled", label: "Paid" },
+        ]
+      : view === "receivable"
+        ? [
+            { value: "all", label: "All" },
+            { value: "open", label: "To receive" },
+            { value: "settled", label: "Received" },
+          ]
+        : [
+            { value: "all", label: "All" },
+            { value: "open", label: "Open" },
+            { value: "settled", label: "Settled" },
+          ];
 
   return (
     <WorkspacePage>
@@ -319,40 +345,6 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
         }
       />
 
-      <KpiStrip>
-        <KpiCard
-          label="Total outstanding"
-          value={formatInrCompact(sumOutstanding(rows))}
-          hint={`${rows.length} ${noun}${unvalued ? ` · ${unvalued} without value` : ""}`}
-          icon={ListChecks}
-          loading={loading}
-        />
-        <KpiCard
-          label="Overdue"
-          value={formatInrCompact(sumOutstanding(overdue))}
-          hint={`${overdue.length} ${overdue.length === 1 ? "record" : "records"}`}
-          icon={AlertTriangle}
-          tone="danger"
-          loading={loading}
-        />
-        <KpiCard
-          label="Due in 7 days"
-          value={formatInrCompact(sumOutstanding(dueSoon))}
-          hint={`${dueSoon.length} ${dueSoon.length === 1 ? "record" : "records"}`}
-          icon={CalendarClock}
-          tone="warning"
-          loading={loading}
-        />
-        <KpiCard
-          label={settledLabel}
-          value={formatInrCompact(sumSettled(rows))}
-          hint={`${settledCount} of ${rows.length} ${noun} fully settled${noTerms.length ? ` · ${noTerms.length} without terms` : ""}`}
-          icon={Wallet}
-          tone="success"
-          loading={loading}
-        />
-      </KpiStrip>
-
       <DataTable
         aria-label={copy.title}
         columns={columns}
@@ -367,6 +359,19 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
         minWidth={1180}
         filters={
           <div className="flex flex-wrap items-center gap-1.5">
+            {settlementChips.map((chip) => (
+              <Button
+                key={chip.value}
+                type="button"
+                size="sm"
+                variant={settlementFilter === chip.value ? "default" : "outline"}
+                className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-150"
+                aria-pressed={settlementFilter === chip.value}
+                onClick={() => applySettlementFilter(chip.value)}
+              >
+                {chip.label}
+              </Button>
+            ))}
             {view === "all"
               ? (["all", "receivable", "payable"] as const).map((value) => (
                   <Button
@@ -392,7 +397,7 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
                 aria-pressed={statusFilter === value}
                 onClick={() => setStatusFilter(value)}
               >
-                {value === "all" ? "All statuses" : OBLIGATION_STATUS_LABEL[value]}
+                {value === "all" ? "All due statuses" : OBLIGATION_STATUS_LABEL[value]}
               </Button>
             ))}
           </div>
@@ -401,7 +406,21 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
           rows.length === 0 ? (
             <EmptyState title={copy.emptyTitle} description={copy.emptyHint} compact />
           ) : (
-            <EmptyState preset="no-results" compact />
+            <EmptyState
+              preset="no-results"
+              title={
+                settlementFilter === "settled"
+                  ? view === "payable"
+                    ? "No paid POs in this list"
+                    : "No received POs in this list"
+                  : settlementFilter === "open"
+                    ? view === "payable"
+                      ? "Nothing left to pay"
+                      : "Nothing left to receive"
+                    : undefined
+              }
+              compact
+            />
           )
         }
       />
