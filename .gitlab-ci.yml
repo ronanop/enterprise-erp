@@ -62,20 +62,25 @@ web:test:
   script:
     - npm test
 
-# ─── Docker image builds (host Docker via mounted socket) ─
-# Runner config.toml must include:
-#   volumes = ["/cache", "/var/run/docker.sock:/var/run/docker.sock"]
+# ─── Docker image builds (DinD, TLS off → tcp://docker:2375) ─
+# Runner must have privileged = true for docker:dind.
 
-.docker_host_build:
+.docker_dind_build:
   image: docker:24
+  services:
+    - name: docker:24-dind
+      alias: docker
+      command: ["--tls=false"]
   variables:
-    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
+    DOCKER_DRIVER: overlay2
   before_script:
+    - until docker info >/dev/null 2>&1; do sleep 1; done
     - docker info
 
 api:build:
-  extends: .docker_host_build
+  extends: .docker_dind_build
   stage: build
   script:
     - docker build -t erp-api:$CI_COMMIT_SHORT_SHA -f apps/api/Dockerfile apps/api
@@ -84,7 +89,7 @@ api:build:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 web:build:
-  extends: .docker_host_build
+  extends: .docker_dind_build
   stage: build
   script:
     - docker build -t erp-web:$CI_COMMIT_SHORT_SHA -f apps/web/Dockerfile apps/web
