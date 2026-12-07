@@ -7,7 +7,13 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.foundation.auth_cookies import clear_auth_cookies, set_auth_cookies
+from modules.foundation.auth_cookies import (
+    MFA_TRUST_COOKIE,
+    clear_auth_cookies,
+    clear_mfa_trust_cookie,
+    set_auth_cookies,
+    set_mfa_trust_cookie,
+)
 from modules.foundation.dependencies import get_client_ip, get_current_user, get_tenant_context
 from modules.foundation.domain.erp_modules import resolve_session_user_type
 from modules.foundation.domain.value_objects import TenantContext
@@ -46,6 +52,15 @@ def _apply_auth_cookies(response: Response, result: dict) -> None:
         access_token=result.get("access_token"),
         refresh_token=result.get("refresh_token"),
     )
+    trust = result.pop("mfa_trust_token", None)
+    if trust:
+        set_mfa_trust_cookie(response, trust)
+
+
+def _token_response(result: dict) -> TokenResponse:
+    # Never echo MFA trust JWT in JSON — HttpOnly cookie only.
+    payload = {k: v for k, v in result.items() if k != "mfa_trust_token"}
+    return TokenResponse(**payload)
 
 
 @router.post("/login", response_model=APIResponse[TokenResponse])
@@ -62,11 +77,12 @@ def login(
         password=body.password,
         ip_address=get_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
+        mfa_trust_token=request.cookies.get(MFA_TRUST_COOKIE),
     )
     db.commit()
     if result.get("access_token"):
         _apply_auth_cookies(response, result)
-    return APIResponse(message="Login successful", data=TokenResponse(**result))
+    return APIResponse(message="Login successful", data=_token_response(result))
 
 
 @router.post("/ess/login", response_model=APIResponse[TokenResponse], deprecated=True)
@@ -86,11 +102,12 @@ def login_ess_alias(
         captcha_answer=body.captcha_answer,
         ip_address=get_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
+        mfa_trust_token=request.cookies.get(MFA_TRUST_COOKIE),
     )
     db.commit()
     if result.get("access_token"):
         _apply_auth_cookies(response, result)
-    return APIResponse(message="Login successful", data=TokenResponse(**result))
+    return APIResponse(message="Login successful", data=_token_response(result))
 
 
 @router.post("/mfa/verify", response_model=APIResponse[TokenResponse])
@@ -105,12 +122,15 @@ def verify_mfa(
         email=body.email,
         otp=body.otp,
         mfa_challenge_token=body.mfa_challenge_token,
+        remember_device=body.remember_device,
         ip_address=get_client_ip(request),
         user_agent=request.headers.get("User-Agent"),
     )
     db.commit()
     _apply_auth_cookies(response, result)
-    return APIResponse(message="MFA verified", data=TokenResponse(**result))
+    if not body.remember_device:
+        clear_mfa_trust_cookie(response)
+    return APIResponse(message="MFA verified", data=_token_response(result))
 
 
 @router.post("/mfa/resend", response_model=APIResponse[TokenResponse])
@@ -156,9 +176,12 @@ def forgot_password(
 def reset_password(
     body: ResetPasswordRequest,
     db: Annotated[Session, Depends(get_db)],
+    response: Response,
 ) -> APIResponse[None]:
     AuthService(db).reset_password(token=body.token, new_password=body.new_password)
     db.commit()
+    # Password reset invalidates browser MFA trust — next login requires OTP again.
+    clear_mfa_trust_cookie(response)
     return APIResponse(message="Password updated. Sign in with your new password.", data=None)
 
 
@@ -180,7 +203,8 @@ def change_password(
     )
     db.commit()
     _apply_auth_cookies(response, result)
-    return APIResponse(message="Password changed", data=TokenResponse(**result))
+    clear_mfa_trust_cookie(response)
+    return APIResponse(message="Password changed", data=_token_response(result))
 
 
 @router.post("/refresh", response_model=APIResponse[TokenResponse])
@@ -209,7 +233,7 @@ def refresh(
     )
     db.commit()
     _apply_auth_cookies(response, result)
-    return APIResponse(message="Token refreshed", data=TokenResponse(**result))
+    return APIResponse(message="Token refreshed", data=_token_response(result))
 
 
 @router.post("/logout", response_model=APIResponse[None])
@@ -222,6 +246,7 @@ def logout(
     assert ctx.session_id is not None
     service.logout(ctx.session_id, ctx.user_id, ctx.tenant_id)
     db.commit()
+    # Keep MFA trust cookie so re-login within MFA_TRUST_DAYS skips email OTP.
     clear_auth_cookies(response)
     return APIResponse(message="Logged out", data=None)
 

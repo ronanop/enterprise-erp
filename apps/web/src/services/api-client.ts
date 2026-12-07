@@ -633,7 +633,12 @@ export const authService = {
       }
       return res;
     }),
-  verifyMfa: (userId: string, otp: string, mfaChallengeToken: string) =>
+  verifyMfa: (
+    userId: string,
+    otp: string,
+    mfaChallengeToken: string,
+    rememberDevice = true,
+  ) =>
     apiClient<TokenData>("/auth/mfa/verify", {
       method: "POST",
       auth: false,
@@ -642,6 +647,7 @@ export const authService = {
         user_id: userId,
         otp,
         mfa_challenge_token: mfaChallengeToken,
+        remember_device: rememberDevice,
       },
     }).then((res) => {
       if (res.data?.access_token) {

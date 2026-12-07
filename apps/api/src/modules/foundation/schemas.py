@@ -43,6 +43,8 @@ class MfaVerifyRequest(BaseModel):
     email: str = _login_id_field()
     otp: str = Field(min_length=6, max_length=6)
     mfa_challenge_token: str = Field(min_length=20, max_length=4096)
+    # After OTP, set HttpOnly MFA trust cookie so this browser skips OTP for MFA_TRUST_DAYS.
+    remember_device: bool = True
 
 
 class MfaResendRequest(BaseModel):
@@ -86,6 +88,8 @@ class TokenResponse(BaseModel):
     mfa_challenge_token: str | None = None
     mfa_channel: str | None = None
     mfa_destination_hint: str | None = None
+    # Present only in API payload when issued; browser gets it as HttpOnly cookie.
+    mfa_trust_token: str | None = None
     redirect_to: str | None = None
 
 

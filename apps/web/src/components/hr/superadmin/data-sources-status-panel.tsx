@@ -5,6 +5,7 @@ import {
   Activity,
   Cloud,
   Database,
+  Fingerprint,
   HardDrive,
   RefreshCw,
   Server,
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
   loadDataSourcesStatus,
+  pullBiometricBridgeNow,
   pullEssIntegrationNow,
   type HrDataSourceCard,
   type HrDataSourcesStatus,
@@ -30,6 +32,7 @@ const ICONS: Record<string, LucideIcon> = {
   storage: HardDrive,
   queue: Workflow,
   ess: Cloud,
+  biometric_bridge: Fingerprint,
 };
 
 function statusTone(status: string): string {
@@ -90,7 +93,8 @@ function SourceCard({ card }: { card: HrDataSourceCard }) {
 export function DataSourcesStatusPanel() {
   const [data, setData] = useState<HrDataSourcesStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pulling, setPulling] = useState(false);
+  const [pullingEss, setPullingEss] = useState(false);
+  const [pullingBridge, setPullingBridge] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -107,8 +111,8 @@ export function DataSourcesStatusPanel() {
     void reload();
   }, [reload]);
 
-  async function onPullNow() {
-    setPulling(true);
+  async function onPullEss() {
+    setPullingEss(true);
     try {
       const summary = await pullEssIntegrationNow(true);
       const status = String(summary.status ?? "ok");
@@ -122,14 +126,44 @@ export function DataSourcesStatusPanel() {
     } catch (err) {
       toast(formatApiError(err, "ESS pull failed. Try again."), "error");
     } finally {
-      setPulling(false);
+      setPullingEss(false);
+    }
+  }
+
+  async function onPullBridge() {
+    setPullingBridge(true);
+    try {
+      const summary = await pullBiometricBridgeNow(true);
+      const status = String(summary.status ?? "ok");
+      const created = Number(summary.created ?? 0);
+      const existing = Number(summary.existing ?? 0);
+      const unmatched = Number(summary.unmatched ?? 0);
+      const errors = Array.isArray(summary.errors) ? summary.errors : [];
+      if (status === "error" || errors.length) {
+        toast(`Biometric bridge pull ${status}: ${errors.length || 1} issue(s)`, "error");
+      } else {
+        toast(
+          `Biometric bridge ${status} · +${created} new · ${existing} known · ${unmatched} unmatched`,
+          "success",
+        );
+      }
+      await reload();
+    } catch (err) {
+      toast(formatApiError(err, "Biometric bridge pull failed. Try again."), "error");
+    } finally {
+      setPullingBridge(false);
     }
   }
 
   const ess = data?.ess;
-  const cursorLines = ess
+  const bridge = data?.biometric_bridge;
+  const essCursorLines = ess
     ? Object.entries(ess.cursors || {}).map(([k, v]) => `${k}: ${v || "—"}`)
     : [];
+  const bridgeCursorLines = bridge
+    ? Object.entries(bridge.cursors || {}).map(([k, v]) => `${k}: ${v || "—"}`)
+    : [];
+  const busy = loading || pullingEss || pullingBridge;
 
   return (
     <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -137,7 +171,7 @@ export function DataSourcesStatusPanel() {
         <div className="min-w-0">
           <h2 className="text-sm font-semibold tracking-tight">Data sources</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            Live connectivity for API, database, cache, storage, queue, and ESS sync.
+            Live connectivity for API, database, cache, storage, queue, ESS, and biometric bridge.
             {data?.checked_at ? (
               <>
                 {" "}
@@ -153,7 +187,7 @@ export function DataSourcesStatusPanel() {
             variant="outline"
             size="sm"
             className="h-8 cursor-pointer transition-colors duration-200"
-            disabled={loading || pulling}
+            disabled={busy}
             onClick={() => void reload()}
           >
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
@@ -163,23 +197,38 @@ export function DataSourcesStatusPanel() {
             type="button"
             size="sm"
             className="h-8 cursor-pointer transition-colors duration-200"
-            disabled={loading || pulling || !ess?.can_pull}
+            disabled={busy || !ess?.can_pull}
             title={
               ess?.can_pull
                 ? "Pull attendance and leave from remote ESS now"
                 : "ESS integration disabled or not configured"
             }
-            onClick={() => void onPullNow()}
+            onClick={() => void onPullEss()}
           >
-            <Cloud className={cn("size-3.5", pulling && "animate-pulse")} />
-            {pulling ? "Pulling…" : "Pull ESS now"}
+            <Cloud className={cn("size-3.5", pullingEss && "animate-pulse")} />
+            {pullingEss ? "Pulling ESS…" : "Pull ESS now"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 cursor-pointer transition-colors duration-200"
+            disabled={busy || !bridge?.can_pull}
+            title={
+              bridge?.can_pull
+                ? "Pull punches from biometric bridge into attendance"
+                : "Biometric bridge disabled or not configured"
+            }
+            onClick={() => void onPullBridge()}
+          >
+            <Fingerprint className={cn("size-3.5", pullingBridge && "animate-pulse")} />
+            {pullingBridge ? "Pulling punches…" : "Pull punches now"}
           </Button>
         </div>
       </div>
 
       {loading && !data ? (
-        <div className="mt-3 grid grid-cols-2 gap-2.5 xl:grid-cols-3 2xl:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, i) => (
+        <div className="mt-3 grid grid-cols-2 gap-2.5 xl:grid-cols-3 2xl:grid-cols-4">
+          {Array.from({ length: 7 }).map((_, i) => (
             <div
               key={i}
               className="h-[5.5rem] animate-pulse rounded-xl border border-border/60 bg-muted/40"
@@ -187,7 +236,7 @@ export function DataSourcesStatusPanel() {
           ))}
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-2 gap-2.5 xl:grid-cols-3 2xl:grid-cols-6">
+        <div className="mt-3 grid grid-cols-2 gap-2.5 xl:grid-cols-3 2xl:grid-cols-4">
           {(data?.sources ?? []).map((card) => (
             <SourceCard key={card.id} card={card} />
           ))}
@@ -211,14 +260,49 @@ export function DataSourcesStatusPanel() {
               <span>Resources · {ess.resources.join(", ")}</span>
             ) : null}
           </div>
-          {cursorLines.length ? (
+          {essCursorLines.length ? (
             <p className="mt-1 font-mono text-[10px] tabular-nums">
-              Cursors · {cursorLines.join(" · ")}
+              Cursors · {essCursorLines.join(" · ")}
             </p>
           ) : null}
           {ess.error ? (
             <p className="mt-1 line-clamp-2 text-red-700" title={ess.error}>
               {ess.error}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {bridge ? (
+        <div className="mt-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-medium text-foreground">Biometric bridge</span>
+            <span>
+              Host · <span className="font-mono tabular-nums">{bridge.host || "—"}</span>
+            </span>
+            <span>
+              Interval ·{" "}
+              <span className="tabular-nums">
+                {bridge.interval_seconds != null ? `${bridge.interval_seconds}s` : "—"}
+              </span>
+            </span>
+            {bridge.live_path ? (
+              <span className="font-mono text-[10px]">Path · {bridge.live_path}</span>
+            ) : null}
+            {bridge.live_items != null ? (
+              <span>
+                Live punches · <span className="tabular-nums">{bridge.live_items}</span>
+              </span>
+            ) : null}
+          </div>
+          {bridgeCursorLines.length ? (
+            <p className="mt-1 font-mono text-[10px] tabular-nums">
+              Cursors · {bridgeCursorLines.join(" · ")}
+            </p>
+          ) : null}
+          {bridge.error ? (
+            <p className="mt-1 line-clamp-2 text-red-700" title={bridge.error}>
+              {bridge.error}
             </p>
           ) : null}
         </div>

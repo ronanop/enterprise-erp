@@ -1,6 +1,7 @@
 """Celery application configuration — standalone HRMS."""
 
 from celery import Celery
+from celery.schedules import crontab
 
 from core.config import settings
 from modules.platform.celery_signals import install_celery_correlation
@@ -35,9 +36,24 @@ celery_app.conf.update(
             "task": "hr.attendance_auto_lock",
             "schedule": 3600.0,
         },
+        # Leave monthly credit: last completed calendar month (idempotent via last_accrual_yyyymm).
+        # Daily so a missed 1st-of-month still catches up; already-credited periods no-op.
+        "hr-leave-balance-monthly-credit": {
+            "task": "hr.leave_balance_monthly_credit",
+            "schedule": crontab(hour=1, minute=30),
+        },
+        # FY carry-forward (Mar–Feb): run on 1 March UTC after prior FY closes.
+        "hr-leave-carry-forward-year-end": {
+            "task": "hr.leave_carry_forward_year_end",
+            "schedule": crontab(month_of_year=3, day_of_month=1, hour=2, minute=0),
+        },
         "ess-integration-pull": {
             "task": "ess.integration_pull",
             "schedule": float(settings.ess_integration_interval_seconds or 5),
+        },
+        "hr-biometric-bridge-pull": {
+            "task": "hr.biometric_bridge_pull",
+            "schedule": float(settings.biometric_bridge_interval_seconds or 15),
         },
         "platform.outbox_drain": {
             "task": "platform.outbox_drain",

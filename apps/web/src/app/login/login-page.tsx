@@ -32,6 +32,7 @@ export default function LoginPage() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
   const [mfaHint, setMfaHint] = useState<string | null>(null);
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(searchParams.get("error"));
@@ -74,7 +75,12 @@ export default function LoginPage() {
           setOtp("");
           return;
         }
-        await authService.verifyMfa(userId.trim(), otp.trim(), mfaChallengeToken);
+        await authService.verifyMfa(
+          userId.trim(),
+          otp.trim(),
+          mfaChallengeToken,
+          rememberDevice,
+        );
         setMfaChallengeToken(null);
         await finishSignIn();
         return;
@@ -178,6 +184,16 @@ export default function LoginPage() {
               placeholder="6-digit code"
               className="h-11 tracking-[0.3em] transition-colors duration-200"
             />
+            <label className="flex cursor-pointer items-start gap-2 pt-1 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-3.5 cursor-pointer accent-primary"
+                checked={rememberDevice}
+                disabled={submitting}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+              />
+              <span>Remember this device for 3 days (skip email code on next sign-in)</span>
+            </label>
             <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"

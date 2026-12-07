@@ -1,5 +1,6 @@
 """JWT token encoding and decoding."""
 
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,6 +12,12 @@ from core.exceptions import UnauthorizedException
 
 
 _DEFAULT_JWT_SECRET = "change-me-in-production"
+
+
+def hash_user_agent(user_agent: str | None) -> str:
+    """Stable short fingerprint for soft device binding (not a secret)."""
+    raw = (user_agent or "").strip().encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 class JWTService:
@@ -98,6 +105,29 @@ class JWTService:
             "iat": now,
             "exp": now + timedelta(minutes=5),
         }
+        return jwt.encode(payload, self._secret, algorithm=self._algorithm)
+
+    def create_mfa_trust_token(
+        self,
+        *,
+        user_id: UUID,
+        tenant_id: UUID,
+        user_agent: str | None = None,
+        days: int | None = None,
+    ) -> str:
+        """Browser trust after successful email OTP — skips MFA until expiry."""
+        now = datetime.now(timezone.utc)
+        ttl_days = max(1, int(days if days is not None else settings.mfa_trust_days or 3))
+        payload: dict[str, Any] = {
+            "sub": str(user_id),
+            "tenant_id": str(tenant_id),
+            "type": "mfa_trust",
+            "jti": str(uuid4()),
+            "iat": now,
+            "exp": now + timedelta(days=ttl_days),
+        }
+        if settings.mfa_trust_bind_user_agent:
+            payload["ua"] = hash_user_agent(user_agent)
         return jwt.encode(payload, self._secret, algorithm=self._algorithm)
 
     def decode_token(self, token: str, *, expected_type: str | None = None) -> dict[str, Any]:

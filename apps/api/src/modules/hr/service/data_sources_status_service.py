@@ -110,6 +110,106 @@ def _ess_status() -> dict:
         }
 
 
+def _biometric_bridge_status() -> dict:
+    enabled = bool(settings.biometric_bridge_enabled)
+    base = (settings.biometric_bridge_base_url or "").strip()
+    host = _host_only(base)
+    live_path = (settings.biometric_bridge_live_path or "").strip()
+    local_tenant = (settings.biometric_bridge_local_tenant_id or "").strip() or (
+        settings.ess_integration_local_tenant_id or ""
+    ).strip()
+    cursors: dict[str, str | None] = {}
+    if local_tenant:
+        from modules.hr.biometric_bridge import cursors as bridge_cursors
+
+        cursors["punches"] = bridge_cursors.get_cursor(local_tenant, "punches")
+
+    if not enabled:
+        return {
+            "id": "biometric_bridge",
+            "label": "Biometric bridge",
+            "ok": True,
+            "status": "disabled",
+            "detail": "BIOMETRIC_BRIDGE_ENABLED is false",
+            "target": host or "(not configured)",
+            "enabled": False,
+            "host": host,
+            "live_path": live_path or None,
+            "interval_seconds": float(settings.biometric_bridge_interval_seconds or 0),
+            "cursors": cursors,
+            "error": None,
+            "live_items": None,
+        }
+
+    if not base or not (settings.biometric_bridge_api_key or "").strip():
+        return {
+            "id": "biometric_bridge",
+            "label": "Biometric bridge",
+            "ok": False,
+            "status": "down",
+            "detail": "Base URL or API key missing",
+            "target": host or "(incomplete config)",
+            "enabled": True,
+            "host": host,
+            "live_path": live_path or None,
+            "interval_seconds": float(settings.biometric_bridge_interval_seconds or 0),
+            "cursors": cursors,
+            "error": "Incomplete biometric bridge configuration",
+            "live_items": None,
+        }
+
+    try:
+        from modules.hr.biometric_bridge.client import BiometricBridgeClient
+
+        client = BiometricBridgeClient()
+        health = client.health()
+        live_items = 0
+        try:
+            live_items = len(client.fetch_live())
+        except Exception:
+            live_items = 0
+        status_text = str(health.get("status") or "").lower() if isinstance(health, dict) else ""
+        ok = (not status_text) or status_text in {"ok", "healthy", "up"}
+        service = (
+            health.get("service")
+            if isinstance(health, dict)
+            else None
+        ) or "biometric-attendance-server"
+        detail = f"{service} live · {live_items} open punch(es)"
+        return {
+            "id": "biometric_bridge",
+            "label": "Biometric bridge",
+            "ok": ok,
+            "status": "ok" if ok else "down",
+            "detail": detail,
+            "target": host,
+            "enabled": True,
+            "host": host,
+            "live_path": live_path or None,
+            "interval_seconds": float(settings.biometric_bridge_interval_seconds or 0),
+            "cursors": cursors,
+            "error": None if ok else detail,
+            "live_items": live_items,
+        }
+    except Exception as exc:
+        err = str(exc)[:240]
+        return {
+            "id": "biometric_bridge",
+            "label": "Biometric bridge",
+            "ok": False,
+            "status": "down",
+            "detail": err,
+            "target": host,
+            "enabled": True,
+            "host": host,
+            "live_path": live_path or None,
+            "interval_seconds": float(settings.biometric_bridge_interval_seconds or 0),
+            "cursors": cursors,
+            "error": err,
+            "live_items": None,
+        }
+
+
 def build_data_sources_status() -> dict:
     checked_at = datetime.now(timezone.utc).isoformat()
     api_card = {
@@ -138,11 +238,13 @@ def build_data_sources_status() -> dict:
         by_id[new_id] = item
 
     ess = _ess_status()
+    bridge = _biometric_bridge_status()
     sources: list[dict] = [api_card]
     for key in ("database", "redis", "storage", "queue"):
         if key in by_id:
             sources.append(by_id[key])
     sources.append(ess)
+    sources.append(bridge)
 
     overall_ok = all(bool(s.get("ok")) for s in sources if s.get("status") != "disabled")
     return {
@@ -159,5 +261,16 @@ def build_data_sources_status() -> dict:
             "error": ess.get("error"),
             "status": ess.get("status"),
             "can_pull": bool(ess.get("enabled")) and ess.get("status") != "disabled",
+        },
+        "biometric_bridge": {
+            "enabled": bridge.get("enabled"),
+            "host": bridge.get("host"),
+            "live_path": bridge.get("live_path"),
+            "interval_seconds": bridge.get("interval_seconds"),
+            "cursors": bridge.get("cursors") or {},
+            "error": bridge.get("error"),
+            "status": bridge.get("status"),
+            "can_pull": bool(bridge.get("enabled")) and bridge.get("status") != "disabled",
+            "live_items": bridge.get("live_items"),
         },
     }

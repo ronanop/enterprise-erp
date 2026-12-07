@@ -2030,12 +2030,25 @@ class HrEssSyncMeta(BaseModel):
     can_pull: bool = False
 
 
+class HrBiometricBridgeSyncMeta(BaseModel):
+    enabled: bool = False
+    host: str | None = None
+    live_path: str | None = None
+    interval_seconds: float | None = None
+    cursors: dict[str, str | None] = {}
+    error: str | None = None
+    status: str = "disabled"
+    can_pull: bool = False
+    live_items: int | None = None
+
+
 class HrDataSourcesStatusResponse(BaseModel):
     checked_at: datetime | str
     infra_source: str | None = None
     overall_ok: bool = True
     sources: list[HrDataSourceCard] = []
     ess: HrEssSyncMeta = HrEssSyncMeta()
+    biometric_bridge: HrBiometricBridgeSyncMeta = HrBiometricBridgeSyncMeta()
 
 
 class HrAssetSyncRunRecord(BaseModel):

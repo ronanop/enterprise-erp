@@ -237,9 +237,34 @@ def data_sources_status(
     ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Live connectivity for API, DB, Redis, storage, queue, and ESS remote."""
+    """Live connectivity for API, DB, Redis, storage, queue, ESS, biometric bridge."""
     _ = ctx
     _ = db
     from modules.hr.service.data_sources_status_service import build_data_sources_status
 
     return APIResponse(message="OK", data=HrDataSourcesStatusResponse(**build_data_sources_status()))
+
+
+@superadmin_router.post(
+    "/data-sources/biometric-bridge/pull",
+    response_model=APIResponse[dict],
+)
+def biometric_bridge_pull_now(
+    ctx: Annotated[TenantContext, Depends(require_hr_superadmin_access())],
+    db: Annotated[Session, Depends(get_db)],
+    force_full: Annotated[bool, Query()] = True,
+):
+    """Manually pull punches from the external biometric bridge into local attendance."""
+    _ = ctx
+    from modules.hr.biometric_bridge.pull_service import BiometricBridgePullService
+
+    try:
+        data = BiometricBridgePullService(db).pull(force_full=force_full)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        return APIResponse(
+            message="Biometric bridge pull failed",
+            data={"status": "error", "message": str(exc)[:400], "errors": [str(exc)[:240]]},
+        )
+    return APIResponse(message="OK", data=data)

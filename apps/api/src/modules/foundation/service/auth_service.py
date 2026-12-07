@@ -26,7 +26,7 @@ from modules.master_data.published import EmployeeRead
 from modules.organization.models.company import OrgCompany
 from security.ess_default_password import normalize_employee_code
 from security.ess_login_captcha import verify_challenge
-from security.jwt import JWTService
+from security.jwt import JWTService, hash_user_agent
 from security.password import PasswordHasher, validate_password_policy
 from shared.text_safety import escape_html_text
 
@@ -89,6 +89,7 @@ class AuthService:
         password: str,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        mfa_trust_token: str | None = None,
     ) -> dict:
         import time
 
@@ -102,6 +103,7 @@ class AuthService:
                 password=password,
                 ip_address=ip_address,
                 user_agent=user_agent,
+                mfa_trust_token=mfa_trust_token,
             )
             success = True
             return result
@@ -119,6 +121,7 @@ class AuthService:
         password: str,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        mfa_trust_token: str | None = None,
     ) -> dict:
         # Block well-known demo credentials unless explicitly allowed (VAPT 7.1.1).
         demo_password = "Secure1!"
@@ -198,6 +201,19 @@ class AuthService:
             user.status = "active"
 
         if self._email_mfa_required(user):
+            if self._mfa_trust_valid(user, mfa_trust_token, user_agent=user_agent):
+                self._audit.log_security_event(
+                    tenant_id=user.tenant_id,
+                    event_type="auth.mfa_trust_accepted",
+                    user_id=user.id,
+                    ip_address=ip_address,
+                )
+                result = self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+                # Slide trust window on successful password + trusted-device login.
+                result["mfa_trust_token"] = self._issue_mfa_trust_token(
+                    user, user_agent=user_agent
+                )
+                return result
             return self._start_email_mfa(
                 user, ip_address=ip_address, user_agent=user_agent
             )
@@ -214,6 +230,7 @@ class AuthService:
         captcha_answer: str | None = None,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        mfa_trust_token: str | None = None,
     ) -> dict:
         if not verify_challenge(captcha_id, captcha_answer):
             raise InvalidCredentialsException("CAPTCHA verification failed")
@@ -300,6 +317,18 @@ class AuthService:
             raise InvalidCredentialsException()
 
         if self._email_mfa_required(user):
+            if self._mfa_trust_valid(user, mfa_trust_token, user_agent=user_agent):
+                self._audit.log_security_event(
+                    tenant_id=user.tenant_id,
+                    event_type="auth.mfa_trust_accepted",
+                    user_id=user.id,
+                    ip_address=ip_address,
+                )
+                result = self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+                result["mfa_trust_token"] = self._issue_mfa_trust_token(
+                    user, user_agent=user_agent
+                )
+                return result
             return self._start_email_mfa(
                 user, ip_address=ip_address, user_agent=user_agent
             )
@@ -311,6 +340,42 @@ class AuthService:
             return False
         email = (user.email or "").strip()
         return bool(email and "@" in email and not email.lower().endswith(".local"))
+
+    def _mfa_trust_valid(
+        self,
+        user: SecUser,
+        token: str | None,
+        *,
+        user_agent: str | None = None,
+    ) -> bool:
+        if not token or not str(token).strip():
+            return False
+        try:
+            payload = self._jwt.decode_token(token, expected_type="mfa_trust")
+        except UnauthorizedException:
+            return False
+        if str(payload.get("sub")) != str(user.id):
+            return False
+        if str(payload.get("tenant_id")) != str(user.tenant_id):
+            return False
+        if settings.mfa_trust_bind_user_agent:
+            expected_ua = str(payload.get("ua") or "")
+            if expected_ua and expected_ua != hash_user_agent(user_agent):
+                return False
+        return True
+
+    def _issue_mfa_trust_token(
+        self,
+        user: SecUser,
+        *,
+        user_agent: str | None = None,
+    ) -> str:
+        return self._jwt.create_mfa_trust_token(
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            user_agent=user_agent,
+            days=max(1, int(settings.mfa_trust_days or 3)),
+        )
 
     @staticmethod
     def _mask_email(email: str) -> str:
@@ -421,6 +486,7 @@ class AuthService:
         email: str,
         otp: str,
         mfa_challenge_token: str,
+        remember_device: bool = True,
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> dict:
@@ -475,7 +541,17 @@ class AuthService:
             user_id=user.id,
             ip_address=ip_address,
         )
-        return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+        result = self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+        if remember_device and max(1, int(settings.mfa_trust_days or 3)) > 0:
+            trust = self._issue_mfa_trust_token(user, user_agent=user_agent)
+            result["mfa_trust_token"] = trust
+            self._audit.log_security_event(
+                tenant_id=user.tenant_id,
+                event_type="auth.mfa_trust_issued",
+                user_id=user.id,
+                ip_address=ip_address,
+            )
+        return result
 
     def resend_mfa_otp(
         self,

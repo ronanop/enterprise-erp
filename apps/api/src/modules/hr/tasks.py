@@ -4,6 +4,36 @@ from modules.platform.celery_idempotent import system_job
 from workers.celery_app import celery_app
 
 
+@celery_app.task(name="hr.biometric_bridge_pull")
+def biometric_bridge_pull(force_full: bool = False) -> dict:
+    """Pull punches from external biometric bridge (SAP / device server)."""
+    from core.config import settings
+
+    if not settings.biometric_bridge_enabled:
+        return {"status": "disabled"}
+
+    from modules.hr.biometric_bridge import cursors
+
+    ttl = max(20, int(float(settings.biometric_bridge_interval_seconds or 15) * 3))
+    if not cursors.acquire_pull_lock(ttl):
+        return {"status": "skipped", "reason": "already_running"}
+
+    from database.session import SessionLocal
+    from modules.hr.biometric_bridge.pull_service import BiometricBridgePullService
+
+    db = SessionLocal()
+    try:
+        summary = BiometricBridgePullService(db).pull(force_full=force_full)
+        db.commit()
+        return summary
+    except Exception as exc:
+        db.rollback()
+        return {"status": "error", "message": str(exc)}
+    finally:
+        cursors.release_pull_lock()
+        db.close()
+
+
 @celery_app.task(name="hr.biometric_fetch_punches")
 def biometric_fetch_punches() -> dict:
     """Pull today's punches from active biometric devices (Celery beat every 60s).

@@ -1,4 +1,4 @@
-"""HttpOnly auth cookie helpers (VAPT: tokens in localStorage)."""
+"""HttpOnly auth cookie helpers (VAPT: tokens not in localStorage)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from core.config import settings
 
 ACCESS_COOKIE = settings.auth_cookie_access
 REFRESH_COOKIE = settings.auth_cookie_refresh
+MFA_TRUST_COOKIE = settings.auth_cookie_mfa_trust
 
 
 def _cookie_kwargs(*, max_age: int) -> dict:
@@ -50,6 +51,20 @@ def set_auth_cookies(
         )
 
 
+def set_mfa_trust_cookie(response: Response, token: str) -> None:
+    days = max(1, int(settings.mfa_trust_days or 3))
+    response.set_cookie(
+        MFA_TRUST_COOKIE,
+        token,
+        **_cookie_kwargs(max_age=days * 86400),
+    )
+
+
 def clear_auth_cookies(response: Response) -> None:
+    """Clear session cookies. MFA trust is kept so logout does not force OTP again."""
     for name in (ACCESS_COOKIE, REFRESH_COOKIE):
         response.delete_cookie(name, path="/")
+
+
+def clear_mfa_trust_cookie(response: Response) -> None:
+    response.delete_cookie(MFA_TRUST_COOKIE, path="/")

@@ -208,6 +208,53 @@ class Settings(BaseSettings):
         description="Set false for LAN/self-signed hosts (e.g. sslip.io).",
     )
 
+    # Biometric bridge (external punches server → local attendance).
+    # Example: https://3.7.104.51  (SAP also consumes the same feed).
+    biometric_bridge_enabled: bool = Field(
+        default=False,
+        alias="BIOMETRIC_BRIDGE_ENABLED",
+    )
+    biometric_bridge_base_url: str = Field(
+        default="",
+        alias="BIOMETRIC_BRIDGE_BASE_URL",
+        description="Bridge host root, e.g. https://3.7.104.51",
+    )
+    biometric_bridge_api_key: str = Field(default="", alias="BIOMETRIC_BRIDGE_API_KEY")
+    biometric_bridge_api_key_header: str = Field(
+        default="X-API-Key",
+        alias="BIOMETRIC_BRIDGE_API_KEY_HEADER",
+    )
+    biometric_bridge_local_tenant_id: str = Field(
+        default="",
+        alias="BIOMETRIC_BRIDGE_LOCAL_TENANT_ID",
+        description="Local HRMS tenant UUID for punch upserts (defaults to ESS local tenant).",
+    )
+    biometric_bridge_interval_seconds: float = Field(
+        default=15.0,
+        alias="BIOMETRIC_BRIDGE_INTERVAL_SECONDS",
+    )
+    biometric_bridge_page_size: int = Field(
+        default=200,
+        alias="BIOMETRIC_BRIDGE_PAGE_SIZE",
+    )
+    biometric_bridge_ssl_verify: bool = Field(
+        default=False,
+        alias="BIOMETRIC_BRIDGE_SSL_VERIFY",
+        description="Many bridge hosts use self-signed / IP certs — default false.",
+    )
+    biometric_bridge_live_path: str = Field(
+        default="/api/v1/integrations/punches/live",
+        alias="BIOMETRIC_BRIDGE_LIVE_PATH",
+    )
+    biometric_bridge_punches_path: str = Field(
+        default="/api/v1/integrations/punches",
+        alias="BIOMETRIC_BRIDGE_PUNCHES_PATH",
+    )
+    biometric_bridge_health_path: str = Field(
+        default="/health",
+        alias="BIOMETRIC_BRIDGE_HEALTH_PATH",
+    )
+
     # External Asset API pull (Superadmin > Asset Data panel). Fetched asset
     # assignments are stored locally and browsed by employee code.
     asset_api_base_url: str = Field(
@@ -327,6 +374,7 @@ class Settings(BaseSettings):
     # Auth cookie names (HttpOnly) - preferred over localStorage.
     auth_cookie_access: str = Field(default="erp_access_token", alias="AUTH_COOKIE_ACCESS")
     auth_cookie_refresh: str = Field(default="erp_refresh_token", alias="AUTH_COOKIE_REFRESH")
+    auth_cookie_mfa_trust: str = Field(default="erp_mfa_trust", alias="AUTH_COOKIE_MFA_TRUST")
     auth_cookie_secure: bool = Field(default=True, alias="AUTH_COOKIE_SECURE")
     auth_cookie_samesite: str = Field(default="lax", alias="AUTH_COOKIE_SAMESITE")
     account_lockout_threshold: int = Field(default=5, alias="ACCOUNT_LOCKOUT_THRESHOLD")
@@ -445,6 +493,10 @@ class Settings(BaseSettings):
     mfa_email_otp_resend_cooldown_seconds: int = Field(
         default=60, alias="MFA_EMAIL_OTP_RESEND_COOLDOWN_SECONDS"
     )
+    # After a successful email OTP, skip MFA on this browser for N days (HttpOnly cookie).
+    mfa_trust_days: int = Field(default=3, alias="MFA_TRUST_DAYS")
+    # Soft-bind MFA trust cookie to User-Agent (mitigate cookie theft on another browser).
+    mfa_trust_bind_user_agent: bool = Field(default=True, alias="MFA_TRUST_BIND_USER_AGENT")
 
     # Landing access gate (iconnectplus.com Sign in → code → demo | iConnectPlus ERP)
     access_code_demo: str = Field(default="ICP-DEMO-2026", alias="ACCESS_CODE_DEMO")
@@ -459,6 +511,7 @@ class Settings(BaseSettings):
         "jwt_refresh_token_expire_days",
         "session_ttl_seconds",
         "access_gate_token_hours",
+        "mfa_trust_days",
         mode="before",
     )
     @classmethod
@@ -472,6 +525,7 @@ class Settings(BaseSettings):
                 "jwt_refresh_token_expire_days": 30,
                 "session_ttl_seconds": 604800,
                 "access_gate_token_hours": 12,
+                "mfa_trust_days": 3,
             }
             return defaults.get(field_name, value)
         return value

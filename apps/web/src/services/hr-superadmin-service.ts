@@ -424,13 +424,55 @@ export type HrEssSyncMeta = {
   can_pull: boolean;
 };
 
+export type HrBiometricBridgeSyncMeta = {
+  enabled: boolean;
+  host: string | null;
+  live_path: string | null;
+  interval_seconds: number | null;
+  cursors: Record<string, string | null>;
+  error: string | null;
+  status: string;
+  can_pull: boolean;
+  live_items: number | null;
+};
+
 export type HrDataSourcesStatus = {
   checked_at: string;
   infra_source: string | null;
   overall_ok: boolean;
   sources: HrDataSourceCard[];
   ess: HrEssSyncMeta;
+  biometric_bridge: HrBiometricBridgeSyncMeta;
 };
+
+function mapEssMeta(raw: HrDataSourcesStatus["ess"] | undefined): HrEssSyncMeta {
+  return {
+    enabled: Boolean(raw?.enabled),
+    host: raw?.host ?? null,
+    resources: Array.isArray(raw?.resources) ? raw.resources.map(String) : [],
+    interval_seconds: raw?.interval_seconds != null ? Number(raw.interval_seconds) : null,
+    cursors: raw?.cursors && typeof raw.cursors === "object" ? raw.cursors : {},
+    error: raw?.error ?? null,
+    status: String(raw?.status ?? "disabled"),
+    can_pull: Boolean(raw?.can_pull),
+  };
+}
+
+function mapBridgeMeta(
+  raw: HrDataSourcesStatus["biometric_bridge"] | undefined,
+): HrBiometricBridgeSyncMeta {
+  return {
+    enabled: Boolean(raw?.enabled),
+    host: raw?.host ?? null,
+    live_path: raw?.live_path ?? null,
+    interval_seconds: raw?.interval_seconds != null ? Number(raw.interval_seconds) : null,
+    cursors: raw?.cursors && typeof raw.cursors === "object" ? raw.cursors : {},
+    error: raw?.error ?? null,
+    status: String(raw?.status ?? "disabled"),
+    can_pull: Boolean(raw?.can_pull),
+    live_items: raw?.live_items != null ? Number(raw.live_items) : null,
+  };
+}
 
 export async function loadDataSourcesStatus(): Promise<HrDataSourcesStatus> {
   const res = await apiClient<HrDataSourcesStatus>("/hr/superadmin/data-sources/status");
@@ -440,20 +482,8 @@ export async function loadDataSourcesStatus(): Promise<HrDataSourcesStatus> {
     infra_source: res.data.infra_source ?? null,
     overall_ok: Boolean(res.data.overall_ok),
     sources: Array.isArray(res.data.sources) ? res.data.sources : [],
-    ess: {
-      enabled: Boolean(res.data.ess?.enabled),
-      host: res.data.ess?.host ?? null,
-      resources: Array.isArray(res.data.ess?.resources) ? res.data.ess.resources.map(String) : [],
-      interval_seconds:
-        res.data.ess?.interval_seconds != null ? Number(res.data.ess.interval_seconds) : null,
-      cursors:
-        res.data.ess?.cursors && typeof res.data.ess.cursors === "object"
-          ? res.data.ess.cursors
-          : {},
-      error: res.data.ess?.error ?? null,
-      status: String(res.data.ess?.status ?? "disabled"),
-      can_pull: Boolean(res.data.ess?.can_pull),
-    },
+    ess: mapEssMeta(res.data.ess),
+    biometric_bridge: mapBridgeMeta(res.data.biometric_bridge),
   };
 }
 
@@ -462,6 +492,17 @@ export async function pullEssIntegrationNow(forceFull = true): Promise<Record<st
     method: "POST",
     query: { force_full: forceFull },
   });
+  return (res.data as Record<string, unknown>) ?? {};
+}
+
+export async function pullBiometricBridgeNow(forceFull = true): Promise<Record<string, unknown>> {
+  const res = await apiClient<Record<string, unknown>>(
+    "/hr/superadmin/data-sources/biometric-bridge/pull",
+    {
+      method: "POST",
+      query: { force_full: forceFull },
+    },
+  );
   return (res.data as Record<string, unknown>) ?? {};
 }
 
