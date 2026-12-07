@@ -1,5 +1,6 @@
 import type { DeliveryChallanRecord } from "@/utils/delivery-challan-storage";
 import { formatChallanGrnSummary, getDeliveryChallan } from "@/utils/delivery-challan-storage";
+import { syncDeliveryStatusChange } from "@/utils/delivery-ar-sync";
 
 export const SHIPMENT_STATUS_OPTIONS = [
   "Pending",
@@ -322,9 +323,13 @@ export function upsertDeliveryStatus(
 ): DeliveryStatusRecord {
   const now = new Date().toISOString();
   const next = normalize({ ...record, updatedAt: record.updatedAt || now });
-  const rows = readAll().filter((row) => row.challanId !== record.challanId);
+  const all = readAll();
+  const previous = all.find((row) => row.challanId === record.challanId) ?? null;
+  const rows = all.filter((row) => row.challanId !== record.challanId);
   rows.push(next);
   writeAll(rows);
+  // Finance raises the customer receivable from Delivered shipments.
+  syncDeliveryStatusChange(next, previous);
   return next;
 }
 

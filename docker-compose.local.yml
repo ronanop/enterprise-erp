@@ -161,6 +161,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS}
       CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      EMAIL_FRONTEND_URL: ${EMAIL_FRONTEND_URL:-https://erp.iconnectplus.in}
       MICROSOFT_REDIRECT_URI: ${MICROSOFT_REDIRECT_URI:-http://localhost:8000/api/v1/auth/microsoft/callback}
       # Local MinIO (built from source — public Hub/Quay images removed)
       OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-s3}
@@ -256,6 +257,13 @@ services:
     volumes:
       - erp_crm_uploads:/app/var/crm-attachments
       - erp_asset_storage:/app/var/asset-storage
+    # The worker serves no HTTP, so the image-level API healthcheck (port 8000) always fails.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 8"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 5
     depends_on:
       api:
         condition: service_healthy

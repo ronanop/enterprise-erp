@@ -2,9 +2,12 @@
 
 from modules.procurement.models.approval_step_owner import ProcApprovalStepOwner
 from modules.procurement.models.contract import ProcVendorContract, ProcVendorContractLine
+from modules.procurement.models.customer_delivery import ProcCustomerDelivery
+from modules.procurement.models.obligation_settlement import ProcObligationSettlement
 from modules.procurement.models.grn import ProcGrnHeader, ProcGrnLine
 from modules.procurement.models.inventory_adjustment import ProcInventoryStockAdjustment
 from modules.procurement.models.inventory_import import ProcInventoryImportLine
+from modules.procurement.models.inventory_item import ProcInventoryItem
 from modules.procurement.models.inventory_stock import ProcInventoryStockUnit
 from modules.procurement.models.inventory_transfer import ProcInventoryTransferRequest
 from modules.procurement.models.delivery_project import ProcDeliveryProject, ProcDeliveryProjectSite
@@ -40,9 +43,12 @@ __all__ = [
     "ProcApprovalStepOwner",
     "ProcVendorContract",
     "ProcVendorContractLine",
+    "ProcCustomerDelivery",
+    "ProcObligationSettlement",
     "ProcGrnHeader",
     "ProcGrnLine",
     "ProcInventoryImportLine",
+    "ProcInventoryItem",
     "ProcInventoryStockAdjustment",
     "ProcInventoryStockUnit",
     "ProcInventoryTransferRequest",

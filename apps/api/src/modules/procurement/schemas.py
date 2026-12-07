@@ -1061,6 +1061,54 @@ class ScmCustomerDeliveryUpsertRequest(BaseModel):
     mark_ready: bool = False
 
 
+class ScmCustomerDeliverySyncRequest(BaseModel):
+    """Delivered state of one challan from the Delivery Status screen (feeds Finance AR)."""
+
+    delivered: bool
+    order_id: UUID | None = None
+    purchase_order_number: str = Field(default="", max_length=100)
+    grn_summary: str = Field(default="", max_length=255)
+    customer_name: str = Field(default="", max_length=255)
+    quantity: float | None = Field(default=None, ge=0)
+    invoice_number: str | None = Field(default=None, max_length=80)
+    invoice_date: date | None = None
+    delivered_on: date | None = None
+
+
+class ScmCustomerDeliverySyncResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    challan_id: str
+    status: str
+    delivered_on: date | None = None
+
+
+class ScmPayableStatusRow(BaseModel):
+    """Whether Finance has paid the vendor for a PO (all of its GRNs)."""
+
+    order_id: UUID
+    po_number: str
+    total_amount: float
+    paid_amount: float
+    status: str  # pending | partial | paid
+    last_paid_on: date | None = None
+
+
+class ScmReceivableStatusRow(BaseModel):
+    """Whether Finance has received the customer's money for a delivery challan."""
+
+    challan_id: str
+    order_id: UUID | None = None
+    total_amount: float | None = None
+    received_amount: float
+    status: str  # pending | partial | received
+    last_received_on: date | None = None
+
+
+class ScmSettlementStatusResponse(BaseModel):
+    payables: list[ScmPayableStatusRow]
+    receivables: list[ScmReceivableStatusRow]
+
 class ScmCustomerPodUploadRequest(BaseModel):
     pod_file_name: str | None = Field(default=None, max_length=255)
     pod_content_base64: str | None = None
@@ -1544,6 +1592,14 @@ class ScmReceiptBatchLineResponse(BaseModel):
         return out or None
 
 
+class ScmInventoryItemCodeCatalogResponse(BaseModel):
+    """Company ITM catalog for Add-stock preview (continues existing series)."""
+
+    codes_by_product: dict[str, str] = Field(default_factory=dict)
+    next_code: str = "ITM-001"
+    max_sequence: int = 0
+
+
 class ScmProcurementInventoryRowResponse(BaseModel):
     order_id: UUID | None = None
     order_line_id: UUID | None = None
@@ -1559,6 +1615,7 @@ class ScmProcurementInventoryRowResponse(BaseModel):
     vendor_invoice_date: date | None = None
     product_name: str | None = None
     part_no: str | None = None
+    item_code: str | None = None
     customer_name: str | None = None
     sales_spoc: str | None = None
     line_number: int = 0

@@ -4,15 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Boxes,
+  Coins,
   IndianRupee,
   Package,
   Plus,
   RefreshCw,
   Truck,
   Upload,
+  X,
 } from "lucide-react";
 
 import { FinanceKpiCard } from "@/components/finance/finance-kpi-card";
+import { FinanceField, FinanceSelect } from "@/components/finance/journals/finance-form-field";
 import { ProcurementInventoryCharts } from "@/components/procurement/procurement-inventory-charts";
 import { ProcurementInventoryAddStockDialog } from "@/components/procurement/procurement-inventory-add-stock-dialog";
 import {
@@ -22,8 +25,10 @@ import {
 } from "@/components/procurement/procurement-inventory-import-dialog";
 import { PageHeader } from "@/components/layout/page-header";
 import { ListSearch } from "@/components/shared/list-toolbar";
+import { ScrollXWithTopBar } from "@/components/shared/scroll-x-with-top-bar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
@@ -43,24 +48,50 @@ import {
   formatInventoryDateAdded,
   groupGrnStockByProduct,
   groupInventoryStockLedgerRows,
+  inventoryProductKey,
   isInventoryLedgerRow,
 } from "@/utils/procurement-inventory-report";
+import {
+  AGING_FILTER_OPTIONS,
+  EMPTY_STOCK_FILTERS,
+  PAYMENT_DUE_FILTER_OPTIONS,
+  countActiveStockFilters,
+  distinctStockValues,
+  filterStockLedgerRows,
+  totalStockFinanceCost,
+  type StockFilters,
+} from "@/utils/procurement-inventory-filters";
 import { InventoryProductDetailDialog } from "@/components/procurement/inventory-product-detail-dialog";
+import { useAuthUser } from "@/hooks/use-auth-user";
+import { isErpAdmin } from "@/lib/module-access";
 import { textTokenMatch } from "@/utils/procurement-search";
 
-export function ProcurementInventoryListPage() {
+export function ProcurementInventoryListPage({
+  readOnly = false,
+}: {
+  /** CRM (and similar) viewers — hide stock mutation actions. */
+  readOnly?: boolean;
+} = {}) {
   const router = useRouter();
+  const { moduleKeys, adminModuleKeys, user } = useAuthUser();
+  const canMutateInventory =
+    !readOnly &&
+    (isErpAdmin(user?.userType) ||
+      moduleKeys.includes("procurement") ||
+      adminModuleKeys.includes("procurement"));
   const cachedOnMount = peekProcurementInventoryFromCache();
   const [rows, setRows] = useState<ProcurementInventoryRow[]>(() => cachedOnMount ?? []);
   const [vendors, setVendors] = useState<Record<string, VendorOption>>({});
   const [vendorList, setVendorList] = useState<VendorOption[]>([]);
   const [query, setQuery] = useState("");
+  const [stockFilters, setStockFilters] = useState<StockFilters>(EMPTY_STOCK_FILTERS);
   const [loading, setLoading] = useState(() => cachedOnMount === null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [importProgress, setImportProgress] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -115,13 +146,21 @@ export function ProcurementInventoryListPage() {
       const haystacks = [
         row.product_name ?? "",
         row.description ?? "",
+        row.item_code ?? "",
         row.vendor_name ?? "",
         row.vendor_invoice_number ?? "",
+        row.vendor_invoice_date ?? "",
         row.payment_terms ?? "",
+        row.payment_due_date ?? "",
         row.part_no ?? "",
         row.customer_name ?? "",
         row.sales_spoc ?? "",
+        row.serial_number ?? "",
+        row.grn_number ?? "",
+        row.company_po_number ?? "",
+        row.source ?? "",
         vendors[row.vendor_id || ""]?.label ?? "",
+        row.unit_cost != null ? String(row.unit_cost) : "",
       ];
       return tokens.every((token) =>
         haystacks.some((value) => textTokenMatch(value, token)),
@@ -149,6 +188,35 @@ export function ProcurementInventoryListPage() {
     () => groupInventoryStockLedgerRows(grnStockRows, vendorLabels),
     [grnStockRows, vendorLabels],
   );
+  // The table filters narrow the ledger rows; the finance-cost total follows what the table shows.
+  const visibleLedgerRows = useMemo(
+    () => filterStockLedgerRows(stockLedgerRows, stockFilters),
+    [stockLedgerRows, stockFilters],
+  );
+  const totalFinanceCost = useMemo(
+    () => totalStockFinanceCost(visibleLedgerRows),
+    [visibleLedgerRows],
+  );
+  const activeFilterCount = countActiveStockFilters(stockFilters);
+  function setFilter(key: keyof StockFilters, value: string) {
+    setStockFilters((current) => ({ ...current, [key]: value }));
+  }
+  const vendorFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.vendorName),
+    [stockLedgerRows],
+  );
+  const customerFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.customerName),
+    [stockLedgerRows],
+  );
+  const spocFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.salesSpoc),
+    [stockLedgerRows],
+  );
+  const termsFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.paymentTerms),
+    [stockLedgerRows],
+  );
   const detailProduct = useMemo(
     () => grnStockByProduct.find((row) => row.productKey === detailProductKey) ?? null,
     [grnStockByProduct, detailProductKey],
@@ -157,10 +225,20 @@ export function ProcurementInventoryListPage() {
     () => buildProcurementInventoryStockSummary(grnStockRows, { vendorLabels }),
     [grnStockRows, vendorLabels],
   );
+  const itemCodeByProduct = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const row of rows) {
+      const key = inventoryProductKey(row.product_name);
+      const code = (row.item_code || "").trim();
+      if (key && code && !map[key]) map[key] = code;
+    }
+    return map;
+  }, [rows]);
 
   async function onConfirmImport(draft: InventoryImportDraftRow[]) {
     setImportBusy(true);
     setImportError(null);
+    setImportProgress(`Saving 0 / ${draft.length.toLocaleString()}…`);
     try {
       await importProcurementInventory(
         draft.map((row) => ({
@@ -179,13 +257,20 @@ export function ProcurementInventoryListPage() {
           payment_due_date: row.payment_due_date ?? null,
           received_on: row.received_on ?? row.vendor_invoice_date ?? null,
         })),
+        {
+          onProgress: (done, total) => {
+            setImportProgress(`Saving ${done.toLocaleString()} / ${total.toLocaleString()}…`);
+          },
+        },
       );
       setImportOpen(false);
+      setImportProgress(null);
       await load(true);
     } catch (err) {
       setImportError(formatApiError(err, "Failed to save imported inventory"));
     } finally {
       setImportBusy(false);
+      setImportProgress(null);
     }
   }
 
@@ -227,44 +312,50 @@ export function ProcurementInventoryListPage() {
         title="Inventory"
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              className="cursor-pointer transition-colors duration-200"
-              disabled={loading}
-              onClick={() => {
-                setAddError(null);
-                setAddOpen(true);
-              }}
-            >
-              <Plus className="mr-1.5 size-3.5" />
-              Add stock
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="cursor-pointer transition-colors duration-200"
-              disabled={loading}
-              onClick={() => {
-                setImportError(null);
-                setImportOpen(true);
-              }}
-            >
-              <Upload className="mr-1.5 size-3.5" />
-              Import Excel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="cursor-pointer transition-colors duration-200"
-              disabled={loading}
-              onClick={() => router.push("/procurement/delivery-challan/new?from=inventory")}
-            >
-              <Truck className="mr-1.5 size-3.5" />
-              Delivery challan
-            </Button>
+            {canMutateInventory ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="cursor-pointer transition-colors duration-200"
+                  disabled={loading}
+                  onClick={() => {
+                    setAddError(null);
+                    setAddOpen(true);
+                  }}
+                >
+                  <Plus className="mr-1.5 size-3.5" />
+                  Add stock
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer transition-colors duration-200"
+                  disabled={loading}
+                  onClick={() => {
+                    setImportError(null);
+                    setImportOpen(true);
+                  }}
+                >
+                  <Upload className="mr-1.5 size-3.5" />
+                  Import Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="cursor-pointer transition-colors duration-200"
+                  disabled={loading}
+                  onClick={() =>
+                    router.push("/procurement/delivery-challan/new?from=inventory")
+                  }
+                >
+                  <Truck className="mr-1.5 size-3.5" />
+                  Delivery challan
+                </Button>
+              </>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -294,18 +385,10 @@ export function ProcurementInventoryListPage() {
         </div>
       ) : null}
 
-      <div className="flex justify-end">
-        <ListSearch
-          value={query}
-          onChange={setQuery}
-          placeholder="Search product, vendor, invoice…"
-          aria-label="Search inventory"
-        />
-      </div>
-
       {loading ? (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
@@ -318,7 +401,7 @@ export function ProcurementInventoryListPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <FinanceKpiCard
               label="Units in stock"
               value={String(stockSummary.totalUnits)}
@@ -333,44 +416,189 @@ export function ProcurementInventoryListPage() {
               label="Stock value"
               value={formatInr(stockSummary.totalStockValue)}
               icon={IndianRupee}
-          />
+            />
+            <FinanceKpiCard
+              label="Total finance cost"
+              value={formatInr(totalFinanceCost)}
+              hint="Sum of the Finance Cost column"
+              icon={Coins}
+            />
           </div>
 
           <ProcurementInventoryCharts summary={stockSummary} />
 
           <div className={procurementUi.sectionCard}>
-            <p className={procurementUi.sectionTitle}>Stock by product</p>
+            <div className="mb-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className={cn(procurementUi.sectionTitle, "mb-0")}>Stock by product</p>
+              <ListSearch
+                value={query}
+                onChange={setQuery}
+                placeholder="Search item code, product, vendor, invoice, serial…"
+                aria-label="Search inventory stock"
+                className="w-full sm:max-w-sm"
+              />
+            </div>
             {stockLedgerRows.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No stock on hand. Add stock manually, import Excel, or receive on a GRN without
-                billing the full vendor-invoice quantity.
+                {query.trim()
+                  ? "No stock matches your search."
+                  : canMutateInventory
+                    ? "No stock on hand. Add stock manually, import Excel, or receive on a GRN without billing the full vendor-invoice quantity."
+                    : "No stock on hand."}
               </p>
             ) : (
-              <div className={procurementUi.tableShell}>
-                <div className={procurementUi.tableScroll}>
+              <div className="space-y-3">
+                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <FinanceField label="Vendor">
+                      <FinanceSelect
+                        value={stockFilters.vendor}
+                        onChange={(e) => setFilter("vendor", e.target.value)}
+                      >
+                        <option value="">All vendors</option>
+                        {vendorFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Customer">
+                      <FinanceSelect
+                        value={stockFilters.customer}
+                        onChange={(e) => setFilter("customer", e.target.value)}
+                      >
+                        <option value="">All customers</option>
+                        {customerFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Sales SPOC">
+                      <FinanceSelect
+                        value={stockFilters.salesSpoc}
+                        onChange={(e) => setFilter("salesSpoc", e.target.value)}
+                      >
+                        <option value="">All sales SPOCs</option>
+                        {spocFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Payment terms">
+                      <FinanceSelect
+                        value={stockFilters.paymentTerms}
+                        onChange={(e) => setFilter("paymentTerms", e.target.value)}
+                      >
+                        <option value="">All payment terms</option>
+                        {termsFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Aging">
+                      <FinanceSelect
+                        value={stockFilters.aging}
+                        onChange={(e) => setFilter("aging", e.target.value)}
+                      >
+                        <option value="">Any aging</option>
+                        {AGING_FILTER_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Payment due">
+                      <FinanceSelect
+                        value={stockFilters.paymentDue}
+                        onChange={(e) => setFilter("paymentDue", e.target.value)}
+                      >
+                        <option value="">Any due date</option>
+                        {PAYMENT_DUE_FILTER_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Invoice date from">
+                      <Input
+                        type="date"
+                        value={stockFilters.invoiceFrom}
+                        max={stockFilters.invoiceTo || undefined}
+                        onChange={(e) => setFilter("invoiceFrom", e.target.value)}
+                        className="h-8 cursor-pointer"
+                      />
+                    </FinanceField>
+                    <FinanceField label="Invoice date to">
+                      <Input
+                        type="date"
+                        value={stockFilters.invoiceTo}
+                        min={stockFilters.invoiceFrom || undefined}
+                        onChange={(e) => setFilter("invoiceTo", e.target.value)}
+                        className="h-8 cursor-pointer"
+                      />
+                    </FinanceField>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Showing {visibleLedgerRows.length.toLocaleString("en-IN")} of{" "}
+                      {stockLedgerRows.length.toLocaleString("en-IN")} rows
+                    </span>
+                    {activeFilterCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-200"
+                        onClick={() => setStockFilters(EMPTY_STOCK_FILTERS)}
+                      >
+                        <X className="size-3.5" aria-hidden />
+                        Clear filters ({activeFilterCount})
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                {visibleLedgerRows.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-border/70 px-3 py-8 text-center text-sm text-muted-foreground">
+                    No stock matches the selected filters.
+                  </p>
+                ) : (
+              <div className={cn(procurementUi.tableShell, "overflow-clip")}>
+                <ScrollXWithTopBar scrollClassName={procurementUi.tableScroll}>
                   <table
                     className={cn(
                       procurementUi.table,
-                      "w-full min-w-[1480px] table-fixed border-separate border-spacing-0",
+                      "w-full min-w-[1880px] table-fixed border-separate border-spacing-0",
                     )}
                   >
                     <colgroup>
-                      <col className="w-[14%]" />
-                      <col className="w-[10%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[5%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[5%]" />
-                      <col className="w-[10%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[220px]" />
+                      <col className="w-[150px]" />
+                      <col className="w-[120px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[70px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[120px]" />
+                      <col className="w-[80px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[170px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[120px]" />
                     </colgroup>
                     <thead className={procurementUi.thead}>
                       <tr>
+                        <th className={cn(procurementUi.th, "px-3")}>Item Code</th>
                         <th className={cn(procurementUi.th, "px-3")}>Item Description</th>
                         <th className={cn(procurementUi.th, "px-3")}>Vendor Name</th>
                         <th className={cn(procurementUi.th, "px-3")}>Invoice No.</th>
@@ -380,6 +608,12 @@ export function ProcurementInventoryListPage() {
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Unit Price</th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Amount</th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Aging</th>
+                        <th
+                          className={cn(procurementUi.th, "px-3 text-right")}
+                          title="Amount x 10% x Aging days / 365"
+                        >
+                          Finance Cost
+                        </th>
                         <th className={cn(procurementUi.th, "px-3")}>Customer Name</th>
                         <th className={cn(procurementUi.th, "px-3")}>Sales SPOC</th>
                         <th className={cn(procurementUi.th, "px-3")}>Payment Terms</th>
@@ -387,15 +621,24 @@ export function ProcurementInventoryListPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {stockLedgerRows.map((line) => (
+                      {visibleLedgerRows.map((line) => (
                         <tr
                           key={line.rowKey}
                           className={cn(
                             procurementUi.tr,
                             line.warrantyExpired &&
-                              "bg-destructive/5 hover:bg-destructive/10",
+                            "bg-destructive/5 hover:bg-destructive/10",
                           )}
                         >
+                          <td
+                            className={cn(
+                              procurementUi.td,
+                              "px-3 font-mono text-xs tabular-nums",
+                            )}
+                            title={line.itemCode}
+                          >
+                            {line.itemCode}
+                          </td>
                           <td className={cn(procurementUi.td, "px-3")}>
                             <button
                               type="button"
@@ -483,6 +726,18 @@ export function ProcurementInventoryListPage() {
                               : line.ageingDays.toLocaleString("en-IN")}
                           </td>
                           <td
+                            className={cn(
+                              procurementUi.tdNumeric,
+                              "px-3 text-right font-mono tabular-nums",
+                              (line.financeCost ?? 0) > 0
+                                ? "text-foreground"
+                                : "text-muted-foreground",
+                            )}
+                            title="Amount x 10% x Aging days / 365"
+                          >
+                            {line.financeCost == null ? "-" : formatInr(line.financeCost)}
+                          </td>
+                          <td
                             className={cn(procurementUi.td, "px-3")}
                             title={line.customerName}
                           >
@@ -515,7 +770,9 @@ export function ProcurementInventoryListPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollXWithTopBar>
+              </div>
+                )}
               </div>
             )}
           </div>
@@ -530,26 +787,32 @@ export function ProcurementInventoryListPage() {
         onError={setDetailError}
       />
 
-      <ProcurementInventoryAddStockDialog
-        open={addOpen}
-        busy={addBusy}
-        error={addError}
-        onClose={() => {
-          if (!addBusy) setAddOpen(false);
-        }}
-        onConfirm={(lines) => void onConfirmAddStock(lines)}
-      />
+      {canMutateInventory ? (
+        <>
+          <ProcurementInventoryAddStockDialog
+            open={addOpen}
+            busy={addBusy}
+            error={addError}
+            itemCodeByProduct={itemCodeByProduct}
+            onClose={() => {
+              if (!addBusy) setAddOpen(false);
+            }}
+            onConfirm={(lines) => void onConfirmAddStock(lines)}
+          />
 
-      <ProcurementInventoryImportDialog
-        open={importOpen}
-        purchaseOrders={purchaseOrders}
-        busy={importBusy}
-        error={importError}
-        onClose={() => {
-          if (!importBusy) setImportOpen(false);
-        }}
-        onConfirm={(draft) => void onConfirmImport(draft)}
-      />
+          <ProcurementInventoryImportDialog
+            open={importOpen}
+            purchaseOrders={purchaseOrders}
+            busy={importBusy}
+            error={importError}
+            progressLabel={importProgress}
+            onClose={() => {
+              if (!importBusy) setImportOpen(false);
+            }}
+            onConfirm={(draft) => void onConfirmImport(draft)}
+          />
+        </>
+      ) : null}
 
     </div>
   );

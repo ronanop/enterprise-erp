@@ -12,6 +12,7 @@ from modules.finance.routers import (
     fiscal_years_router,
     gl_router,
     journals_router,
+    obligations_router,
     periods_router,
     reports_router,
     tax_register_router,
@@ -26,6 +27,7 @@ finance_router.include_router(journals_router)
 finance_router.include_router(gl_router)
 finance_router.include_router(ar_router)
 finance_router.include_router(ap_router)
+finance_router.include_router(obligations_router)
 finance_router.include_router(tax_register_router)
 finance_router.include_router(currency_rates_router)
 finance_router.include_router(asset_transactions_router)

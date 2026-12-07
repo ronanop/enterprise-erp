@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { DeliveryStatusOutcomeDialog } from "@/components/procurement/delivery-s
 import { PageHeader } from "@/components/layout/page-header";
 import { ListSearch } from "@/components/shared/list-toolbar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
+import { SettlementStatusCell } from "@/components/procurement/settlement-status-cell";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,12 @@ import {
   type ProcInvoiceGenerationTask,
 } from "@/services/procurement-service";
 import { ApiClientError } from "@/services/api-client";
+import {
+  customerReceiptCell,
+  getSettlementStatus,
+  vendorPaymentCell,
+  type SettlementStatusSnapshot,
+} from "@/services/settlement-status-service";
 import {
   challanBillingTotals,
   formatChallanItemsSummary,
@@ -40,9 +47,11 @@ import {
 } from "@/utils/delivery-status-excel-export";
 import { consumeDeliveryStatusFlash, setDeliveryStatusFlash } from "@/utils/delivery-status-flash";
 import { deliveryStatusUpdateHref } from "@/utils/delivery-status-routes";
+import { reconcileDeliveriesToFinance } from "@/utils/delivery-ar-sync";
 import {
   deliveryStatusRowFromChallan,
   deliveryStatusUiMode,
+  listDeliveryStatuses,
   shipmentStatusBadgeVariant,
   upsertDeliveryChallanBilling,
   type DeliveryStatusRow,
@@ -59,11 +68,38 @@ type DeliveryStatusListRow = DeliveryStatusRow & {
   directBilling: boolean;
   /** Invoice number found on any challan / billing record of the same PO. */
   groupInvoice?: string;
+  /** Date of that invoice (YYYY-MM-DD), kept alongside `groupInvoice`. */
+  groupInvoiceDate?: string;
   /** My Jobs invoice task exists (pending or completed) for this PO / DC. */
   invoiceJobOpen?: boolean;
 };
 
-function documentNumbers(row: DeliveryStatusListRow): { challan: string; invoice: string } {
+/** Invoice date for a row: the saved billing date, else the challan's (or its billing challan's) date. */
+function invoiceDateForRow(
+  row: DeliveryStatusListRow,
+  challan: DeliveryChallanRecord | null,
+): string {
+  const stored = (row.billInvoiceDate || "").trim();
+  if (stored) return stored;
+  if (challan) {
+    const own = (challan.invoiceDate || "").trim();
+    if (own) return own;
+    if ((challan.grnKind || "delivery_challan") !== "billing") {
+      const linked = listDeliveryChallans().find(
+        (item) =>
+          (item.grnKind || "delivery_challan") === "billing" &&
+          item.sourceChallanId === challan.id,
+      );
+      const linkedDate = (linked?.invoiceDate || "").trim();
+      if (linkedDate) return linkedDate;
+    }
+  }
+  return (row.groupInvoiceDate || "").trim();
+}
+
+function documentNumbers(
+  row: DeliveryStatusListRow,
+): { challan: string; invoice: string; invoiceDate: string } {
   const challan = getDeliveryChallan(row.challanId);
   const isBilling = (challan?.grnKind || "delivery_challan") === "billing";
   const challanNumber = isBilling
@@ -80,7 +116,25 @@ function documentNumbers(row: DeliveryStatusListRow): { challan: string; invoice
       invoice = stored;
     }
   }
-  return { challan: challanNumber, invoice: invoice || (row.groupInvoice || "").trim() };
+  const invoiceNumber = invoice || (row.groupInvoice || "").trim();
+  return {
+    challan: challanNumber,
+    invoice: invoiceNumber,
+    invoiceDate: invoiceNumber ? invoiceDateForRow(row, challan) : "",
+  };
+}
+
+/** A YYYY-MM-DD date (delivery / invoice date) rendered as DD-MMM-YYYY. */
+function formatDisplayDate(value: string | null | undefined): string {
+  const text = (value || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "-";
+  const parsed = new Date(`${text}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return "-";
+  return parsed.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function poGroupKey(row: DeliveryStatusListRow): string {
@@ -104,7 +158,9 @@ function collapseRowsByPo(rows: DeliveryStatusListRow[]): DeliveryStatusListRow[
     })[0];
     const groupInvoice =
       group.map((row) => documentNumbers(row).invoice).find(Boolean) || "";
-    return { ...primary, groupInvoice };
+    const groupInvoiceDate =
+      group.map((row) => documentNumbers(row).invoiceDate).find(Boolean) || "";
+    return { ...primary, groupInvoice, groupInvoiceDate };
   });
 }
 
@@ -261,11 +317,16 @@ async function enrichDeliveryStatusRows(
       rememberCompletedInvoiceLocally(challan, task!);
     }
     const localInvoice = challan ? invoiceNumberForDeliveryChallan(challan) : "";
+    const completedDate = completed
+      ? String(task?.invoice_date || "").trim().slice(0, 10)
+      : "";
     return {
       ...row,
       groupInvoice: completed
         ? invoiceNumber
         : localInvoice || row.groupInvoice || "",
+      groupInvoiceDate: completedDate || row.groupInvoiceDate || "",
+      billInvoiceDate: completedDate || row.billInvoiceDate,
       invoiceJobOpen:
         Boolean(task) ||
         Boolean(challan && invoiceAlreadyCreatedForChallan(challan)) ||
@@ -287,9 +348,16 @@ export function DeliveryStatusListPage() {
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
   const [outcomeChallan, setOutcomeChallan] = useState<DeliveryChallanRecord | null>(null);
+  // What Finance has paid to vendors / received from customers (null = not available).
+  const [settlement, setSettlement] = useState<SettlementStatusSnapshot | null>(null);
 
   const load = useCallback(() => {
     setVersion((v) => v + 1);
+  }, []);
+
+  // Backfill: deliveries already marked Delivered in this browser reach Finance AR.
+  useEffect(() => {
+    void reconcileDeliveriesToFinance(listDeliveryStatuses());
   }, []);
 
   useEffect(() => {
@@ -297,6 +365,9 @@ export function DeliveryStatusListPage() {
     const base = loadDeliveryStatusRows();
     setRows(base);
     void enrichDeliveryStatusRows(base).then(setRows);
+    void getSettlementStatus()
+      .then(setSettlement)
+      .catch(() => setSettlement(null));
   }, [version]);
 
   const filtered = useMemo(() => {
@@ -495,20 +566,24 @@ export function DeliveryStatusListPage() {
 
       <div className={procurementUi.tableShell}>
         <div className={procurementUi.tableScroll}>
-          <table className={cn(procurementUi.table, "min-w-[860px]")}>
+          <table className={cn(procurementUi.table, "min-w-[1200px]")}>
             <thead className={procurementUi.thead}>
               <tr>
                 <th className={procurementUi.th}>PO number</th>
                 <th className={procurementUi.th}>GRN number</th>
-                <th className={procurementUi.th}>Invoice</th>
+                <th className={procurementUi.th}>Invoice number</th>
+                <th className={procurementUi.th}>Invoice date</th>
                 <th className={procurementUi.th}>Delivery status</th>
+                <th className={procurementUi.th}>Delivery date</th>
+                <th className={procurementUi.th}>Pay to vendor</th>
+                <th className={procurementUi.th}>Received from customer</th>
                 <th className={procurementUi.th}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={procurementUi.empty}>
+                  <td colSpan={9} className={procurementUi.empty}>
                     {rows.length === 0
                       ? "No GRNs to track yet."
                       : "No rows match your search."}
@@ -528,6 +603,14 @@ export function DeliveryStatusListPage() {
                   <td className={cn(procurementUi.tdNumeric, "tabular-nums")}>
                     {docs.invoice || "-"}
                   </td>
+                  <td
+                    className={cn(
+                      procurementUi.td,
+                      "whitespace-nowrap tabular-nums text-muted-foreground",
+                    )}
+                  >
+                    {formatDisplayDate(docs.invoiceDate)}
+                  </td>
                   <td className={procurementUi.td}>
                     <Badge
                       variant={shipmentStatusBadgeVariant(row.shipmentStatus)}
@@ -535,6 +618,28 @@ export function DeliveryStatusListPage() {
                     >
                       {row.shipmentStatus}
                     </Badge>
+                  </td>
+                  <td
+                    className={cn(
+                      procurementUi.td,
+                      "whitespace-nowrap tabular-nums text-muted-foreground",
+                    )}
+                  >
+                    {row.shipmentStatus === "Delivered"
+                      ? formatDisplayDate(row.actualDeliveryDate)
+                      : "-"}
+                  </td>
+                  <td className={procurementUi.td}>
+                    <SettlementStatusCell
+                      mode="paid"
+                      cell={settlement ? vendorPaymentCell(settlement, row) : null}
+                    />
+                  </td>
+                  <td className={procurementUi.td}>
+                    <SettlementStatusCell
+                      mode="received"
+                      cell={settlement ? customerReceiptCell(settlement, row) : null}
+                    />
                   </td>
                   <td className={procurementUi.td}>
                     <div className="flex flex-wrap items-center gap-1">

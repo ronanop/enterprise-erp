@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iConnect+ — Get the app</title>
+  <meta name="description" content="iPhone opens App Store. Android opens the employee web app." />
+  <style>
+    :root {
+      --bg: #f4f7f9;
+      --fg: #14202c;
+      --muted: #5b6570;
+      --primary: #1f5a66;
+      --card: #ffffff;
+      --border: #d5dee5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: 24px;
+    }
+    .card {
+      width: min(100%, 420px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 8px; }
+    p { margin: 0 0 16px; color: var(--muted); font-size: 0.95rem; line-height: 1.45; }
+    a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-top: 10px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+    .primary { background: var(--primary); color: #fff; }
+    .primary:hover { background: #174852; }
+    .secondary { background: transparent; color: var(--primary); border: 1px solid var(--border); }
+    .secondary:hover { background: #e6f2f4; }
+    .hint { font-size: 0.8rem; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Get iConnect+</h1>
+    <p id="status">Detecting your device…</p>
+    <a id="ios" class="primary" href="https://apps.apple.com/in/app/iconnect/id6838875125">Download on the App Store</a>
+    <a id="android" class="secondary" href="https://ess.iconnectplus.in">Open Android / web app</a>
+    <p class="hint">iPhone → App Store · Android → web app</p>
+  </div>
+  <script>
+    (function () {
+      var ua = navigator.userAgent || "";
+      var isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      var isAndroid = /Android/i.test(ua);
+      var status = document.getElementById("status");
+      if (isIOS) {
+        status.textContent = "Opening the App Store…";
+        window.location.replace("https://apps.apple.com/in/app/iconnect/id6838875125");
+      } else if (isAndroid) {
+        status.textContent = "Opening the employee web app…";
+        window.location.replace("https://ess.iconnectplus.in");
+      } else {
+        status.textContent = "Choose your platform, or scan the printed QR with your phone.";
+      }
+    })();
+  </script>
+</body>
+</html>

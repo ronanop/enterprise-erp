@@ -40,6 +40,11 @@ from modules.procurement.schemas import (
     ScmHoldApprovalResponse,
     ScmFinalizeRequest,
     ScmCustomerDeliveryUpsertRequest,
+    ScmCustomerDeliverySyncRequest,
+    ScmPayableStatusRow,
+    ScmReceivableStatusRow,
+    ScmSettlementStatusResponse,
+    ScmCustomerDeliverySyncResponse,
     ScmCustomerPodUploadRequest,
     ScmFulfillFromStockRequest,
     ScmFulfillFromStockResponse,
@@ -60,6 +65,7 @@ from modules.procurement.schemas import (
     ScmNextCompanyPoResponse,
     ScmOvfHoldRequest,
     ScmOvfPreviewResponse,
+    ScmInventoryItemCodeCatalogResponse,
     ScmProcurementInventoryRowResponse,
     ScmQueueItemResponse,
     ScmReceiptBatchAttachmentCreate,
@@ -76,6 +82,7 @@ from modules.procurement.schemas import (
     OvfTimelineResponse,
 )
 from modules.procurement.service.approval_step_owner_service import ProcApprovalStepOwnerService
+from modules.procurement.service.customer_delivery_service import CustomerDeliveryService
 from modules.procurement.service.invoice_generation_task_service import (
     ProcInvoiceGenerationTaskService,
 )
@@ -85,6 +92,7 @@ from modules.procurement.service.scm_delivery_notification_service import (
     ScmDeliveryNotificationService,
 )
 from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+from modules.procurement.service.inventory_item_code_service import InventoryItemCodeService
 from modules.procurement.service.scm_handoff_service import ScmHandoffService
 from shared.schemas import APIResponse
 
@@ -695,7 +703,7 @@ def send_scm_po_to_vendor(
     )
     db.commit()
     return APIResponse(
-        message="Purchase order sent to vendor",
+        message="Purchase order marked as sent to vendor",
         data=ScmFulfillmentStateResponse.model_validate(row),
     )
 
@@ -739,7 +747,7 @@ def send_scm_customer_order_processed(
     )
     db.commit()
     return APIResponse(
-        message="Customer order-processed mail sent",
+        message="Customer order-processed notice marked as sent",
         data=ScmFulfillmentStateResponse.model_validate(row),
     )
 
@@ -1285,9 +1293,28 @@ def list_procurement_inventory(
     company_id: UUID | None = None,
 ) -> APIResponse[list[ScmProcurementInventoryRowResponse]]:
     rows = ScmHandoffService(db).list_procurement_inventory(ctx, company_id)
+    # Persist wave-GRN repairs and any ITM-### catalog allocations from the read path.
+    db.commit()
     return APIResponse(
         message="Procurement inventory retrieved",
         data=[ScmProcurementInventoryRowResponse.model_validate(r) for r in rows],
+    )
+
+
+@scm_router.get(
+    "/inventory/item-codes",
+    response_model=APIResponse[ScmInventoryItemCodeCatalogResponse],
+)
+def get_procurement_inventory_item_codes(
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[ScmInventoryItemCodeCatalogResponse]:
+    """Next ITM-### in the company catalog series (does not allocate)."""
+    preview = InventoryItemCodeService(db).catalog_preview(ctx, company_id=company_id)
+    return APIResponse(
+        message="Inventory item code catalog retrieved",
+        data=ScmInventoryItemCodeCatalogResponse.model_validate(preview),
     )
 
 
@@ -1650,3 +1677,75 @@ def download_receipt_batch_attachment(
         "Cache-Control": "private, no-store",
     }
     return Response(content=content, media_type=media, headers=headers)
+
+
+@scm_router.put(
+    "/customer-deliveries/{challan_id}",
+    response_model=APIResponse[ScmCustomerDeliverySyncResponse],
+)
+def sync_customer_delivery(
+    challan_id: str,
+    body: ScmCustomerDeliverySyncRequest,
+    # Same permission as the other Delivery Status / billing actions, which run for any
+    # user who can see the PO; the browser-held Delivered state is mirrored here for Finance.
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmCustomerDeliverySyncResponse]:
+    row = CustomerDeliveryService(db).upsert(
+        ctx,
+        challan_id=challan_id,
+        delivered=body.delivered,
+        order_id=body.order_id,
+        purchase_order_number=body.purchase_order_number,
+        grn_summary=body.grn_summary,
+        customer_name=body.customer_name,
+        quantity=body.quantity,
+        invoice_number=body.invoice_number,
+        invoice_date=body.invoice_date,
+        delivered_on=body.delivered_on,
+    )
+    db.commit()
+    return APIResponse(
+        message="Customer delivery synced",
+        data=ScmCustomerDeliverySyncResponse.model_validate(row),
+    )
+
+
+@scm_router.get(
+    "/settlement-status",
+    response_model=APIResponse[ScmSettlementStatusResponse],
+)
+def get_settlement_status(
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmSettlementStatusResponse]:
+    """Paid-to-vendor (per PO) and received-from-customer (per challan), as recorded by Finance."""
+    from modules.procurement.service.settlement_status_service import SettlementStatusService
+
+    service = SettlementStatusService(db)
+    payables = [
+        ScmPayableStatusRow(
+            order_id=row.order_id,
+            po_number=row.po_number,
+            total_amount=float(row.total_amount),
+            paid_amount=float(row.paid_amount),
+            status=row.status,
+            last_paid_on=row.last_paid_on,
+        )
+        for row in service.payables_by_order(ctx)
+    ]
+    receivables = [
+        ScmReceivableStatusRow(
+            challan_id=row.challan_id,
+            order_id=row.order_id,
+            total_amount=float(row.total_amount) if row.total_amount is not None else None,
+            received_amount=float(row.received_amount),
+            status=row.status,
+            last_received_on=row.last_received_on,
+        )
+        for row in service.receivables_by_challan(ctx)
+    ]
+    return APIResponse(
+        message="Settlement status retrieved",
+        data=ScmSettlementStatusResponse(payables=payables, receivables=receivables),
+    )

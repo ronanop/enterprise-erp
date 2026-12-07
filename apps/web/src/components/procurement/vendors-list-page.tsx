@@ -428,7 +428,7 @@ export function VendorsListPage() {
                 <th className="px-3 py-2 font-medium">Type</th>
                 <th className="px-3 py-2 font-medium">Address</th>
                 <th className="px-3 py-2 font-medium">POs</th>
-                <th className="px-3 py-2 font-medium">PO total</th>
+                <th className="px-3 py-2 font-medium">Total PO amount</th>
                 <th className="px-3 py-2 font-medium">Edit</th>
                 <th className="px-3 py-2 font-medium">Delete</th>
               </tr>

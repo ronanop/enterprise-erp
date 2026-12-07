@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,8 @@ type RowActionsMenuProps = {
   children: ReactNode;
   align?: "end" | "start";
   buttonSize?: "icon-sm" | "icon-xs";
+  /** Trigger icon; defaults to the horizontal three-dot icon. */
+  icon?: LucideIcon;
   className?: string;
   menuClassName?: string;
 };
@@ -34,6 +36,7 @@ export function RowActionsMenu({
   children,
   align = "end",
   buttonSize = "icon-sm",
+  icon: TriggerIcon = MoreHorizontal,
   className,
   menuClassName,
 }: RowActionsMenuProps) {
@@ -115,7 +118,7 @@ export function RowActionsMenu({
           onOpenChange(!open);
         }}
       >
-        <MoreHorizontal className="size-4" />
+        <TriggerIcon className="size-4" />
       </Button>
       {mounted && open
         ? createPortal(

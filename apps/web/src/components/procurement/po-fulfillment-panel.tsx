@@ -19,7 +19,6 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { DeliveryCorrespondencePanel } from "@/components/procurement/delivery-correspondence-panel";
 import {
   ShipInventoryLinePicker,
   type InventoryLineSelection,
@@ -205,21 +204,19 @@ function stageIndex(stage: string | null | undefined): number {
 
 type Props = {
   order: ProcOrder;
-  isAdmin: boolean;
+  /** @deprecated Kept optional for callers; correspondence UI is hidden. */
+  isAdmin?: boolean;
   onSaved: () => void;
 };
 
-export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
+export function PoFulfillmentPanel({ order, onSaved }: Props) {
   const router = useRouter();
   const [state, setState] = useState<ScmFulfillmentState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [correspondenceKey, setCorrespondenceKey] = useState(0);
 
-  const [vendorEmail, setVendorEmail] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
   const [vendorDecision, setVendorDecision] = useState<"accepted" | "rejected" | null>(null);
   const [vendorEdd, setVendorEdd] = useState("");
   const [rejectRemark, setRejectRemark] = useState("");
@@ -280,8 +277,6 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
       ]);
       setState(row);
       setReceiptBatches(batches);
-      setVendorEmail((row.vendor_email || "").trim());
-      setCustomerEmail((row.customer_email || "").trim());
       setVendorEdd(dateOnly(row.expected_delivery_date));
       setVendorLabel((row.vendor_name || "").trim());
       if (row.fulfillment_stage === "awaiting_vendor_response") {
@@ -640,7 +635,6 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
       setNotice(
         `GRN recorded for dispatch wave #${dispatch.sequence} — units added to inventory.`,
       );
-      setCorrespondenceKey((k) => k + 1);
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -705,7 +699,6 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
       const row = await fn();
       setState(row);
       setNotice(label);
-      setCorrespondenceKey((k) => k + 1);
       onSaved();
       return row;
     } catch (err) {
@@ -838,29 +831,16 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
               Send PO to vendor
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              Emails the purchase order PDF to the vendor and starts the acceptance wait.
+              Confirm after you have shared the PO with the vendor. This records the send step
+              and starts the acceptance wait — no email is sent from the app.
             </p>
-            <label className="block space-y-1.5">
-              <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                Vendor email
-              </span>
-              <Input
-                type="email"
-                value={vendorEmail}
-                onChange={(e) => setVendorEmail(e.target.value)}
-                disabled={busy}
-                className="h-9 cursor-text text-[13px] transition-colors duration-200"
-              />
-            </label>
             <Button
               type="button"
               size="sm"
-              disabled={busy || !vendorEmail.trim()}
+              disabled={busy}
               className="h-9 cursor-pointer transition-colors duration-200"
               onClick={() =>
-                void runAction("PO emailed to vendor", () =>
-                  sendScmPoToVendor(order.id, { email: vendorEmail.trim() }),
-                )
+                void runAction("PO marked as sent to vendor", () => sendScmPoToVendor(order.id))
               }
             >
               <Send className="mr-1.5 size-3.5" aria-hidden />
@@ -920,8 +900,8 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
             {vendorDecision === "accepted" ? (
               <div className="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
                 <p className="text-[11px] text-muted-foreground">
-                  Enter the vendor EDD. Customer EDD is that date plus 4 days, and that Customer
-                  EDD is the date in the customer mail. Sending the mail does not change it.
+                  Enter the vendor EDD. Customer EDD is that date plus 4 days. Confirm after you
+                  have shared the update with the customer — no email is sent from the app.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5">
@@ -945,38 +925,23 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
                     </dd>
                   </div>
                 </div>
-                <label className="block space-y-1.5">
-                  <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                    Customer email
-                  </span>
-                  <Input
-                    type="email"
-                    value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
-                    disabled={busy}
-                    placeholder="customer@company.com"
-                    className="h-9 cursor-text text-[13px] transition-colors duration-200"
-                  />
-                </label>
                 <Button
                   type="button"
                   size="sm"
-                  disabled={busy || !vendorEdd || !customerEmail.trim()}
+                  disabled={busy || !vendorEdd}
                   className="h-9 cursor-pointer transition-colors duration-200"
                   onClick={() =>
-                    void runAction("Accepted — order-processed mail sent", async () => {
+                    void runAction("Accepted — customer notice recorded", async () => {
                       await recordScmVendorResponse(order.id, {
                         status: "accepted",
                         expected_delivery_date: vendorEdd,
                       });
-                      return sendScmCustomerOrderProcessed(order.id, {
-                        email: customerEmail.trim(),
-                      });
+                      return sendScmCustomerOrderProcessed(order.id);
                     })
                   }
                 >
                   <Send className="mr-1.5 size-3.5" aria-hidden />
-                  Accept & send customer mail
+                  Accept & mark customer notified
                 </Button>
               </div>
             ) : null}
@@ -1035,8 +1000,12 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
         {stage === "vendor_accepted" ? (
           <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3.5 sm:p-4">
             <h3 className="text-xs font-semibold tracking-tight text-foreground">
-              Customer order-processed mail
+              Customer order-processed notice
             </h3>
+            <p className="text-[11px] text-muted-foreground">
+              Confirm after you have shared the order-processed update with the customer. This
+              records the step only — no email is sent from the app.
+            </p>
             <dl className="grid gap-2 sm:grid-cols-2">
               <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
                 <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -1055,33 +1024,19 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
                 </dd>
               </div>
             </dl>
-            <label className="block space-y-1.5">
-              <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                Customer email
-              </span>
-              <Input
-                type="email"
-                value={customerEmail}
-                onChange={(e) => setCustomerEmail(e.target.value)}
-                disabled={busy}
-                className="h-9 cursor-text text-[13px] transition-colors duration-200"
-              />
-            </label>
             <Button
               type="button"
               size="sm"
-              disabled={busy || !customerEmail.trim()}
+              disabled={busy}
               className="h-9 cursor-pointer transition-colors duration-200"
               onClick={() =>
-                void runAction("Order-processed mail sent", () =>
-                  sendScmCustomerOrderProcessed(order.id, {
-                    email: customerEmail.trim(),
-                  }),
+                void runAction("Customer notice marked as sent", () =>
+                  sendScmCustomerOrderProcessed(order.id),
                 )
               }
             >
               <Send className="mr-1.5 size-3.5" aria-hidden />
-              Send customer mail
+              Mark customer notified
             </Button>
           </div>
         ) : null}
@@ -1724,12 +1679,6 @@ export function PoFulfillmentPanel({ order, isAdmin, onSaved }: Props) {
           </div>
         ) : null}
 
-        <DeliveryCorrespondencePanel
-          orderId={order.id}
-          customerName={order.customer_name || state?.customer_name}
-          refreshKey={correspondenceKey}
-          canEditTemplates={isAdmin}
-        />
       </div>
     </section>
   );

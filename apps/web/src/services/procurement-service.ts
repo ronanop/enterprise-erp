@@ -312,6 +312,8 @@ export type ScmVendorLine = {
   line_id: string;
   line_no: number;
   product_name: string;
+  /** Optional CRM-entered catalog code (e.g. ITM-001). */
+  item_code?: string | null;
   description?: string | null;
   qty: number;
   unit_price: number;
@@ -1643,6 +1645,8 @@ export type ProcurementInventoryRow = {
   vendor_invoice_date?: string | null;
   product_name: string | null;
   part_no?: string | null;
+  /** Stable catalog code ITM-001… for the unique product. */
+  item_code?: string | null;
   customer_name?: string | null;
   sales_spoc?: string | null;
   line_number: number;
@@ -1715,6 +1719,20 @@ export async function listProcurementInventory(): Promise<ProcurementInventoryRo
   return rows;
 }
 
+export type ProcurementInventoryItemCodeCatalog = {
+  codes_by_product: Record<string, string>;
+  next_code: string;
+  max_sequence: number;
+};
+
+/** Company ITM catalog + next code in series (read-only; does not allocate). */
+export async function getProcurementInventoryItemCodes(): Promise<ProcurementInventoryItemCodeCatalog> {
+  const res = await apiClient<ProcurementInventoryItemCodeCatalog>(
+    `${SCM_API}/inventory/item-codes`,
+  );
+  return unwrapData(res);
+}
+
 export async function updateInventoryStockSerial(
   stockUnitId: string,
   serial_number: string,
@@ -1773,50 +1791,86 @@ export async function consumeProcurementInventoryUnits(
   return unwrapData(res);
 }
 
+export type ProcurementInventoryImportLine = {
+  product_name: string;
+  serial_number: string;
+  description?: string | null;
+  order_id?: string | null;
+  warranty_valid_till?: string | null;
+  unit_cost?: number | null;
+  received_on?: string | null;
+  vendor_name?: string | null;
+  vendor_invoice_number?: string | null;
+  vendor_invoice_date?: string | null;
+  part_no?: string | null;
+  customer_name?: string | null;
+  sales_spoc?: string | null;
+  payment_terms?: string | null;
+  payment_due_date?: string | null;
+};
+
+/** Larger batches = fewer POSTs (avoids write/upload rate limits on 20k+ unit sheets). */
+const INVENTORY_IMPORT_BATCH_SIZE = 2_000;
+
 export async function importProcurementInventory(
-  lines: Array<{
-    product_name: string;
-    serial_number: string;
-    description?: string | null;
-    order_id?: string | null;
-    warranty_valid_till?: string | null;
-    unit_cost?: number | null;
-    received_on?: string | null;
-    vendor_name?: string | null;
-    vendor_invoice_number?: string | null;
-    vendor_invoice_date?: string | null;
-    part_no?: string | null;
-    customer_name?: string | null;
-    sales_spoc?: string | null;
-    payment_terms?: string | null;
-    payment_due_date?: string | null;
-  }>,
+  lines: ProcurementInventoryImportLine[],
+  options?: {
+    batchSize?: number;
+    onProgress?: (done: number, total: number) => void;
+  },
 ): Promise<{ imported: number }> {
-  const body = {
-    lines: lines.map((line) => ({
-      product_name: line.product_name,
-      serial_number: line.serial_number,
-      description: line.description?.trim() || null,
-      order_id: line.order_id || null,
-      warranty_valid_till: line.warranty_valid_till?.trim() || null,
-      unit_cost: line.unit_cost ?? null,
-      received_on: line.received_on?.trim() || null,
-      vendor_name: line.vendor_name?.trim() || null,
-      vendor_invoice_number: line.vendor_invoice_number?.trim() || null,
-      vendor_invoice_date: line.vendor_invoice_date?.trim() || null,
-      part_no: line.part_no?.trim() || null,
-      customer_name: line.customer_name?.trim() || null,
-      sales_spoc: line.sales_spoc?.trim() || null,
-      payment_terms: line.payment_terms?.trim() || null,
-      payment_due_date: line.payment_due_date?.trim() || null,
-    })),
-  };
-  const res = await apiClient<{ imported: number }>(`${SCM_API}/inventory/import`, {
-    method: "POST",
-    body,
-  });
+  if (lines.length === 0) return { imported: 0 };
+
+  const batchSize = Math.max(50, options?.batchSize ?? INVENTORY_IMPORT_BATCH_SIZE);
+  let imported = 0;
+  const total = lines.length;
+
+  for (let start = 0; start < lines.length; start += batchSize) {
+    const chunk = lines.slice(start, start + batchSize);
+    const body = {
+      lines: chunk.map((line) => ({
+        product_name: line.product_name,
+        serial_number: line.serial_number,
+        description: line.description?.trim() || null,
+        order_id: line.order_id || null,
+        warranty_valid_till: line.warranty_valid_till?.trim() || null,
+        unit_cost: line.unit_cost ?? null,
+        received_on: line.received_on?.trim() || null,
+        vendor_name: line.vendor_name?.trim() || null,
+        vendor_invoice_number: line.vendor_invoice_number?.trim() || null,
+        vendor_invoice_date: line.vendor_invoice_date?.trim() || null,
+        part_no: line.part_no?.trim() || null,
+        customer_name: line.customer_name?.trim() || null,
+        sales_spoc: line.sales_spoc?.trim() || null,
+        payment_terms: line.payment_terms?.trim() || null,
+        payment_due_date: line.payment_due_date?.trim() || null,
+      })),
+    };
+    let attempt = 0;
+    for (; ;) {
+      try {
+        const res = await apiClient<{ imported: number }>(`${SCM_API}/inventory/import`, {
+          method: "POST",
+          body,
+        });
+        imported += unwrapData(res).imported;
+        options?.onProgress?.(Math.min(imported, total), total);
+        break;
+      } catch (err) {
+        attempt += 1;
+        const message = err instanceof Error ? err.message : String(err ?? "");
+        const retryable =
+          /too many requests|rate limit|429/i.test(message) && attempt <= 5;
+        if (!retryable) throw err;
+        const waitMs = Math.min(30_000, 1_500 * 2 ** (attempt - 1));
+        options?.onProgress?.(imported, total);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+  }
+
   invalidateProcurementListCache();
-  return unwrapData(res);
+  return { imported };
 }
 
 export type ScmReceiptBatchLine = {

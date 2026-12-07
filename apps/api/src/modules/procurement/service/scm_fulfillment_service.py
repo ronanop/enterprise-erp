@@ -327,47 +327,15 @@ class ScmFulfillmentService:
         po_pdf_base64: str | None = None,
         po_pdf_filename: str | None = None,
     ) -> dict[str, Any]:
+        """Mark PO as sent to vendor (manual confirmation — no SMTP send)."""
+        _ = (email, po_pdf_base64, po_pdf_filename)  # API compat; email is not sent
         order = self._require_order(ctx, order_id)
         self._require_fulfillment_live(order)
         stage = self._ensure_stage(order)
         if stage not in {STAGE_AWAITING_VENDOR_SEND}:
             if getattr(order, "po_sent_to_vendor_at", None) is not None:
-                raise ConflictException("PO was already sent to the vendor")
-            raise ValidationException(f"Cannot send PO to vendor from stage '{stage}'")
-        if not get_settings().smtp_configured:
-            raise ValidationException(
-                "SMTP is not configured. Set SMTP_HOST and SMTP_FROM_ADDRESS before sending."
-            )
-
-        vendor = self._vendor(ctx, order)
-        to_address = (email or "").strip() or (vendor.get("email") or "").strip()
-        if not to_address:
-            raise ValidationException("Vendor email is required to send the purchase order")
-        vendor_for_send = {**vendor, "email": to_address}
-
-        attachments: list[dict[str, Any]] = []
-        try:
-            from modules.procurement.service.scm_handoff_service import ScmHandoffService
-
-            attachments = ScmHandoffService(self._db)._po_print_email_attachments(
-                ctx,
-                order.id,
-                po_pdf_base64=po_pdf_base64,
-                po_pdf_filename=po_pdf_filename,
-                exclude_draft=True,
-            )
-        except Exception:  # noqa: BLE001
-            attachments = []
-
-        sent = self._mail.send_po_to_vendor(
-            ctx,
-            order,
-            vendor_for_send,
-            attachments=attachments or None,
-            require_delivered=True,
-        )
-        if not sent:
-            raise ValidationException("Failed to send purchase order email to vendor")
+                raise ConflictException("PO was already marked as sent to the vendor")
+            raise ValidationException(f"Cannot mark PO sent to vendor from stage '{stage}'")
 
         order.po_sent_to_vendor_at = utcnow()
         order.fulfillment_stage = STAGE_AWAITING_VENDOR_RESPONSE
@@ -429,32 +397,19 @@ class ScmFulfillmentService:
         *,
         email: str | None = None,
     ) -> dict[str, Any]:
+        """Mark customer order-processed notice as done (manual — no SMTP send)."""
+        _ = email  # API compat; email is not sent
         order = self._require_order(ctx, order_id)
         self._require_fulfillment_live(order)
         stage = self._ensure_stage(order)
         if stage != STAGE_VENDOR_ACCEPTED:
             raise ValidationException(
-                "Send customer order-processed mail only after the vendor accepts"
+                "Confirm customer order-processed notice only after the vendor accepts"
             )
         if getattr(order, "customer_promised_delivery_date", None) is None:
             raise ValidationException(
                 "Customer EDD is missing. Accept the vendor response with a vendor EDD first."
             )
-        if not get_settings().smtp_configured:
-            raise ValidationException(
-                "SMTP is not configured. Set SMTP_HOST and SMTP_FROM_ADDRESS before sending."
-            )
-
-        customer = self._customer(ctx, order)
-        to_address = (email or "").strip() or (customer.get("email") or "").strip()
-        if not to_address:
-            raise ValidationException("Customer email is required")
-        customer_for_send = {**customer, "email": to_address}
-        sent = self._mail.send_customer_order_processed(
-            ctx, order, customer_for_send, require_delivered=True
-        )
-        if not sent:
-            raise ValidationException("Failed to send order-processed email to customer")
 
         order.customer_order_processed_sent_at = utcnow()
         order.fulfillment_stage = STAGE_CUSTOMER_NOTIFIED

@@ -52,6 +52,7 @@ export type InventoryStockLedgerRow = {
   rowKey: string;
   productKey: string;
   productName: string;
+  itemCode: string;
   itemDescription: string;
   vendorName: string;
   invoiceNumber: string;
@@ -61,6 +62,8 @@ export type InventoryStockLedgerRow = {
   unitPrice: number;
   amount: number;
   ageingDays: number | null;
+  /** (amount x 10% x ageingDays) / 365; null when aging is unknown. */
+  financeCost: number | null;
   customerName: string;
   salesSpoc: string;
   paymentTerms: string;
@@ -71,6 +74,20 @@ export type InventoryStockLedgerRow = {
 
 export function inventoryLineAmount(qty: number, unitPrice: number): number {
   return Math.round(qty * unitPrice * 100) / 100;
+}
+
+/** Annual cost-of-funds rate used for the inventory finance cost. */
+export const INVENTORY_FINANCE_COST_ANNUAL_RATE = 0.1;
+
+/**
+ * Finance cost of holding stock = (Amount x 10% x Aging days) / 365.
+ * Always calculated from the row's amount and (server-derived) aging; never imported or typed in.
+ * Returns null when the aging is unknown, and 0 while the stock is still within its credit period.
+ */
+export function inventoryFinanceCost(amount: number, ageingDays: number | null): number | null {
+  if (ageingDays == null || !Number.isFinite(ageingDays)) return null;
+  const days = Math.max(0, ageingDays);
+  return Math.round(((amount * INVENTORY_FINANCE_COST_ANNUAL_RATE * days) / 365) * 100) / 100;
 }
 
 function pickMostCommon(values: string[]): string {
@@ -89,6 +106,23 @@ function pickMostCommon(values: string[]): string {
     }
   }
   return best;
+}
+
+/** Numeric ITM-### ascending; blank / non-ITM codes sort last. */
+export function compareInventoryItemCodes(a: string, b: string): number {
+  const parse = (raw: string): number | null => {
+    const match = /^ITM-(\d+)$/i.exec(String(raw || "").trim());
+    return match ? Number.parseInt(match[1]!, 10) : null;
+  };
+  const left = parse(a);
+  const right = parse(b);
+  if (left != null && right != null) return left - right;
+  if (left != null) return -1;
+  if (right != null) return 1;
+  return String(a || "").localeCompare(String(b || ""), undefined, {
+    sensitivity: "base",
+    numeric: true,
+  });
 }
 
 /** One row per product + vendor invoice (falls back to product + vendor + GRN). */
@@ -147,10 +181,16 @@ export function groupInventoryStockLedgerRows(
         (vendorId ? vendorLabels[vendorId] : "") ||
         "-";
       const warranty = resolveProductWarranty(lines);
+      const amount = inventoryLineAmount(roundedQty, unitPrice);
+      const ageingDays = ageingValues.length > 0 ? Math.max(...ageingValues) : null;
       return {
         rowKey,
         productKey: inventoryProductKey(lines[0]?.product_name),
         productName: productLabel(lines[0]!),
+        itemCode:
+          pickMostCommon(
+            lines.map((row) => (row.item_code || "").trim()).filter(Boolean),
+          ) || "-",
         itemDescription: pickMostCommon(descriptions) || productLabel(lines[0]!),
         vendorName,
         invoiceNumber:
@@ -164,8 +204,9 @@ export function groupInventoryStockLedgerRows(
           ) || "-",
         stockQty: roundedQty,
         unitPrice,
-        amount: inventoryLineAmount(roundedQty, unitPrice),
-        ageingDays: ageingValues.length > 0 ? Math.max(...ageingValues) : null,
+        amount,
+        ageingDays,
+        financeCost: inventoryFinanceCost(amount, ageingDays),
         customerName:
           pickMostCommon(
             lines.map((row) => (row.customer_name || "").trim()).filter(Boolean),
@@ -185,8 +226,8 @@ export function groupInventoryStockLedgerRows(
     })
     .filter((row) => Math.abs(row.stockQty) > 1e-9)
     .sort((a, b) => {
-      const byDate = (b.invoiceDate || "").localeCompare(a.invoiceDate || "");
-      if (byDate !== 0) return byDate;
+      const byCode = compareInventoryItemCodes(a.itemCode, b.itemCode);
+      if (byCode !== 0) return byCode;
       return a.itemDescription.localeCompare(b.itemDescription, undefined, {
         sensitivity: "base",
       });
