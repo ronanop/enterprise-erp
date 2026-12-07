@@ -22,10 +22,7 @@ def build_ess_default_password(employee_code: str, date_of_birth: date | None) -
     code = normalize_employee_code(employee_code)
     if not code:
         raise ValueError("employee_code is required to build default ESS password")
-    if len(code) == 1:
-        styled = code.upper()
-    else:
-        styled = f"{code[0].upper()}{code[1:].lower()}"
+    styled = code.upper() if len(code) == 1 else f"{code[0].upper()}{code[1:].lower()}"
     return f"{styled}@{format_dob_for_password(date_of_birth)}"
 
 
@@ -41,8 +38,9 @@ def verify_ess_dob_password(password: str, employee_code: str, date_of_birth: da
         return True
 
     # Legacy format: Ct5354@15102003
-    if len(clean_code) == 1:
-        styled = clean_code.upper()
-    else:
-        styled = f"{clean_code[0].upper()}{clean_code[1:].lower()}"
+    styled = (
+        clean_code.upper()
+        if len(clean_code) == 1
+        else f"{clean_code[0].upper()}{clean_code[1:].lower()}"
+    )
     return password.strip() == f"{styled}@{dob_str}"
