@@ -326,8 +326,14 @@ export function ProcurementApprovalsPage() {
 
   const visible = useMemo(() => {
     const source = canDecideApprovals && filter === "pending" ? pending : rows;
-    if (filter === "all") return source;
-    return source.filter((row) => row.status === filter);
+    const filtered = filter === "all" ? source : source.filter((row) => row.status === filter);
+    // Latest request first.
+    return [...filtered].sort((a, b) => {
+      const timeA = Date.parse(a.createdAt);
+      const timeB = Date.parse(b.createdAt);
+      const diff = (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA);
+      return diff !== 0 ? diff : b.id.localeCompare(a.id);
+    });
   }, [canDecideApprovals, filter, pending, rows]);
 
   const acceptedCount = rows.filter((row) => row.status === "accepted").length;

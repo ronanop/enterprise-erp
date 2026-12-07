@@ -114,6 +114,39 @@ export function companyPoLocationByEntityCode(entityCode: string): CompanyPoLoca
   );
 }
 
+/** Indian financial year label (April to March), e.g. "26-27". */
+export function companyPoFinancialYearLabel(on: Date = new Date()): string {
+  const start = on.getMonth() >= 3 ? on.getFullYear() : on.getFullYear() - 1;
+  return `${String(start % 100).padStart(2, "0")}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+/**
+ * Company PO number for an entity, e.g. "CDT PO/26-27/001", "CT PO/26-27/001",
+ * and Mumbai (CMT) "CDT PO/26-27/001M".
+ */
+export function formatCompanyPoNumber(entityCode: string, counter: number | string, fy?: string): string {
+  const code = entityCode.trim().toUpperCase();
+  const year = fy ?? companyPoFinancialYearLabel();
+  const prefix = code === "CMT" ? "CDT" : code;
+  const suffix = code === "CMT" ? "M" : "";
+  return `${prefix} PO/${year}/${String(counter).padStart(3, "0")}${suffix}`;
+}
+
+/**
+ * Entity code (CDT / CT / CMT) from a company PO number.
+ * Handles "CDT PO/26-27/001", "CT PO/26-27/001", "CDT PO/26-27/001M" (Mumbai -> CMT)
+ * and legacy "PO/CDT/001" / "PO/CMT/001".
+ */
+export function entityCodeFromCompanyPoNumber(poNumber: string | null | undefined): string | null {
+  const value = (poNumber || "").trim().toUpperCase();
+  const current = /^(CDT|CT)\s+PO\/\d{2}-\d{2}\/\d+(M)?$/.exec(value);
+  if (current) {
+    return current[1] === "CDT" && current[2] ? "CMT" : current[1];
+  }
+  const legacy = /^PO\/([A-Z]+)\/\d+/.exec(value);
+  return legacy ? legacy[1] : null;
+}
+
 export function defaultShippingIdForLocation(location: CompanyPoLocation): string {
   return location.lockShippingToEntity ? "mumbai-eastern-court" : "sultanpur";
 }
