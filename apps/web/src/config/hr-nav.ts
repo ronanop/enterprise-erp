@@ -14,6 +14,7 @@ import {
   FileStack,
   Fingerprint,
   DoorOpen,
+  FileBarChart,
   FilePenLine,
   FileText,
   Gift,
@@ -177,6 +178,13 @@ export const hrNavGroups: HrNavGroup[] = [
             icon: FileText,
             description: "Generate and download employee payslips",
             navKey: "payroll-payslip",
+          },
+          {
+            title: "Report export",
+            href: "/hr/payroll?section=report-export",
+            icon: FileBarChart,
+            description: "Office / Client payroll report with Excel, CSV, and print",
+            navKey: "payroll-report-export",
           },
           {
             title: "Revised salary",

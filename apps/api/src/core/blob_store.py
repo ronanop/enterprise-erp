@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from core import object_storage
-from core.config import get_settings
+from security.document_crypto import decrypt_bytes, encrypt_bytes, is_encrypted_blob
 
 FILE_URI_PREFIX = "file:"
 _API_ROOT = Path(__file__).resolve().parents[2]  # apps/api
@@ -56,20 +56,29 @@ def store_bytes(
     parts.append(stored)
     rel = "/".join(parts)
     ctype = content_type or guess_content_type(safe)
+    # Encrypt at rest before MinIO / local disk (AES-256-GCM; see security.document_crypto).
+    payload = encrypt_bytes(data)
+    assert payload is not None
 
     if object_storage.is_enabled():
         key = object_storage.module_key(*parts)
-        return object_storage.put_bytes(key, data, ctype)
+        # Stored content-type is application/octet-stream when encrypted so
+        # intermediaries treat the object as opaque ciphertext.
+        store_ctype = "application/octet-stream" if is_encrypted_blob(payload) else ctype
+        return object_storage.put_bytes(key, payload, store_ctype)
 
     dest_dir = _VAR_ROOT.joinpath(*parts[:-1])
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / stored
-    dest.write_bytes(data)
+    dest.write_bytes(payload)
     return f"{FILE_URI_PREFIX}{rel}"
 
 
 def load_bytes(uri: str) -> tuple[bytes, str]:
-    """Return ``(content, filename_hint)`` for an object or file URI / legacy absolute path."""
+    """Return ``(content, filename_hint)`` for an object or file URI / legacy absolute path.
+
+    Encrypted blobs (``ERPDOC1``) are decrypted; legacy plaintext is returned as-is.
+    """
     value = (uri or "").strip()
     if not value:
         raise FileNotFoundError("Empty storage URI")
@@ -77,7 +86,7 @@ def load_bytes(uri: str) -> tuple[bytes, str]:
     if object_storage.is_object_uri(value):
         raw = object_storage.get_bytes(value)
         name = value.rsplit("/", 1)[-1]
-        return raw, name
+        return decrypt_bytes(raw) or b"", name
 
     if value.startswith(FILE_URI_PREFIX):
         rel = value[len(FILE_URI_PREFIX) :].lstrip("/").replace("\\", "/")
@@ -88,7 +97,7 @@ def load_bytes(uri: str) -> tuple[bytes, str]:
         path.relative_to(root)
         if not path.is_file():
             raise FileNotFoundError(str(path))
-        return path.read_bytes(), path.name
+        return decrypt_bytes(path.read_bytes()) or b"", path.name
 
     # Legacy absolute / relative disk paths from older recruitment uploads
     path = Path(value)
@@ -99,7 +108,7 @@ def load_bytes(uri: str) -> tuple[bytes, str]:
         except OSError:
             continue
         if resolved.is_file():
-            return resolved.read_bytes(), resolved.name
+            return decrypt_bytes(resolved.read_bytes()) or b"", resolved.name
     raise FileNotFoundError(value)
 
 

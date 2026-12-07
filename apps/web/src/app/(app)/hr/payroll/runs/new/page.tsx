@@ -1,5 +1,12 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+
+import { PayrollRunNewPage } from "@/components/hr/payroll/payroll-run-new-page";
+import { HrLoadingBlock } from "@/components/hr/hr-primitives";
 
 export default function NewPayrollRunPage() {
-  redirect("/hr/payroll?section=run-payroll&generate=1");
+  return (
+    <Suspense fallback={<HrLoadingBlock label="Loading payroll…" />}>
+      <PayrollRunNewPage />
+    </Suspense>
+  );
 }

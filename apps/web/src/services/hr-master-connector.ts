@@ -45,6 +45,8 @@ export type HrMasterOption = {
   accountNumber?: string;
   monthlyCtc?: number;
   email?: string;
+  /** Workforce tags e.g. office_staff, client_side. */
+  tags?: string[];
 };
 
 export type HrMasterDirectory = {
@@ -103,6 +105,13 @@ function recordToOption(r: EmployeeRecord): HrMasterOption {
     accountNumber: r.extension?.bank?.accountNumber || undefined,
     monthlyCtc: sal?.ctc ? Number(sal.ctc) || undefined : undefined,
     email: r.officialEmail,
+    tags: [
+      ...new Set(
+        [...(r.tags ?? []), ...(r.extension?.tags ?? [])]
+          .map((t) => String(t || "").trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ],
   };
 }
 

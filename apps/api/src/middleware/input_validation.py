@@ -25,6 +25,10 @@ _EXEMPT_SUFFIXES = (
     "/health",
     "/auth/login",
     "/auth/refresh",
+    "/auth/password/forgot",
+    "/auth/password/reset",
+    "/auth/mfa/verify",
+    "/auth/mfa/resend",
     "/public/access-gate/verify",
     "/public/access-gate/session",
 )

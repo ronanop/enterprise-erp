@@ -629,9 +629,35 @@ export const authService = {
       },
     ).then((res) => {
       if (res.data?.access_token) {
-        setTokens(res.data.access_token, res.data.refresh_token);
+        setTokens(res.data.access_token, res.data.refresh_token ?? "");
       }
       return res;
+    }),
+  verifyMfa: (userId: string, otp: string, mfaChallengeToken: string) =>
+    apiClient<TokenData>("/auth/mfa/verify", {
+      method: "POST",
+      auth: false,
+      body: {
+        email: userId,
+        user_id: userId,
+        otp,
+        mfa_challenge_token: mfaChallengeToken,
+      },
+    }).then((res) => {
+      if (res.data?.access_token) {
+        setTokens(res.data.access_token, res.data.refresh_token ?? "");
+      }
+      return res;
+    }),
+  resendMfa: (userId: string, mfaChallengeToken: string) =>
+    apiClient<TokenData>("/auth/mfa/resend", {
+      method: "POST",
+      auth: false,
+      body: {
+        email: userId,
+        user_id: userId,
+        mfa_challenge_token: mfaChallengeToken,
+      },
     }),
   me: () => apiClient<UserProfile>("/auth/me"),
   logout: async () => {

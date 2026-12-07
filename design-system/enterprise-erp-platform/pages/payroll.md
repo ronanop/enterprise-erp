@@ -21,9 +21,10 @@
 2. Assign salary
 3. Run payroll (includes Month lock)
 4. Payslip
-5. Revised salary
-6. Incentives
-7. Salary configuration (includes sandwich and provident fund)
+5. Report export (Office / Client table — Excel, CSV, print letterhead)
+6. Revised salary
+7. Incentives
+8. Salary configuration (includes sandwich and provident fund)
 
 ### Removed from this workspace
 
@@ -45,6 +46,9 @@
 - Create and view open **full pages** (`/hr/payroll/runs/new`, `/hr/payroll/runs/[id]`), not a right drawer
 - List has no run ID; month filter; clickable rows; lock is an icon action
 - Employee payroll detail: `/hr/payroll/runs/[id]/employees/[employeeId]`
+- **Office:** cutover cycle (default 21st–20th); attendance read-only; Payable = 30 − LOP
+- **Client:** calendar month (1st–last); Present / Leave / WO / LOP editable; Payable = 30 − LOP
+- Leave-adjust Payable KPI uses the same as-of + 30 − LOP rule as payroll (future unmarked days are not LOP yet)
 
 ### Salary structure builder
 

@@ -13,11 +13,13 @@ import type {
   LoanRecord,
   MonthLock,
   PayrollAdjustmentRecord,
+  PayrollAttendanceOverride,
   PayrollAudit,
   PayrollFilters,
   PayrollRun,
   PayrollRunEmployeeLine,
   PayrollRunStatus,
+  PayrollWorkforceCategory,
   PayslipRecord,
   ReimbursementRecord,
   SalaryRevision,
@@ -39,10 +41,11 @@ import {
   buildPayrollCycle,
   isPfDeductionLabel,
   readPayrollCutoverDay,
+  resolvePayrollCutoverForWorkforce,
   SALARY_DAY_BASIS,
+  type PayrollCycle,
 } from "@/lib/payroll-cycle";
 import { summarizePayrollAttendance, type PayrollAttendanceCalendar } from "@/lib/payroll-attendance-cycle";
-import type { PayrollCycle } from "@/lib/payroll-cycle";
 import {
   getCachedPayrollPfPolicy,
   loadResolvedPayrollPfPolicy,
@@ -673,18 +676,27 @@ export function getPayrollRunEmployeeLine(
 export async function previewPayrollRunEmployees(
   month: string,
   cutoverDay?: number,
-): Promise<{ cycle: import("@/lib/payroll-cycle").PayrollCycle; lines: PayrollRunEmployeeLine[] }> {
+  options?: RunPayrollOptions,
+): Promise<{ cycle: PayrollCycle; lines: PayrollRunEmployeeLine[] }> {
   const policy = await loadResolvedPayrollPfPolicy();
-  const cycle = buildPayrollCycle(month, cutoverDay ?? readPayrollCutoverDay());
+  const category = options?.workforceCategory;
+  const cutover = resolvePayrollCutoverForWorkforce(category, cutoverDay);
+  const cycle = buildPayrollCycle(month, cutover);
   const master = await loadHrMasterDirectory().catch(() => ({ employees: [] as HrMasterOption[] }));
-  const hr = master.employees ?? [];
-  const salaries = await resolveEmployeeSalaries(hr);
-  const { lines: att } = await previewPayrollAttendanceForCycle(month, cutoverDay, hr);
+  const hrAll = master.employees ?? [];
+  const hr = filterHrByWorkforceCategory(hrAll, category);
+  const salaries = filterSalariesByWorkforce(
+    await resolveEmployeeSalaries(hrAll),
+    hrAll,
+    category,
+  );
+  const { lines: attRaw } = await previewPayrollAttendanceForCycle(month, cutover, hr);
+  const att = applyAttendanceOverrides(attRaw, options?.attendanceOverrides, category, hrAll);
   const structures = load<SalaryStructure>(K.structures);
   const salaryByKey = new Map<string, EmployeeSalary>();
   for (const sal of salaries.filter((s) => s.salaryStatus === "active")) {
     salaryByKey.set(sal.employeeId.toLowerCase(), sal);
-    const emp = findHrEmployee(hr, sal.employeeId);
+    const emp = findHrEmployee(hrAll, sal.employeeId);
     if (emp?.code) salaryByKey.set(emp.code.toLowerCase(), sal);
   }
 
@@ -740,16 +752,28 @@ function normalizePayrollRun(row: PayrollRun): PayrollRun {
   };
 }
 
-function payrollRunGroupKey(run: Pick<PayrollRun, "month" | "cycleStart" | "cycleEnd">): string {
-  if (run.cycleStart && run.cycleEnd) return `c:${run.cycleStart}|${run.cycleEnd}`;
-  return `m:${(run.month || "").slice(0, 7)}`;
+function payrollRunGroupKey(
+  run: Pick<PayrollRun, "month" | "cycleStart" | "cycleEnd" | "workforceCategory">,
+): string {
+  const cat = run.workforceCategory || "all";
+  if (run.cycleStart && run.cycleEnd) return `c:${run.cycleStart}|${run.cycleEnd}|${cat}`;
+  return `m:${(run.month || "").slice(0, 7)}|${cat}`;
 }
 
-function findRunForCycle(runs: PayrollRun[], month: string, cycle: PayrollCycle): PayrollRun | undefined {
+function findRunForCycle(
+  runs: PayrollRun[],
+  month: string,
+  cycle: PayrollCycle,
+  category?: PayrollWorkforceCategory,
+): PayrollRun | undefined {
   const ym = month.slice(0, 7);
+  const cat = category || "all";
+  const sameCat = (r: PayrollRun) => (r.workforceCategory || "all") === cat;
   return (
-    runs.find((r) => r.month.slice(0, 7) === ym) ??
-    runs.find((r) => r.cycleStart === cycle.start && r.cycleEnd === cycle.end)
+    runs.find((r) => sameCat(r) && r.month.slice(0, 7) === ym) ??
+    runs.find(
+      (r) => sameCat(r) && r.cycleStart === cycle.start && r.cycleEnd === cycle.end,
+    )
   );
 }
 
@@ -990,7 +1014,85 @@ export function findPayrollRunForMonth(runs: PayrollRun[], month: string): Payro
   );
 }
 
+/** Prefer Office/Client-specific run for the month; falls back to uncategorized. */
+export function findPayrollRunForMonthAndWorkforce(
+  runs: PayrollRun[],
+  month: string,
+  category: PayrollWorkforceCategory,
+): PayrollRun | undefined {
+  const ym = month.slice(0, 7);
+  const uniq = uniqueRunsByMonth(runs);
+  const inMonth = (r: PayrollRun) =>
+    r.month.slice(0, 7) === ym || (r.cycleStart || "").slice(0, 7) === ym;
+  return (
+    uniq.find((r) => inMonth(r) && r.workforceCategory === category) ??
+    uniq.find((r) => inMonth(r) && !r.workforceCategory)
+  );
+}
+
+export type PayrollReportExportRow = {
+  sno: number;
+  employeeCode: string;
+  employeeName: string;
+  department: string;
+  presentDays: number;
+  leaveDays: number;
+  weeklyOff: number;
+  lopDays: number;
+  payableDays: number;
+  periodDays: number;
+  monthlyCtc: number;
+  gross: number;
+  deductions: number;
+  net: number;
+};
+
+export function buildPayrollReportExportRows(
+  lines: PayrollRunEmployeeLine[],
+): PayrollReportExportRow[] {
+  return lines.map((l, i) => {
+    const period = l.periodDays || l.workingDaysInCycle || SALARY_DAY_BASIS;
+    return {
+      sno: i + 1,
+      employeeCode: String(l.employeeCode || "").trim() || "—",
+      employeeName: l.employeeName,
+      department: l.department || "—",
+      presentDays: Number(l.presentDays) || 0,
+      leaveDays: Number(l.leaveDays) || 0,
+      weeklyOff: Number(l.weeklyOff ?? 0) || 0,
+      lopDays: Number(l.lopDays ?? l.absentDays) || 0,
+      payableDays: Number(l.payableDays) || 0,
+      periodDays: period,
+      monthlyCtc: Number(l.monthlyCtc) || 0,
+      gross: Number(l.gross) || 0,
+      deductions: Number(l.deductionTotal) || 0,
+      net: Number(l.net) || 0,
+    };
+  });
+}
+
+export function payrollReportExportSpreadsheetRows(rows: PayrollReportExportRow[]) {
+  return rows.map((r) => ({
+    "S.No": r.sno,
+    Code: r.employeeCode,
+    Name: r.employeeName,
+    Department: r.department,
+    Present: r.presentDays,
+    Leave: r.leaveDays,
+    WO: r.weeklyOff,
+    LOP: r.lopDays,
+    Payable: `${r.payableDays}/${r.periodDays}`,
+    "Monthly CTC": r.monthlyCtc,
+    Gross: r.gross,
+    Deductions: r.deductions,
+    Net: r.net,
+  }));
+}
+
 async function payrollPeopleWithSalary(hrEmployees?: HrMasterOption[]): Promise<HrMasterOption[]> {
+  // When caller passes an explicit list (even empty), never fall back to "all salaries" —
+  // that broke Office/Client segregation (empty client filter → entire company).
+  const explicitScope = hrEmployees !== undefined;
   const hr =
     hrEmployees ??
     (await loadHrMasterDirectory()
@@ -1007,6 +1109,7 @@ async function payrollPeopleWithSalary(hrEmployees?: HrMasterOption[]): Promise<
       (e.monthlyCtc ?? 0) > 0,
   );
   if (fromHr.length) return fromHr;
+  if (explicitScope) return [];
   return salaries.map((s) => ({
     id: s.employeeId,
     label: s.employeeName,
@@ -1124,6 +1227,109 @@ function save<T>(key: string, rows: T[]) {
 }
 
 export { formatInr };
+
+export type RunPayrollOptions = {
+  workforceCategory?: PayrollWorkforceCategory;
+  attendanceOverrides?: PayrollAttendanceOverride[];
+};
+
+export function isClientSideHrEmployee(emp: Pick<HrMasterOption, "tags"> | null | undefined): boolean {
+  return (emp?.tags ?? []).some((t) => String(t || "").trim().toLowerCase() === "client_side");
+}
+
+export function matchesWorkforceCategory(
+  emp: Pick<HrMasterOption, "tags"> | null | undefined,
+  category: PayrollWorkforceCategory,
+): boolean {
+  const client = isClientSideHrEmployee(emp);
+  return category === "client" ? client : !client;
+}
+
+export function workforceCategoryLabel(category?: PayrollWorkforceCategory | null): string {
+  if (category === "client") return "Client";
+  if (category === "office") return "Office";
+  return "All";
+}
+
+function applyAttendanceOverrides(
+  lines: PayrollEmployeeAttendance[],
+  overrides: PayrollAttendanceOverride[] | undefined,
+  category: PayrollWorkforceCategory | undefined,
+  hr: HrMasterOption[],
+): PayrollEmployeeAttendance[] {
+  if (!overrides?.length) return lines;
+  const byId = new Map(
+    overrides.map((o) => [o.employeeId.trim().toLowerCase(), o] as const),
+  );
+  return lines.map((line) => {
+    const emp =
+      findHrEmployee(hr, line.employeeId) ??
+      findHrEmployee(hr, line.employeeCode);
+    // Only client_side rows accept Present/Leave/WO/LOP overrides.
+    if (category === "office" || (emp && !isClientSideHrEmployee(emp))) {
+      return line;
+    }
+    const hit =
+      byId.get(line.employeeId.toLowerCase()) ||
+      byId.get(line.employeeCode.toLowerCase());
+    if (!hit) return line;
+    const periodDays = line.periodDays || line.workingDaysInCycle || SALARY_DAY_BASIS;
+    const clamp = (n: number) => Math.max(0, Math.round(n * 10) / 10);
+    const presentDays =
+      hit.presentDays != null && Number.isFinite(hit.presentDays)
+        ? clamp(Number(hit.presentDays))
+        : line.presentDays;
+    const leaveDays =
+      hit.leaveDays != null && Number.isFinite(hit.leaveDays)
+        ? clamp(Number(hit.leaveDays))
+        : line.leaveDays;
+    const weeklyOff =
+      hit.weeklyOff != null && Number.isFinite(hit.weeklyOff)
+        ? clamp(Number(hit.weeklyOff))
+        : line.weeklyOff;
+    const lopDays =
+      hit.lopDays != null && Number.isFinite(hit.lopDays)
+        ? Math.min(periodDays, clamp(Number(hit.lopDays)))
+        : (line.lopDays ?? line.absentDays);
+    const payableDays = Math.max(0, Math.round((periodDays - lopDays) * 10) / 10);
+    const attendanceFactor =
+      periodDays > 0 ? Math.min(1, Math.max(0, payableDays / periodDays)) : 1;
+    return {
+      ...line,
+      presentDays,
+      leaveDays,
+      weeklyOff,
+      lopDays,
+      absentDays: lopDays,
+      payableDays,
+      periodDays,
+      workingDaysInCycle: periodDays,
+      attendanceFactor: Math.round(attendanceFactor * 1000) / 1000,
+    };
+  });
+}
+
+function filterHrByWorkforceCategory(
+  hr: HrMasterOption[],
+  category: PayrollWorkforceCategory | undefined,
+): HrMasterOption[] {
+  if (!category) return hr;
+  return hr.filter((e) => matchesWorkforceCategory(e, category));
+}
+
+function filterSalariesByWorkforce(
+  salaries: EmployeeSalary[],
+  hr: HrMasterOption[],
+  category: PayrollWorkforceCategory | undefined,
+): EmployeeSalary[] {
+  if (!category) return salaries;
+  return salaries.filter((sal) => {
+    const emp = findHrEmployee(hr, sal.employeeId);
+    if (emp) return matchesWorkforceCategory(emp, category);
+    // Unknown / unmatched → treat as office (safer default: no client edit path).
+    return category === "office";
+  });
+}
 
 export type PayrollDirectory = {
   structures: SalaryStructure[];
@@ -2114,20 +2320,39 @@ export async function bulkAssignSalariesFromImport(
   return result;
 }
 
-export async function runPayroll(month: string, cutoverDay?: number): Promise<PayrollRun> {
+export async function runPayroll(
+  month: string,
+  cutoverDay?: number,
+  options?: RunPayrollOptions,
+): Promise<PayrollRun> {
   if (isMonthLocked(month)) {
     throw new Error(`Payroll month ${monthLabel(month)} is locked and cannot be processed.`);
   }
-  const cutover = cutoverDay ?? readPayrollCutoverDay();
+  const category = options?.workforceCategory;
+  const cutover = resolvePayrollCutoverForWorkforce(category, cutoverDay);
   const cycle = buildPayrollCycle(month, cutover);
-  const hr = await loadHrMasterDirectory()
+  const hrAll = await loadHrMasterDirectory()
     .then((d) => d.employees ?? [])
     .catch(() => [] as HrMasterOption[]);
-  const salaries = (await resolveEmployeeSalaries(hr)).filter((s) => s.salaryStatus === "active");
+  const hr = filterHrByWorkforceCategory(hrAll, category);
+  const salaries = filterSalariesByWorkforce(
+    (await resolveEmployeeSalaries(hrAll)).filter((s) => s.salaryStatus === "active"),
+    hrAll,
+    category,
+  );
   if (!salaries.length) {
-    throw new Error("Assign salary before running payroll.");
+    throw new Error(
+      category
+        ? `No ${workforceCategoryLabel(category).toLowerCase()} employees with assigned salary.`
+        : "Assign salary before running payroll.",
+    );
   }
-  const attendanceLines = await buildAttendanceLinesForCycle(cycle, hr);
+  const attendanceLines = applyAttendanceOverrides(
+    await buildAttendanceLinesForCycle(cycle, hr),
+    options?.attendanceOverrides,
+    category,
+    hrAll,
+  );
 
   const structures = load<SalaryStructure>(K.structures);
   const structureMap = new Map(structures.map((s) => [s.id, s]));
@@ -2137,7 +2362,7 @@ export async function runPayroll(month: string, cutoverDay?: number): Promise<Pa
   const employees = salaries;
 
   for (const sal of employees) {
-    const linked = findHrEmployee(hr, sal.employeeId);
+    const linked = findHrEmployee(hrAll, sal.employeeId);
     const att =
       findAttendanceLine(attendanceLines, sal.employeeId) ??
       (linked ? findAttendanceLine(attendanceLines, linked.id) : undefined);
@@ -2152,15 +2377,17 @@ export async function runPayroll(month: string, cutoverDay?: number): Promise<Pa
     }
   }
 
+  const catSuffix = category === "client" ? "-CL" : category === "office" ? "-OF" : "";
   const row: PayrollRun = {
     id: newUuid(),
-    runCode: nextCode("run", "PAY"),
+    runCode: nextCode("run", `PAY${catSuffix}`),
     month,
     monthLabel: cycle.label,
     cycleStart: cycle.start,
     cycleEnd: cycle.end,
     cycleCutoverDay: cycle.cutoverDay,
     cycleLabel: cycle.label,
+    workforceCategory: category,
     employeeCount: employees.length,
     grossTotal: Math.round(gross),
     deductionTotal: Math.round(ded),
@@ -2175,7 +2402,7 @@ export async function runPayroll(month: string, cutoverDay?: number): Promise<Pa
     updatedAt: nowIso(),
   };
 
-  const existingSameMonth = findRunForCycle(load<PayrollRun>(K.runs), month, cycle);
+  const existingSameMonth = findRunForCycle(load<PayrollRun>(K.runs), month, cycle, category);
   if (existingSameMonth) {
     row.id = existingSameMonth.id;
     row.runCode = existingSameMonth.runCode;

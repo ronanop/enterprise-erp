@@ -20,11 +20,14 @@ export interface HealthData {
 }
 
 export interface TokenData {
-  access_token: string;
-  refresh_token: string;
+  access_token?: string | null;
+  refresh_token?: string | null;
   token_type?: string;
   expires_in?: number;
   mfa_required?: boolean;
+  mfa_challenge_token?: string | null;
+  mfa_channel?: string | null;
+  mfa_destination_hint?: string | null;
   redirect_to?: string;
 }
 

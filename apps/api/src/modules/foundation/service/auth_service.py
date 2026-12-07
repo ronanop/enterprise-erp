@@ -197,12 +197,10 @@ class AuthService:
         if user.status == "locked":
             user.status = "active"
 
-        if user.mfa_enabled:
-            challenge = self._jwt.create_mfa_challenge_token(
-                user_id=user.id,
-                tenant_id=user.tenant_id,
+        if self._email_mfa_required(user):
+            return self._start_email_mfa(
+                user, ip_address=ip_address, user_agent=user_agent
             )
-            return {"mfa_required": True, "mfa_challenge_token": challenge}
 
         return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
 
@@ -301,14 +299,121 @@ class AuthService:
         if user.locked_until and user.locked_until > datetime.now(timezone.utc):
             raise InvalidCredentialsException()
 
-        if user.mfa_enabled:
-            challenge = self._jwt.create_mfa_challenge_token(
+        if self._email_mfa_required(user):
+            return self._start_email_mfa(
+                user, ip_address=ip_address, user_agent=user_agent
+            )
+
+        return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+
+    def _email_mfa_required(self, user: SecUser) -> bool:
+        if not settings.mfa_email_otp_enabled:
+            return False
+        email = (user.email or "").strip()
+        return bool(email and "@" in email and not email.lower().endswith(".local"))
+
+    @staticmethod
+    def _mask_email(email: str) -> str:
+        value = (email or "").strip()
+        if "@" not in value:
+            return "***"
+        local, _, domain = value.partition("@")
+        if len(local) <= 1:
+            masked_local = "*"
+        elif len(local) == 2:
+            masked_local = local[0] + "*"
+        else:
+            masked_local = local[0] + "***" + local[-1]
+        return f"{masked_local}@{domain}"
+
+    def _start_email_mfa(
+        self,
+        user: SecUser,
+        *,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        reuse_challenge: str | None = None,
+    ) -> dict:
+        if reuse_challenge:
+            challenge_token = reuse_challenge
+            payload = self._jwt.decode_token(challenge_token, expected_type="mfa_challenge")
+            jti = str(payload.get("jti") or "")
+            if not jti or str(payload.get("sub")) != str(user.id):
+                raise InvalidCredentialsException()
+        else:
+            challenge_token = self._jwt.create_mfa_challenge_token(
                 user_id=user.id,
                 tenant_id=user.tenant_id,
             )
-            return {"mfa_required": True, "mfa_challenge_token": challenge}
+            payload = self._jwt.decode_token(challenge_token, expected_type="mfa_challenge")
+            jti = str(payload.get("jti") or "")
+            if not jti:
+                raise InvalidCredentialsException()
 
-        return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        minutes = max(1, int(settings.mfa_email_otp_minutes or 5))
+        self._store.set_mfa_email_otp(
+            jti=jti,
+            user_id=user.id,
+            otp_hash=SessionStore.hash_mfa_otp(otp),
+            ttl_seconds=minutes * 60,
+        )
+        self._send_mfa_otp_email(user, otp, minutes)
+        self._audit.log_security_event(
+            tenant_id=user.tenant_id,
+            event_type="auth.mfa_email_otp_sent",
+            user_id=user.id,
+            ip_address=ip_address,
+        )
+        return {
+            "mfa_required": True,
+            "mfa_challenge_token": challenge_token,
+            "mfa_channel": "email",
+            "mfa_destination_hint": self._mask_email(user.email),
+        }
+
+    def _send_mfa_otp_email(self, user: SecUser, otp: str, minutes: int) -> None:
+        from modules.foundation.service.notification_service import NotificationService
+
+        if not settings.smtp_configured:
+            # Dev fallback only — never log OTP in production.
+            if settings.environment.lower() in {"development", "local", "test"} or settings.debug:
+                logger.warning(
+                    "MFA email OTP for %s (SMTP not configured): %s",
+                    user.email,
+                    otp,
+                )
+                return
+            raise UnauthorizedException(
+                "Sign-in MFA email is unavailable. Contact your administrator."
+            )
+
+        name = escape_html_text(user.display_name or user.email)
+        code = escape_html_text(otp)
+        body = (
+            f"<p>Hello {name},</p>"
+            "<p>Your iConnect Plus sign-in code is:</p>"
+            f'<p style="font-size:24px;letter-spacing:0.2em;font-weight:700;">{code}</p>'
+            f"<p>This code expires in {minutes} minutes. If you did not try to sign in, "
+            "ignore this email and secure your account.</p>"
+        )
+        try:
+            NotificationService(self._db).send_email(
+                tenant_id=user.tenant_id,
+                to_address=user.email,
+                subject="Your iConnect Plus sign-in code",
+                body_html=body,
+                event_type="auth.mfa_email_otp",
+                created_by=user.id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("MFA OTP email failed for %s: %s", user.email, exc)
+            if settings.environment.lower() in {"development", "local", "test"} or settings.debug:
+                logger.warning("MFA email OTP fallback (send failed) for %s: %s", user.email, otp)
+                return
+            raise UnauthorizedException(
+                "Could not send the sign-in code. Try again in a moment."
+            ) from exc
 
     def verify_mfa(
         self,
@@ -319,20 +424,88 @@ class AuthService:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> dict:
-        import pyotp
-
         challenge = self._jwt.decode_token(mfa_challenge_token, expected_type="mfa_challenge")
         user = self.resolve_login_user(email)
-        if user is None or not user.mfa_enabled or not user.mfa_secret_encrypted:
+        if user is None:
             raise InvalidCredentialsException()
         if str(user.id) != str(challenge.get("sub")):
             raise InvalidCredentialsException()
         if str(user.tenant_id) != str(challenge.get("tenant_id")):
             raise InvalidCredentialsException()
-        totp = pyotp.TOTP(user.mfa_secret_encrypted)
-        if not totp.verify(otp, valid_window=1):
+
+        jti = str(challenge.get("jti") or "")
+        if not jti:
             raise InvalidCredentialsException()
+
+        code = (otp or "").strip()
+        if not code.isdigit() or len(code) != 6:
+            raise InvalidCredentialsException()
+
+        ttl = max(60, int(settings.mfa_email_otp_minutes or 5) * 60)
+        attempts = self._store.increment_mfa_otp_attempts(jti, ttl_seconds=ttl)
+        max_attempts = max(1, int(settings.mfa_email_otp_max_attempts or 5))
+        if attempts > max_attempts:
+            self._store.pop_mfa_email_otp(jti)
+            self._audit.log_security_event(
+                tenant_id=user.tenant_id,
+                event_type="auth.mfa_email_otp_locked",
+                user_id=user.id,
+                ip_address=ip_address,
+            )
+            raise TooManyRequestsException(
+                "Too many incorrect codes. Sign in again to get a new code."
+            )
+
+        stored = self._store.get_mfa_email_otp(jti)
+        if stored is None or stored.get("user_id") != str(user.id):
+            raise InvalidCredentialsException()
+        if stored.get("otp_hash") != SessionStore.hash_mfa_otp(code):
+            self._audit.log_security_event(
+                tenant_id=user.tenant_id,
+                event_type="auth.mfa_email_otp_failed",
+                user_id=user.id,
+                ip_address=ip_address,
+            )
+            raise InvalidCredentialsException()
+
+        self._store.pop_mfa_email_otp(jti)
+        self._audit.log_security_event(
+            tenant_id=user.tenant_id,
+            event_type="auth.mfa_email_otp_verified",
+            user_id=user.id,
+            ip_address=ip_address,
+        )
         return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent)
+
+    def resend_mfa_otp(
+        self,
+        *,
+        email: str,
+        mfa_challenge_token: str,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> dict:
+        challenge = self._jwt.decode_token(mfa_challenge_token, expected_type="mfa_challenge")
+        user = self.resolve_login_user(email)
+        if user is None or not self._email_mfa_required(user):
+            raise InvalidCredentialsException()
+        if str(user.id) != str(challenge.get("sub")):
+            raise InvalidCredentialsException()
+        if str(user.tenant_id) != str(challenge.get("tenant_id")):
+            raise InvalidCredentialsException()
+
+        cooldown = max(15, int(settings.mfa_email_otp_resend_cooldown_seconds or 60))
+        if not self._store.mark_mfa_otp_resend(user.id, cooldown_seconds=cooldown):
+            raise TooManyRequestsException(
+                f"Wait {cooldown} seconds before requesting another code."
+            )
+
+        return self._start_email_mfa(
+            user,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            reuse_challenge=mfa_challenge_token,
+        )
 
     # -- password lifecycle -------------------------------------------------
 

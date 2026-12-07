@@ -289,6 +289,17 @@ export type EmployeeSalary = {
   department: string;
 };
 
+/** Office = biometric attendance locked; Client = Present/Leave/WO/LOP editable. */
+export type PayrollWorkforceCategory = "office" | "client";
+
+export type PayrollAttendanceOverride = {
+  employeeId: string;
+  presentDays?: number;
+  leaveDays?: number;
+  weeklyOff?: number;
+  lopDays?: number;
+};
+
 export type PayrollRun = {
   id: string;
   runCode: string;
@@ -298,6 +309,8 @@ export type PayrollRun = {
   cycleEnd: string;
   cycleCutoverDay: number;
   cycleLabel: string;
+  /** Which workforce this run covers (office_staff vs client_side). */
+  workforceCategory?: PayrollWorkforceCategory;
   employeeCount: number;
   grossTotal: number;
   deductionTotal: number;

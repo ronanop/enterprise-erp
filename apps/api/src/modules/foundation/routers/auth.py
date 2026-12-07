@@ -17,6 +17,7 @@ from modules.foundation.schemas import (
     EssLoginRequest,
     ForgotPasswordRequest,
     LoginRequest,
+    MfaResendRequest,
     MfaVerifyRequest,
     RefreshRequest,
     ResetPasswordRequest,
@@ -30,6 +31,10 @@ from shared.schemas import APIResponse
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 FORGOT_PASSWORD_MESSAGE = (
+    "If an account exists for that ID, we sent password reset instructions by email. "
+    "Check your inbox and spam folder."
+)
+FORGOT_PASSWORD_DISABLED_MESSAGE = (
     "Self-service password reset is disabled. Contact your ERP administrator "
     "to receive a temporary password."
 )
@@ -108,6 +113,24 @@ def verify_mfa(
     return APIResponse(message="MFA verified", data=TokenResponse(**result))
 
 
+@router.post("/mfa/resend", response_model=APIResponse[TokenResponse])
+def resend_mfa(
+    body: MfaResendRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[TokenResponse]:
+    """Resend email OTP for an active MFA challenge (rate-limited)."""
+    service = AuthService(db)
+    result = service.resend_mfa_otp(
+        email=body.email,
+        mfa_challenge_token=body.mfa_challenge_token,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+    )
+    db.commit()
+    return APIResponse(message="Sign-in code sent", data=TokenResponse(**result))
+
+
 @router.post("/password/forgot", response_model=APIResponse[None])
 def forgot_password(
     body: ForgotPasswordRequest,
@@ -115,11 +138,18 @@ def forgot_password(
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[None]:
     """Always returns the same message so user ids cannot be enumerated."""
+    from core.config import settings
+
     AuthService(db).request_password_reset(
         identifier=body.user_id, ip_address=get_client_ip(request)
     )
     db.commit()
-    return APIResponse(message=FORGOT_PASSWORD_MESSAGE, data=None)
+    message = (
+        FORGOT_PASSWORD_MESSAGE
+        if settings.password_reset_self_service_enabled
+        else FORGOT_PASSWORD_DISABLED_MESSAGE
+    )
+    return APIResponse(message=message, data=None)
 
 
 @router.post("/password/reset", response_model=APIResponse[None])

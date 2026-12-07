@@ -103,12 +103,16 @@ def load_document_download(storage_uri: str, document_name: str) -> DocumentDown
             media_type=guess_media_type(stored_name),
             content=content,
         )
+    # Legacy ess-doc: paths — decrypt if the file was wrapped with ERPDOC1.
+    from security.document_crypto import decrypt_bytes
+
     path = resolve_document_path(storage_uri)
     download_name = document_name
     if path.suffix and not download_name.lower().endswith(path.suffix.lower()):
         download_name = f"{download_name}{path.suffix}"
+    content = decrypt_bytes(path.read_bytes())
     return DocumentDownload(
         filename=download_name,
         media_type=guess_media_type(path.name),
-        path=str(path),
+        content=content,
     )

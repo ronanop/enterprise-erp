@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
 from database.mixins import AuditMixin, SoftDeleteMixin, TenantMixin, VersionMixin
+from security.encrypted_types import EncryptedString
 
 
 class SecTenant(Base, AuditMixin, SoftDeleteMixin, VersionMixin):
@@ -43,7 +44,8 @@ class SecUser(Base, AuditMixin, SoftDeleteMixin, TenantMixin, VersionMixin):
     user_type: Mapped[str] = mapped_column(String(30), nullable=False, default="employee")
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active")
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    mfa_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fernet at rest (enc1:). Legacy plaintext secrets still decrypt via passthrough.
+    mfa_secret_encrypted: Mapped[str | None] = mapped_column(EncryptedString, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failed_login_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

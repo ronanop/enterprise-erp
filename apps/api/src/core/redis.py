@@ -129,6 +129,116 @@ class SessionStore:
                 "Password reset temporarily unavailable (session store unreachable)"
             ) from exc
 
+    @staticmethod
+    def _mfa_otp_key(jti: str) -> str:
+        digest = hashlib.sha256(jti.encode("utf-8")).hexdigest()
+        return f"mfa_email_otp:{digest}"
+
+    @staticmethod
+    def _mfa_otp_attempts_key(jti: str) -> str:
+        digest = hashlib.sha256(jti.encode("utf-8")).hexdigest()
+        return f"mfa_email_otp_attempts:{digest}"
+
+    @staticmethod
+    def _mfa_otp_resend_key(user_id: UUID) -> str:
+        return f"mfa_email_otp_resend:{user_id}"
+
+    @staticmethod
+    def hash_mfa_otp(otp: str) -> str:
+        pepper = (settings.jwt_secret_key or "erp-mfa").encode("utf-8")
+        return hashlib.sha256(pepper + b":" + otp.strip().encode("utf-8")).hexdigest()
+
+    def set_mfa_email_otp(
+        self,
+        *,
+        jti: str,
+        user_id: UUID,
+        otp_hash: str,
+        ttl_seconds: int,
+    ) -> None:
+        """Store hashed email MFA OTP bound to the challenge jti (never store raw OTP)."""
+        key = self._mfa_otp_key(jti)
+        payload = json.dumps({"user_id": str(user_id), "otp_hash": otp_hash})
+        try:
+            self._client.setex(key, max(60, int(ttl_seconds)), payload)
+            self._client.delete(self._mfa_otp_attempts_key(jti))
+        except RedisError as exc:
+            logger.error("Redis unavailable for set_mfa_email_otp: %s", exc)
+            raise RedisUnavailableException(
+                "Sign-in temporarily unavailable (session store unreachable)"
+            ) from exc
+
+    def get_mfa_email_otp(self, jti: str) -> dict[str, str] | None:
+        key = self._mfa_otp_key(jti)
+        try:
+            raw = cast(str | None, self._client.get(key))
+        except RedisError as exc:
+            logger.error("Redis unavailable for get_mfa_email_otp: %s", exc)
+            raise RedisUnavailableException(
+                "Sign-in temporarily unavailable (session store unreachable)"
+            ) from exc
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict) or "user_id" not in data or "otp_hash" not in data:
+            return None
+        return {"user_id": str(data["user_id"]), "otp_hash": str(data["otp_hash"])}
+
+    def pop_mfa_email_otp(self, jti: str) -> dict[str, str] | None:
+        key = self._mfa_otp_key(jti)
+        try:
+            getdel = getattr(self._client, "getdel", None)
+            if callable(getdel):
+                raw = cast(str | None, getdel(key))
+            else:
+                raw = cast(str | None, self._client.get(key))
+                if raw is not None:
+                    self._client.delete(key)
+            self._client.delete(self._mfa_otp_attempts_key(jti))
+        except RedisError as exc:
+            logger.error("Redis unavailable for pop_mfa_email_otp: %s", exc)
+            raise RedisUnavailableException(
+                "Sign-in temporarily unavailable (session store unreachable)"
+            ) from exc
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict) or "user_id" not in data or "otp_hash" not in data:
+            return None
+        return {"user_id": str(data["user_id"]), "otp_hash": str(data["otp_hash"])}
+
+    def increment_mfa_otp_attempts(self, jti: str, *, ttl_seconds: int) -> int:
+        key = self._mfa_otp_attempts_key(jti)
+        try:
+            count = cast(int, self._client.incr(key))
+            if count == 1:
+                self._client.expire(key, max(60, int(ttl_seconds)))
+            return count
+        except RedisError as exc:
+            logger.warning("Redis unavailable for increment_mfa_otp_attempts: %s", exc)
+            return 0
+
+    def mark_mfa_otp_resend(self, user_id: UUID, *, cooldown_seconds: int) -> bool:
+        """Return True if resend is allowed and mark cooldown; False if still cooling down."""
+        key = self._mfa_otp_resend_key(user_id)
+        try:
+            ok = self._client.set(
+                key,
+                "1",
+                nx=True,
+                ex=max(15, int(cooldown_seconds)),
+            )
+            return bool(ok)
+        except RedisError as exc:
+            logger.warning("Redis unavailable for mark_mfa_otp_resend: %s", exc)
+            return True
+
     def pop_password_reset(self, token: str) -> UUID | None:
         """Atomically consume a one-time password-reset token."""
         key = self._password_reset_key(token)

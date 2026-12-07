@@ -45,6 +45,13 @@ class MfaVerifyRequest(BaseModel):
     mfa_challenge_token: str = Field(min_length=20, max_length=4096)
 
 
+class MfaResendRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    email: str = _login_id_field()
+    mfa_challenge_token: str = Field(min_length=20, max_length=4096)
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str | None = None
 
@@ -77,6 +84,8 @@ class TokenResponse(BaseModel):
     session_id: str | None = None
     mfa_required: bool = False
     mfa_challenge_token: str | None = None
+    mfa_channel: str | None = None
+    mfa_destination_hint: str | None = None
     redirect_to: str | None = None
 
 

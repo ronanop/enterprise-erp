@@ -144,3 +144,18 @@ export function writePayrollCutoverDay(day: number): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(PAYROLL_CUTOVER_STORAGE_KEY, String(Math.min(28, Math.max(1, Math.floor(day)))));
 }
+
+/**
+ * Office uses the configured cutover (default 21 → 21st–20th).
+ * Client always uses calendar month (cutover 1 → 1st–last day).
+ */
+export function resolvePayrollCutoverForWorkforce(
+  category: "office" | "client" | null | undefined,
+  preferred?: number | null,
+): number {
+  if (category === "client") return 1;
+  if (preferred != null && Number.isFinite(preferred)) {
+    return Math.min(28, Math.max(1, Math.floor(Number(preferred))));
+  }
+  return readPayrollCutoverDay();
+}

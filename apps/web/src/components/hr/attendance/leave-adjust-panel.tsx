@@ -233,33 +233,42 @@ export function LeaveAdjustPanel({
   const slNow = poolRemaining(preview?.balances ?? [], "SL");
   const attendanceKpi = useMemo(() => {
     const days = preview?.days ?? [];
+    // Match payroll as-of: future working days are not LOP yet (cycle may still be open).
+    const asOf = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    })();
     let present = 0;
     let halfDay = 0;
     let absent = 0;
     let weekOff = 0;
     let holiday = 0;
-    let lop = 0;
     for (const d of days) {
+      const day = String(d.attendance_date || "").slice(0, 10);
       const punch = (d.punch_status || "").toLowerCase();
       const presence = presenceOf(d.punch_status, d.kind);
-      if (presence.label === "Holiday") holiday += 1;
-      else if (presence.label === "Week off") weekOff += 1;
-      else if (punch === "half_day") halfDay += 1;
+      // WO / holiday for the full cycle (same as payroll calendar fill).
+      if (presence.label === "Holiday") {
+        holiday += 1;
+        continue;
+      }
+      if (presence.label === "Week off") {
+        weekOff += 1;
+        continue;
+      }
+      // Present / half / absent only through today — future unmarked days stay open.
+      if (day && day > asOf) continue;
+      if (punch === "half_day") halfDay += 1;
       else if (presence.present === true) present += 1;
       else if (presence.present === false) absent += 1;
-      if (d.proposed_result === "lop") lop += Number(d.days) || 0;
     }
-    // Half day = 0.5 present + 0.5 LOP (unless leave covers). Holiday/WO are paid.
-    const absentInclHalf = Math.round((absent + halfDay * 0.5) * 10) / 10;
-    const earned = present + halfDay * 0.5 + weekOff + holiday;
-    const payable = Math.max(
-      0,
-      Math.round(Math.min(30, Math.max(30 - lop, earned)) * 10) / 10,
-    );
+    // Align with payroll: LOP = absent + half×0.5; Payable = 30 − LOP.
+    const lopDays = Math.round((absent + halfDay * 0.5) * 10) / 10;
+    const payable = Math.max(0, Math.round((30 - lopDays) * 10) / 10);
     return {
       present,
       halfDay,
-      absent: absentInclHalf,
+      absent: lopDays,
       weekOff,
       holiday,
       payable,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, LogIn } from "lucide-react";
 
@@ -12,7 +13,7 @@ import { getPostLoginRedirect } from "@/config/module-logins";
 import { parseAuthMe } from "@/lib/auth-user";
 import { welcomeDisplayName } from "@/lib/welcome-display-name";
 import { queueWelcomeSplash } from "@/lib/welcome-splash-session";
-import { ApiClientError, apiClient, authService } from "@/services/api-client";
+import { ApiClientError, authService } from "@/services/api-client";
 
 function safeReturnPath(value: string | null): string | null {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
@@ -30,6 +31,8 @@ export default function LoginPage() {
   const [otp, setOtp] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
+  const [mfaHint, setMfaHint] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(searchParams.get("error"));
 
@@ -66,21 +69,12 @@ export default function LoginPage() {
     try {
       if (mfaRequired) {
         if (!mfaChallengeToken) {
-          setError("Authenticator challenge expired. Sign in again.");
+          setError("Sign-in code expired. Sign in again.");
           setMfaRequired(false);
           setOtp("");
           return;
         }
-        await apiClient("/auth/mfa/verify", {
-          method: "POST",
-          auth: false,
-          body: {
-            email: userId.trim(),
-            user_id: userId.trim(),
-            otp: otp.trim(),
-            mfa_challenge_token: mfaChallengeToken,
-          },
-        });
+        await authService.verifyMfa(userId.trim(), otp.trim(), mfaChallengeToken);
         setMfaChallengeToken(null);
         await finishSignIn();
         return;
@@ -89,6 +83,8 @@ export default function LoginPage() {
       if (res.data?.mfa_required) {
         setMfaRequired(true);
         setMfaChallengeToken(res.data.mfa_challenge_token ?? null);
+        setMfaHint(res.data.mfa_destination_hint ?? null);
+        setOtp("");
         return;
       }
       await finishSignIn();
@@ -97,7 +93,11 @@ export default function LoginPage() {
         err instanceof ApiClientError
           ? err.status === 0
             ? "Cannot reach the server. Check your connection and try again."
-            : err.message || "Invalid email, employee code, or password"
+            : err.status === 429
+              ? err.message || "Too many attempts. Try again shortly."
+              : mfaRequired
+                ? err.message || "Invalid or expired code. Try again."
+                : err.message || "Invalid email, employee code, or password"
           : "Sign-in failed. Try again.",
       );
     } finally {
@@ -105,8 +105,40 @@ export default function LoginPage() {
     }
   }
 
+  async function onResendCode() {
+    if (!mfaChallengeToken || resending || submitting) return;
+    setError(null);
+    setResending(true);
+    try {
+      const res = await authService.resendMfa(userId.trim(), mfaChallengeToken);
+      if (res.data?.mfa_challenge_token) {
+        setMfaChallengeToken(res.data.mfa_challenge_token);
+      }
+      if (res.data?.mfa_destination_hint) {
+        setMfaHint(res.data.mfa_destination_hint);
+      }
+      setOtp("");
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message || "Could not resend the code."
+          : "Could not resend the code.",
+      );
+    } finally {
+      setResending(false);
+    }
+  }
+
   return (
-    <AuthCardShell description="Sign in with your work email ID or employee code.">
+    <AuthCardShell
+      description={
+        mfaRequired
+          ? mfaHint
+            ? `Enter the 6-digit code we sent to ${mfaHint}.`
+            : "Enter the 6-digit code we sent to your email."
+          : "Sign in with your work email ID or employee code."
+      }
+    >
       <form className="space-y-5" onSubmit={(e) => void onSubmit(e)} noValidate>
         <AuthFormError message={error} />
 
@@ -118,7 +150,7 @@ export default function LoginPage() {
             id="login-user-id"
             name="username"
             autoComplete="username"
-            autoFocus
+            autoFocus={!mfaRequired}
             required
             value={userId}
             disabled={mfaRequired || submitting}
@@ -131,12 +163,13 @@ export default function LoginPage() {
         {mfaRequired ? (
           <div className="space-y-1.5">
             <Label htmlFor="login-otp" className="text-sm font-medium">
-              Authenticator code
+              Email verification code
             </Label>
             <Input
               id="login-otp"
               inputMode="numeric"
               autoComplete="one-time-code"
+              autoFocus
               maxLength={6}
               required
               value={otp}
@@ -145,12 +178,48 @@ export default function LoginPage() {
               placeholder="6-digit code"
               className="h-11 tracking-[0.3em] transition-colors duration-200"
             />
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                className="cursor-pointer text-xs text-muted-foreground transition-colors duration-200 hover:text-foreground"
+                disabled={submitting}
+                onClick={() => {
+                  setMfaRequired(false);
+                  setMfaChallengeToken(null);
+                  setMfaHint(null);
+                  setOtp("");
+                  setError(null);
+                }}
+              >
+                Back to password
+              </button>
+              <button
+                type="button"
+                className="cursor-pointer text-xs font-medium text-primary transition-colors duration-200 hover:underline disabled:opacity-50"
+                disabled={resending || submitting}
+                onClick={() => void onResendCode()}
+              >
+                {resending ? "Sending…" : "Resend code"}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-1.5">
-            <Label htmlFor="login-password" className="text-sm font-medium">
-              Password
-            </Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="login-password" className="text-sm font-medium">
+                Password
+              </Label>
+              <Link
+                href={
+                  userId.trim()
+                    ? `/forgot-password?user=${encodeURIComponent(userId.trim())}`
+                    : "/forgot-password"
+                }
+                className="cursor-pointer text-xs font-medium text-primary underline-offset-2 transition-colors duration-200 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <div className="relative">
               <Input
                 id="login-password"
@@ -181,7 +250,7 @@ export default function LoginPage() {
           disabled={submitting || !userId.trim() || (mfaRequired ? otp.length !== 6 : !password)}
         >
           <LogIn className="size-4" />
-          {submitting ? "Signing in…" : mfaRequired ? "Verify" : "Sign in"}
+          {submitting ? "Signing in…" : mfaRequired ? "Verify code" : "Sign in"}
         </Button>
       </form>
     </AuthCardShell>

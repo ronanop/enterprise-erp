@@ -22,10 +22,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     beat_schedule={
         "hr-biometric-fetch-punches": {
-            # Pull/ADMS-LAN devices: today's punches every minute for live attendance + payroll.
+            # Pull/ADMS-LAN devices: today's punches every 5s for live attendance + payroll.
             # Beat schedules the next run after the previous task finishes (no pile-up).
             "task": "hr.biometric_fetch_punches",
-            "schedule": 60.0,
+            "schedule": 5.0,
         },
         "hr-attendance-auto-absent": {
             "task": "hr.attendance_auto_absent",

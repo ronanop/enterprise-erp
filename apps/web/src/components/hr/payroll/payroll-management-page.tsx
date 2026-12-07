@@ -21,6 +21,7 @@ import {
 } from "@/components/hr/payroll/payroll-drawers";
 import { AssignSalaryBulkImportDrawer } from "@/components/hr/payroll/assign-salary-bulk-import";
 import { PayrollPolicyPanel } from "@/components/hr/payroll/payroll-policy-panel";
+import { PayrollReportExport } from "@/components/hr/payroll/payroll-report-export";
 import { PayrollRunWorkspace } from "@/components/hr/payroll/payroll-run-workspace";
 import {
   HrAuthBanner,
@@ -84,6 +85,7 @@ const PAYROLL_SECTIONS = [
   "assign-salary",
   "run-payroll",
   "payslip",
+  "report-export",
   "revised-salary",
   "incentives",
   "salary-configuration",
@@ -109,6 +111,11 @@ const SECTION_META: Record<PayrollSection, { title: string; description?: string
   payslip: {
     title: "Payslip",
     description: "Generate and download employee payslips after a payroll run.",
+  },
+  "report-export": {
+    title: "Report export",
+    description:
+      "Professional Office / Client payroll table — export Excel or CSV, or print with letterhead.",
   },
   "revised-salary": {
     title: "Revised salary",
@@ -726,6 +733,14 @@ export function PayrollManagementPage() {
 
           {section === "run-payroll" ? (
             <PayrollRunWorkspace dir={dir} employees={employees} onRefresh={refresh} />
+          ) : null}
+
+          {section === "report-export" ? (
+            <PayrollReportExport
+              dir={dir}
+              companies={payslipCompanies}
+              loadingDirectory={loading}
+            />
           ) : null}
 
           {section === "revised-salary" ? (

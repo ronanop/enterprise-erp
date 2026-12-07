@@ -262,6 +262,16 @@ class Settings(BaseSettings):
         default="change-me-in-production",
         alias="PII_ENCRYPTION_KEY",
     )
+    # Document / blob at-rest encryption (AES-256-GCM via blob_store).
+    # Empty DOCUMENT_ENCRYPTION_KEY falls back to PII_ENCRYPTION_KEY.
+    document_encryption_enabled: bool = Field(
+        default=True,
+        alias="DOCUMENT_ENCRYPTION_ENABLED",
+    )
+    document_encryption_key: str = Field(
+        default="",
+        alias="DOCUMENT_ENCRYPTION_KEY",
+    )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     # Short-lived access tokens; refresh cookie renews the session.
     jwt_access_token_expire_minutes: int = Field(
@@ -427,6 +437,14 @@ class Settings(BaseSettings):
         alias="HRMS_EMPLOYEE_CODE_PATTERN",
     )
     password_reset_token_minutes: int = Field(default=30, alias="PASSWORD_RESET_TOKEN_MINUTES")
+
+    # Email OTP MFA (AWS SES SMTP) — after password, user must enter code from email.
+    mfa_email_otp_enabled: bool = Field(default=True, alias="MFA_EMAIL_OTP_ENABLED")
+    mfa_email_otp_minutes: int = Field(default=5, alias="MFA_EMAIL_OTP_MINUTES")
+    mfa_email_otp_max_attempts: int = Field(default=5, alias="MFA_EMAIL_OTP_MAX_ATTEMPTS")
+    mfa_email_otp_resend_cooldown_seconds: int = Field(
+        default=60, alias="MFA_EMAIL_OTP_RESEND_COOLDOWN_SECONDS"
+    )
 
     # Landing access gate (iconnectplus.com Sign in → code → demo | iConnectPlus ERP)
     access_code_demo: str = Field(default="ICP-DEMO-2026", alias="ACCESS_CODE_DEMO")

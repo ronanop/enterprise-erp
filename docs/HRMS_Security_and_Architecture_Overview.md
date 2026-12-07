@@ -22,7 +22,7 @@
 | Password storage | **bcrypt** + per-password salt, policy: min 8 char, upper+lower+digit+special (`apps/api/src/security/password.py`) |
 | Login tokens | JWT **HttpOnly cookies** me, access token **15 min**, refresh **rotation + reuse detection** |
 | Brute force | Account lockout: **5 galat try → 15 min lock**; login rate limit **20 try / 15 min / IP** |
-| Sensitive fields | Employee PII (bank, PAN/Aadhaar type fields) DB me **Fernet-encrypted** (`enc1:` / `enc:v1:` prefix) |
+| Sensitive fields | Employee PII (bank, PAN/Aadhaar type fields) DB me **Fernet-encrypted** (`enc1:` / `enc:v1:` prefix). Documents: **AES-256-GCM `ERPDOC1`**. Full audit: `docs/ENCRYPTION_FLOW.md` |
 | RBAC | Har protected API pe server-side `require_permission(...)` check; tenant + company + branch scope |
 | Documents | Public/presigned link **nahi banti** — download sirf login ke baad, server khud file laake deta hai |
 | Audit | Audit log sirf **read-only** API se milta hai (modify/delete ka rasta app me nahi) |
@@ -32,7 +32,7 @@
 | # | Gap | Risk |
 |---|---|---|
 | 1 | **Coolify compose fallback me access token 7 din (10080 min)** hai, code default 15 min hai (`docker-compose.coolify.yml:83`) | Agar Coolify env me `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` set nahi hai, to prod pe token 7 din valid hai — chori hua token 7 din chalega |
-| 2 | Documents **application level pe encrypted NAHI** hain (neeche §8) | MinIO/disk chori ho to file seedhi khul jayegi; suraksha sirf bucket/disk access pe nirbhar |
+| 2 | Documents ab **AES-256-GCM (`ERPDOC1`)** se at-rest encrypt hote hain (`blob_store`) | Purane (pre-deploy) plain blobs migrate/re-upload tak plain reh sakte hain; keys rotate carefully |
 | 3 | DB aur backups ka **encryption-at-rest repo se confirm nahi** hota | VM/RDS setting se verify karna padega |
 | 4 | **CI/CD pipeline aur security scanning repo me NAHI hai** (koi `.github/workflows`, Dependabot nahi) | Kamzori wala package kab tak chal raha hai, pata nahi chalega |
 | 5 | **Formal SLA defined NAHI hai** (uptime %, RTO/RPO, support time — kuch commit nahi hai) | Client ko commitment dene se pehle business ko define karna padega |
@@ -218,10 +218,10 @@ flowchart LR
 
 | Data | Encrypted? | Kaise |
 |---|---|---|
-| Employee PII fields (bank account, tax IDs, identity numbers type ke fields) | ✅ **Haan, application level pe** | **Fernet** encryption. Do jagah system hai: `apps/api/src/security/field_crypto.py` (`enc1:` prefix; key `PII_ENCRYPTION_KEY` se, PBKDF2-SHA256 120,000 rounds se key banti hai agar raw Fernet key na ho) aur `apps/api/src/modules/platform/encryption.py` (`enc:v1:` prefix, **MultiFernet** — pehli key encrypt karti hai, saari purani keys decrypt kar sakti hain = key rotation possible) |
+| Employee PII fields (bank account, tax IDs, identity numbers type ke fields) | ✅ **Haan, application level pe** (2026-12-07 audit: live DB `enc1:` on email/mobile/DOB/gender samples) | **Fernet** — `field_crypto.py` (`enc1:`, `PII_ENCRYPTION_KEY`) + platform `encryption.py` (`enc:v1:`, MultiFernet / `FIELD_ENCRYPTION_KEYS`). MFA secret column ab `EncryptedString`. Detail + re-verify steps: `docs/ENCRYPTION_FLOW.md` |
 | Encrypted field ki search (email/mobile matching) | ✅ Hash se | `pii_lookup()` — **HMAC-SHA256** ka stable hash rakha jaata hai taaki encrypted email bhi match ho jaye, padhna na pade |
 | Passwords | Encryption **nahi, hashing** hai (§8) | bcrypt — password wapas padha hi nahi ja sakta |
-| Documents / files (PDF, photo) | 🔴 **Application level pe NAHI** | File ke bytes jaise-ke-taise MinIO/local disk pe rakhe jaate hain (`apps/api/src/core/blob_store.py`, `object_storage.py` me koi encryption nahi). Suraksha = bucket private + server access control. **Disk/bucket encryption VM/cloud setting se verify karna hai** |
+| Documents / files (PDF, photo) | ✅ **Application level pe AES-256-GCM** | `blob_store` upload pe `ERPDOC1` envelope (`security/document_crypto.py`); download pe auto-decrypt. Legacy plain blobs ab bhi padhte hain. Detail: `docs/ENCRYPTION_FLOW.md` |
 | PostgreSQL poora DB | ❓ Repo se confirm nahi | VM disk encryption / RDS storage encryption — **Prod-To-Verify** |
 | Backups (`backups/*.dump`) | 🔴 Encrypted nahi lagte | Dump file jiske paas gayi, data uske paas. File ko sambhal ke rakhein; bahar bhejna ho to pehle encrypt karein |
 | Redis / RabbitMQ ke andar data | ❌ Koi encryption nahi | Session/cache data; isliye inke port bahar khule nahi hone chahiye |
@@ -255,7 +255,7 @@ flowchart LR
 
 | Sawal | Jawab |
 |---|---|
-| Documents encrypted hain? | **App level pe nahi** (§7). MinIO bucket private rakhna aur disk encryption hi asal suraksha hai |
+| Documents encrypted hain? | **Haan** — AES-256-GCM via `blob_store` (§7 + `docs/ENCRYPTION_FLOW.md`). Bucket private + disk encryption still recommended |
 | Kaun download kar sakta hai? | Jiske paas us employee/document ki **permission** hai (HR admin / khud employee apne documents) |
 | File delete hoti hai? | Business data pe **soft delete** (`is_deleted`) — file object turant physical delete hone ki guarantee app nahi deta |
 
@@ -436,6 +436,7 @@ Poori audit findings ke liye dekhein: `docs/HRMS_SECURITY_AUDIT_REPORT.md` (2026
 | Password hashing | `apps/api/src/security/password.py` |
 | PII encryption | `apps/api/src/security/field_crypto.py`, `apps/api/src/modules/platform/encryption.py` |
 | Document storage | `apps/api/src/modules/ess/employee_document_storage.py`, `apps/api/src/core/object_storage.py`, `apps/api/src/core/blob_store.py` |
+| Document encryption | `apps/api/src/security/document_crypto.py`, `docs/ENCRYPTION_FLOW.md` |
 | RBAC check | `apps/api/src/modules/foundation/dependencies.py` (`require_permission`), `apps/api/src/modules/hr/permissions.py` |
 | Data scope | `apps/api/src/modules/hr/repository/base.py` |
 | Attendance banna (punch → present/miss) | `apps/api/src/modules/hr/service/compoff_bio_service.py` (`_rebuild_attendance_day`) |
