@@ -55,6 +55,11 @@ import {
   excelOrganisationCell,
   workforceTagLabel,
 } from "@/lib/employee-table-columns";
+import {
+  buildPrefixLabelMap,
+  matchPrefixLabel,
+  setEmployeeCodePrefixMap,
+} from "@/lib/employee-entity-resolve";
 
 const LOCAL_EMP_KEY = "erp_hr_local_employees_v1";
 
@@ -388,6 +393,36 @@ function mapLifecycle(
   return "inactive";
 }
 
+type CompanyInfo = { name: string; code: string; empPrefix?: string };
+
+function publishPrefixMapFromCompanies(
+  companies: Iterable<{ label?: string; name?: string; code?: string; empPrefix?: string }>,
+): Map<string, string> {
+  const map = buildPrefixLabelMap(
+    [...companies].map((c) => ({
+      label: String(c.label ?? c.name ?? "").trim(),
+      empPrefix: c.empPrefix,
+      code: c.code,
+    })),
+  );
+  setEmployeeCodePrefixMap(map);
+  return map;
+}
+
+function companyInfoFromRow(c: HrRow): CompanyInfo {
+  const name = String(c.company_name ?? c.name ?? "").trim();
+  const code = String(c.company_code ?? "").trim();
+  const empPrefix = String(c.employee_code_prefix ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  return {
+    name,
+    code,
+    empPrefix: empPrefix || undefined,
+  };
+}
+
 function mergeRow(
   master: HrRow,
   profile: HrRow | undefined,
@@ -395,7 +430,7 @@ function mergeRow(
   deptMap: Map<string, string>,
   branchMap: Map<string, string>,
   managerMap: Map<string, string>,
-  companyMap: Map<string, { name: string; code: string }>,
+  companyMap: Map<string, CompanyInfo>,
   locationByName: Map<string, string>,
   ext: EmployeeExtension,
 ): EmployeeRecord {
@@ -426,15 +461,15 @@ function mergeRow(
   const companyInfo = companyMap.get(companyId);
   const extEntity = (hydrated.employment.entityName || "").trim();
   const empCode = String(master.employee_code ?? hydrated.employment.employeeCode ?? "").toUpperCase();
-  // Prefer Excel-synced entity label when present (Digitech / Technologies)
-  const entityFromCode =
-    empCode.startsWith("CDPL")
-      ? "Cache Digitech"
-      : /^CT\d/i.test(empCode)
-        ? "Cache Technologies"
-        : empCode.startsWith("VPL")
-          ? "Cache Digitech"
-          : "";
+  // Emp-code prefix → Legal Entity label (VPL/CDPL/CT/… from setup). No hardcoded VPL→Digitech.
+  const prefixMap = buildPrefixLabelMap(
+    [...companyMap.values()].map((c) => ({
+      label: c.name,
+      empPrefix: c.empPrefix,
+      code: c.code,
+    })),
+  );
+  const entityFromCode = matchPrefixLabel(empCode, prefixMap);
   // Code prefix wins when present — company_id is often mis-tagged across entities.
   const entityName = entityFromCode
     ? entityFromCode
@@ -445,12 +480,12 @@ function mergeRow(
         : companyInfo
           ? entityLabelForCompany(companyInfo.name, companyInfo.code)
           : extEntity || "-";
-  // Company/entity display name (CT = Cache Technologies). Parent Organisation is "Cache".
+  // Prefer real company name (e.g. Vyuha.AI); only remap known Cache brand aliases.
   const companyName = /technolog/i.test(extEntity) || /technolog/i.test(companyInfo?.name || "")
     ? "Cache Technologies"
     : /digitech/i.test(extEntity) || /digitech/i.test(companyInfo?.name || "")
       ? companyInfo?.name || "Cache Digitech Private Limited"
-      : companyInfo?.name || entityFromCode || "-";
+      : companyInfo?.name || entityFromCode || extEntity || "-";
 
   const managerId = String(
     master.reporting_manager_id ?? hydrated.employment.reportingManagerId ?? "",
@@ -562,7 +597,7 @@ export type EmployeeDirectoryOptions = {
   employees: { id: string; label: string }[];
   managementGroups: { id: string; label: string; employmentType: string; shiftId: string }[];
   shifts: { id: string; label: string }[];
-  companies: { id: string; label: string; code: string }[];
+  companies: { id: string; label: string; code: string; empPrefix?: string }[];
 };
 
 export type EmployeeDirectoryResult = {
@@ -616,7 +651,7 @@ async function listAllPages(apiPath: string): Promise<{ data: HrRow[]; error?: u
 }
 
 const EMPTY_LABEL_MAP = new Map<string, string>();
-const EMPTY_COMPANY_MAP = new Map<string, { name: string; code: string }>();
+const EMPTY_COMPANY_MAP = new Map<string, CompanyInfo>();
 
 /** First-paint list: one page of employees + companies only (no full profiles dump). */
 export async function listEmployeesPage(
@@ -634,15 +669,19 @@ export async function listEmployeesPage(
   const masterRows = (Array.isArray(empRes.data) ? empRes.data : []) as HrRow[];
   const extensions = loadExtensions();
 
-  const companyMap = new Map<string, { name: string; code: string }>();
+  const companyMap = new Map<string, CompanyInfo>();
   for (const c of (Array.isArray(companiesRes.data) ? companiesRes.data : []) as HrRow[]) {
     const id = String(c.id ?? "");
     if (!id) continue;
-    companyMap.set(id, {
-      name: String(c.company_name ?? c.name ?? ""),
-      code: String(c.company_code ?? ""),
-    });
+    companyMap.set(id, companyInfoFromRow(c));
   }
+  publishPrefixMapFromCompanies(
+    [...companyMap.values()].map((c) => ({
+      label: c.name,
+      empPrefix: c.empPrefix,
+      code: c.code,
+    })),
+  );
 
   const records = masterRows
     .filter((m) => !m.is_deleted)
@@ -754,11 +793,15 @@ function buildDirectoryOptions(
       employmentType: String(r.employment_type ?? "permanent"),
       shiftId: String(r.default_shift_id ?? ""),
     })),
-    companies: parts.companies.map((r) => ({
-      id: String(r.id),
-      label: String(r.company_name ?? r.name ?? r.company_code ?? r.id),
-      code: String(r.company_code ?? ""),
-    })),
+    companies: parts.companies.map((r) => {
+      const info = companyInfoFromRow(r);
+      return {
+        id: String(r.id),
+        label: info.name || String(r.company_code ?? r.id),
+        code: info.code,
+        empPrefix: info.empPrefix,
+      };
+    }),
   };
 }
 
@@ -948,10 +991,15 @@ async function fetchEmployeeDirectoryUncached(): Promise<EmployeeDirectoryResult
   const deptMap = new Map(options.departments.map((d) => [d.id, d.label]));
   const branchMap = new Map(options.branches.map((b) => [b.id, b.label]));
   const employeeNameMap = new Map(options.employees.map((m) => [m.id, m.label.split(" (")[0]]));
-  const companyMapFull = new Map<string, { name: string; code: string }>();
+  const companyMapFull = new Map<string, CompanyInfo>();
   for (const c of options.companies) {
-    companyMapFull.set(c.id, { name: c.label, code: c.code });
+    companyMapFull.set(c.id, {
+      name: c.label,
+      code: c.code,
+      empPrefix: c.empPrefix,
+    });
   }
+  publishPrefixMapFromCompanies(options.companies);
 
   const locationByName = new Map<string, string>();
   for (const loc of options.locations) {
@@ -1403,7 +1451,9 @@ export function filterEmployees(
       r.mobile,
       r.departmentName,
       r.designationName,
+      r.companyName,
       excelEntityCell(r),
+      excelOrganisationCell(r),
     ]
       .join(" ")
       .toLowerCase();

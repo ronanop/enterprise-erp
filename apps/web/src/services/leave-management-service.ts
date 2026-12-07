@@ -27,6 +27,7 @@ import {
   leaveStatusDisplay,
 } from "@/types/leave-management";
 import { validateLeaveCycleOnApply } from "@/lib/hr/leave-cycle-rules";
+import { matchPrefixLabel } from "@/lib/employee-entity-resolve";
 import { devError, devWarn } from "@/lib/dev-log";
 
 export type LeaveBalanceImportResponse = {
@@ -177,10 +178,12 @@ function resolveLeaveEntityName(
     if (blob.includes("technolog")) return "Cache Technologies";
     if (!isBlankEntityLabel(info.name)) return info.name;
   }
-  // Code-prefix fallback for Cache imports when company_id was never set
+  // Code-prefix fallback via Legal Entity map (same as workforce list). No hardcoded VPL→Cache.
   const code = String(e.employeeCode || "").trim().toUpperCase();
+  const fromPrefix = matchPrefixLabel(code);
+  if (fromPrefix) return fromPrefix;
   if (code.startsWith("CDPL")) return "Cache Digitech Private Limited";
-  if (code.startsWith("CT") || code.startsWith("VPL")) return "Cache Technologies";
+  if (/^CT\d/i.test(code) || code === "CT") return "Cache Technologies";
   return "";
 }
 

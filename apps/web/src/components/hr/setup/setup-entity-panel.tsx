@@ -33,6 +33,7 @@ import { RowActionsItem, RowActionsMenu } from "@/components/ui/row-actions-menu
 import { nextCode, type HrSetupTab } from "@/config/hr-setup";
 import { getStoredOrgContext } from "@/lib/org-context-storage";
 import { ApiClientError, resourceService, formatApiError } from "@/services/api-client";
+import { invalidateEmployeeDirectoryCache } from "@/services/employee-management-service";
 import {
   archiveLocal,
   cell,
@@ -532,6 +533,10 @@ export function SetupEntityPanel({
         }
       }
       toast(mode === "create" ? "Record created" : "Record updated");
+      // New/updated Emp prefix must refresh workforce entity mapping immediately.
+      if (tab.id === "entities") {
+        invalidateEmployeeDirectoryCache();
+      }
       setMode(null);
       await load();
     } catch (err) {

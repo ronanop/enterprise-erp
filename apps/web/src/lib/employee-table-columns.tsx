@@ -7,17 +7,15 @@ import {
 } from "@/config/hr-master-options";
 import type { EmployeeTableColumnKey } from "@/hooks/use-employee-table-prefs";
 import { formatDateDdMmYyyy } from "@/lib/format-date";
+import { entityFromEmployeeCode } from "@/lib/employee-entity-resolve";
 import type { EmployeeRecord } from "@/types/employee-management";
 
-/** Prefer employee-code prefix when company_id is mis-tagged (common CT* → wrong entity). */
-export function entityFromEmployeeCode(employeeCode?: string | null): string {
-  const code = String(employeeCode ?? "").trim().toUpperCase();
-  if (!code) return "";
-  if (code.startsWith("CDPL") || code.startsWith("VPL")) return "Cache Digitech";
-  if (/^CT\d/i.test(code)) return "Cache Technologies";
-  return "";
-}
+export { entityFromEmployeeCode } from "@/lib/employee-entity-resolve";
 
+/**
+ * Prefer Emp ID prefix → Legal Entity label (from setup cache).
+ * Falls back to stored company/entity name (e.g. Vyuha.AI).
+ */
 export function excelEntityCell(row: EmployeeRecord): string {
   const fromCode = entityFromEmployeeCode(row.employeeCode);
   if (fromCode) return fromCode;
@@ -39,8 +37,10 @@ export function entityLabelsMatch(a: string, b: string): boolean {
   if (na === nb) return true;
   const digitech = (s: string) => s.includes("digitech");
   const tech = (s: string) => s.includes("technolog");
+  const vyuha = (s: string) => s.includes("vyuha");
   if (digitech(na) && digitech(nb)) return true;
   if (tech(na) && tech(nb)) return true;
+  if (vyuha(na) && vyuha(nb)) return true;
   return na.includes(nb) || nb.includes(na);
 }
 
@@ -49,16 +49,22 @@ export function entityLabelsMatch(a: string, b: string): boolean {
  * Cache Digitech (CDPL) + Cache Technologies (CT) → Organisation "Cache".
  */
 export function excelOrganisationCell(row: EmployeeRecord): string {
-  const fromCode = entityFromEmployeeCode(row.employeeCode);
-  if (fromCode === "Cache Digitech" || fromCode === "Cache Technologies") return "Cache";
+  const entityShown = excelEntityCell(row);
+  const blobShown = entityShown.toLowerCase();
+  if (blobShown.includes("digitech") || blobShown.includes("technolog") || blobShown === "cache digitech" || blobShown === "cache technologies") {
+    return "Cache";
+  }
+  if (blobShown.includes("vyuha")) {
+    return row.companyName?.trim() || entityShown || "-";
+  }
   const entity = row.extension.employment.entityName?.trim() || "";
   const company = row.companyName?.trim() || "";
-  const blob = `${entity} ${company}`.toLowerCase();
+  const blob = `${entity} ${company} ${entityShown}`.toLowerCase();
   if (blob.includes("digitech") || blob.includes("technolog") || /\bcache\b/.test(blob)) {
     return "Cache";
   }
-  if (blob.includes("vyuha")) return company || entity || "-";
-  return company || row.branchName?.trim() || "-";
+  if (blob.includes("vyuha")) return company || entity || entityShown || "-";
+  return company || entityShown || row.branchName?.trim() || "-";
 }
 
 function dash(value?: string | null): string {
