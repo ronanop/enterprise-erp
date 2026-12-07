@@ -146,7 +146,9 @@ services:
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER:-erp}:${RABBITMQ_PASSWORD:-erp_dev_password}@rabbitmq:5672//
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
-      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost","http://127.0.0.1"]}
+      # CORS_ORIGINS / FRONTEND_URL / PII_ENCRYPTION_KEY / JWT_SECRET_KEY:
+      # come from env_file (.env.vm) only — Compose ${...} interpolation
+      # strips quotes inside JSON lists and breaks pydantic settings.
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       OBJECT_STORAGE_BACKEND: ${OBJECT_STORAGE_BACKEND:-s3}
       ASSET_STORAGE_BACKEND: ${ASSET_STORAGE_BACKEND:-s3}

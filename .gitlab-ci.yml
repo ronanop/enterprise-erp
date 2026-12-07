@@ -1,8 +1,9 @@
-# enterprise-erp — GitLab CI (Docker executor)
+# enterprise-erp — GitLab CI/CD (Docker executor)
 stages:
   - lint
   - test
   - build
+  - deploy
 
 default:
   interruptible: true
@@ -106,3 +107,34 @@ web:build:
   rules:
     - if: $CI_COMMIT_BRANCH == "gitlab-ci"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# ─── Deploy to email-int host Docker (manual) ───────────
+# Requires runner volumes: ["/var/run/docker.sock:/var/run/docker.sock", "/cache"]
+# so this job talks to the host daemon (not DinD).
+# VM_ENV_FILE must point at the durable .env.vm on the VM.
+
+deploy:vm:
+  stage: deploy
+  image: docker:24
+  needs:
+    - job: api:build
+    - job: web:build
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
+    # Durable env on the runner host (not the ephemeral CI checkout)
+    VM_ENV_FILE: /home/email-int/enterprise-erp/.env.vm
+    IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+  before_script:
+    - apk add --no-cache bash curl
+    - docker info
+  script:
+    - test -f "$VM_ENV_FILE" || (echo "Missing $VM_ENV_FILE on runner host" && exit 1)
+    - chmod +x scripts/deploy-from-registry.sh
+    - bash scripts/deploy-from-registry.sh
+  rules:
+    - if: $CI_COMMIT_BRANCH == "gitlab-ci"
+      when: manual
+  environment:
+    name: email-int
+    url: http://172.16.200.30/
