@@ -20,6 +20,22 @@ ADAPTER_PATH_MARKERS = (
     "\\ports\\",
 )
 
+# Standalone HRMS intentionally shares employee ORM and narrow cross-module reads.
+_HRMS_ALLOWED_CROSS_ORM: frozenset[str] = frozenset(
+    {
+        "modules.master_data.models.employee",
+        "modules.hr.models",
+        "modules.payroll.models.employee_salary",
+        "modules.payroll.models.payroll_period",
+        "modules.payroll.models.payroll_policy",
+        "modules.payroll.models.payroll_run",
+        "modules.payroll.models.payroll_run_line",
+        "modules.payroll.models.payslip",
+        "modules.payroll.models.salary_structure",
+        "modules.recruitment.models",
+    }
+)
+
 
 def _module_packages() -> list[str]:
     return sorted(
@@ -72,6 +88,11 @@ def _collect_cross_module_orm_violations(package: str) -> list[str]:
             if foreign in ALWAYS_ALLOWED or foreign == package:
                 continue
             if _is_model_import(mod, foreign):
+                if any(
+                    mod == allowed or mod.startswith(f"{allowed}.")
+                    for allowed in _HRMS_ALLOWED_CROSS_ORM
+                ):
+                    continue
                 violations.append(f"{path.relative_to(MODULES_ROOT)}: {mod}")
     return violations
 

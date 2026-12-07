@@ -29,7 +29,7 @@ def send_recruitment_email(
                 "recruitment.offer:create",
                 "recruitment.application:update",
                 "recruitment.candidate:create",
-                "recruitment.job_requisition:create",
+                "recruitment.requisition:create",
                 "foundation.notification:create",
             )
         ),

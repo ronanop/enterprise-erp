@@ -59,17 +59,17 @@ def save_employee_document_bytes(
     except UnsafeUploadError as exc:
         raise AppException(str(exc)) from exc
 
-    from core.blob_store import store_bytes
-
-    return store_bytes(
-        module="hr",
-        category="ess",
-        owner_id=str(employee_id),
-        company_id=str(company_id),
-        file_name=safe_name,
-        data=raw,
-        content_type=guess_media_type(file_name),
-    )
+    rel = f"{company_id}/{employee_id}/{uuid.uuid4().hex[:12]}_{safe_name}"
+    dest = (UPLOAD_ROOT / rel).resolve()
+    root = UPLOAD_ROOT.resolve()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(raw)
+    try:
+        dest.relative_to(root)
+    except ValueError as exc:
+        raise AppException("Invalid document storage path") from exc
+    rel_posix = str(rel).replace("\\", "/")
+    return f"{ESS_DOC_PREFIX}{rel_posix}"
 
 
 def resolve_document_path(storage_uri: str) -> Path:

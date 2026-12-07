@@ -65,8 +65,8 @@ def default_payment_date(payroll_year: int, payroll_month: int, cycle_start_day:
     return date(payroll_year, payroll_month, cycle_start_day)
 
 
-def payroll_anchor_for_date(on_date: date, *, cycle_start_day: int = 21) -> tuple[int, int]:
-    """Map a calendar date to (payroll_year, payroll_month) for the 21–20 window containing it."""
+def payroll_anchor_for_date(on_date: date, *, cycle_start_day: int = 20) -> tuple[int, int]:
+    """Map a calendar date to (payroll_year, payroll_month) for the 20–19 window containing it."""
     if on_date.day >= cycle_start_day:
         if on_date.month == 12:
             return on_date.year + 1, 1

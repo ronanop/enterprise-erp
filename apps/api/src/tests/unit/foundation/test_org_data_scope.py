@@ -199,4 +199,5 @@ def test_module_admin_skips_session_branch_pin() -> None:
         branch_id=branch,
     )
     stmt = apply_branch_scope(select(model), model, ctx, module_key="hr", branch_scoped=True)
-    assert "branch_id" not in str(stmt)
+    where = str(stmt.whereclause) if stmt.whereclause is not None else ""
+    assert "branch_id" not in where

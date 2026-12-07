@@ -77,4 +77,8 @@ MASTER_PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("master.warehouse:create", "master.warehouse", "create", "master_data"),
     ("master.warehouse:update", "master.warehouse", "update", "master_data"),
     ("master.warehouse:delete", "master.warehouse", "delete", "master_data"),
+    # Shared with procurement vendor flows (routes may use either code).
+    ("procurement.order:read", "procurement.order", "read", "master_data"),
+    ("procurement.order:create", "procurement.order", "create", "master_data"),
+    ("procurement.order:update", "procurement.order", "update", "master_data"),
 ]

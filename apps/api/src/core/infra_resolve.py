@@ -128,7 +128,6 @@ def apply_infra_fallback(settings: Settings) -> str:
     if primary_infra_reachable(settings):
         _restore_primaries(settings)
         ACTIVE_INFRA_SOURCE = "primary"
-        _fallback_unreachable_redis(settings)
         return ACTIVE_INFRA_SOURCE
 
     # Switch each configured fallback independently (blank = keep primary value).

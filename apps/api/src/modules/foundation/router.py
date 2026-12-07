@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from modules.foundation.routers.access_gate import router as access_gate_router
 from modules.foundation.routers.audit import router as audit_router
 from modules.foundation.routers.auth import router as auth_router
 from modules.foundation.routers.module_members import router as module_members_router
@@ -13,6 +14,7 @@ from modules.foundation.routers.users import router as users_router
 from modules.foundation.routers.workflows import router as workflows_router
 
 foundation_router = APIRouter()
+foundation_router.include_router(access_gate_router)
 foundation_router.include_router(auth_router)
 foundation_router.include_router(tenants_router)
 foundation_router.include_router(users_router)

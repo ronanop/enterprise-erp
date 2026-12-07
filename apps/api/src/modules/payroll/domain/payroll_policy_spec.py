@@ -68,7 +68,7 @@ def default_company_payroll_policy_fields() -> dict[str, Any]:
         "pf_total_amount": Decimal("3700.0000"),
         "pf_employee_percent": Decimal("0.1200"),
         "pf_employer_percent": Decimal("0.1200"),
-        "pf_wage_ceiling": Decimal("25000.0000"),
+        "pf_wage_ceiling": Decimal("15000.0000"),
         "pf_on_lop": PfOnLopMode.FIXED.value,
         "net_pay_formula": NetPayFormula.GROSS_MINUS_EMPLOYEE_PF_ONLY.value,
         "sandwich_enabled": True,

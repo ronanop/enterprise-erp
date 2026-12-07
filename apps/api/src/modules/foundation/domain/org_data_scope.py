@@ -87,6 +87,8 @@ def effective_company_ids(
     if ctx.company_id is not None:
         if scoped and ctx.company_id not in scoped:
             return []
+        if len(scoped) > 1 and ctx.tenant_wide:
+            return scoped
         return [ctx.company_id]
 
     if scoped:

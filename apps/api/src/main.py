@@ -65,10 +65,13 @@ def create_app() -> FastAPI:
     application.include_router(api_v1_router, prefix=API_V1_PREFIX)
 
     # ZKTeco ADMS / iClock — devices POST to {CloudServer}/iclock/cdata (no JWT).
-    from modules.hr.routers.adms import adms_router
+    from modules.hr.routers.adms import build_adms_router
 
-    application.include_router(adms_router, prefix="/iclock")
-    application.include_router(adms_router, prefix=f"{API_V1_PREFIX}/iclock")
+    application.include_router(build_adms_router(operation_id_prefix="iclock"), prefix="/iclock")
+    application.include_router(
+        build_adms_router(operation_id_prefix="iclock_api_v1"),
+        prefix=f"{API_V1_PREFIX}/iclock",
+    )
 
     return application
 

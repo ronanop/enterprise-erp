@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,9 +10,22 @@ import pytest
 from modules.platform import celery_idempotent
 from modules.platform.connectors.outbound_http import OutboundBlockedError, guard_outbound_url
 
+
+def _erp_module_importable(name: str) -> bool:
+    try:
+        importlib.import_module(name)
+        return True
+    except ModuleNotFoundError:
+        return False
+
+
 _HAS_FULL_ERP_MODULES = all(
-    importlib.util.find_spec(name) is not None
-    for name in ("modules.asset", "modules.finance", "modules.procurement")
+    _erp_module_importable(pkg)
+    for pkg in (
+        "modules.asset.domain.workflow_codes",
+        "modules.finance.domain.enums",
+        "modules.procurement.domain.enums",
+    )
 )
 
 

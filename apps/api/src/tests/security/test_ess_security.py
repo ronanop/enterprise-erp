@@ -49,7 +49,7 @@ def test_ess_payslip_detail_requires_auth() -> None:
 
 
 def test_ess_router_mounted() -> None:
-    paths = {route.path for route in app.routes}
+    paths = app.openapi().get("paths", {})
     assert "/api/v1/ess/me" in paths
     assert "/api/v1/ess/attendance/punch" in paths
     assert "/api/v1/ess/payslips/{payslip_id}" in paths

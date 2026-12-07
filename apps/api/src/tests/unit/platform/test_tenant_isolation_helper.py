@@ -9,7 +9,15 @@ MODULES_ROOT = Path(__file__).resolve().parents[3] / "modules"
 
 def test_tenant_scoped_repositories_exist_for_core_modules() -> None:
     """Smoke: core modules keep a repository base with tenant awareness."""
-    required = ("foundation", "finance", "inventory", "procurement", "sales")
+    # Standalone HRMS modules with tenant-scoped repository bases.
+    required = (
+        "foundation",
+        "master_data",
+        "organization",
+        "hr",
+        "payroll",
+        "recruitment",
+    )
     for name in required:
         base = MODULES_ROOT / name / "repository" / "base.py"
         assert base.exists(), f"Missing {name}/repository/base.py"

@@ -16,13 +16,17 @@ def format_dob_for_password(dob: date) -> str:
 
 
 def build_ess_default_password(employee_code: str, date_of_birth: date | None) -> str:
-    """Default employee password format: {CODE}{DDMMYYYY} e.g. CT535415102003."""
+    """Default ESS password: styled code + @ + DDMMYYYY (e.g. Emp004@15031992)."""
     if date_of_birth is None:
         raise ValueError("date_of_birth is required to build default ESS password")
     code = normalize_employee_code(employee_code)
     if not code:
         raise ValueError("employee_code is required to build default ESS password")
-    return f"{code}{format_dob_for_password(date_of_birth)}"
+    if len(code) == 1:
+        styled = code.upper()
+    else:
+        styled = f"{code[0].upper()}{code[1:].lower()}"
+    return f"{styled}@{format_dob_for_password(date_of_birth)}"
 
 
 def verify_ess_dob_password(password: str, employee_code: str, date_of_birth: date | None) -> bool:
