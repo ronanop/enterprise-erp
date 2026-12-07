@@ -62,7 +62,8 @@ web:test:
   script:
     - npm test
 
-# ─── Docker image builds (DinD, TLS off → tcp://docker:2375) ─
+# ─── Docker build + push to GitLab Container Registry ─
+# Registry: gitlab.internal:5050 (CI_REGISTRY / CI_REGISTRY_IMAGE)
 # Runner must have privileged = true for docker:dind.
 
 .docker_dind_build:
@@ -70,7 +71,9 @@ web:test:
   services:
     - name: docker:24-dind
       alias: docker
-      command: ["--tls=false"]
+      command:
+        - "--tls=false"
+        - "--insecure-registry=gitlab.internal:5050"
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
@@ -78,12 +81,16 @@ web:test:
   before_script:
     - until docker info >/dev/null 2>&1; do sleep 1; done
     - docker info
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
 
 api:build:
   extends: .docker_dind_build
   stage: build
   script:
-    - docker build -t erp-api:$CI_COMMIT_SHORT_SHA -f apps/api/Dockerfile apps/api
+    - IMAGE="${CI_REGISTRY_IMAGE}/api"
+    - docker build -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" -f apps/api/Dockerfile apps/api
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"
   rules:
     - if: $CI_COMMIT_BRANCH == "gitlab-ci"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -92,7 +99,10 @@ web:build:
   extends: .docker_dind_build
   stage: build
   script:
-    - docker build -t erp-web:$CI_COMMIT_SHORT_SHA -f apps/web/Dockerfile apps/web
+    - IMAGE="${CI_REGISTRY_IMAGE}/web"
+    - docker build -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" -f apps/web/Dockerfile apps/web
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"
   rules:
     - if: $CI_COMMIT_BRANCH == "gitlab-ci"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
