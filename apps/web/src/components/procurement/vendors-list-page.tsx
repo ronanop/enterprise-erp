@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, Fragment } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
@@ -11,17 +11,18 @@ import { procurementUi } from "@/components/procurement/procurement-ui";
 import {
   buildVendorAddressEntriesFromForm,
   emptyVendorFormDraft,
-  validateVendorFormDraft,
   vendorFormFromOption,
   VendorFormFields,
   type VendorFormDraft,
 } from "@/components/procurement/vendor-form-fields";
+import { VendorImportDialog } from "@/components/procurement/vendor-import-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
   createVendorOption,
+  deleteVendorOptions,
   formatInr,
   invalidateProcurementListCache,
   listPurchaseOrders,
@@ -39,6 +40,14 @@ type VendorPoSummary = {
   totalAmount: number;
   orders: ProcOrder[];
 };
+
+function cleanVendorAddress(value: string): string {
+  const parts = value
+    .split(",")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return parts.join(", ");
+}
 
 function groupOrdersByVendor(orders: ProcOrder[]): Record<string, VendorPoSummary> {
   const map: Record<string, VendorPoSummary> = {};
@@ -75,10 +84,16 @@ export function VendorsListPage() {
   const [expandedVendorId, setExpandedVendorId] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [dialogBusy, setDialogBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [editing, setEditing] = useState<VendorOption | null>(null);
   const [draft, setDraft] = useState<VendorFormDraft>(emptyVendorFormDraft());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async (force = false) => {
     if (force) invalidateProcurementListCache();
@@ -136,6 +151,27 @@ export function VendorsListPage() {
     });
   }, [rows, query]);
 
+  const selectedVisibleCount = useMemo(
+    () => filtered.filter((row) => selectedIds.has(row.id)).length,
+    [filtered, selectedIds],
+  );
+  const allVisibleSelected = filtered.length > 0 && selectedVisibleCount === filtered.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const valid = new Set(rows.map((row) => row.id));
+      const next = new Set([...current].filter((id) => valid.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [rows]);
+
   function openAddDialog() {
     setEditing(null);
     setDialogError(null);
@@ -165,16 +201,70 @@ export function VendorsListPage() {
     );
   }
 
+  function toggleSelected(vendorId: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(vendorId)) next.delete(vendorId);
+      else next.add(vendorId);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (allVisibleSelected) {
+        for (const row of filtered) next.delete(row.id);
+      } else {
+        for (const row of filtered) next.add(row.id);
+      }
+      return next;
+    });
+  }
+
+  function openDeleteDialog(ids: string[]) {
+    if (ids.length === 0) return;
+    setDeleteError(null);
+    setPendingDeleteIds(ids);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDeleteIds || pendingDeleteIds.length === 0) return;
+    const removing = pendingDeleteIds;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteVendorOptions(removing);
+      const removed = new Set(removing);
+      setRows((current) => current.filter((row) => !removed.has(row.id)));
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        for (const id of removing) next.delete(id);
+        return next;
+      });
+      setExpandedVendorId((current) => (current && removed.has(current) ? null : current));
+      setPendingDeleteIds(null);
+    } catch (err) {
+      setDeleteError(formatApiError(err, "Failed to delete vendors"));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   function toggleExpanded(vendorId: string) {
     setExpandedVendorId((current) => (current === vendorId ? null : vendorId));
   }
 
-  async function saveVendor() {
-    const validationError = validateVendorFormDraft(draft);
-    if (validationError) {
-      setDialogError(validationError);
-      return;
+  async function ensureOrgScope() {
+    let scope = orgScope;
+    if (!scope) {
+      scope = await resolveVendorOrgScope().catch(() => null);
+      if (scope) setOrgScope(scope);
     }
+    return scope;
+  }
+
+  async function saveVendor() {
     const name = draft.vendorName.trim();
     const addressEntries = buildVendorAddressEntriesFromForm(draft);
 
@@ -204,11 +294,7 @@ export function VendorsListPage() {
           vendorCode: updated.vendorCode || editing.vendorCode,
         });
       } else {
-        let scope = orgScope;
-        if (!scope) {
-          scope = await resolveVendorOrgScope().catch(() => null);
-          if (scope) setOrgScope(scope);
-        }
+        const scope = await ensureOrgScope();
         if (!scope?.company_id || !scope?.branch_id) {
           setDialogError("Could not resolve company/branch to create a vendor.");
           return;
@@ -249,6 +335,16 @@ export function VendorsListPage() {
             <Button
               type="button"
               size="sm"
+              variant="outline"
+              className="cursor-pointer transition-colors duration-200"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className="mr-1.5 size-3.5" />
+              Import vendors
+            </Button>
+            <Button
+              type="button"
+              size="sm"
               className="cursor-pointer transition-colors duration-200"
               onClick={openAddDialog}
             >
@@ -283,9 +379,26 @@ export function VendorsListPage() {
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2.5">
-          <p className="text-xs text-muted-foreground">
-            {filtered.length} vendors · {orders.length} purchase orders linked
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs text-muted-foreground">
+              {filtered.length} vendors
+              {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ""}
+            </p>
+            {selectedIds.size > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="cursor-pointer transition-colors duration-200"
+                onClick={() =>
+                  openDeleteDialog(rows.map((row) => row.id).filter((id) => selectedIds.has(id)))
+                }
+              >
+                <Trash2 className="mr-1.5 size-3.5" />
+                Delete selected
+              </Button>
+            ) : null}
+          </div>
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -295,31 +408,43 @@ export function VendorsListPage() {
           />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
+          <table className="w-full min-w-[1120px] text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
+                <th className="w-10 px-3 py-2 font-medium">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    className="size-4 cursor-pointer accent-[#0369A1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0369A1]/40"
+                    checked={allVisibleSelected}
+                    disabled={filtered.length === 0}
+                    aria-label="Select all vendors"
+                    onChange={toggleAllVisible}
+                  />
+                </th>
                 <th className="w-10 px-3 py-2 font-medium" />
                 <th className="px-3 py-2 font-medium">S.No</th>
                 <th className="px-3 py-2 font-medium">Vendor name</th>
                 <th className="px-3 py-2 font-medium">Type</th>
                 <th className="px-3 py-2 font-medium">Address</th>
                 <th className="px-3 py-2 font-medium">POs</th>
-                <th className="px-3 py-2 font-medium">PO total</th>
+                <th className="px-3 py-2 font-medium">Total PO amount</th>
                 <th className="px-3 py-2 font-medium">Edit</th>
+                <th className="px-3 py-2 font-medium">Delete</th>
               </tr>
             </thead>
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     Loading vendors…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
-                    No vendors yet. Use Add vendor to create one.
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                    No vendors yet. Use Add vendor or Import vendors.
                   </td>
                 </tr>
               ) : null}
@@ -328,9 +453,31 @@ export function VendorsListPage() {
                 const poCount = summary?.count ?? 0;
                 const poTotal = summary?.totalAmount ?? 0;
                 const expanded = expandedVendorId === row.id;
+                const addresses = row.addresses
+                  .map((address) => cleanVendorAddress(address))
+                  .filter(Boolean);
+                const primaryAddress = addresses[0] || cleanVendorAddress(row.address);
+                const addressLabel =
+                  addresses.length > 1
+                    ? `${primaryAddress} (+${addresses.length - 1} more)`
+                    : primaryAddress || "-";
                 return (
                   <Fragment key={row.id}>
-                    <tr className="border-b border-border/70 transition-colors duration-150 hover:bg-muted/30">
+                    <tr
+                      className={cn(
+                        "border-b border-border/70 transition-colors duration-150 hover:bg-muted/30",
+                        selectedIds.has(row.id) && "bg-sky-50/80",
+                      )}
+                    >
+                      <td className="px-3 py-2">
+                        <input
+                          type="checkbox"
+                          className="size-4 cursor-pointer accent-[#0369A1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0369A1]/40"
+                          checked={selectedIds.has(row.id)}
+                          aria-label={`Select ${row.label}`}
+                          onChange={() => toggleSelected(row.id)}
+                        />
+                      </td>
                       <td className="px-2 py-2">
                         <button
                           type="button"
@@ -357,10 +504,11 @@ export function VendorsListPage() {
                       <td className="px-3 py-2 font-medium">{row.label}</td>
                       <td className="px-3 py-2 capitalize">{row.vendorType || "-"}</td>
                       <td className="max-w-[280px] px-3 py-2">
-                        <div className="truncate" title={row.addresses.join(" | ") || row.address}>
-                          {row.addresses.length > 1
-                            ? `${row.addresses[0]} (+${row.addresses.length - 1} more)`
-                            : row.address || "-"}
+                        <div
+                          className="truncate"
+                          title={addresses.join(" | ") || primaryAddress || undefined}
+                        >
+                          {addressLabel}
                         </div>
                       </td>
                       <td className="px-3 py-2 tabular-nums">
@@ -392,10 +540,23 @@ export function VendorsListPage() {
                           Edit
                         </button>
                       </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          className={cn(
+                            buttonVariants({ size: "sm", variant: "destructive" }),
+                            "cursor-pointer gap-1.5 transition-colors duration-200",
+                          )}
+                          onClick={() => openDeleteDialog([row.id])}
+                        >
+                          <Trash2 className="size-3.5" />
+                          Delete
+                        </button>
+                      </td>
                     </tr>
                     {expanded && summary ? (
                       <tr className="border-b border-border/70 bg-muted/20">
-                        <td colSpan={8} className="px-3 py-3">
+                        <td colSpan={10} className="px-3 py-3">
                           <div className="rounded-md border border-border bg-card">
                             <div className="border-b border-border px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                               Purchase orders with {row.label}
@@ -464,7 +625,7 @@ export function VendorsListPage() {
         description={
           editing
             ? "Update contact, addresses, GST, documents, and supply details."
-            : "Enter contact and vendor details, upload at least one vendor document, and add addresses."
+            : "Enter any contact, vendor, document, or address details. Nothing on this form is required."
         }
         confirmLabel={editing ? "Save changes" : "Save vendor"}
         busy={dialogBusy}
@@ -473,6 +634,27 @@ export function VendorsListPage() {
         onCancel={closeDialog}
       >
         <div className="mt-4 space-y-4">
+          {!editing ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                Add many vendors from one Excel file.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="cursor-pointer transition-colors duration-200"
+                disabled={dialogBusy}
+                onClick={() => {
+                  closeDialog();
+                  setImportOpen(true);
+                }}
+              >
+                <Upload className="mr-1.5 size-3.5" />
+                Import vendors
+              </Button>
+            </div>
+          ) : null}
           {dialogError ? (
             <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
               {dialogError}
@@ -482,9 +664,58 @@ export function VendorsListPage() {
             value={draft}
             onChange={setDraft}
             disabled={dialogBusy}
+            markRequired={false}
           />
         </div>
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={pendingDeleteIds != null}
+        title={(pendingDeleteIds?.length ?? 0) > 1 ? "Delete vendors" : "Delete vendor"}
+        description={(() => {
+          const ids = pendingDeleteIds ?? [];
+          if (ids.length === 0) return undefined;
+          if (ids.length === 1) {
+            const name = rows.find((row) => row.id === ids[0])?.label ?? "this vendor";
+            const poCount = poByVendor[ids[0]]?.count ?? 0;
+            return poCount > 0
+              ? `${name} has ${poCount} linked purchase orders. The vendor leaves this list. Those purchase orders stay on record.`
+              : `Remove ${name} from the vendor list.`;
+          }
+          const withOrders = ids.filter((id) => (poByVendor[id]?.count ?? 0) > 0).length;
+          return withOrders > 0
+            ? `Remove ${ids.length} vendors from the list. ${withOrders} of them have purchase orders, and those orders stay on record.`
+            : `Remove ${ids.length} vendors from the list.`;
+        })()}
+        confirmLabel={
+          (pendingDeleteIds?.length ?? 0) > 1
+            ? `Delete ${pendingDeleteIds?.length} vendors`
+            : "Delete vendor"
+        }
+        tone="destructive"
+        busy={deleteBusy}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => {
+          if (deleteBusy) return;
+          setPendingDeleteIds(null);
+          setDeleteError(null);
+        }}
+      >
+        {deleteError ? (
+          <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
+            {deleteError}
+          </p>
+        ) : null}
+      </ConfirmDialog>
+
+      <VendorImportDialog
+        open={importOpen}
+        resolveScope={ensureOrgScope}
+        onCancel={() => setImportOpen(false)}
+        onImported={(created) => {
+          for (const vendor of created) upsertRow(vendor);
+        }}
+      />
     </div>
   );
 }

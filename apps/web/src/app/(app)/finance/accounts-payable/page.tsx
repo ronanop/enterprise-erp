@@ -1,5 +1,5 @@
-import { ApHubPage } from "@/components/finance/ap/ap-hub-page";
+import { ObligationsPage } from "@/components/finance/obligations/obligations-page";
 
-export default function AccountsPayableAliasPage() {
-  return <ApHubPage />;
+export default function AccountsPayablePage() {
+  return <ObligationsPage view="payable" />;
 }

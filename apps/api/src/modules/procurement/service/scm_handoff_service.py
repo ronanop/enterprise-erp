@@ -4406,13 +4406,20 @@ class ScmHandoffService:
         *,
         invoice_date: date | None,
         receipt_at: datetime | None,
+        payment_terms_days: int | None = None,
     ) -> int | None:
+        """Aging = (today - invoice date) - payment-terms days, never below zero.
+
+        i.e. the number of days past the credit period. Always derived here from the
+        invoice date and payment terms; any aging value in an imported sheet is ignored.
+        """
         anchor = invoice_date
         if anchor is None and receipt_at is not None:
             anchor = receipt_at.date() if hasattr(receipt_at, "date") else None
         if anchor is None:
             return None
-        return max(0, (date.today() - anchor).days)
+        terms = max(0, int(payment_terms_days or 0))
+        return max(0, (date.today() - anchor).days - terms)
 
     @staticmethod
     def _payment_terms_net_days(payment_terms: str | None, fallback_days: int | None = None) -> int | None:
@@ -4509,6 +4516,7 @@ class ScmHandoffService:
             "ageing_days": self._inventory_ageing_days(
                 invoice_date=invoice_date,
                 receipt_at=receipt_at,
+                payment_terms_days=net_days,
             ),
         }
 
@@ -4955,10 +4963,6 @@ class ScmHandoffService:
                     commercial["vendor_invoice_number"] = stored_invoice_no
                 if stored_invoice_date is not None:
                     commercial["vendor_invoice_date"] = stored_invoice_date
-                    commercial["ageing_days"] = self._inventory_ageing_days(
-                        invoice_date=stored_invoice_date,
-                        receipt_at=receipt_at,
-                    )
                 if stored_part:
                     commercial["part_no"] = stored_part
                 if stored_customer:
@@ -4969,6 +4973,21 @@ class ScmHandoffService:
                     commercial["payment_terms"] = stored_terms
                 if stored_payment_due is not None:
                     commercial["payment_due_date"] = stored_payment_due
+                # Aging is always computed here (invoice date vs today, minus payment
+                # terms) after the stored sheet values are applied; never read from Excel.
+                effective_invoice_date = commercial.get("vendor_invoice_date")
+                effective_terms_days = self._payment_terms_net_days(
+                    commercial.get("payment_terms")
+                )
+                if stored_payment_due is None and effective_invoice_date and effective_terms_days:
+                    commercial["payment_due_date"] = effective_invoice_date + timedelta(
+                        days=effective_terms_days
+                    )
+                commercial["ageing_days"] = self._inventory_ageing_days(
+                    invoice_date=effective_invoice_date,
+                    receipt_at=receipt_at,
+                    payment_terms_days=effective_terms_days,
+                )
                 result.append(
                     {
                         "order_id": row.order_header_id,

@@ -46,6 +46,10 @@ import { cn } from "@/lib/utils";
 import { hasAcceptedCreatePoInStockApproval } from "@/lib/procurement-approvals";
 import { useProcurementRole } from "@/hooks/use-procurement-role";
 import { scmHoldCreatePoNotice } from "@/utils/scm-ovf-hold";
+import {
+  entityCodeFromCompanyPoNumber,
+  formatCompanyPoNumber,
+} from "@/utils/company-po-locations";
 import { ApiClientError } from "@/services/api-client";
 import {
   createPoFromOvf,
@@ -326,11 +330,10 @@ function companyLocationById(locationId: string) {
   return COMPANY_LOCATIONS.find((row) => row.id === locationId) ?? COMPANY_LOCATIONS[0];
 }
 
-/** Resolve entity from an assigned company PO (PO/{entityCode}/nnn). */
+/** Resolve entity from an assigned company PO (e.g. "CDT PO/26-27/001M" -> Mumbai, or legacy "PO/CDT/001"). */
 function companyLocationFromPoNumber(poNumber: string | null | undefined) {
-  const match = /^PO\/([A-Za-z]+)\/\d+/i.exec((poNumber || "").trim());
-  if (!match) return null;
-  const code = match[1].toUpperCase();
+  const code = entityCodeFromCompanyPoNumber(poNumber);
+  if (!code) return null;
   return COMPANY_LOCATIONS.find((row) => row.entityCode === code) ?? null;
 }
 
@@ -1200,7 +1203,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                 return current;
               }
               const currentEntity = companyLocationById(current.companyLocationId).entityCode;
-              const peekedEntity = (next.company_po_number.split("/")[1] || "").toUpperCase();
+              const peekedEntity = entityCodeFromCompanyPoNumber(next.company_po_number) ?? "";
               if (peekedEntity && peekedEntity !== currentEntity) {
                 void peekNextCompanyPoNumber(currentEntity, ovf.company_id)
                   .then((aligned) => {
@@ -1633,7 +1636,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     } catch {
       setForm((current) => ({
         ...current,
-        companyPoNumber: `PO/${location.entityCode}/001`,
+        companyPoNumber: formatCompanyPoNumber(location.entityCode, 1),
       }));
     }
   }
@@ -1982,7 +1985,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         orderRef: form.orderRefCache?.trim() || undefined,
         poNumber:
           form.companyPoNumber?.trim() ||
-          `PO/${location.entityCode}/PREVIEW`,
+          formatCompanyPoNumber(location.entityCode, "PREVIEW"),
         date: form.purchaseDate || todayIso(),
         billingAddress: billing,
         shippingAddress: shipping,

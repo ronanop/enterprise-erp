@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Left-sidebar navigation for module workspaces that do not need a custom
  * sidebar component. Each entry renders through `WorkspaceModuleSidebar`.
  */
@@ -13,7 +13,6 @@ import {
   BarChart3,
   BellRing,
   BookOpen,
-  BookText,
   Boxes,
   CalendarClock,
   CalendarDays,
@@ -48,6 +47,7 @@ import {
   LayoutGrid,
   LayoutTemplate,
   Layers,
+  ListChecks,
   ListTree,
   Megaphone,
   MessageSquare,
@@ -57,7 +57,6 @@ import {
   PackageMinus,
   PackagePlus,
   PackageSearch,
-  Percent,
   Play,
   Receipt,
   ScanFace,
@@ -132,28 +131,15 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     moduleKey: "finance",
     root: "/finance",
     title: "Finance",
-    subtitle: "Ledger · AR / AP · Reports",
+    subtitle: "Receivables · Payables",
     icon: Wallet,
     items: [
-      { title: "Overview", href: "/finance", icon: LayoutDashboard },
-      { title: "Chart of Accounts", href: "/finance/chart-of-accounts", icon: ListTree },
-      { title: "Journals", href: "/finance/journals", icon: BookOpen },
-      { title: "General Ledger", href: "/finance/gl", icon: BookText },
-      {
-        title: "Receivables",
-        href: "/finance/ar",
-        icon: HandCoins,
-        alsoMatch: ["/finance/accounts-receivable"],
-      },
-      {
-        title: "Payables",
-        href: "/finance/ap",
-        icon: Receipt,
-        alsoMatch: ["/finance/accounts-payable"],
-      },
-      { title: "Periods", href: "/finance/periods", icon: CalendarRange },
-      { title: "Tax Register", href: "/finance/tax-register", icon: Percent },
-      { title: "Reports", href: "/finance/reports", icon: FileBarChart },
+      { title: "Dashboard", href: "/finance", icon: LayoutDashboard },
+      { title: "Accounts Receivable", href: "/finance/accounts-receivable", icon: HandCoins },
+      { title: "Accounts Payable", href: "/finance/accounts-payable", icon: Receipt },
+      { title: "Invoice Generation", href: "/finance/invoice-generation", icon: FilePlus },
+      { title: "General Ledger", href: "/finance/gl", icon: BookOpen },
+      { title: "List", href: "/finance/list", icon: ListChecks },
     ],
   },
   {

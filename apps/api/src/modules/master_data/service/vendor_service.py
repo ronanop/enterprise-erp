@@ -107,6 +107,10 @@ class VendorService:
         )
         return vendor
 
+    def create_vendors(self, ctx: TenantContext, vendors: list[dict]):
+        """Create many vendors in the caller's transaction (one request, not one per row)."""
+        return [self.create_vendor(ctx, **vendor) for vendor in vendors]
+
     def update_vendor(self, ctx: TenantContext, vendor_id: UUID, **fields):
         self.get_vendor(ctx, vendor_id)
         if "branch_id" in fields and fields["branch_id"] is not None:
@@ -136,3 +140,8 @@ class VendorService:
             operation="delete",
             performed_by=ctx.user_id,
         )
+
+    def delete_vendors(self, ctx: TenantContext, vendor_ids: list[UUID]) -> None:
+        """Soft-delete many vendors in the caller's transaction (one request)."""
+        for vendor_id in vendor_ids:
+            self.delete_vendor(ctx, vendor_id)

@@ -62,6 +62,8 @@ export type InventoryStockLedgerRow = {
   unitPrice: number;
   amount: number;
   ageingDays: number | null;
+  /** (amount x 10% x ageingDays) / 365; null when aging is unknown. */
+  financeCost: number | null;
   customerName: string;
   salesSpoc: string;
   paymentTerms: string;
@@ -72,6 +74,20 @@ export type InventoryStockLedgerRow = {
 
 export function inventoryLineAmount(qty: number, unitPrice: number): number {
   return Math.round(qty * unitPrice * 100) / 100;
+}
+
+/** Annual cost-of-funds rate used for the inventory finance cost. */
+export const INVENTORY_FINANCE_COST_ANNUAL_RATE = 0.1;
+
+/**
+ * Finance cost of holding stock = (Amount x 10% x Aging days) / 365.
+ * Always calculated from the row's amount and (server-derived) aging; never imported or typed in.
+ * Returns null when the aging is unknown, and 0 while the stock is still within its credit period.
+ */
+export function inventoryFinanceCost(amount: number, ageingDays: number | null): number | null {
+  if (ageingDays == null || !Number.isFinite(ageingDays)) return null;
+  const days = Math.max(0, ageingDays);
+  return Math.round(((amount * INVENTORY_FINANCE_COST_ANNUAL_RATE * days) / 365) * 100) / 100;
 }
 
 function pickMostCommon(values: string[]): string {
@@ -165,6 +181,8 @@ export function groupInventoryStockLedgerRows(
         (vendorId ? vendorLabels[vendorId] : "") ||
         "-";
       const warranty = resolveProductWarranty(lines);
+      const amount = inventoryLineAmount(roundedQty, unitPrice);
+      const ageingDays = ageingValues.length > 0 ? Math.max(...ageingValues) : null;
       return {
         rowKey,
         productKey: inventoryProductKey(lines[0]?.product_name),
@@ -186,8 +204,9 @@ export function groupInventoryStockLedgerRows(
           ) || "-",
         stockQty: roundedQty,
         unitPrice,
-        amount: inventoryLineAmount(roundedQty, unitPrice),
-        ageingDays: ageingValues.length > 0 ? Math.max(...ageingValues) : null,
+        amount,
+        ageingDays,
+        financeCost: inventoryFinanceCost(amount, ageingDays),
         customerName:
           pickMostCommon(
             lines.map((row) => (row.customer_name || "").trim()).filter(Boolean),

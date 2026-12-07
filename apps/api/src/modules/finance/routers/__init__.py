@@ -10,6 +10,7 @@ from modules.finance.routers.misc import (
     reports_router,
     tax_register_router,
 )
+from modules.finance.routers.obligations import obligations_router
 from modules.finance.routers.subledgers import ap_router, ar_router
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "gl_router",
     "ar_router",
     "ap_router",
+    "obligations_router",
     "tax_register_router",
     "currency_rates_router",
     "asset_transactions_router",

@@ -70,15 +70,24 @@ function parseMoney(raw: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-function ageingFromInvoiceDate(invoiceDate: string): number | null {
+/** Days in free-text terms such as "Net 45" or "60 days"; 0 when none (matches the API). */
+function paymentTermsDays(paymentTerms: string): number {
+  const match = /(\d{1,4})/.exec(paymentTerms);
+  if (!match) return 0;
+  const days = Number(match[1]);
+  return days > 0 && days <= 3650 ? days : 0;
+}
+
+/** Aging = (today - invoice date) - payment-terms days, never below zero (matches the API). */
+function ageingFromInvoiceDate(invoiceDate: string, paymentTerms: string): number | null {
   const text = invoiceDate.trim().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
   const start = new Date(`${text}T00:00:00`);
   if (Number.isNaN(start.getTime())) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const days = Math.floor((today.getTime() - start.getTime()) / 86_400_000);
-  return days >= 0 ? days : 0;
+  const elapsed = Math.floor((today.getTime() - start.getTime()) / 86_400_000);
+  return Math.max(0, elapsed - paymentTermsDays(paymentTerms));
 }
 
 export function ProcurementInventoryAddStockDialog({
@@ -116,7 +125,10 @@ export function ProcurementInventoryAddStockDialog({
     if (qty < 1 || unitPriceValue == null) return null;
     return Math.round(qty * unitPriceValue * 100) / 100;
   }, [qty, unitPriceValue]);
-  const ageingDays = useMemo(() => ageingFromInvoiceDate(invoiceDate), [invoiceDate]);
+  const ageingDays = useMemo(
+    () => ageingFromInvoiceDate(invoiceDate, paymentTerms),
+    [invoiceDate, paymentTerms],
+  );
 
   const codeLookup = useMemo(() => {
     // Prefer full company catalog; fall back to on-hand map from the list page.

@@ -1,7 +1,6 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { Briefcase, FileDown, RefreshCw } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -72,8 +71,8 @@ export function ProcurementInvoiceJobsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="My Jobs"
-        description="Invoice generation tasks assigned to Accounts from Billing GRNs."
+        title="Invoice Generation"
+        description="Invoice requests sent to Accounts from Billing GRNs. Fill in the invoice to complete a request."
         actions={
           <Button
             type="button"
@@ -117,12 +116,6 @@ export function ProcurementInvoiceJobsPage() {
           <p className="max-w-md text-sm text-muted-foreground">
             When SCM saves a GRN with Billing disposition, invoice generation tasks appear here.
           </p>
-          <Link
-            href="/my-jobs"
-            className="cursor-pointer text-xs font-medium text-primary underline-offset-2 transition-colors duration-200 hover:underline"
-          >
-            Open platform My Jobs
-          </Link>
         </div>
       ) : null}
 

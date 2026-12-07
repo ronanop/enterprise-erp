@@ -26,6 +26,8 @@ export type DataTableColumn<T> = {
   sortValue?: (row: T) => SortValue;
   /** Text matched by the toolbar search; falls back to `sortValue`. */
   searchValue?: (row: T) => string;
+  /** Set to false to exclude this column from the search box (e.g. dates, amounts). */
+  searchable?: boolean;
   align?: "left" | "right" | "center";
   className?: string;
   headerClassName?: string;
@@ -67,6 +69,7 @@ const ALIGN_CLASS = {
 } as const;
 
 function columnSearchText<T>(column: DataTableColumn<T>, row: T): string {
+  if (column.searchable === false) return "";
   if (column.searchValue) return column.searchValue(row);
   if (column.sortValue) {
     const v = column.sortValue(row);

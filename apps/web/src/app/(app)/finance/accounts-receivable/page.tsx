@@ -1,5 +1,5 @@
-import { ArHubPage } from "@/components/finance/ar/ar-hub-page";
+import { ObligationsPage } from "@/components/finance/obligations/obligations-page";
 
-export default function AccountsReceivableAliasPage() {
-  return <ArHubPage />;
+export default function AccountsReceivablePage() {
+  return <ObligationsPage view="receivable" />;
 }

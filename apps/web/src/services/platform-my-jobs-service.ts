@@ -1,4 +1,4 @@
-/** Cross-module My Jobs aggregation for the platform Overview page. */
+﻿/** Cross-module My Jobs aggregation for the platform Overview page. */
 
 import { ApiClientError } from "@/services/api-client";
 import { inboxItemHref, loadHrEssInbox } from "@/services/hr-ess-inbox-service";
@@ -8,11 +8,9 @@ import {
 } from "@/services/projects-portal-service";
 import {
   getProcApprovalCapabilities,
-  listMyInvoiceGenerationTasks,
   listScmChargeApprovals,
   listScmFinalizeApprovals,
   listScmHoldApprovals,
-  type ProcInvoiceGenerationTask,
   type ScmChargeApproval,
   type ScmFinalizeApproval,
   type ScmHoldApproval,
@@ -140,34 +138,6 @@ function projectRows(jobs: ProjectMyJob[]): PlatformMyJobRow[] {
   }));
 }
 
-function invoiceGenerationRows(tasks: ProcInvoiceGenerationTask[]): PlatformMyJobRow[] {
-  return tasks.map((task) => {
-    const po = (task.purchase_order_number || "").trim();
-    const grn = (task.grn_number || "").trim();
-    // Prefer PO in the list title/reference — GRNs are secondary detail.
-    const title = po
-      ? `Invoice generation · ${po}`
-      : task.title || task.task_code;
-    return {
-      id: `proc-inv-${task.id}`,
-      title,
-      reference: [po, grn].filter(Boolean).join(" · ") || task.task_code,
-      detail:
-        [task.vendor_name, task.items_summary].filter(Boolean).join(" · ") ||
-        "Invoice generation",
-      status: task.status,
-      href: "/procurement/my-jobs",
-      openMode: "invoice_generation_dialog" as const,
-      invoiceTaskId: task.id,
-      orderId: task.order_header_id,
-      receiptBatchId: task.receipt_batch_id,
-      showPoDownload: true,
-      actionKind: "proc_invoice" as const,
-      approveLabel: "Generate invoice",
-    };
-  });
-}
-
 function finalizeApprovalRows(
   rows: ScmFinalizeApproval[],
   caps: { is_module_admin: boolean; steps: string[] },
@@ -260,8 +230,7 @@ function freightApprovalRows(
 }
 
 async function procurementRows(): Promise<PlatformMyJobRow[]> {
-  const [invoiceTasks, finalizeRows, holdRows, chargeRows, caps] = await Promise.all([
-    listMyInvoiceGenerationTasks("pending").catch(() => [] as ProcInvoiceGenerationTask[]),
+  const [finalizeRows, holdRows, chargeRows, caps] = await Promise.all([
     listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
     listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
     listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
@@ -276,7 +245,6 @@ async function procurementRows(): Promise<PlatformMyJobRow[]> {
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
-    ...invoiceGenerationRows(invoiceTasks),
   ];
 }
 

@@ -4,15 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Boxes,
+  Coins,
   IndianRupee,
   Package,
   Plus,
   RefreshCw,
   Truck,
   Upload,
+  X,
 } from "lucide-react";
 
 import { FinanceKpiCard } from "@/components/finance/finance-kpi-card";
+import { FinanceField, FinanceSelect } from "@/components/finance/journals/finance-form-field";
 import { ProcurementInventoryCharts } from "@/components/procurement/procurement-inventory-charts";
 import { ProcurementInventoryAddStockDialog } from "@/components/procurement/procurement-inventory-add-stock-dialog";
 import {
@@ -22,8 +25,10 @@ import {
 } from "@/components/procurement/procurement-inventory-import-dialog";
 import { PageHeader } from "@/components/layout/page-header";
 import { ListSearch } from "@/components/shared/list-toolbar";
+import { ScrollXWithTopBar } from "@/components/shared/scroll-x-with-top-bar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
@@ -46,6 +51,16 @@ import {
   inventoryProductKey,
   isInventoryLedgerRow,
 } from "@/utils/procurement-inventory-report";
+import {
+  AGING_FILTER_OPTIONS,
+  EMPTY_STOCK_FILTERS,
+  PAYMENT_DUE_FILTER_OPTIONS,
+  countActiveStockFilters,
+  distinctStockValues,
+  filterStockLedgerRows,
+  totalStockFinanceCost,
+  type StockFilters,
+} from "@/utils/procurement-inventory-filters";
 import { InventoryProductDetailDialog } from "@/components/procurement/inventory-product-detail-dialog";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { isErpAdmin } from "@/lib/module-access";
@@ -69,6 +84,7 @@ export function ProcurementInventoryListPage({
   const [vendors, setVendors] = useState<Record<string, VendorOption>>({});
   const [vendorList, setVendorList] = useState<VendorOption[]>([]);
   const [query, setQuery] = useState("");
+  const [stockFilters, setStockFilters] = useState<StockFilters>(EMPTY_STOCK_FILTERS);
   const [loading, setLoading] = useState(() => cachedOnMount === null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +187,35 @@ export function ProcurementInventoryListPage({
   const stockLedgerRows = useMemo(
     () => groupInventoryStockLedgerRows(grnStockRows, vendorLabels),
     [grnStockRows, vendorLabels],
+  );
+  // The table filters narrow the ledger rows; the finance-cost total follows what the table shows.
+  const visibleLedgerRows = useMemo(
+    () => filterStockLedgerRows(stockLedgerRows, stockFilters),
+    [stockLedgerRows, stockFilters],
+  );
+  const totalFinanceCost = useMemo(
+    () => totalStockFinanceCost(visibleLedgerRows),
+    [visibleLedgerRows],
+  );
+  const activeFilterCount = countActiveStockFilters(stockFilters);
+  function setFilter(key: keyof StockFilters, value: string) {
+    setStockFilters((current) => ({ ...current, [key]: value }));
+  }
+  const vendorFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.vendorName),
+    [stockLedgerRows],
+  );
+  const customerFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.customerName),
+    [stockLedgerRows],
+  );
+  const spocFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.salesSpoc),
+    [stockLedgerRows],
+  );
+  const termsFilterOptions = useMemo(
+    () => distinctStockValues(stockLedgerRows, (row) => row.paymentTerms),
+    [stockLedgerRows],
   );
   const detailProduct = useMemo(
     () => grnStockByProduct.find((row) => row.productKey === detailProductKey) ?? null,
@@ -342,7 +387,8 @@ export function ProcurementInventoryListPage({
 
       {loading ? (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
             <div className="h-[118px] animate-pulse rounded-md border border-border/60 bg-muted/20" />
@@ -355,7 +401,7 @@ export function ProcurementInventoryListPage({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <FinanceKpiCard
               label="Units in stock"
               value={String(stockSummary.totalUnits)}
@@ -370,6 +416,12 @@ export function ProcurementInventoryListPage({
               label="Stock value"
               value={formatInr(stockSummary.totalStockValue)}
               icon={IndianRupee}
+            />
+            <FinanceKpiCard
+              label="Total finance cost"
+              value={formatInr(totalFinanceCost)}
+              hint="Sum of the Finance Cost column"
+              icon={Coins}
             />
           </div>
 
@@ -395,29 +447,154 @@ export function ProcurementInventoryListPage({
                     : "No stock on hand."}
               </p>
             ) : (
-              <div className={procurementUi.tableShell}>
-                <div className={procurementUi.tableScroll}>
+              <div className="space-y-3">
+                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <FinanceField label="Vendor">
+                      <FinanceSelect
+                        value={stockFilters.vendor}
+                        onChange={(e) => setFilter("vendor", e.target.value)}
+                      >
+                        <option value="">All vendors</option>
+                        {vendorFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Customer">
+                      <FinanceSelect
+                        value={stockFilters.customer}
+                        onChange={(e) => setFilter("customer", e.target.value)}
+                      >
+                        <option value="">All customers</option>
+                        {customerFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Sales SPOC">
+                      <FinanceSelect
+                        value={stockFilters.salesSpoc}
+                        onChange={(e) => setFilter("salesSpoc", e.target.value)}
+                      >
+                        <option value="">All sales SPOCs</option>
+                        {spocFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Payment terms">
+                      <FinanceSelect
+                        value={stockFilters.paymentTerms}
+                        onChange={(e) => setFilter("paymentTerms", e.target.value)}
+                      >
+                        <option value="">All payment terms</option>
+                        {termsFilterOptions.map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Aging">
+                      <FinanceSelect
+                        value={stockFilters.aging}
+                        onChange={(e) => setFilter("aging", e.target.value)}
+                      >
+                        <option value="">Any aging</option>
+                        {AGING_FILTER_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Payment due">
+                      <FinanceSelect
+                        value={stockFilters.paymentDue}
+                        onChange={(e) => setFilter("paymentDue", e.target.value)}
+                      >
+                        <option value="">Any due date</option>
+                        {PAYMENT_DUE_FILTER_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </FinanceSelect>
+                    </FinanceField>
+                    <FinanceField label="Invoice date from">
+                      <Input
+                        type="date"
+                        value={stockFilters.invoiceFrom}
+                        max={stockFilters.invoiceTo || undefined}
+                        onChange={(e) => setFilter("invoiceFrom", e.target.value)}
+                        className="h-8 cursor-pointer"
+                      />
+                    </FinanceField>
+                    <FinanceField label="Invoice date to">
+                      <Input
+                        type="date"
+                        value={stockFilters.invoiceTo}
+                        min={stockFilters.invoiceFrom || undefined}
+                        onChange={(e) => setFilter("invoiceTo", e.target.value)}
+                        className="h-8 cursor-pointer"
+                      />
+                    </FinanceField>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Showing {visibleLedgerRows.length.toLocaleString("en-IN")} of{" "}
+                      {stockLedgerRows.length.toLocaleString("en-IN")} rows
+                    </span>
+                    {activeFilterCount > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-200"
+                        onClick={() => setStockFilters(EMPTY_STOCK_FILTERS)}
+                      >
+                        <X className="size-3.5" aria-hidden />
+                        Clear filters ({activeFilterCount})
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                {visibleLedgerRows.length === 0 ? (
+                  <p className="rounded-md border border-dashed border-border/70 px-3 py-8 text-center text-sm text-muted-foreground">
+                    No stock matches the selected filters.
+                  </p>
+                ) : (
+              <div className={cn(procurementUi.tableShell, "overflow-clip")}>
+                <ScrollXWithTopBar scrollClassName={procurementUi.tableScroll}>
                   <table
                     className={cn(
                       procurementUi.table,
-                      "w-full min-w-[1580px] table-fixed border-separate border-spacing-0",
+                      "w-full min-w-[1880px] table-fixed border-separate border-spacing-0",
                     )}
                   >
                     <colgroup>
-                      <col className="w-[7%]" />
-                      <col className="w-[13%]" />
-                      <col className="w-[9%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[5%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[5%]" />
-                      <col className="w-[9%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[5%]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[220px]" />
+                      <col className="w-[150px]" />
+                      <col className="w-[120px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[70px]" />
+                      <col className="w-[110px]" />
+                      <col className="w-[120px]" />
+                      <col className="w-[80px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[170px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[120px]" />
                     </colgroup>
                     <thead className={procurementUi.thead}>
                       <tr>
@@ -431,6 +608,12 @@ export function ProcurementInventoryListPage({
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Unit Price</th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Amount</th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Aging</th>
+                        <th
+                          className={cn(procurementUi.th, "px-3 text-right")}
+                          title="Amount x 10% x Aging days / 365"
+                        >
+                          Finance Cost
+                        </th>
                         <th className={cn(procurementUi.th, "px-3")}>Customer Name</th>
                         <th className={cn(procurementUi.th, "px-3")}>Sales SPOC</th>
                         <th className={cn(procurementUi.th, "px-3")}>Payment Terms</th>
@@ -438,7 +621,7 @@ export function ProcurementInventoryListPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {stockLedgerRows.map((line) => (
+                      {visibleLedgerRows.map((line) => (
                         <tr
                           key={line.rowKey}
                           className={cn(
@@ -543,6 +726,18 @@ export function ProcurementInventoryListPage({
                               : line.ageingDays.toLocaleString("en-IN")}
                           </td>
                           <td
+                            className={cn(
+                              procurementUi.tdNumeric,
+                              "px-3 text-right font-mono tabular-nums",
+                              (line.financeCost ?? 0) > 0
+                                ? "text-foreground"
+                                : "text-muted-foreground",
+                            )}
+                            title="Amount x 10% x Aging days / 365"
+                          >
+                            {line.financeCost == null ? "-" : formatInr(line.financeCost)}
+                          </td>
+                          <td
                             className={cn(procurementUi.td, "px-3")}
                             title={line.customerName}
                           >
@@ -575,7 +770,9 @@ export function ProcurementInventoryListPage({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollXWithTopBar>
+              </div>
+                )}
               </div>
             )}
           </div>
