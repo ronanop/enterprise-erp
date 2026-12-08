@@ -130,8 +130,11 @@ export function AssignSalaryBulkImportDrawer({
       // "updated N" = existing salary structures refreshed — not the same as matched employees.
       const msg = `Matched ${result.matched} · assigned ${result.assigned} · structures created ${result.createdStructures}, updated ${result.updatedStructures} · not found ${result.notFound} · skipped ${result.skipped}`;
       setResultSummary(msg);
+      const firstErrors = result.errors.slice(0, 2);
       toast(
-        msg,
+        firstErrors.length && result.assigned === 0
+          ? `${msg}. ${firstErrors.join(" · ")}`
+          : msg,
         result.assigned === 0 ? "error" : "success",
       );
       if (result.warnings.length) {

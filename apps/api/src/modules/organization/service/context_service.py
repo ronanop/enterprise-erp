@@ -74,6 +74,45 @@ class OrgContextService:
         self._validator.validate_company_access(ctx, company_id)
         return BranchRepository(self._db).list_branches(ctx, company_id=company_id)
 
+    def _persist_session_org_context(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID | None,
+        branch_id: UUID | None,
+        all_companies: bool,
+    ) -> None:
+        """Entity switch is Redis-backed; fail loudly if the write does not stick."""
+        from core.exceptions import RedisUnavailableException
+
+        if not ctx.session_id:
+            raise RedisUnavailableException(
+                "No active session for entity switch. Sign in again."
+            )
+        payload = {
+            "user_id": str(ctx.user_id),
+            "tenant_id": str(ctx.tenant_id),
+            "company_id": str(company_id) if company_id else None,
+            "branch_id": str(branch_id) if branch_id else None,
+            "all_companies": bool(all_companies),
+        }
+        self._store.set_session(ctx.session_id, payload)
+        cached = self._store.get_session(ctx.session_id)
+        if cached is None:
+            raise RedisUnavailableException(
+                "Entity switch needs Redis. Start local Redis on port 6379, then try again."
+            )
+        if bool(cached.get("all_companies")) != bool(all_companies):
+            raise RedisUnavailableException(
+                "Entity switch did not save. Start local Redis on port 6379, then try again."
+            )
+        if not all_companies:
+            cached_company = cached.get("company_id")
+            if str(cached_company or "") != str(company_id or ""):
+                raise RedisUnavailableException(
+                    "Entity switch did not save. Start local Redis on port 6379, then try again."
+                )
+
     def switch_context(
         self,
         ctx: TenantContext,
@@ -84,17 +123,12 @@ class OrgContextService:
     ) -> dict:
         if all_companies:
             self._assert_can_use_all_companies(ctx)
-            if ctx.session_id:
-                self._store.set_session(
-                    ctx.session_id,
-                    {
-                        "user_id": str(ctx.user_id),
-                        "tenant_id": str(ctx.tenant_id),
-                        "company_id": None,
-                        "branch_id": None,
-                        "all_companies": True,
-                    },
-                )
+            self._persist_session_org_context(
+                ctx,
+                company_id=None,
+                branch_id=None,
+                all_companies=True,
+            )
             self._audit.log_security_event(
                 tenant_id=ctx.tenant_id,
                 event_type="auth.context_switch",
@@ -120,17 +154,12 @@ class OrgContextService:
         if branch_id:
             self._validator.validate_branch_access(ctx, branch_id)
 
-        if ctx.session_id:
-            self._store.set_session(
-                ctx.session_id,
-                {
-                    "user_id": str(ctx.user_id),
-                    "tenant_id": str(ctx.tenant_id),
-                    "company_id": str(company_id),
-                    "branch_id": str(branch_id) if branch_id else None,
-                    "all_companies": False,
-                },
-            )
+        self._persist_session_org_context(
+            ctx,
+            company_id=company_id,
+            branch_id=branch_id,
+            all_companies=False,
+        )
         self._audit.log_security_event(
             tenant_id=ctx.tenant_id,
             event_type="auth.context_switch",

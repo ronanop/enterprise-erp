@@ -2113,6 +2113,8 @@ export async function bulkAssignSalariesFromImport(
 
   const dir = await loadPayrollDirectory();
   const structures = [...dir.structures];
+  /** Header company filters the payroll directory — cache other-entity structures per company. */
+  const structuresByCompany = new Map<string, SalaryStructure[]>();
   const byCode = new Map<string, HrMasterOption>();
   const byDigits = new Map<string, HrMasterOption[]>();
   for (const e of employees) {
@@ -2143,6 +2145,37 @@ export async function bulkAssignSalariesFromImport(
       return 4;
     };
     return [...cands].sort((a, b) => score(a) - score(b))[0];
+  }
+
+  function findInList(
+    list: SalaryStructure[],
+    structureCode: string,
+    structureName: string,
+  ): SalaryStructure | undefined {
+    const codeKey = structureCode.toUpperCase();
+    const nameKey = structureName.toLowerCase();
+    return list.find(
+      (s) => s.code?.toUpperCase() === codeKey || s.name.toLowerCase() === nameKey,
+    );
+  }
+
+  async function loadCompanyStructures(companyId: string): Promise<SalaryStructure[]> {
+    if (!UUID_RE.test(companyId)) return [];
+    const cached = structuresByCompany.get(companyId);
+    if (cached) return cached;
+    try {
+      const res = await resourceService.list<Record<string, unknown>>(
+        "/payroll/salary-structures",
+        { company_id: companyId, page_size: 500 },
+      );
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const mapped = rows.map((row, i) => mapApiStructure(row, i, structures));
+      structuresByCompany.set(companyId, mapped);
+      return mapped;
+    } catch {
+      structuresByCompany.set(companyId, []);
+      return [];
+    }
   }
 
   const today = nowIso().slice(0, 10);
@@ -2237,30 +2270,61 @@ export async function bulkAssignSalariesFromImport(
 
     let structure: SalaryStructure;
     try {
-      const existing = structures.find(
-        (s) => s.code?.toUpperCase() === structureCode || s.name.toLowerCase() === structureName.toLowerCase(),
-      );
+      let existing = findInList(structures, structureCode, structureName);
+      // Directory is often filtered to the header company (e.g. Vyuha). CDPL rows live on
+      // Digitech — load that company's structures so we update instead of duplicate-create.
+      if ((!existing || !UUID_RE.test(existing.id)) && emp.companyId && UUID_RE.test(emp.companyId)) {
+        const companyRows = await loadCompanyStructures(emp.companyId);
+        existing = findInList(companyRows, structureCode, structureName) ?? existing;
+      }
       if (existing && UUID_RE.test(existing.id)) {
         structure = await updateStructure(existing.id, payload);
         result.updatedStructures += 1;
-        const idx = structures.findIndex((s) => s.id === existing.id);
+        const idx = structures.findIndex((s) => s.id === existing!.id);
         if (idx >= 0) structures[idx] = structure;
+        else structures.unshift(structure);
+        if (emp.companyId) {
+          const companyRows = structuresByCompany.get(emp.companyId) ?? [];
+          const cIdx = companyRows.findIndex((s) => s.id === existing!.id);
+          if (cIdx >= 0) companyRows[cIdx] = structure;
+          else companyRows.unshift(structure);
+          structuresByCompany.set(emp.companyId, companyRows);
+        }
       } else if (existing && !UUID_RE.test(existing.id)) {
         // Local-only stale row — create fresh on server
         structure = await createStructure(payload);
         result.createdStructures += 1;
         structures.unshift(structure);
       } else {
-        structure = await createStructure(payload);
-        result.createdStructures += 1;
-        structures.unshift(structure);
+        try {
+          structure = await createStructure(payload);
+          result.createdStructures += 1;
+          structures.unshift(structure);
+        } catch (createErr) {
+          // Race / unique (company_id, structure_code): reload company list and update.
+          const msg = createErr instanceof Error ? createErr.message : "";
+          const looksDuplicate =
+            /unique|duplicate|already exists|uk_pay_struct/i.test(msg) ||
+            /structure_code/i.test(msg);
+          if (!looksDuplicate || !emp.companyId) throw createErr;
+          structuresByCompany.delete(emp.companyId);
+          const companyRows = await loadCompanyStructures(emp.companyId);
+          const again = findInList(companyRows, structureCode, structureName);
+          if (!again || !UUID_RE.test(again.id)) throw createErr;
+          structure = await updateStructure(again.id, payload);
+          result.updatedStructures += 1;
+          structures.unshift(structure);
+        }
       }
     } catch (err) {
       result.skipped += 1;
+      const raw = err instanceof Error ? err.message : "unknown error";
+      const hint =
+        /company scope|permission|forbidden/i.test(raw)
+          ? " (switch header entity to the employee's company, or ask admin for that company scope)"
+          : "";
       result.errors.push(
-        `Row ${row.rowNumber} (${row.employeeCode}): structure failed — ${
-          err instanceof Error ? err.message : "unknown error"
-        }`,
+        `Row ${row.rowNumber} (${row.employeeCode}): structure failed — ${raw}${hint}`,
       );
       onProgress?.({
         done: i + 1,

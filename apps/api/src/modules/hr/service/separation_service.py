@@ -142,18 +142,36 @@ class SeparationService:
         )
 
     def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
-        self._scope.validate_branch_access(ctx, branch_id)
-        cid = self._scope.resolve_create_company_id(
-            ctx, branch_id=branch_id, company_id=company_id
+        master = self._master.get_employee(ctx, employee_id)
+        employment = self._find_employment_for_employee(ctx, employee_id)
+        # Prefer the employee's home employment/master entity over the active UI
+        # company context — wrong entity caused Active employment to stay open.
+        if employment is not None:
+            cid = employment.company_id
+            self._scope.validate_company_access(ctx, cid)
+        elif getattr(master, "company_id", None):
+            cid = master.company_id
+            self._scope.validate_company_access(ctx, cid)
+        else:
+            self._scope.validate_branch_access(ctx, branch_id)
+            cid = self._scope.resolve_create_company_id(
+                ctx, branch_id=branch_id, company_id=company_id
+            )
+        resolved_branch_id = self._resolve_separation_branch_id(
+            ctx,
+            company_id=cid,
+            branch_id=branch_id,
+            master_branch_id=getattr(master, "branch_id", None),
         )
-        self._master.get_employee(ctx, employee_id)
+        self._scope.validate_branch_access(ctx, resolved_branch_id)
         doc = self._numbers.generate(HrEntityType.SEPARATION, cid, HrSeparation, "document_number")
         clearance = fields.pop("clearance_json", None) or default_clearance()
         if "checklist" not in clearance:
             clearance = {**default_clearance(), **clearance}
         serve_notice = fields.pop("serve_notice", None)
         sep_type = str(fields.get("separation_type") or "resignation")
-        employment = self._find_employment(ctx, cid, employee_id)
+        if employment is None:
+            employment = self._find_employment(ctx, cid, employee_id)
         notice_days = fields.get("notice_period_days")
         if notice_days is None and employment is not None:
             notice_days = employment.notice_period_days
@@ -174,7 +192,7 @@ class SeparationService:
         return self._repo.create(
             ctx,
             company_id=cid,
-            branch_id=branch_id,
+            branch_id=resolved_branch_id,
             employee_id=employee_id,
             document_number=doc,
             clearance_json=clearance,
@@ -536,6 +554,10 @@ class SeparationService:
         self._notify_fnf_pending(ctx, updated)
         return updated
 
+    def _employment_rank_key(self, status: str) -> int:
+        rank = {s: i for i, s in enumerate((*EmploymentEngine.ACTIVE_SET, "separated", "ex_employee"))}
+        return rank.get(status, 99)
+
     def _find_employment(self, ctx: TenantContext, company_id: UUID, employee_id: UUID):
         stmt = select(HrEmployment).where(
             HrEmployment.company_id == company_id,
@@ -544,15 +566,58 @@ class SeparationService:
         )
         rows = list(self._db.scalars(stmt).all())
         if not rows:
-            return None
-        rank = {s: i for i, s in enumerate(
-            (
-                *EmploymentEngine.ACTIVE_SET,
-                "separated",
-            )
-        )}
-        rows.sort(key=lambda r: rank.get(r.status, 99))
+            # Session/UI entity may differ from the employee's home company.
+            return self._find_employment_for_employee(ctx, employee_id)
+        rows.sort(key=lambda r: self._employment_rank_key(r.status))
         return rows[0]
+
+    def _find_employment_for_employee(self, ctx: TenantContext, employee_id: UUID):
+        stmt = select(HrEmployment).where(
+            HrEmployment.employee_id == employee_id,
+            HrEmployment.is_deleted.is_(False),
+            HrEmployment.tenant_id == ctx.tenant_id,
+        )
+        rows = list(self._db.scalars(stmt).all())
+        if not rows:
+            return None
+        rows.sort(key=lambda r: self._employment_rank_key(r.status))
+        return rows[0]
+
+    def _resolve_separation_branch_id(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID,
+        branch_id: UUID,
+        master_branch_id: UUID | None,
+    ) -> UUID:
+        from modules.organization.models.branch import OrgBranch
+
+        branch = self._db.get(OrgBranch, branch_id)
+        if (
+            branch is not None
+            and not getattr(branch, "is_deleted", False)
+            and branch.company_id == company_id
+        ):
+            return branch_id
+        if master_branch_id:
+            home = self._db.get(OrgBranch, master_branch_id)
+            if (
+                home is not None
+                and not getattr(home, "is_deleted", False)
+                and home.company_id == company_id
+            ):
+                return master_branch_id
+        fallback = self._db.scalar(
+            select(OrgBranch.id).where(
+                OrgBranch.tenant_id == ctx.tenant_id,
+                OrgBranch.company_id == company_id,
+                OrgBranch.is_deleted.is_(False),
+            ).order_by(OrgBranch.created_at.asc()).limit(1)
+        )
+        if fallback is None:
+            raise AppException("No branch found for the employee's entity")
+        return fallback
 
     def _sync_employment_notice(self, ctx: TenantContext, row: HrSeparation) -> None:
         from modules.hr.service.employment_service import EmploymentService
@@ -560,6 +625,7 @@ class SeparationService:
         emp = self._find_employment(ctx, row.company_id, row.employee_id)
         if emp is None:
             return
+        self._align_separation_company(row, emp)
         try:
             EmploymentService(self._db).start_notice(ctx, emp.id)
         except (InvalidEmploymentState, Exception):
@@ -573,6 +639,7 @@ class SeparationService:
 
         emp = self._find_employment(ctx, row.company_id, row.employee_id)
         if emp is not None:
+            self._align_separation_company(row, emp)
             try:
                 EmploymentService(self._db).mark_separated(ctx, emp.id)
             except (InvalidEmploymentState, Exception):
@@ -582,6 +649,25 @@ class SeparationService:
             self._master.update_employee_status(ctx, row.employee_id, status)
         except Exception:
             pass
+
+    def _align_separation_company(self, row: HrSeparation, emp: HrEmployment) -> None:
+        if row.company_id == emp.company_id:
+            return
+        from modules.organization.models.branch import OrgBranch
+
+        row.company_id = emp.company_id
+        branch = self._db.get(OrgBranch, row.branch_id) if row.branch_id else None
+        if branch is None or getattr(branch, "is_deleted", False) or branch.company_id != emp.company_id:
+            fallback = self._db.scalar(
+                select(OrgBranch.id).where(
+                    OrgBranch.tenant_id == row.tenant_id,
+                    OrgBranch.company_id == emp.company_id,
+                    OrgBranch.is_deleted.is_(False),
+                ).order_by(OrgBranch.created_at.asc()).limit(1)
+            )
+            if fallback is not None:
+                row.branch_id = fallback
+        self._db.flush()
 
     def _notify_fnf_after_hr(self, ctx: TenantContext, row: HrSeparation) -> None:
         if row.fnf_status in {"settled", "waived"}:
