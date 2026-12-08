@@ -15,10 +15,11 @@ def _cookie_kwargs(*, max_age: int) -> dict:
     same_site = (settings.auth_cookie_samesite or "lax").lower()
     if same_site not in {"lax", "strict", "none"}:
         same_site = "lax"
-    # Prefer AUTH_COOKIE_SECURE from env. Only force insecure for plain http://localhost.
+    # Prefer AUTH_COOKIE_SECURE from env. Force insecure on plain http frontends
+    # (localhost AND http://…sslip.io / LAN test VMs) — Secure cookies are dropped by the browser.
     secure = bool(settings.auth_cookie_secure)
     frontend = (settings.frontend_url or "").strip().lower()
-    if frontend.startswith("http://localhost") or frontend.startswith("http://127.0.0.1"):
+    if frontend.startswith("http://"):
         secure = False
     elif same_site == "none":
         secure = True

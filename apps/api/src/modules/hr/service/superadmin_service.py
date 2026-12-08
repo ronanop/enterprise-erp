@@ -154,8 +154,10 @@ class HrSuperadminService:
         return link is not None
 
     def _is_hr_module_member(self, tenant_id: UUID, user_id: UUID) -> bool:
+        # Passwords tab lists both member + admin assignees; reset must accept both.
+        # ERP admins get module_key=hr with role=admin via apply_erp_admin_defaults.
         row = self._modules.get_assignment(tenant_id, user_id, HR_MODULE_KEY)
-        return row is not None and row.role == MODULE_ROLE_MEMBER
+        return row is not None and row.role in {MODULE_ROLE_MEMBER, MODULE_ROLE_ADMIN}
 
     def _is_org_hr_module_admin(self, tenant_id: UUID, user_id: UUID) -> bool:
         return self._modules.is_module_admin(tenant_id, user_id, HR_MODULE_KEY)
