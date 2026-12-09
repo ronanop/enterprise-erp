@@ -11,6 +11,11 @@ import {
   formatLeadDistributorNames,
   parseLeadDistributorNames,
 } from "@/lib/crm/lead-distributor-options";
+import {
+  OUTLOOK_MAIL_ACCEPT,
+  OUTLOOK_MAIL_HINT,
+  isOutlookMailExportFile,
+} from "@/lib/crm/outlook-mail-export";
 import { cn } from "@/lib/utils";
 import {
   formatInrPrecise,
@@ -858,15 +863,6 @@ function tdClass(extra = "") {
   return cn("w-auto whitespace-nowrap px-2 py-2 align-middle", extra);
 }
 
-const OUTLOOK_MAIL_EXPORT_EXTENSIONS = new Set([".msg", ".eml"]);
-
-function isOutlookMailExportFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return OUTLOOK_MAIL_EXPORT_EXTENSIONS.has(name.slice(dot));
-}
-
 function ChargesMultiFileUpload({
   files,
   required,
@@ -884,7 +880,7 @@ function ChargesMultiFileUpload({
   /** When false, only list existing files (no Choose files / remove). */
   allowUpload?: boolean;
   accept?: string;
-  /** Vendor quotation uploads must be Outlook .msg / .eml exports. */
+  /** Vendor quotation uploads must be Outlook Save As exports. */
   outlookOnly?: boolean;
   onFilesChange?: (files: ChargeRowFile[]) => void;
 }) {
@@ -904,9 +900,7 @@ function ChargesMultiFileUpload({
     const picked = Array.from(selected);
     const usable = outlookOnly ? picked.filter(isOutlookMailExportFile) : picked;
     if (outlookOnly && picked.length > 0 && usable.length === 0) {
-      window.alert(
-        "Vendor quotation must be an Outlook email export (.msg or .eml).",
-      );
+      window.alert(OUTLOOK_MAIL_HINT);
       return;
     }
     const next = [
@@ -1002,12 +996,7 @@ function ChargesMultiFileUpload({
             ref={inputRef}
             type="file"
             multiple
-            accept={
-              accept ??
-              (outlookOnly
-                ? ".msg,.eml,application/vnd.ms-outlook,message/rfc822"
-                : undefined)
-            }
+            accept={accept ?? (outlookOnly ? OUTLOOK_MAIL_ACCEPT : undefined)}
             className="sr-only"
             onChange={(event) => {
               addSelectedFiles(event.target.files);

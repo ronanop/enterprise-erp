@@ -42,11 +42,19 @@ BLOCKED_EXTENSIONS = frozenset(
     }
 )
 
-# Outlook single-message exports (Windows .msg; Mac / New Outlook / OWA .eml).
-OUTLOOK_MAIL_EXPORT_EXTENSIONS = frozenset({".msg", ".eml"})
-OUTLOOK_MAIL_EXPORT_HINT = (
-    "Vendor quotation must be an Outlook email export (.msg or .eml) for all OS types."
+# Outlook Save As exports used for vendor / OEM quotations:
+# .msg (ANSI + Unicode / Outlook.File.msg.15), .eml, .oft, .txt, .htm/.html, .mht/.mhtml.
+OUTLOOK_MAIL_EXPORT_EXTENSIONS = frozenset(
+    {".msg", ".eml", ".oft", ".txt", ".htm", ".html", ".mht", ".mhtml"}
 )
+OUTLOOK_MAIL_EXPORT_HINT = (
+    "Vendor quotation must be an Outlook Save As export "
+    "(.msg, .eml, .oft, .txt, .htm, .mht)."
+)
+# Explorer Type "Outlook.File.msg.15" (Unicode MSG) often appears as name.msg.15.
+_MSG_VERSIONED_SUFFIX_RE = re.compile(r"\.msg(?:\.\d+)?$", re.IGNORECASE)
+_OUTLOOK_HTML_EXTENSIONS = frozenset({".htm", ".html", ".mht", ".mhtml"})
+_OUTLOOK_OLE_EXTENSIONS = frozenset({".msg", ".oft"})
 
 # Business documents + images commonly used in CRM / procurement.
 # Archives excluded by default (VAPT: uninspected archive / malware surface).
@@ -121,7 +129,11 @@ def sanitize_filename(file_name: str, *, max_length: int = 180) -> str:
 
 
 def file_extension(file_name: str) -> str:
-    return Path(sanitize_filename(file_name)).suffix.lower()
+    safe = sanitize_filename(file_name).lower()
+    # Outlook Unicode MSG ProgID style: report.msg.15 → treat as .msg
+    if _MSG_VERSIONED_SUFFIX_RE.search(safe):
+        return ".msg"
+    return Path(safe).suffix.lower()
 
 
 def is_inline_safe(file_name: str, content_type: str | None = None) -> bool:
@@ -148,45 +160,70 @@ def _looks_like_html_or_svg(raw: bytes) -> bool:
     return any(head.startswith(m) or m in head[:512] for m in markers)
 
 
+def _looks_like_ole_cfb(raw: bytes) -> bool:
+    if raw.startswith(_OLE_CFB_MAGIC):
+        return True
+    return _OLE_CFB_MAGIC in raw[:16]
+
+
+def _looks_like_eml(raw: bytes) -> bool:
+    head = raw[:8192].lstrip().lower()
+    if head.startswith(b"\xef\xbb\xbf"):
+        head = head[3:]
+    markers = (
+        b"from:",
+        b"to:",
+        b"subject:",
+        b"date:",
+        b"received:",
+        b"mime-version:",
+        b"content-type:",
+        b"message-id:",
+        b"x-mimeole:",
+        b"x-ms-",
+        b"x-microsoft-",
+        b"return-path:",
+        b"delivered-to:",
+    )
+    sample = head[:4096]
+    return any(marker in sample for marker in markers)
+
+
+def _looks_like_mhtml(raw: bytes) -> bool:
+    head = raw[:8192].lstrip().lower()
+    return b"multipart/related" in head or b"content-location:" in head or _looks_like_eml(raw)
+
+
 def _looks_like_outlook_mail_export(ext: str, raw: bytes) -> bool:
-    """Lightweight content check for Outlook single-message exports."""
-    if ext == ".msg":
-        # Classic Outlook .msg is OLE Compound File Binary. Some exporters pad a
-        # few bytes; accept magic at the start or within the first 16 bytes.
-        if raw.startswith(_OLE_CFB_MAGIC):
-            return True
-        return _OLE_CFB_MAGIC in raw[:16]
+    """Lightweight content check for Outlook Save As exports."""
+    if ext in _OUTLOOK_OLE_EXTENSIONS:
+        # Classic / Unicode .msg and .oft are OLE Compound File Binary.
+        return _looks_like_ole_cfb(raw)
     if ext == ".eml":
-        head = raw[:8192].lstrip().lower()
-        if head.startswith(b"\xef\xbb\xbf"):
-            head = head[3:]
-        markers = (
-            b"from:",
-            b"to:",
-            b"subject:",
-            b"date:",
-            b"received:",
-            b"mime-version:",
-            b"content-type:",
-            b"message-id:",
-            b"x-mimeole:",
-            b"x-ms-",
-            b"x-microsoft-",
-            b"return-path:",
-            b"delivered-to:",
-        )
-        sample = head[:4096]
-        return any(marker in sample for marker in markers)
+        return _looks_like_eml(raw)
+    if ext == ".txt":
+        # Text Only Save As — accept any non-empty payload.
+        return len(raw) > 0
+    if ext in {".htm", ".html"}:
+        return _looks_like_html_or_svg(raw) or b"<html" in raw[:4096].lower()
+    if ext in {".mht", ".mhtml"}:
+        return _looks_like_mhtml(raw)
     return False
 
 
 def _default_outlook_content_type(ext: str, media: str | None) -> str | None:
     if media and media not in {"application/octet-stream", "binary/octet-stream"}:
         return media
-    if ext == ".msg":
+    if ext in _OUTLOOK_OLE_EXTENSIONS:
         return "application/vnd.ms-outlook"
     if ext == ".eml":
         return "message/rfc822"
+    if ext in {".htm", ".html"}:
+        return "text/html"
+    if ext in {".mht", ".mhtml"}:
+        return "multipart/related"
+    if ext == ".txt":
+        return "text/plain"
     return media
 
 
@@ -206,7 +243,8 @@ def validate_upload(
 
     if not ext:
         raise UnsafeUploadError("Uploaded file must include a valid extension")
-    if ext in BLOCKED_EXTENSIONS:
+    # Vendor/OEM Outlook HTML/MHT saves are intentionally allowed (still force-download).
+    if ext in BLOCKED_EXTENSIONS and not (outlook_only and ext in allowed):
         raise UnsafeUploadError(
             f"File type '{ext}' is not allowed. Upload documents or images only."
         )
@@ -219,7 +257,8 @@ def validate_upload(
 
     media = (content_type or "").split(";")[0].strip().lower() or None
     if media and media in BLOCKED_CONTENT_TYPES:
-        raise UnsafeUploadError(f"Content type '{media}' is not allowed")
+        if not (outlook_only and ext in _OUTLOOK_HTML_EXTENSIONS):
+            raise UnsafeUploadError(f"Content type '{media}' is not allowed")
 
     if raw is not None:
         if len(raw) <= 0:
@@ -228,14 +267,15 @@ def validate_upload(
             raise UnsafeUploadError(
                 f"Uploaded file exceeds the maximum size of {max_bytes // (1024 * 1024)} MB"
             )
-        # .eml often embeds HTML bodies — do not treat that as a blocked HTML upload.
+        # .eml / Outlook HTML saves embed markup — do not treat as blocked HTML upload.
         if not outlook_only and _looks_like_html_or_svg(raw):
             raise UnsafeUploadError(
                 "File content looks like HTML/SVG and cannot be uploaded"
             )
         if outlook_only and not _looks_like_outlook_mail_export(ext, raw):
             raise UnsafeUploadError(
-                "File content does not look like an Outlook email export (.msg/.eml)."
+                "File content does not look like an Outlook Save As export "
+                "(.msg/.eml/.oft/.txt/.htm/.mht)."
             )
         # Antivirus (ClamAV) — VAPT 7.1.25
         try:

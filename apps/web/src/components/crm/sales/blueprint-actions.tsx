@@ -14,6 +14,11 @@ import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import {
+  OUTLOOK_MAIL_ACCEPT,
+  OUTLOOK_MAIL_HINT,
+  isOutlookMailExportFile,
+} from "@/lib/crm/outlook-mail-export";
 import { ApiClientError } from "@/services/api-client";
 import { extractCustomerPo, type CustomerPoExtract } from "@/services/crm-deal-controls-service";
 import {
@@ -211,7 +216,7 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
     label: "Attach Vendor Quotation",
     fields: [{ key: "file_name", label: "Vendor quotation file", type: "file", required: true }],
     description:
-      "Upload an Outlook email export only (.msg on Windows, .eml on Mac / New Outlook / web).",
+      "Upload an Outlook Save As export (.msg / .eml / .oft / .txt / .htm / .mht).",
   },
   attach_po: {
     label: "Attach Customer PO",
@@ -297,19 +302,6 @@ const ATTACH_ACTIONS = new Set([
 
 const OEM_QUOTE_ACTIONS = new Set(["attach_oem_quote"]);
 
-/** Outlook single-message exports — Windows (.msg) and Mac/New Outlook/OWA (.eml). */
-const OUTLOOK_MAIL_EXPORT_EXTENSIONS = new Set([".msg", ".eml"]);
-const OUTLOOK_MAIL_ACCEPT =
-  ".msg,.eml,message/rfc822,application/vnd.ms-outlook";
-const OUTLOOK_MAIL_HINT =
-  "Vendor quotation must be an Outlook email export (.msg or .eml).";
-
-function isOutlookMailExportFile(file: File): boolean {
-  const name = file.name.trim().toLowerCase();
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return OUTLOOK_MAIL_EXPORT_EXTENSIONS.has(name.slice(dot));
-}
 
 const QUOTE_FLOW_ACTIONS = new Set(["send_to_customer", "negotiate", "follow_up"]);
 
@@ -1119,7 +1111,7 @@ export function BlueprintActions({
                       </span>
                       {activeAction === "attach_oem_quote" ? (
                         <span className="w-full text-[11px] text-slate-500">
-                          Vendor quotation: Outlook export only (.msg / .eml). Nested mail
+                          Vendor quotation: Outlook Save As (.msg / .eml / .oft / .txt / .htm / .mht). Nested mail
                           attachments stay inside the export.
                         </span>
                       ) : null}

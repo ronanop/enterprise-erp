@@ -339,15 +339,14 @@ class AttachmentService:
             if category in _OUTLOOK_ONLY_CATEGORIES:
                 if file_extension(safe_name) not in OUTLOOK_MAIL_EXPORT_EXTENSIONS:
                     raise ValidationException(OUTLOOK_MAIL_EXPORT_HINT)
-            # Link/cloud references still must not carry active filenames.
+            # Link/cloud references still must not carry active filenames
+            # (except Outlook HTML/MHT Save As for vendor/OEM quotations).
             safe_name = sanitize_filename(file_name)
-            if Path(safe_name).suffix.lower() in {
-                ".html",
-                ".htm",
-                ".xhtml",
-                ".svg",
-                ".js",
-            }:
+            link_ext = file_extension(safe_name)
+            if link_ext in {".html", ".htm", ".xhtml", ".svg", ".js"} and not (
+                category in _OUTLOOK_ONLY_CATEGORIES
+                and link_ext in OUTLOOK_MAIL_EXPORT_EXTENSIONS
+            ):
                 raise ValidationException("Active web file types are not allowed as attachments")
 
         if not stored_path:

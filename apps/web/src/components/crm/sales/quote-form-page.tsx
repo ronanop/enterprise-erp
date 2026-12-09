@@ -34,6 +34,12 @@ import {
   parseLeadProductTypes,
   parseLeadSubProductCategories,
 } from "@/lib/crm/lead-product-options";
+import {
+  OUTLOOK_MAIL_ACCEPT,
+  OUTLOOK_MAIL_HINT,
+  isOutlookMailExportFile,
+  outlookContentType,
+} from "@/lib/crm/outlook-mail-export";
 import { ApiClientError } from "@/services/api-client";
 import { getDefaultQuoteTerms } from "@/services/crm-deal-controls-service";
 import {
@@ -68,22 +74,6 @@ import {
   type Quote,
   type SalesLead,
 } from "@/services/sales-crm-service";
-
-const OUTLOOK_MAIL_ACCEPT = ".msg,.eml,application/vnd.ms-outlook,message/rfc822";
-const OUTLOOK_MAIL_HINT =
-  "Vendor quotation must be an Outlook email export (.msg or .eml). Nested mail attachments stay inside that export.";
-
-function isOutlookMailExportFile(file: File): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith(".msg") || name.endsWith(".eml");
-}
-
-function outlookContentType(file: File): string {
-  const name = file.name.toLowerCase();
-  if (name.endsWith(".msg")) return "application/vnd.ms-outlook";
-  if (name.endsWith(".eml")) return "message/rfc822";
-  return file.type || "application/octet-stream";
-}
 
 type VendorQuoteAttachment = {
   key: string;
@@ -1147,7 +1137,7 @@ export function QuoteFormPage({
       <CrmSection title="Vendor Quotation" icon={Paperclip} className="min-w-0 overflow-x-clip">
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            Attach Outlook email export(s) only (.msg / .eml). Line items are entered manually below —
+            Attach Outlook Save As export(s) (.msg / .eml / .oft / .txt / .htm / .mht). Line items are entered manually below —
             this file is the vendor proof document.
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -1167,7 +1157,7 @@ export function QuoteFormPage({
               multiple
               accept={OUTLOOK_MAIL_ACCEPT}
               className="hidden"
-              aria-label="Vendor quote Outlook export (.msg or .eml)"
+              aria-label="Vendor quote Outlook Save As export"
               onChange={(e) => addVendorQuoteFiles(e.target.files)}
             />
             <span className="text-[11px] text-muted-foreground">

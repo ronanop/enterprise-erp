@@ -100,8 +100,37 @@ def test_outlook_export_allows_eml_and_msg() -> None:
     assert msg_media == "application/vnd.ms-outlook"
 
 
+def test_outlook_export_allows_unicode_msg_15_and_save_as_formats() -> None:
+    # Explorer Type Outlook.File.msg.15 → filename.msg.15
+    msg15_name, msg15_media = validate_upload(
+        file_name="Fw Quote Required Dell TFT.msg.15",
+        content_type="application/octet-stream",
+        raw=b"\xd0\xcf\x11\xe0" + b"\x00" * 32,
+        allowed_extensions=OUTLOOK_MAIL_EXPORT_EXTENSIONS,
+    )
+    assert msg15_name.endswith("msg.15") or msg15_name.endswith(".msg.15")
+    assert msg15_media == "application/vnd.ms-outlook"
+
+    txt_name, _ = validate_upload(
+        file_name="quote.txt",
+        content_type="text/plain",
+        raw=b"Vendor quote text",
+        allowed_extensions=OUTLOOK_MAIL_EXPORT_EXTENSIONS,
+    )
+    assert txt_name == "quote.txt"
+
+    htm_name, htm_media = validate_upload(
+        file_name="quote.htm",
+        content_type="text/html",
+        raw=b"<html><body>Quote</body></html>",
+        allowed_extensions=OUTLOOK_MAIL_EXPORT_EXTENSIONS,
+    )
+    assert htm_name == "quote.htm"
+    assert htm_media == "text/html"
+
+
 def test_outlook_export_rejects_pdf_and_fake_msg() -> None:
-    with pytest.raises(UnsafeUploadError, match="Outlook email export"):
+    with pytest.raises(UnsafeUploadError, match="Outlook Save As export"):
         validate_upload(
             file_name="quote.pdf",
             content_type="application/pdf",
