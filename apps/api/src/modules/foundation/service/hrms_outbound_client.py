@@ -133,6 +133,7 @@ class HrmsOutboundClient:
                 tenant_id=tenant_id,
                 resource_type=resource_type,
                 local_id=local_id,
+                version=1,
             )
             self._db.add(link)
         link.employee_code = employee_code

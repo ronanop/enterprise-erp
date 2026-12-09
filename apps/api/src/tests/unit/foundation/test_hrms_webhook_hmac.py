@@ -73,3 +73,42 @@ def test_verify_signature_requires_secret() -> None:
             signature_header="abc",
             timestamp_header=None,
         )
+
+
+def test_process_event_acks_apply_errors_without_raising() -> None:
+    """Apply misses must return 2xx-shaped result so HRMS does not retry forever."""
+    tenant_id = uuid4()
+    db = MagicMock()
+    db.scalar.return_value = None
+
+    svc = HrmsWebhookService(db)
+    svc.webhook_enabled = MagicMock(return_value=True)  # type: ignore[method-assign]
+    svc._dispatch = MagicMock(  # type: ignore[method-assign]
+        side_effect=AppException("Matching ERP request not found for status webhook")
+    )
+
+    out = svc.process_event(
+        tenant_id=tenant_id,
+        envelope={
+            "event_id": "evt_test_ack_error",
+            "event_type": "on_duty.status_changed",
+            "employee_code": "CT5336",
+            "resource": {"status": "approved", "duty_date": "2026-12-09"},
+        },
+    )
+    assert out["result"] == "error"
+    assert "Matching ERP request not found" in (out.get("detail") or "")
+    db.add.assert_called()
+    db.flush.assert_called()
+
+
+def test_version_mixin_sets_version_before_insert() -> None:
+    from database.mixins import VersionMixin, _version_mixin_default_on_insert
+
+    class _Target(VersionMixin):
+        pass
+
+    target = _Target()
+    target.version = None  # type: ignore[assignment]
+    _version_mixin_default_on_insert(None, None, target)
+    assert target.version == 1

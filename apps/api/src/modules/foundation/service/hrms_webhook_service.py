@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -43,6 +43,22 @@ from modules.hr.models.wfh_request import HrWfhRequest
 from modules.platform.encryption import decrypt_field
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_date(raw: Any) -> date | None:
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
 
 
 def _parse_dt(raw: Any) -> datetime | None:
@@ -169,6 +185,7 @@ class HrmsWebhookService:
             tenant_id=tenant_id,
             event_id=event_id,
             event_type=event_type,
+            version=1,
         )
         row.employee_code = employee_code
         row.payload_json = resource
@@ -197,11 +214,24 @@ class HrmsWebhookService:
                 "detail": detail,
             }
         except Exception as exc:
+            # Persist idempotent error row and ACK 2xx so HRMS stops retrying on apply misses.
+            # Envelope/auth failures still raise before this point.
+            logger.warning(
+                "HRMS webhook apply failed event_id=%s type=%s err=%s",
+                event_id,
+                event_type,
+                exc,
+            )
             row.result = "error"
             row.detail = str(exc)[:500]
             row.processed_at = datetime.now(timezone.utc)
             self._db.flush()
-            raise
+            return {
+                "duplicate": False,
+                "event_id": event_id,
+                "result": "error",
+                "detail": str(exc)[:500],
+            }
 
     def _dispatch(
         self,
@@ -225,6 +255,7 @@ class HrmsWebhookService:
                 resource_type=OUTBOUND_LEAVE,
                 model=HrLeaveRequest,
                 resource=resource,
+                employee_code=employee_code,
             )
             return "applied", "Leave status updated", "leave"
         if event_type == EVENT_ON_DUTY_STATUS:
@@ -233,6 +264,7 @@ class HrmsWebhookService:
                 resource_type=OUTBOUND_ON_DUTY,
                 model=HrOnDutyRequest,
                 resource=resource,
+                employee_code=employee_code,
             )
             return "applied", "On-duty status updated", "od"
         if event_type == EVENT_WFH_STATUS:
@@ -241,6 +273,7 @@ class HrmsWebhookService:
                 resource_type=OUTBOUND_WFH,
                 model=HrWfhRequest,
                 resource=resource,
+                employee_code=employee_code,
             )
             return "applied", "WFH status updated", "wfh"
         if event_type == EVENT_CORRECTION_STATUS:
@@ -249,6 +282,7 @@ class HrmsWebhookService:
                 resource_type=OUTBOUND_CORRECTION,
                 model=HrAttendanceCorrection,
                 resource=resource,
+                employee_code=employee_code,
             )
             return "applied", "Correction status updated", "corrections"
         raise AppException(f"Unhandled event_type: {event_type}")
@@ -345,6 +379,7 @@ class HrmsWebhookService:
                 user_id=user.id,
                 employee_id=emp.id,
                 employee_code=code,
+                version=1,
             )
             self._db.add(row)
         row.leave_balances = cleaned
@@ -364,6 +399,7 @@ class HrmsWebhookService:
         model: type,
         resource: dict[str, Any],
         payload: dict[str, Any] | None = None,
+        employee_code: str | None = None,
     ) -> None:
         data = resource if isinstance(resource, dict) else (payload or {})
         status_raw = str(data.get("status") or "").strip().lower()
@@ -379,6 +415,7 @@ class HrmsWebhookService:
             raise AppException(f"Unsupported status: {status_raw}")
 
         # Match order (contract): 1) external_id  2) hrms_request_id  3) document_number
+        # Fallback: employee_code + request dates (covers missing outbound link).
         external_id = str(data.get("external_id") or data.get("erp_id") or data.get("local_id") or "").strip()
         hrms_request_id = str(
             data.get("hrms_request_id") or data.get("id") or ""
@@ -386,6 +423,7 @@ class HrmsWebhookService:
         document_number = str(
             data.get("document_number") or data.get("erp_document_number") or data.get("detail") or ""
         ).strip()
+        code = str(employee_code or data.get("employee_code") or "").strip()
 
         link: HrmsRequestLink | None = None
         local_id: UUID | None = None
@@ -450,6 +488,14 @@ class HrmsWebhookService:
                     model.is_deleted.is_(False),
                 ).limit(1)
             )
+        if row is None and code:
+            row = self._match_request_by_employee_dates(
+                tenant_id,
+                model=model,
+                resource_type=resource_type,
+                employee_code=code,
+                data=data,
+            )
         if row is None:
             raise AppException("Matching ERP request not found for status webhook")
 
@@ -463,11 +509,72 @@ class HrmsWebhookService:
                 resource_type=resource_type,
                 local_id=row.id,
                 document_number=getattr(row, "document_number", None),
+                employee_code=code or None,
+                version=1,
             )
             self._db.add(link)
         # Store HRMS id as external_id when we learn it; keep ERP UUID on local_id.
         if hrms_request_id:
             link.external_id = hrms_request_id
+        if code:
+            link.employee_code = code
         link.last_status = status
         link.last_error = None
         self._db.flush()
+
+    def _match_request_by_employee_dates(
+        self,
+        tenant_id: UUID,
+        *,
+        model: type,
+        resource_type: str,
+        employee_code: str,
+        data: dict[str, Any],
+    ):
+        from modules.master_data.models.employee import MasterEmployee
+
+        emp = self._db.scalar(
+            select(MasterEmployee).where(
+                MasterEmployee.tenant_id == tenant_id,
+                MasterEmployee.employee_code == employee_code,
+                MasterEmployee.is_deleted.is_(False),
+            ).limit(1)
+        )
+        if emp is None or not hasattr(model, "employee_id"):
+            return None
+
+        q = select(model).where(
+            model.tenant_id == tenant_id,
+            model.employee_id == emp.id,
+            model.is_deleted.is_(False),
+        )
+
+        if resource_type == OUTBOUND_ON_DUTY and hasattr(model, "duty_date"):
+            duty = _parse_date(data.get("duty_date") or data.get("start_date"))
+            if duty is None:
+                return None
+            q = q.where(model.duty_date == duty)
+        elif resource_type == OUTBOUND_WFH and hasattr(model, "wfh_date"):
+            wfh = _parse_date(data.get("wfh_date") or data.get("start_date") or data.get("duty_date"))
+            if wfh is None:
+                return None
+            q = q.where(model.wfh_date == wfh)
+        elif resource_type == OUTBOUND_LEAVE and hasattr(model, "start_date"):
+            start = _parse_date(data.get("start_date"))
+            end = _parse_date(data.get("end_date") or data.get("start_date"))
+            if start is None:
+                return None
+            q = q.where(model.start_date == start)
+            if end is not None and hasattr(model, "end_date"):
+                q = q.where(model.end_date == end)
+        elif resource_type == OUTBOUND_CORRECTION and hasattr(model, "attendance_date"):
+            att = _parse_date(
+                data.get("attendance_date") or data.get("start_date") or data.get("duty_date")
+            )
+            if att is None:
+                return None
+            q = q.where(model.attendance_date == att)
+        else:
+            return None
+
+        return self._db.scalar(q.order_by(model.created_at.desc()).limit(1))
