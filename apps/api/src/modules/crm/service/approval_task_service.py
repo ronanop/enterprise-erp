@@ -462,22 +462,34 @@ class ApprovalTaskService:
         # Apply blueprint / side effects while the task is still pending so a
         # failure (e.g. service PO spawn) does not leave My Jobs "approved"
         # while the opportunity stays locked.
-        self._resume(
-            ctx,
-            task,
-            decision,
-            remark,
-            freight=freight,
-            freight_medium=freight_medium,
-            freight_weight_kg=freight_weight_kg,
-            freight_insurance=freight_insurance,
-            supporting_items=supporting_items,
-            service_plan=service_plan,
-            file_name=file_name,
-            content_base64=content_base64,
-            content_type=content_type,
-            file_path=file_path,
-        )
+        #
+        # Default task owners often have no sales-account grant. Mark this
+        # session as a trusted My Jobs actor so nested get/attach/approve
+        # paths skip company-grant checks (assignee already verified above).
+        previous_actor = self._db.info.get("crm_my_jobs_actor")
+        self._db.info["crm_my_jobs_actor"] = True
+        try:
+            self._resume(
+                ctx,
+                task,
+                decision,
+                remark,
+                freight=freight,
+                freight_medium=freight_medium,
+                freight_weight_kg=freight_weight_kg,
+                freight_insurance=freight_insurance,
+                supporting_items=supporting_items,
+                service_plan=service_plan,
+                file_name=file_name,
+                content_base64=content_base64,
+                content_type=content_type,
+                file_path=file_path,
+            )
+        finally:
+            if previous_actor is None:
+                self._db.info.pop("crm_my_jobs_actor", None)
+            else:
+                self._db.info["crm_my_jobs_actor"] = previous_actor
         self._repo.cancel_pending_siblings(
             ctx,
             task.entity_type,

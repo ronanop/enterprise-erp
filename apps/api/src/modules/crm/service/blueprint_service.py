@@ -227,6 +227,16 @@ class OpportunityBlueprintService:
 
     def get(self, ctx: TenantContext, opportunity_id: UUID) -> CrmOpportunity:
         row = self._repo.get(ctx, opportunity_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            from sqlalchemy import select
+
+            row = self._db.scalar(
+                select(CrmOpportunity).where(
+                    CrmOpportunity.id == opportunity_id,
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Opportunity not found")
         self._visibility.ensure_opportunity_access(ctx, row)

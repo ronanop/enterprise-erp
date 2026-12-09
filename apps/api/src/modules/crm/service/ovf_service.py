@@ -263,6 +263,16 @@ class OvfService:
 
     def get(self, ctx: TenantContext, ovf_id: UUID) -> CrmOvf:
         row = self._repo.get(ctx, ovf_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            from sqlalchemy import select
+
+            row = self._db.scalar(
+                select(CrmOvf).where(
+                    CrmOvf.id == ovf_id,
+                    CrmOvf.tenant_id == ctx.tenant_id,
+                    CrmOvf.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("OVF not found")
         # Procurement/SCM module-wide access still uses list_shared_for_scm;

@@ -132,6 +132,16 @@ class QuoteService:
 
     def get(self, ctx: TenantContext, quote_id: UUID) -> CrmQuote:
         row = self._repo.get(ctx, quote_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            from sqlalchemy import select
+
+            row = self._db.scalar(
+                select(CrmQuote).where(
+                    CrmQuote.id == quote_id,
+                    CrmQuote.tenant_id == ctx.tenant_id,
+                    CrmQuote.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Quote not found")
         self._visibility.ensure_quote_access(ctx, row)

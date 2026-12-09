@@ -230,6 +230,14 @@ class LeadService:
 
     def get(self, ctx: TenantContext, lead_id: UUID) -> CrmLead:
         row = self._repo.get(ctx, lead_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            row = self._db.scalar(
+                select(CrmLead).where(
+                    CrmLead.id == lead_id,
+                    CrmLead.tenant_id == ctx.tenant_id,
+                    CrmLead.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Lead not found")
         self._visibility.ensure_lead_access(ctx, row)

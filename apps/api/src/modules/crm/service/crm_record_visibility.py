@@ -62,6 +62,15 @@ class CrmRecordVisibility:
             )
         )
 
+    def is_my_jobs_actor(self) -> bool:
+        """True while ApprovalTaskService resumes a decided My Jobs task.
+
+        Default task owners may lack a sales-account grant; once assignee/admin
+        is verified, nested lead/opp/quote/ovf/attachment writes must not re-check
+        company grants.
+        """
+        return bool(self._db.info.get("crm_my_jobs_actor"))
+
     def has_pending_approval_on(
         self,
         ctx: TenantContext,
@@ -69,17 +78,124 @@ class CrmRecordVisibility:
         entity_type: str,
         entity_id: UUID,
     ) -> bool:
+        if self.is_my_jobs_actor():
+            return True
         if ctx.user_id is None:
             return False
-        stmt = select(CrmApprovalTask.id).where(
+        stmt = (
+            select(CrmApprovalTask.id)
+            .where(
+                CrmApprovalTask.tenant_id == ctx.tenant_id,
+                CrmApprovalTask.is_deleted.is_(False),
+                CrmApprovalTask.status == "pending",
+                CrmApprovalTask.entity_type == entity_type,
+                CrmApprovalTask.entity_id == entity_id,
+                CrmApprovalTask.assigned_user_id == ctx.user_id,
+            )
+            .limit(1)
+        )
+        return self._db.scalar(stmt) is not None
+
+    def has_pending_approval_for_org_company(self, ctx: TenantContext, company_id: UUID) -> bool:
+        """Pending My Jobs on this legal entity (org company_id) for the current user."""
+        if self.is_my_jobs_actor():
+            return True
+        if ctx.user_id is None:
+            return False
+        stmt = (
+            select(CrmApprovalTask.id)
+            .where(
+                CrmApprovalTask.tenant_id == ctx.tenant_id,
+                CrmApprovalTask.is_deleted.is_(False),
+                CrmApprovalTask.status == "pending",
+                CrmApprovalTask.company_id == company_id,
+                CrmApprovalTask.assigned_user_id == ctx.user_id,
+            )
+            .limit(1)
+        )
+        return self._db.scalar(stmt) is not None
+
+    def has_pending_approval_on_sales_account(
+        self, ctx: TenantContext, company_account_id: UUID
+    ) -> bool:
+        """Pending My Jobs for this user on any lead/opp/quote/ovf under the sales account."""
+        if self.is_my_jobs_actor():
+            return True
+        if ctx.user_id is None:
+            return False
+        pending = (
             CrmApprovalTask.tenant_id == ctx.tenant_id,
             CrmApprovalTask.is_deleted.is_(False),
             CrmApprovalTask.status == "pending",
-            CrmApprovalTask.entity_type == entity_type,
-            CrmApprovalTask.entity_id == entity_id,
             CrmApprovalTask.assigned_user_id == ctx.user_id,
         )
-        return self._db.scalar(stmt) is not None
+        lead_hit = self._db.scalar(
+            select(CrmApprovalTask.id)
+            .join(
+                CrmLead,
+                (CrmLead.id == CrmApprovalTask.entity_id)
+                & (CrmApprovalTask.entity_type == "lead"),
+            )
+            .where(
+                *pending,
+                CrmLead.company_account_id == company_account_id,
+                CrmLead.is_deleted.is_(False),
+                CrmLead.tenant_id == ctx.tenant_id,
+            )
+            .limit(1)
+        )
+        if lead_hit is not None:
+            return True
+        opp_hit = self._db.scalar(
+            select(CrmApprovalTask.id)
+            .join(
+                CrmOpportunity,
+                (CrmOpportunity.id == CrmApprovalTask.entity_id)
+                & (CrmApprovalTask.entity_type == "opportunity"),
+            )
+            .where(
+                *pending,
+                CrmOpportunity.company_account_id == company_account_id,
+                CrmOpportunity.is_deleted.is_(False),
+                CrmOpportunity.tenant_id == ctx.tenant_id,
+            )
+            .limit(1)
+        )
+        if opp_hit is not None:
+            return True
+        quote_hit = self._db.scalar(
+            select(CrmApprovalTask.id)
+            .join(
+                CrmQuote,
+                (CrmQuote.id == CrmApprovalTask.entity_id)
+                & (CrmApprovalTask.entity_type == "quote"),
+            )
+            .where(
+                *pending,
+                CrmQuote.company_account_id == company_account_id,
+                CrmQuote.is_deleted.is_(False),
+                CrmQuote.tenant_id == ctx.tenant_id,
+            )
+            .limit(1)
+        )
+        if quote_hit is not None:
+            return True
+        ovf_hit = self._db.scalar(
+            select(CrmApprovalTask.id)
+            .join(
+                CrmOvf,
+                (CrmOvf.id == CrmApprovalTask.entity_id)
+                & (CrmApprovalTask.entity_type == "ovf"),
+            )
+            .where(
+                *pending,
+                CrmOvf.company_account_id == company_account_id,
+                CrmOvf.is_deleted.is_(False),
+                CrmOvf.tenant_id == ctx.tenant_id,
+            )
+            .limit(1)
+        )
+        return ovf_hit is not None
 
     def has_company_access_grant(self, ctx: TenantContext, company_account_id: UUID) -> bool:
         if ctx.user_id is None:
@@ -99,6 +215,8 @@ class CrmRecordVisibility:
     def can_access_company(self, ctx: TenantContext, company: CrmCompany) -> bool:
         if self.is_admin(ctx):
             return True
+        if self.is_my_jobs_actor():
+            return True
         if ctx.user_id is None:
             return False
         if company.created_by == ctx.user_id:
@@ -107,6 +225,9 @@ class CrmRecordVisibility:
         if employee_id is not None and company.account_owner_id == employee_id:
             return True
         if self.has_company_access_grant(ctx, company.id):
+            return True
+        # Default task owner with a pending My Jobs row under this sales account.
+        if self.has_pending_approval_on_sales_account(ctx, company.id):
             return True
         # Visible if the user created or is assigned a lead/opportunity under this account.
         lead_filters = [
@@ -189,6 +310,8 @@ class CrmRecordVisibility:
     def ensure_lead_access(self, ctx: TenantContext, lead: CrmLead) -> None:
         if self.is_admin(ctx):
             return
+        if self.is_my_jobs_actor():
+            return
         if ctx.user_id is not None and lead.created_by == ctx.user_id:
             return
         # Assigned sales / ISR owner (or assign-to) may open and edit their lead.
@@ -210,10 +333,17 @@ class CrmRecordVisibility:
                 return
         if self.has_pending_approval_on(ctx, entity_type="lead", entity_id=lead.id):
             return
+        # Org-company My Jobs (any entity) still unlocks the lead for Default owners.
+        if lead.company_id is not None and self.has_pending_approval_for_org_company(
+            ctx, lead.company_id
+        ):
+            return
         raise ForbiddenException("You can only access leads on accounts you own or were granted")
 
     def can_access_opportunity(self, ctx: TenantContext, opp: CrmOpportunity) -> bool:
         if self.is_admin(ctx):
+            return True
+        if self.is_my_jobs_actor():
             return True
         if ctx.user_id is None:
             return False
@@ -222,6 +352,10 @@ class CrmRecordVisibility:
         if self._is_assigned_employee(ctx, opp.owner_employee_id):
             return True
         if self.can_access_company_account_id(ctx, opp.company_account_id):
+            return True
+        if opp.company_id is not None and self.has_pending_approval_for_org_company(
+            ctx, opp.company_id
+        ):
             return True
         if opp.lead_id is not None:
             lead = self._db.scalar(
@@ -252,6 +386,8 @@ class CrmRecordVisibility:
     def can_access_quote(self, ctx: TenantContext, quote: CrmQuote) -> bool:
         if self.is_admin(ctx):
             return True
+        if self.is_my_jobs_actor():
+            return True
         if ctx.user_id is None:
             return False
         if quote.created_by == ctx.user_id:
@@ -271,6 +407,10 @@ class CrmRecordVisibility:
             return True
         if self.has_pending_approval_on(ctx, entity_type="quote", entity_id=quote.id):
             return True
+        if quote.company_id is not None and self.has_pending_approval_for_org_company(
+            ctx, quote.company_id
+        ):
+            return True
         return False
 
     def ensure_quote_access(self, ctx: TenantContext, quote: CrmQuote) -> None:
@@ -281,6 +421,8 @@ class CrmRecordVisibility:
 
     def can_access_ovf(self, ctx: TenantContext, ovf: CrmOvf) -> bool:
         if self.is_admin(ctx):
+            return True
+        if self.is_my_jobs_actor():
             return True
         if ctx.user_id is None:
             return False
@@ -300,6 +442,10 @@ class CrmRecordVisibility:
         if opp is not None and self.can_access_opportunity(ctx, opp):
             return True
         if self.has_pending_approval_on(ctx, entity_type="ovf", entity_id=ovf.id):
+            return True
+        if ovf.company_id is not None and self.has_pending_approval_for_org_company(
+            ctx, ovf.company_id
+        ):
             return True
         if bool(ovf.shared_to_scm) and self.can_procurement_read_shared_ovf(ctx, ovf):
             return True
