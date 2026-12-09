@@ -49,9 +49,11 @@ function pdfSafeText(text: string): string {
     .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, "");
 }
 
-/** Drop a leading "OFFER LETTER" / "INTERNSHIP OFFER LETTER" heading from body text. */
+/** Drop a leading letter title so letterhead + body don't double-print the heading. */
 function stripOfferLetterHeading(text: string): string {
-  return (text || "").replace(/^\s*(INTERNSHIP\s+)?OFFER\s+LETTER\s*(\r?\n)+/i, "");
+  return (text || "")
+    .replace(/^\s*LETTER\s+OF\s+INTENT\s*(\r?\n)+/i, "")
+    .replace(/^\s*(INTERNSHIP\s+)?OFFER\s+LETTER\s*(\r?\n)+/i, "");
 }
 
 function wrapLines(

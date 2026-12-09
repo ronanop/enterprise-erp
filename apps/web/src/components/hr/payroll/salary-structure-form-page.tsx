@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatApiError } from "@/services/api-client";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { Loader2, Pencil } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -17,6 +16,7 @@ import {
   computeCtcSplit,
   computePayablePreview,
   amountsFromSplit,
+  suggestEmployerContributionFromCtc,
 } from "@/lib/salary-structure-excel";
 import { formatInr } from "@/services/payroll-service";
 import {
@@ -65,7 +65,9 @@ export function SalaryStructureFormPage({
   const [basicPct, setBasicPct] = useState("60");
   const [hraPct, setHraPct] = useState("50");
   const [telephone, setTelephone] = useState("0");
-  const [employer, setEmployer] = useState(isNew ? "1800" : "0");
+  const [employer, setEmployer] = useState("0");
+  /** When true, employer CTC bucket = statutory PF 13% (auto). */
+  const [autoEmployerPf, setAutoEmployerPf] = useState(isNew);
   const [edli, setEdli] = useState("0");
   const [esiPct, setEsiPct] = useState("0.75");
   const [esiCeiling, setEsiCeiling] = useState("21000");
@@ -82,13 +84,9 @@ export function SalaryStructureFormPage({
     setBasicPct(fractionToPct(row.basicPercent, EXCEL_DEFAULTS.basicPercent));
     setHraPct(fractionToPct(row.hraPercentOfBasic, EXCEL_DEFAULTS.hraPercentOfBasic));
     setTelephone(String(row.telephoneAllowance ?? 0));
-    setEmployer(
-      String(
-        row.employerContribution != null
-          ? row.employerContribution
-          : EXCEL_DEFAULTS.employerContribution,
-      ),
-    );
+    setEmployer(String(row.employerContribution ?? 0));
+    // Existing templates keep stored employer amount unless user turns auto on.
+    setAutoEmployerPf(false);
     setEdli(String(row.edliAdminAmount ?? EXCEL_DEFAULTS.edliAdminAmount));
     setEsiPct(fractionToPct(row.esiPercent, EXCEL_DEFAULTS.esiPercent));
     setEsiCeiling(String(row.esiMonthlyCeiling ?? EXCEL_DEFAULTS.esiMonthlyCeiling));
@@ -130,6 +128,22 @@ export function SalaryStructureFormPage({
     void loadResolvedPayrollPfPolicy().then(setPfPolicy);
   }, []);
 
+  const suggestedEmployer = useMemo(
+    () =>
+      suggestEmployerContributionFromCtc({
+        grossCtc: Number(grossCtc) || 0,
+        basicPercent: pctToFraction(basicPct),
+        hraPercentOfBasic: pctToFraction(hraPct),
+        telephoneAllowance: Number(telephone) || 0,
+      }),
+    [grossCtc, basicPct, hraPct, telephone],
+  );
+
+  useEffect(() => {
+    if (!autoEmployerPf) return;
+    setEmployer(String(suggestedEmployer));
+  }, [autoEmployerPf, suggestedEmployer]);
+
   const split = useMemo(
     () =>
       computeCtcSplit({
@@ -137,20 +151,22 @@ export function SalaryStructureFormPage({
         basicPercent: pctToFraction(basicPct),
         hraPercentOfBasic: pctToFraction(hraPct),
         telephoneAllowance: Number(telephone) || 0,
-        employerContribution: Number(employer) || 0,
+        employerContribution: autoEmployerPf
+          ? suggestedEmployer
+          : Number(employer) || 0,
       }),
-    [grossCtc, basicPct, hraPct, telephone, employer],
+    [grossCtc, basicPct, hraPct, telephone, employer, autoEmployerPf, suggestedEmployer],
   );
 
   const preview = useMemo(() => {
     const days = Number(totalDays) || 30;
     const payable = Number(payableDays) || 0;
-    // Mapped Excel formulas (corrected): PF = MIN(X, ceiling)×12%, EDLI not in AC.
     return computePayablePreview(split, {
       pfPercent: EXCEL_DEFAULTS.pfPercent,
-      pfWageCeiling: Number(pfPolicy.pf_wage_ceiling) > 0
-        ? pfPolicy.pf_wage_ceiling
-        : EXCEL_DEFAULTS.pfWageCeiling,
+      pfWageCeiling:
+        Number(pfPolicy.pf_wage_ceiling) > 0
+          ? pfPolicy.pf_wage_ceiling
+          : EXCEL_DEFAULTS.pfWageCeiling,
       edliAdminAmount: Number(edli) || 0,
       esiPercent: pctToFraction(esiPct),
       esiEmployerPercent: EXCEL_DEFAULTS.esiEmployerPercent,
@@ -226,7 +242,7 @@ export function SalaryStructureFormPage({
         description={
           readOnly
             ? "Read-only CTC template. Use Edit to change Gross CTC and formulas."
-            : "Gross is the monthly salary used in payroll (× payable/30). CTC = Gross + employer contributions. Initial amounts auto-calculate from Gross CTC and remain editable."
+            : "Enter Monthly / Gross CTC only — Basic, HRA, Special, Employee PF and Employer PF (13%) auto-calculate. Live payroll uses the same statutory formulas (code wages, PF ceiling ₹25k)."
         }
         backHref={LIST_HREF}
         backLabel="Salary structure"
@@ -314,17 +330,42 @@ export function SalaryStructureFormPage({
                 className="tabular-nums"
               />
             </SetupField>
-            <SetupField label="Employer contribution" hint="CTC split only — not employee PF">
-              <SetupInput
-                type="number"
-                min={0}
-                step={1}
-                value={employer}
-                onChange={(e) => setEmployer(e.target.value)}
-                className="tabular-nums"
-              />
+            <SetupField
+              label="Employer PF in CTC (13%)"
+              hint={
+                autoEmployerPf
+                  ? `Auto from PF wage × 13% → ${formatInr(suggestedEmployer)}`
+                  : "Manual CTC bucket (not employee PF)"
+              }
+            >
+              <div className="space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 cursor-pointer accent-foreground"
+                    checked={autoEmployerPf}
+                    onChange={(e) => setAutoEmployerPf(e.target.checked)}
+                  />
+                  Auto from statutory PF (EPS+EPF+EDLI+Admin)
+                </label>
+                <SetupInput
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={autoEmployerPf ? String(suggestedEmployer) : employer}
+                  onChange={(e) => {
+                    setAutoEmployerPf(false);
+                    setEmployer(e.target.value);
+                  }}
+                  readOnly={autoEmployerPf}
+                  className="tabular-nums"
+                />
+              </div>
             </SetupField>
-            <SetupField label="EDLI and admin" hint="Excel Z">
+            <SetupField
+              label="EDLI/Admin override"
+              hint="Leave 0 to use statutory 0.5%+0.5%. Manual amount only if needed."
+            >
               <SetupInput
                 type="number"
                 min={0}
@@ -392,8 +433,8 @@ export function SalaryStructureFormPage({
           <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold text-foreground">Sample month preview</h2>
             <p className="mb-3 text-xs text-muted-foreground">
-              Employee PF = MIN(PF wage, ceiling) × 12%. EDLI/admin is employer cost only (not in
-              AC). Live payroll prorates Gross × (payable / 30).
+              Same statutory pack as payroll / payslip: Sec 2(88) code wages, EE PF 12%, ER PF 13%
+              (EPS + EPF + EDLI + Admin). Employer lines are informational — not in Net.
             </p>
             <div className="mb-3 grid grid-cols-2 gap-3">
               <div>
@@ -407,12 +448,12 @@ export function SalaryStructureFormPage({
                 />
               </div>
               <div>
-                <Label htmlFor="payable-days">Payable days (30 − LOP)</Label>
+                <Label htmlFor="payable-days">Payable days (period − LOP)</Label>
                 <SetupInput
                   id="payable-days"
                   type="number"
                   min={0}
-                  max={30}
+                  max={31}
                   value={payableDays}
                   onChange={(e) => setPayableDays(e.target.value)}
                   className="tabular-nums"
@@ -428,21 +469,27 @@ export function SalaryStructureFormPage({
                 <ComputedRow label="Payable HRA" hint="S" value={preview.payableHra} />
                 <ComputedRow label="Payable special" hint="T" value={preview.payableSpecial} />
                 <ComputedRow label="Gross" hint="W" value={preview.gross} emphasize />
+                <ComputedRow label="Code wages" hint="Sec 2(88)" value={preview.codeWages} />
               </dl>
               <dl className="space-y-2 text-sm">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Deductions &amp; employer
                 </p>
-                <ComputedRow label="PF wage" hint="X = R+T" value={preview.pfWage} />
-                <ComputedRow label="Employee PF" hint="Y = MIN(X,ceiling)×12%" value={preview.pf} />
-                <ComputedRow label="EDLI / admin (employer)" hint="Z — not in AC" value={preview.edli} />
-                <ComputedRow label="Employee ESI" hint="AA" value={preview.esi} />
+                <ComputedRow label="PF wage (X)" hint="R+T" value={preview.pfWage} />
+                <ComputedRow label="PF wage used" hint="capped" value={preview.pfWageUsed} />
+                <ComputedRow label="Employee PF" hint="12%" value={preview.pf} />
+                <ComputedRow label="EPS Employer" hint="8.33%" value={preview.employerEps} />
+                <ComputedRow label="EPF Employer" hint="3.67%" value={preview.employerEpf} />
+                <ComputedRow label="EDLI" hint="0.5%" value={preview.employerEdli} />
+                <ComputedRow label="PF Admin" hint="0.5%" value={preview.employerAdmin} />
+                <ComputedRow label="PF Employer Total" hint="13%" value={preview.employerPf} />
+                <ComputedRow label="Employee ESI" hint="0.75%" value={preview.esi} />
                 <ComputedRow label="Employer ESI" hint="3.25%" value={preview.employerEsi} />
-                <ComputedRow label="TDS for the year" hint="AG on AE = N×12" value={preview.tdsYear} />
-                <ComputedRow label="TDS for the month" hint="AH = ROUNDUP(AG/12)" value={preview.tdsMonth} />
-                <ComputedRow label="Total deduction" hint="AC = Y+AA+AB" value={preview.totalDed} />
-                <ComputedRow label="Net payable" hint="AD = W−AC" value={preview.net} emphasize />
-                <ComputedRow label="Employer cost" hint="M+Z+ER ESI" value={preview.employerCost} />
+                <ComputedRow label="TDS (year)" hint="AE=N×12" value={preview.tdsYear} />
+                <ComputedRow label="TDS (month)" hint="AH" value={preview.tdsMonth} />
+                <ComputedRow label="Total deduction" hint="EE only" value={preview.totalDed} />
+                <ComputedRow label="Net payable" hint="W−ded" value={preview.net} emphasize />
+                <ComputedRow label="Employer cost" hint="PF13%+ESI" value={preview.employerCost} />
               </dl>
             </div>
           </section>

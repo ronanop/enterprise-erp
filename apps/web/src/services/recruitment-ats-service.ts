@@ -2973,9 +2973,9 @@ export async function generateOffer(
     let mimeType = documentMimeType || "application/pdf";
     if (!contentDataUrl) {
       contentDataUrl = buildOfferLetterPdfDataUrl({
-        title: "Offer Letter",
+        title: row.offerLetterName?.replace(/\.pdf$/i, "") || "Letter of Intent",
         offerCode: row.offerCode,
-        body: row.mergedPreview || `Offer ${row.offerCode}`,
+        body: row.mergedPreview || `Letter ${row.offerCode}`,
         annualCtc: row.ctc || undefined,
       });
       mimeType = "application/pdf";
@@ -3218,8 +3218,8 @@ export async function sendOfferLetterEmail(
   const bodyHtml = `
 <div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#111827;line-height:1.5">
   <p>Hi ${escapeHtml(candidateName)},</p>
-  <p>Please find your offer letter attached for the role of <strong>${escapeHtml(jobTitle || offer.department || "the position")}</strong>.</p>
-  <p style="margin:8px 0"><strong>Offer:</strong> ${escapeHtml(offer.offerCode)}</p>
+  <p>Please find your Letter of Intent attached for the role of <strong>${escapeHtml(jobTitle || offer.department || "the position")}</strong>.</p>
+  <p style="margin:8px 0"><strong>Reference:</strong> ${escapeHtml(offer.offerCode)}</p>
   ${offer.joiningDate ? `<p style="margin:8px 0"><strong>Joining date:</strong> ${escapeHtml(offer.joiningDate)}</p>` : ""}
   ${offer.ctc ? `<p style="margin:8px 0"><strong>CTC:</strong> ₹${escapeHtml(String(offer.ctc.toLocaleString("en-IN")))}</p>` : ""}
   <p>Review the attached letter and reply to confirm acceptance.</p>
@@ -3231,8 +3231,8 @@ export async function sendOfferLetterEmail(
     await sendEmailCompose({
       to_address: to,
       subject: portal
-        ? `Offer letter & document upload: ${jobTitle || offer.offerCode} (${offer.offerCode})`
-        : `Offer letter: ${jobTitle || offer.offerCode} (${offer.offerCode})`,
+        ? `Letter of Intent & document upload: ${jobTitle || offer.offerCode} (${offer.offerCode})`
+        : `Letter of Intent: ${jobTitle || offer.offerCode} (${offer.offerCode})`,
       body_html: bodyHtml,
       event_type: "recruitment.offer.sent",
       payload_json: {

@@ -240,7 +240,8 @@ export function PayrollPolicyPanel() {
       <section className="rounded-xl border border-border/70 bg-card p-4">
         <h3 className="text-sm font-semibold">Provident fund</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Company PF for every payroll run. Salary structures do not set employee PF.
+          Fallback PF when a salary structure has no employee PF. Prefer structure PF on
+          slips and reports; policy still controls LOP prorate mode and sandwich.
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <SetupField label="PF type">

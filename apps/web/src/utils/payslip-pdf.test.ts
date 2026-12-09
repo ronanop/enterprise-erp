@@ -136,10 +136,11 @@ describe("payslipFigures", () => {
     expect(bonus?.yearly).toBe(5000);
     expect(figures.yearlyGross).toBe(65000 * 12 + 5000);
     expect(figures.deductions.map((row) => row.label)).toEqual(["Employee PF", "Professional Tax"]);
-    expect(figures.employerPf).toBe(3600);
-    expect(figures.employerEsi).toBe(0);
-    expect(figures.employerContribution).toBe(3600);
-    expect(figures.costToCompany).toBe(70000 + 3600);
+    // Dec 2025 ceiling ₹15k → ER 13% = 1950 (ignore stale labeled 3600)
+    expect(figures.employerPf).toBe(1950);
+    expect(figures.employerContribution).toBe(1950 + figures.employerEsi);
+    expect(figures.costToCompany).toBe(70000 + figures.employerContribution);
+    expect(figures.employerEps).toBeGreaterThanOrEqual(0);
     expect(figures.net).toBe(66200);
     expect(figures.lopAmount).toBe(0);
   });
@@ -260,7 +261,8 @@ describe("payslipProjection", () => {
     expect(projection.earnings).not.toBe(78000 * 12);
   });
 
-  it("fills employer PF and ESI from the 30-day salary when the slip omitted them", () => {
+  it("fills employer PF from Excel 13% of PF wage (not fixed ₹1900)", () => {
+    // Default slip month 2025-12 → ceiling ₹15,000; wage Basic+Special (+50% rule) = code wages
     const figures = payslipFigures(
       slip({
         earnings: [
@@ -274,9 +276,40 @@ describe("payslipProjection", () => {
         net: 26400,
       }),
     );
-    expect(figures.employerPf).toBe(1900);
-    expect(figures.employerEsi).toBe(0);
-    expect(figures.costToCompany).toBe(28200 + 1900);
+    expect(figures.employerPf).toBe(1950);
+    // Code wages ≤ ₹21k → ESI employer applies (CEIL)
+    expect(figures.employerEsi).toBeGreaterThan(0);
+    expect(figures.costToCompany).toBe(28200 + 1950 + figures.employerEsi);
+  });
+
+  it("uses ₹25k ceiling for employer PF after 17 Sep 2026", () => {
+    const figures = payslipFigures(
+      slip({
+        month: "2026-11",
+        earnings: [
+          { label: "Basic", amount: 120000 },
+          { label: "HRA", amount: 60000 },
+          { label: "Special Allowance", amount: 17000 },
+        ],
+        deductions: [{ label: "Employee PF", amount: 3000 }],
+        gross: 197000,
+        totalDeductions: 3000,
+        net: 194000,
+      }),
+    );
+    // MIN(code_wages, 25000)×13% = 3250 = EPS 2083 + EPF 917 + EDLI 125 + Admin 125
+    expect(figures.employerPf).toBe(3250);
+    expect(figures.employerEps).toBe(2083);
+    expect(figures.employerEpf).toBe(917);
+    expect(figures.employerEdli).toBe(125);
+    expect(figures.employerAdmin).toBe(125);
+    expect(
+      figures.employerEps +
+        figures.employerEpf +
+        figures.employerEdli +
+        figures.employerAdmin,
+    ).toBe(3250);
+    expect(figures.costToCompany).toBe(197000 + 3250);
   });
 
   it("counts no-slip months since joining in projection (Scenario A)", () => {

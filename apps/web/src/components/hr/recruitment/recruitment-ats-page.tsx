@@ -216,7 +216,7 @@ export function RecruitmentAtsPage() {
         offers.find((o) => o.applicationId === app.id) ||
         offers.find((o) => o.candidateId === cand.id && o.jobId === app.jobId);
       if (!offer) {
-        toast("No offer letter yet — create one first", "error");
+        toast("No LOI yet — create one first", "error");
         return null;
       }
       const job = dir?.jobs.find((j) => j.id === app.jobId || j.id === offer.jobId);
@@ -233,7 +233,7 @@ export function RecruitmentAtsPage() {
 
       const href = await resolveOfferLetterPdfDataUrl(offer, doc);
       if (!href) {
-        toast("Offer letter PDF not found — recreate from a template", "error");
+        toast("LOI PDF not found — recreate from an HR letter template", "error");
         return null;
       }
 
@@ -732,7 +732,7 @@ export function RecruitmentAtsPage() {
                       notes: input.feedback,
                     });
                     setOfferOpen(true);
-                    toast("Review saved — create the offer letter to continue");
+                    toast("Review saved — create the LOI to continue");
                     await load();
                     return;
                   }
@@ -873,7 +873,7 @@ export function RecruitmentAtsPage() {
                   setPreviewDoc(doc);
                 } catch (e) {
                   toast(
-                    formatApiError(e, "Could not open offer letter"),
+                    formatApiError(e, "Could not open LOI"),
                     "error",
                   );
                 }
@@ -997,7 +997,7 @@ export function RecruitmentAtsPage() {
                   toast(
                     result.email.portalIncluded
                       ? `Offer + document portal emailed to ${result.email.to}`
-                      : `Offer letter emailed to ${result.email.to} (letter attached)`,
+                      : `LOI emailed to ${result.email.to} (letter attached)`,
                   );
                 } else if (result.email?.error) {
                   toast(
@@ -1018,9 +1018,9 @@ export function RecruitmentAtsPage() {
               try {
                 const email = await sendOfferLetterEmail(id);
                 if (email.sent) {
-                  toast(`Offer letter resent to ${email.to}`);
+                  toast(`LOI resent to ${email.to}`);
                 } else {
-                  toast(email.error || "Could not resend offer letter", "error");
+                  toast(email.error || "Could not resend LOI", "error");
                 }
               } catch (e) {
                 toast(formatApiError(e, "Resend failed"), "error");
@@ -1163,7 +1163,7 @@ export function RecruitmentAtsPage() {
                   if (offer) {
                     const href = await resolveOfferLetterPdfDataUrl(offer, doc);
                     if (!href) {
-                      toast("Offer letter PDF not available", "error");
+                      toast("LOI PDF not available", "error");
                       return;
                     }
                     const cand = dir?.candidates.find(
@@ -1222,7 +1222,7 @@ export function RecruitmentAtsPage() {
                   if (offer) {
                     const href = await resolveOfferLetterPdfDataUrl(offer, doc);
                     if (!href) {
-                      toast("Offer letter PDF not available", "error");
+                      toast("LOI PDF not available", "error");
                       return;
                     }
                     const cand = dir?.candidates.find(
@@ -1402,7 +1402,7 @@ export function RecruitmentAtsPage() {
                   toast(
                     email.portalIncluded
                       ? `Offer + document portal emailed to ${email.to}${offer.offerCode ? ` (${offer.offerCode})` : ""}`
-                      : `Offer letter emailed to ${email.to}${offer.offerCode ? ` (${offer.offerCode})` : ""}`,
+                      : `LOI emailed to ${email.to}${offer.offerCode ? ` (${offer.offerCode})` : ""}`,
                   );
                 } else if (email?.error) {
                   toast(

@@ -101,7 +101,7 @@ const SECTION_META: Record<PayrollSection, { title: string; description?: string
   "assign-salary": {
     title: "Assign salary",
     description:
-      "Assign CTC to employees one-by-one, or upload Excel (employee_code, monthly_ctc, employer_contribution).",
+      "Assign CTC to employees one-by-one, or upload Excel (employee_code + monthly_ctc — PF and split auto).",
   },
   "run-payroll": {
     title: "Run payroll",
@@ -645,11 +645,11 @@ export function PayrollManagementPage() {
           {section === "assign-salary" ? (
             <section className="space-y-3">
               <div className="rounded-xl border border-border/80 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                Bulk upload creates a salary structure per employee from{" "}
-                <span className="font-medium text-foreground">monthly_ctc</span> +{" "}
-                <span className="font-medium text-foreground">employer_contribution</span>{" "}
-                (Excel 60% Basic / 50% HRA), then assigns it by{" "}
-                <span className="font-medium text-foreground">employee_code</span>.
+                Bulk upload needs only{" "}
+                <span className="font-medium text-foreground">employee_code</span> +{" "}
+                <span className="font-medium text-foreground">monthly_ctc</span>. Basic / HRA /
+                Special / Employee PF / Employer PF (13%) calculate automatically (Excel 60/50
+                split), then assign by code.
               </div>
               <Input
                 value={assignQuery}

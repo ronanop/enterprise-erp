@@ -51,6 +51,13 @@ export function isPfDeductionLabel(label: string): boolean {
   return n === "pf" || n === "employee pf" || n === "employer pf" || n.includes("provident");
 }
 
+/** EE PF / VPF / ESI — replaced when remapping statutory deductions on saved lines. */
+export function isStatutoryEmployeeDeductionLabel(label: string): boolean {
+  const n = label.trim().toLowerCase();
+  if (isPfDeductionLabel(label)) return true;
+  return n === "esi" || n === "employee esi" || n === "vpf" || n.includes("voluntary pf");
+}
+
 /** Count Monday–Friday days in an inclusive date range (display only — not salary N). */
 export function countWeekdaysInRange(start: string, end: string): number {
   let cur = parseIso(start);

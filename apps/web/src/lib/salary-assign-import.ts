@@ -1,4 +1,8 @@
-/** Parse Excel/CSV rows for bulk assign-salary (employee code + monthly CTC + employer PF). */
+/** Parse Excel/CSV rows for bulk assign-salary (employee code + monthly CTC).
+ * Employer PF / Basic / HRA / Special / EE PF are computed from CTC (Excel 60/50 + statutory 13%).
+ */
+
+import { suggestEmployerContributionFromCtc, EXCEL_DEFAULTS } from "@/lib/salary-structure-excel";
 
 export type SalaryAssignImportFieldKey =
   | ""
@@ -11,16 +15,19 @@ export type SalaryAssignImportFieldKey =
 export type NormalizedSalaryAssignRow = {
   employeeCode: string;
   monthlyCtc: number;
+  /** Statutory 13% (auto) unless sheet explicitly mapped employer_contribution. */
   employerContribution: number;
+  /** True when employer came from statutory auto (not from sheet). */
+  employerAuto: boolean;
   employeeName?: string;
   effectiveDate?: string;
   rowNumber: number;
 };
 
 export const SALARY_ASSIGN_IMPORT_SAMPLE_CSV = [
-  "employee_code,monthly_ctc,employer_contribution",
-  "CT5354,200000,3000",
-  "CT1001,36000,1800",
+  "employee_code,monthly_ctc",
+  "CT5354,200000",
+  "CT1001,36000",
 ].join("\n");
 
 export const SALARY_ASSIGN_IMPORT_FIELD_OPTIONS: {
@@ -28,9 +35,12 @@ export const SALARY_ASSIGN_IMPORT_FIELD_OPTIONS: {
   label: string;
 }[] = [
   { value: "", label: "— Ignore —" },
-  { value: "employee_code", label: "Employee code" },
-  { value: "monthly_ctc", label: "Monthly CTC" },
-  { value: "employer_contribution", label: "Employer contribution" },
+  { value: "employee_code", label: "Employee code (required)" },
+  { value: "monthly_ctc", label: "Monthly CTC (required)" },
+  {
+    value: "employer_contribution",
+    label: "Employer contribution (optional — else auto 13%)",
+  },
   { value: "employee_name", label: "Employee name (optional)" },
   { value: "effective_date", label: "Effective date (optional)" },
 ];
@@ -107,6 +117,17 @@ function parseMoney(raw: unknown): number {
   return Number.isFinite(n) ? Math.round(n) : NaN;
 }
 
+/** Auto employer PF (13%) from monthly CTC — same as salary-structure form. */
+export function autoEmployerContributionForCtc(monthlyCtc: number): number {
+  if (!(monthlyCtc > 0)) return 0;
+  return suggestEmployerContributionFromCtc({
+    grossCtc: monthlyCtc,
+    basicPercent: EXCEL_DEFAULTS.basicPercent,
+    hraPercentOfBasic: EXCEL_DEFAULTS.hraPercentOfBasic,
+    telephoneAllowance: EXCEL_DEFAULTS.telephoneAllowance,
+  });
+}
+
 export function parseSalaryAssignImportWithMapping(
   matrix: string[][],
   headerIdx: number,
@@ -139,8 +160,6 @@ export function parseSalaryAssignImportWithMapping(
     if (empty) continue;
     const employeeCode = String(line[codeIdx] ?? "").trim().toUpperCase();
     const monthlyCtc = parseMoney(line[ctcIdx]);
-    const employerContribution =
-      erIdx >= 0 ? parseMoney(line[erIdx]) : 0;
     const employeeName =
       nameIdx >= 0 ? String(line[nameIdx] ?? "").trim() : undefined;
     const effectiveDate =
@@ -155,10 +174,26 @@ export function parseSalaryAssignImportWithMapping(
       errors.push(`Row ${rowNumber} (${employeeCode}): monthly CTC must be > 0`);
       continue;
     }
-    if (!Number.isFinite(employerContribution) || employerContribution < 0) {
-      errors.push(`Row ${rowNumber} (${employeeCode}): employer contribution invalid`);
-      continue;
+
+    let employerContribution = 0;
+    let employerAuto = true;
+    if (erIdx >= 0) {
+      const rawEr = String(line[erIdx] ?? "").trim();
+      if (rawEr !== "") {
+        const parsed = parseMoney(line[erIdx]);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+          errors.push(`Row ${rowNumber} (${employeeCode}): employer contribution invalid`);
+          continue;
+        }
+        // Explicit 0 or positive from sheet — respect it; blank cell → auto.
+        employerContribution = parsed;
+        employerAuto = false;
+      }
     }
+    if (employerAuto) {
+      employerContribution = autoEmployerContributionForCtc(monthlyCtc);
+    }
+
     if (seen.has(employeeCode)) {
       warnings.push(`Row ${rowNumber}: duplicate ${employeeCode} — last row wins`);
     }
@@ -166,7 +201,8 @@ export function parseSalaryAssignImportWithMapping(
     rows.push({
       employeeCode,
       monthlyCtc,
-      employerContribution: employerContribution || 0,
+      employerContribution,
+      employerAuto,
       employeeName: employeeName || undefined,
       effectiveDate: effectiveDate || undefined,
       rowNumber,

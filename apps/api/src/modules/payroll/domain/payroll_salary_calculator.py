@@ -36,25 +36,100 @@ def split_earnings(gross: Decimal, policy: dict) -> tuple[Decimal, Decimal, Deci
     return basic, hra, special
 
 
-def compute_pf(policy: dict, *, gross: Decimal, basic: Decimal) -> dict:
+def compute_pf(
+    policy: dict,
+    *,
+    gross: Decimal,
+    basic: Decimal,
+    special: Decimal | None = None,
+    paid_days: Decimal | None = None,
+    period_days: Decimal | None = None,
+    period_start=None,
+    period_end=None,
+    hra: Decimal | None = None,
+    telephone: Decimal | None = None,
+    overtime_wages: Decimal | None = None,
+) -> dict:
+    """Statutory PF/ESI when policy is percent-based; else legacy fixed amounts.
+
+    Always prefers FY 2026-27 guide math (`calculate_pf` / `calculate_esi`) for
+    statutory_percent / percentage modes so stale fixed ₹1800/₹1900 never wins.
+    """
+    from datetime import date as _date
+
+    from modules.payroll.domain.excel_statutory_math import (
+        calculate_esi,
+        calculate_pf,
+        compute_code_wages_sec2_88,
+        pf_wage_limit_used_compat,
+    )
+
     mode = policy.get("pf_mode") or PfDeductionMode.FIXED_SPLIT.value
-    if mode in {PfDeductionMode.STATUTORY_PERCENT.value, PfDeductionMode.PERCENTAGE.value}:
-        from modules.payroll.service.engines.statutory_contribution_engine import (
-            StatutoryContributionEngine,
-        )
+    # Treat legacy fixed_split with ceiling/percent intent as statutory when
+    # employer amount looks like the old 1800/1900 placeholder.
+    force_statutory = mode in {
+        PfDeductionMode.STATUTORY_PERCENT.value,
+        PfDeductionMode.PERCENTAGE.value,
+    } or (
+        mode == PfDeductionMode.FIXED_SPLIT.value
+        and _dec(policy.get("pf_employer_amount")) in {Decimal("1800"), Decimal("1900"), Decimal("0")}
+    )
 
-        ee_rate = _dec(policy.get("pf_employee_percent", "0.12"))
-        er_rate = _dec(policy.get("pf_employer_percent", "0.12"))
-        ceiling = _dec(policy.get("pf_wage_ceiling", "15000"))
-        return StatutoryContributionEngine().compute_pf_esi_pt(
-            gross,
-            basic,
-            pf_employee_rate=ee_rate,
-            pf_employer_rate=er_rate,
-            pf_wage_ceiling=ceiling,
-            statutory_esi=mode == PfDeductionMode.STATUTORY_PERCENT.value,
-        )
+    special_d = _dec(special)
+    hra_d = _dec(hra)
+    tel_d = _dec(telephone)
+    code_wages_full, _addback = compute_code_wages_sec2_88(
+        basic=basic,
+        special=special_d,
+        excluded_allowances=hra_d + tel_d,
+    )
+    pf_wage_base = code_wages_full if code_wages_full > 0 else (_money(basic + special_d) if special is not None else basic)
+    paid = _dec(paid_days if paid_days is not None else period_days or 30)
+    period = _dec(period_days if period_days is not None else 30)
+    start = period_start or _date.today().replace(day=1)
+    end = period_end or start
 
+    if force_statutory:
+        pf = calculate_pf(
+            pf_wage_base,
+            start,
+            end,
+            paid,
+            is_eps_eligible=True,
+            is_pf_applicable=True,
+            pf_restricted_to_ceiling=True,
+        )
+        # Earned code wages for ESI = full code wages × paid/N
+        earned_code = _money(pf_wage_base * paid / period) if period > 0 else _money(0)
+        esi = calculate_esi(
+            full_month_code_wages=pf_wage_base,
+            earned_code_wages=earned_code,
+            paid_days=paid,
+            is_covered_at_period_start=False,
+            overtime_wages=_dec(overtime_wages),
+        )
+        return {
+            "pf_employee": pf.ee_pf,
+            "pf_employer": pf.er_total_excel_13pct,
+            "pf_total": _money(pf.ee_pf + pf.er_total_excel_13pct),
+            "pf_wage": pf.epf_wage,
+            "epf_wage": pf.epf_wage,
+            "eps_wage": pf.eps_wage,
+            "edli_wage": pf.edli_wage,
+            "vpf": pf.vpf,
+            "pf_employer_eps": pf.er_eps,
+            "pf_employer_epf": pf.er_epf,
+            "pf_employer_edli": pf.er_edli,
+            "pf_employer_admin": pf.er_admin,
+            "pf_employer_ecr_total": pf.er_total_ecr,
+            "esi_employee": esi.ee_esi,
+            "esi_employer": esi.er_esi,
+            "esi_applies": esi.is_applicable,
+            "professional_tax": Decimal("0.0000"),
+            "code_wages_full": code_wages_full,
+        }
+
+    # Explicit fixed modes only (custom company packages).
     ee = _money(_dec(policy.get("pf_employee_amount")))
     er = _money(_dec(policy.get("pf_employer_amount")))
     total = _money(_dec(policy.get("pf_total_amount")))
@@ -68,10 +143,14 @@ def compute_pf(policy: dict, *, gross: Decimal, basic: Decimal) -> dict:
         ee = total
         er = Decimal("0.0000")
 
+    used = pf_wage_limit_used_compat(
+        pf_wage_base, paid, period, period_start=start, period_end=end
+    )
     return {
         "pf_employee": ee,
         "pf_employer": er,
         "pf_total": _money(ee + er),
+        "pf_wage": used,
         "esi_employee": Decimal("0.0000"),
         "esi_employer": Decimal("0.0000"),
         "professional_tax": Decimal("0.0000"),

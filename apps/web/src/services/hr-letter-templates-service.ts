@@ -5,7 +5,10 @@
 
 import { newUuid } from "@/lib/uuid";
 import { idbGetJson, idbSetJson } from "@/lib/client-idb-json-store";
-import { HR_LETTER_KIND_LABELS } from "@/lib/hr/hr-letter-merge";
+import {
+  HR_LETTER_KIND_LABELS,
+  HR_LETTER_SEED_BODIES,
+} from "@/lib/hr/hr-letter-merge";
 import type {
   HrLetterKind,
   HrLetterPdfField,
@@ -14,7 +17,7 @@ import type {
 } from "@/types/hr-letters";
 import { HR_LETTER_CUSTOM_FIELD_ID } from "@/types/hr-letters";
 
-const KEY = "erp_hr_letter_templates_v6";
+const KEY = "erp_hr_letter_templates_v7";
 
 let cache: HrLetterTemplate[] | null = null;
 let loadPromise: Promise<HrLetterTemplate[]> | null = null;
@@ -47,27 +50,43 @@ function normalizePdfFields(raw: unknown): HrLetterPdfField[] {
     });
 }
 
+function seedBodyForKind(kind: HrLetterKind | undefined): string {
+  if (!kind || kind === "custom") return "";
+  return HR_LETTER_SEED_BODIES[kind] || "";
+}
+
 function normalizeTemplate(raw: Partial<HrLetterTemplate> & { id: string; name: string }): HrLetterTemplate {
   const hasPdf = !!(raw.pdfDataUrl && raw.pdfDataUrl.startsWith("data:"));
+  const kind = (raw.kind || "custom") as HrLetterKind;
+  const seedBody = seedBodyForKind(kind);
   const hasBody = !!(raw.bodyContent && raw.bodyContent.trim());
+  // System / empty shells without an uploaded PDF get the Word-pack seed body so LOI works out of the box.
+  const bodyContent =
+    hasBody
+      ? raw.bodyContent || ""
+      : !hasPdf && seedBody
+        ? seedBody
+        : "";
   const mode: HrLetterSourceMode =
     raw.sourceMode === "text" || raw.sourceMode === "pdf"
-      ? raw.sourceMode
+      ? raw.sourceMode === "pdf" && !hasPdf && bodyContent
+        ? "text"
+        : raw.sourceMode
       : hasPdf
         ? "pdf"
-        : hasBody
+        : bodyContent
           ? "text"
           : "pdf";
   return {
     id: raw.id,
-    kind: (raw.kind || "custom") as HrLetterKind,
+    kind,
     name: raw.name,
     description: raw.description,
     sourceMode: mode,
     pdfFileName: raw.pdfFileName || "",
     pdfDataUrl: raw.pdfDataUrl?.startsWith("data:") ? raw.pdfDataUrl : "",
     pdfFields: normalizePdfFields(raw.pdfFields),
-    bodyContent: raw.bodyContent || "",
+    bodyContent,
     docxFileName: raw.docxFileName || "",
     docxDataUrl: raw.docxDataUrl?.startsWith("data:") ? raw.docxDataUrl : "",
     createdAt: raw.createdAt || nowIso(),
@@ -86,12 +105,12 @@ function seedTemplates(): HrLetterTemplate[] {
       id: `seed-${kind}`,
       kind,
       name: HR_LETTER_KIND_LABELS[kind],
-      description: "Upload a letter PDF and place fields, or type the letter text yourself.",
-      sourceMode: "pdf",
+      description: "Edit letter text under HR → Letters, or upload a PDF letterhead.",
+      sourceMode: "text",
       pdfFileName: "",
       pdfDataUrl: "",
       pdfFields: [],
-      bodyContent: "",
+      bodyContent: HR_LETTER_SEED_BODIES[kind] || "",
       docxFileName: "",
       docxDataUrl: "",
       createdAt: created,

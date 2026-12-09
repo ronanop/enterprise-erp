@@ -23,13 +23,13 @@ export type PayrollPfPolicy = {
 };
 
 export const DEFAULT_PAYROLL_PF_POLICY: PayrollPfPolicy = {
-  pf_mode: "fixed_split",
+  pf_mode: "statutory_percent",
   pf_employee_amount: 1800,
   pf_employer_amount: 1900,
   pf_employee_percent: 0.12,
-  pf_employer_percent: 0.12,
+  pf_employer_percent: 0.13,
   pf_wage_ceiling: 25000,
-  pf_on_lop: "fixed",
+  pf_on_lop: "percentage_of_pf_wage",
   net_pay_formula: "gross_minus_employee_pf_only",
   sandwich_enabled: DEFAULT_SANDWICH_POLICY.enabled,
   sandwich_triggers: DEFAULT_SANDWICH_POLICY.triggers,
@@ -69,19 +69,37 @@ function asSandwichOutcome(value: unknown): SandwichOffBecomes {
 
 export function parsePayrollPfPolicy(row: Record<string, unknown> | null | undefined): PayrollPfPolicy {
   if (!row) return { ...DEFAULT_PAYROLL_PF_POLICY };
-  return {
-    pf_mode: String(row.pf_mode ?? DEFAULT_PAYROLL_PF_POLICY.pf_mode),
+  const rawMode = String(row.pf_mode ?? DEFAULT_PAYROLL_PF_POLICY.pf_mode);
+  const erAmt = asNum(row.pf_employer_amount, DEFAULT_PAYROLL_PF_POLICY.pf_employer_amount);
+  // Heal stale fixed ₹1800/₹1900 packages to statutory percent.
+  const staleFixed =
+    (rawMode === "fixed_split" || rawMode === "fixed_total") &&
+    (erAmt === 1800 || erAmt === 1900 || erAmt === 0);
+  const base = {
+    pf_mode: staleFixed ? "statutory_percent" : rawMode,
     pf_employee_amount: asNum(row.pf_employee_amount, DEFAULT_PAYROLL_PF_POLICY.pf_employee_amount),
-    pf_employer_amount: asNum(row.pf_employer_amount, DEFAULT_PAYROLL_PF_POLICY.pf_employer_amount),
+    pf_employer_amount: erAmt,
     pf_employee_percent: asRate(row.pf_employee_percent, DEFAULT_PAYROLL_PF_POLICY.pf_employee_percent),
-    pf_employer_percent: asRate(row.pf_employer_percent, DEFAULT_PAYROLL_PF_POLICY.pf_employer_percent),
-    pf_wage_ceiling: asNum(row.pf_wage_ceiling, DEFAULT_PAYROLL_PF_POLICY.pf_wage_ceiling),
-    pf_on_lop: String(row.pf_on_lop ?? DEFAULT_PAYROLL_PF_POLICY.pf_on_lop),
+    pf_employer_percent: asRate(
+      row.pf_employer_percent,
+      staleFixed ? 0.13 : DEFAULT_PAYROLL_PF_POLICY.pf_employer_percent,
+    ),
+    pf_wage_ceiling: asNum(
+      row.pf_wage_ceiling,
+      staleFixed ? 25000 : DEFAULT_PAYROLL_PF_POLICY.pf_wage_ceiling,
+    ),
+    pf_on_lop: staleFixed
+      ? "percentage_of_pf_wage"
+      : String(row.pf_on_lop ?? DEFAULT_PAYROLL_PF_POLICY.pf_on_lop),
     net_pay_formula: String(row.net_pay_formula ?? DEFAULT_PAYROLL_PF_POLICY.net_pay_formula),
     sandwich_enabled: asBool(row.sandwich_enabled, DEFAULT_PAYROLL_PF_POLICY.sandwich_enabled),
     sandwich_triggers: asSandwichTrigger(row.sandwich_triggers),
     sandwich_off_becomes: asSandwichOutcome(row.sandwich_off_becomes),
   };
+  if (staleFixed && base.net_pay_formula === "gross_minus_fixed_pf_total") {
+    base.net_pay_formula = "gross_minus_employee_pf_only";
+  }
+  return base;
 }
 
 export function sandwichPolicyFromPayroll(policy: PayrollPfPolicy): SandwichPolicy {
@@ -183,11 +201,38 @@ export function pfDeductionRows(
   return rows;
 }
 
+/**
+ * Prefer salary-structure employee PF (`structure.pf`). Fall back to company
+ * payroll policy only when the structure has no employee PF amount.
+ * `pf_on_lop` from policy still controls whether that amount is prorated.
+ */
+export function structureOrPolicyPfRows(
+  structureEmployeePf: number | null | undefined,
+  policy: PayrollPfPolicy,
+  ctx: { monthlyBasic: number; cycleBasic: number; factor: number },
+): { label: string; amount: number }[] {
+  const structurePf = Math.max(0, Math.round(Number(structureEmployeePf) || 0));
+  if (structurePf <= 0) {
+    return pfDeductionRows(policy, ctx);
+  }
+  const ee = fixedPf(structurePf, ctx.factor, policy);
+  const rows: { label: string; amount: number }[] = [];
+  if (ee > 0) rows.push({ label: "Employee PF", amount: ee });
+  if (policy.net_pay_formula === "gross_minus_fixed_pf_total") {
+    const er = employerPfAmount(policy, ctx);
+    if (er > 0) rows.push({ label: "Employer PF", amount: er });
+  }
+  return rows;
+}
+
 export function replacePfDeductions(
   items: { label: string; amount: number }[],
   policy: PayrollPfPolicy,
   ctx: { monthlyBasic: number; cycleBasic: number; factor: number },
+  structureEmployeePf?: number | null,
 ): { label: string; amount: number }[] {
   const rest = items.filter((d) => !isPfDeductionLabel(d.label));
-  return [...pfDeductionRows(policy, ctx), ...rest].filter((d) => d.amount > 0);
+  return [...structureOrPolicyPfRows(structureEmployeePf, policy, ctx), ...rest].filter(
+    (d) => d.amount > 0,
+  );
 }

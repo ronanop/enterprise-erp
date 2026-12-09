@@ -5,8 +5,13 @@ import {
   buildCompensationSheet,
   computeCtcSplit,
   computePayablePreview,
+  earnedSalary,
   employeePfFromWage,
+  excelEmployeePf,
+  excelEmployerPf,
   EXCEL_DEFAULTS,
+  pfWageLimitUsed,
+  roundTaxNearest10,
 } from "@/lib/salary-structure-excel";
 
 describe("salary-structure-excel mapped formulas", () => {
@@ -49,6 +54,46 @@ describe("salary-structure-excel mapped formulas", () => {
     expect(employeePfFromWage(10800)).toBe(1296);
     expect(employeePfFromWage(21000)).toBe(2520);
     expect(employeePfFromWage(30000)).toBe(3000);
+  });
+
+  it("matches Vyuha Dec audit: Anil 1.5 LOP of 31 days", () => {
+    const opts = {
+      basicPlusSpecial: 21000,
+      paidDays: 29.5,
+      periodDays: 31,
+      periodEnd: "2026-12-31",
+    };
+    expect(pfWageLimitUsed(opts)).toBe(19983.87);
+    expect(excelEmployeePf(opts)).toBe(2398);
+    expect(excelEmployerPf(opts)).toBe(2598);
+    expect(earnedSalary(30000, 29.5, 31)).toBe(28548.39);
+  });
+
+  it("caps Navin PF wage at 25000 and employer at 13%", () => {
+    const opts = {
+      basicPlusSpecial: 137000,
+      paidDays: 29.5,
+      periodDays: 31,
+      periodEnd: "2026-12-31",
+    };
+    expect(excelEmployeePf(opts)).toBe(3000);
+    expect(excelEmployerPf(opts)).toBe(3250);
+  });
+
+  it("blends Sep 2026 PF ceiling 15k→25k", () => {
+    expect(
+      pfWageLimitUsed({
+        basicPlusSpecial: 21000,
+        paidDays: 30,
+        periodDays: 30,
+        periodStart: "2026-09-01",
+        periodEnd: "2026-09-30",
+      }),
+    ).toBe(17800);
+  });
+
+  it("rounds yearly tax to nearest 10", () => {
+    expect(roundTaxNearest10(107819.4)).toBe(107820);
   });
 
   it("keeps EDLI out of employee deductions", () => {

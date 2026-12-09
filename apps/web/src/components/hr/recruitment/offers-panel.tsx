@@ -148,7 +148,7 @@ export function OffersPanel({
           <div>
             <h3 className="text-sm font-semibold text-[#111827]">Templates</h3>
             <p className="text-[11px] text-[#9CA3AF]">
-              PDF letterhead + body merge fields — used when creating offer letters from Pipeline
+              HR Letters (LOI default) — used when sending from Pipeline after Negotiation
             </p>
           </div>
           <Button
@@ -248,7 +248,7 @@ export function OffersPanel({
       {/* Issued offers (from pipeline) */}
       <section className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#111827]">Issued offer letters</h3>
+          <h3 className="text-sm font-semibold text-[#111827]">Issued letters (LOI)</h3>
           <p className="text-[11px] text-[#9CA3AF]">
             Created from Pipeline (BG check / Negotiation) · PDFs also stored in Documents
           </p>
@@ -286,7 +286,7 @@ export function OffersPanel({
               </div>
               <p className="text-sm font-medium text-[#374151]">No offers yet</p>
               <p className="text-[12px] text-[#9CA3AF]">
-                Send an offer from Pipeline (Negotiation Round → Send offer + docs)
+                Send an LOI from Pipeline (Negotiation Round → Generate & send LOI)
               </p>
             </div>
           ) : (
@@ -355,9 +355,9 @@ export function OffersPanel({
                                   size="sm"
                                   className={cn("h-7 cursor-pointer rounded-full", STRIP_CTA)}
                                   onClick={() => onSend(o.id)}
-                                  title="Email offer letter to candidate"
+                                  title="Email LOI to candidate"
                                 >
-                                  Send offer + doc link
+                                  Send LOI + doc link
                                 </Button>
                               ) : null}
                               {o.status === "sent" ? (
@@ -368,7 +368,7 @@ export function OffersPanel({
                                     variant="outline"
                                     className="h-7 cursor-pointer"
                                     onClick={() => onResendLetter?.(o.id)}
-                                    title="Resend offer letter email with attachment"
+                                    title="Resend LOI email with attachment"
                                   >
                                     Resend letter
                                   </Button>

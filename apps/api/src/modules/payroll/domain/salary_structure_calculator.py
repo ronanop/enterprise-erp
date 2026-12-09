@@ -152,7 +152,9 @@ def compute_payable_month(
 
 
 def tds_for_the_year(annual_salary: Decimal) -> Decimal:
-    """Excel AG2 (new-regime style LET: 75k standard deduction, rebate, surcharge, 4% cess)."""
+    """Excel AG2 (new-regime style) + ROUND to nearest ₹10 (audit sheet)."""
+    from modules.payroll.domain.excel_statutory_math import round_tax_nearest_10
+
     ni = max(_d(0), _d(annual_salary) - Decimal("75000"))
     base_tax = (
         max(_d(0), ni - Decimal("400000")) * Decimal("0.05")
@@ -172,7 +174,7 @@ def tds_for_the_year(annual_salary: Decimal) -> Decimal:
         total_before_cess = min(tax_after_rebate * Decimal("1.1"), Decimal("1080000") + (ni - Decimal("5000000")))
     else:
         total_before_cess = tax_after_rebate
-    return rupee(total_before_cess * Decimal("1.04"))
+    return round_tax_nearest_10(total_before_cess * Decimal("1.04"))
 
 
 def tds_for_the_month(

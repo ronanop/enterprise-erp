@@ -434,6 +434,37 @@ class PayrollPeriodDayService:
                 sandwich_lop = Decimal(len(in_period))
                 lop_days += sandwich_lop
 
+        # Continuous unauthorized absence: no paid attendance / half-day / leave
+        # in the period → every weekly off + holiday becomes LOP and the 30-day
+        # basis is filled so payable / net drop to zero.
+        paid_attendance_hit = any(
+            (attendance_by_date.get(d) or "").lower() in paid_statuses
+            for d in scheduled_dates
+        )
+        half_attendance_hit = any(
+            (attendance_by_date.get(d) or "").lower() in half_lop_statuses
+            for d in scheduled_dates
+        )
+        continuous_unauthorized = (
+            cache.sandwich_enabled
+            and (cache.sandwich_off_becomes or "lop").strip().lower() == "lop"
+            and not paid_attendance_hit
+            and not half_attendance_hit
+            and paid_leave_days <= 0
+            and leave_days <= 0
+        )
+        if continuous_unauthorized:
+            holidays = self._holiday_set(cache, employee_id)
+            off_days = Decimal("0")
+            for d in iter_dates_inclusive(start, end):
+                if d in holidays or self._is_week_off(cache, employee_id, d):
+                    off_days += Decimal("1")
+            # Replace flank-only sandwich with whole-cycle offs, then fill to period days.
+            lop_days = lop_days - sandwich_lop + off_days
+            sandwich_lop = off_days
+            if lop_days < period_days:
+                lop_days = period_days
+
         day_summary = self.build_day_summary(
             cache,
             employee_id,

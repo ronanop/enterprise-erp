@@ -14,7 +14,7 @@ def biometric_bridge_pull(force_full: bool = False) -> dict:
 
     from modules.hr.biometric_bridge import cursors
 
-    ttl = max(20, int(float(settings.biometric_bridge_interval_seconds or 15) * 3))
+    ttl = max(20, int(float(settings.biometric_bridge_interval_seconds or 5) * 3))
     if not cursors.acquire_pull_lock(ttl):
         return {"status": "skipped", "reason": "already_running"}
 

@@ -87,7 +87,7 @@ export function NegotiationSalaryDrawer({
       description={
         candidate
           ? `Negotiation Round · ${candidate.fullName}${job?.title ? ` · ${job.title}` : ""}`
-          : "Capture CTC agreed in Negotiation Round — it prefills the offer letter and salary structure."
+          : "Capture CTC agreed in Negotiation Round — it prefills the LOI Compensation Sheet and salary structure."
       }
       footer={
         <div className="flex justify-end gap-2">
@@ -121,7 +121,7 @@ export function NegotiationSalaryDrawer({
               ? `Job band max ₹${formatInrGrouping(job.salaryMax)}${
                   job.salaryMin ? ` · min ₹${formatInrGrouping(job.salaryMin)}` : ""
                 }`
-              : "Used on the offer letter Compensation Sheet and auto-assigned to payroll on onboarding complete"
+              : "Used on the LOI Compensation Sheet and auto-assigned to payroll on onboarding complete"
           }
         >
           <SetupInput
@@ -194,7 +194,7 @@ export function NegotiationSalaryDrawer({
                   </tbody>
                 </table>
                 <p className="border-t border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                  Same table is stamped on the offer letter PDF. On onboarding complete it becomes
+                  Same table is stamped on the LOI PDF. On onboarding complete it becomes
                   the employee salary structure in Payroll.
                 </p>
               </>

@@ -53,7 +53,7 @@ celery_app.conf.update(
         },
         "hr-biometric-bridge-pull": {
             "task": "hr.biometric_bridge_pull",
-            "schedule": float(settings.biometric_bridge_interval_seconds or 15),
+            "schedule": float(settings.biometric_bridge_interval_seconds or 5),
         },
         "platform.outbox_drain": {
             "task": "platform.outbox_drain",

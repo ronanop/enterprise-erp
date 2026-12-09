@@ -30,6 +30,13 @@ export const HR_LETTER_MERGE_FIELDS: HrLetterMergeField[] = [
   { id: "interview_date", label: "Interview date", token: "[Interview Date]", dataPath: "employee.interviewDate", sample: "01/08/2026" },
   { id: "ctc", label: "Annual CTC", token: "[CTC]", dataPath: "employee.CTC", sample: "Rs. 23,64,000" },
   { id: "salary_words", label: "Salary in words", token: "[Salary in Words]", dataPath: "employee.salaryInWords", sample: "Twenty Three Lakh Sixty Four Thousand Only" },
+  {
+    id: "compensation_sheet",
+    label: "Compensation Sheet",
+    token: "[Compensation Sheet]",
+    dataPath: "employee.compensationSheet",
+    sample: "[Compensation Sheet]",
+  },
   { id: "increment_amount", label: "Increment amount", token: "[Increment Amount]", dataPath: "employee.incrementAmount", sample: "Rs. 1,20,000" },
   { id: "revised_ctc", label: "Revised CTC", token: "[Revised CTC]", dataPath: "employee.revisedCTC", sample: "Rs. 24,84,000" },
   { id: "increment_percent", label: "Increment %", token: "[Increment Percent]", dataPath: "employee.incrementPercent", sample: "5%" },
@@ -275,7 +282,7 @@ Applicant: [Employee Name]
 
 Dear [Employee Name],
 
-With reference to your application and subsequent interview you had with us, we are pleased to shortlist you for the position of "[Designation]" as per our discussion during the interview on [Interview Date] for a career with [Company Name]. Your annual remuneration offered to you is [CTC].
+With reference to your application and subsequent interview you had with us, we are pleased to shortlist you for the position of "[Designation]" as per our discussion during the interview on [Interview Date] for a career with [Company Name]. Your annual remuneration offered to you is [Salary in Words] ([CTC]).
 
 You are requested to report to the HR Team on [Joining Date].
 
@@ -303,6 +310,8 @@ I hereby declare that I have understood the letter of offer and I agree to adher
 Offer Accepted
 Authorized Signatory (HR): [HR Signatory]
 Applicant: [Employee Name]
+
+[Compensation Sheet]
 `,
 
   relieving: `Date: [Doc Date]

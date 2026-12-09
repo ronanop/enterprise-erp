@@ -4,8 +4,8 @@ import type { HrMasterOption } from "@/services/hr-master-connector";
 import type { EmployeeRecord } from "@/types/employee-management";
 import type { PayslipRecord, TaxRegime } from "@/types/payroll-management";
 import { getStoredOrgContext } from "@/lib/org-context-storage";
-import { employerPfAmount, getCachedPayrollPfPolicy } from "@/lib/payroll-pf-policy";
 import { maskAccount } from "@/lib/pii-mask";
+import { calculateEsi, calculatePf, computeCodeWagesSec288 } from "@/lib/payroll-statutory";
 import {
   oldRegimeTaxOnTaxable,
   roundUpRupee,
@@ -434,6 +434,10 @@ export type PayslipFigures = {
   yearlyDeductions: number;
   net: number;
   employerPf: number;
+  employerEps: number;
+  employerEpf: number;
+  employerEdli: number;
+  employerAdmin: number;
   employerEsi: number;
   employerContribution: number;
   costToCompany: number;
@@ -657,20 +661,45 @@ export function payslipFigures(slip: PayslipRecord): PayslipFigures {
   const monthlyDeductions = deductions.reduce((sum, row) => sum + row.monthly, 0);
   const yearlyDeductions = deductions.reduce((sum, row) => sum + row.yearly, 0);
   const monthlyBasic = earnings.find((row) => row.label.toLowerCase() === "basic")?.monthly ?? 0;
-  let employerPf = Math.round(labeledEmployerPf);
-  let employerEsi = Math.round(labeledEmployerEsi);
-  if (postedEmployer > 0 && employerPf + employerEsi === 0) {
-    employerPf = postedEmployer;
+  const monthlySpecial =
+    earnings.find((row) => /special/i.test(row.label))?.monthly ?? 0;
+  const monthlyHra = earnings.find((row) => /hra/i.test(row.label))?.monthly ?? 0;
+  const monthlyTel =
+    earnings.find((row) => /telephone|mobile/i.test(row.label))?.monthly ?? 0;
+  const { codeWages } = computeCodeWagesSec288(
+    monthlyBasic,
+    0,
+    0,
+    monthlySpecial,
+    monthlyHra + monthlyTel,
+  );
+  const monthKey = (slip.month || "2026-11").slice(0, 7);
+  const periodStart = `${monthKey}-01`;
+  const periodEnd = `${monthKey}-28`; // calculatePf uses inclusive calendar; ceiling by end date
+  // Use full calendar month for employer card (monthly CTC view).
+  const daysInMonth = new Date(
+    Number(monthKey.slice(0, 4)),
+    Number(monthKey.slice(5, 7)),
+    0,
+  ).getDate();
+  const startIso = periodStart;
+  const endIso = `${monthKey}-${String(daysInMonth).padStart(2, "0")}`;
+  const pf = calculatePf(codeWages || monthlyBasic + monthlySpecial, startIso, endIso, daysInMonth);
+  const esi = calculateEsi(codeWages || monthlyGross, codeWages || monthlyGross, daysInMonth);
+  // Prefer statutory ECR/Excel employer; never keep stale fixed 1800/1900.
+  let employerPf = pf.erTotalExcel13Pct > 0 ? pf.erTotalExcel13Pct : Math.round(labeledEmployerPf);
+  if (
+    employerPf <= 0 &&
+    postedEmployer > 0 &&
+    ![1800, 1900, 3000, 3700].includes(postedEmployer)
+  ) {
+    employerPf = Math.round(postedEmployer);
   }
-  if (postedEmployer <= 0) {
-    const policy = getCachedPayrollPfPolicy();
-    employerPf = employerPfAmount(policy, {
-      monthlyBasic,
-      cycleBasic: monthlyBasic,
-      factor: 1,
-    });
-    employerEsi = monthlyGross > 0 && monthlyGross <= 21000 ? Math.round(monthlyGross * 0.0325) : 0;
-  }
+  const employerEps = pf.erEps;
+  const employerEpf = pf.erEpf;
+  const employerEdli = pf.erEdli;
+  const employerAdmin = pf.erAdmin;
+  let employerEsi = esi.erEsi > 0 ? esi.erEsi : Math.round(labeledEmployerEsi);
   const employerContribution = employerPf + employerEsi;
   return {
     salaryDays: workingDays,
@@ -687,6 +716,10 @@ export function payslipFigures(slip: PayslipRecord): PayslipFigures {
     yearlyDeductions,
     net: Math.round(slip.net),
     employerPf,
+    employerEps,
+    employerEpf,
+    employerEdli,
+    employerAdmin,
     employerEsi,
     employerContribution,
     costToCompany: monthlyGross + employerContribution,
@@ -1008,13 +1041,38 @@ function drawSlipPage(
   };
 
   const words = wrap(doc, `Amount In Words: ${amountInIndianWords(figures.net)}`, contentW - 6);
-  const summaryLines: Array<[string, string]> = [
-    ["Net Payable Salary", money(figures.net)],
+  // Employer PF 13% = EPS 8.33% + EPF 3.67% + EDLI 0.5% + Admin 0.5% (informational; not in net).
+  const summaryLines: Array<[string, string, "normal" | "bold"?]> = [
+    ["Net Payable Salary", money(figures.net), "bold"],
     ["Cost To Company (Monthly)", money(figures.costToCompany)],
-    ["PF (Employer)", money(figures.employerPf)],
-    ["ESI (Employer)", money(figures.employerEsi)],
-    ["Employer Contribution", money(figures.employerContribution)],
   ];
+  if (figures.employerEps > 0) {
+    summaryLines.push(["EPS Employer (8.33%)", money(figures.employerEps)]);
+  }
+  if (figures.employerEpf > 0) {
+    summaryLines.push(["EPF Employer (3.67%)", money(figures.employerEpf)]);
+  }
+  if (figures.employerEdli > 0) {
+    summaryLines.push(["EDLI (0.5%)", money(figures.employerEdli)]);
+  }
+  if (figures.employerAdmin > 0) {
+    summaryLines.push(["PF Admin Charges (0.5%)", money(figures.employerAdmin)]);
+  }
+  if (figures.employerPf > 0) {
+    const pfLabel =
+      figures.employerEps > 0 || figures.employerEpf > 0
+        ? "PF Employer Total (13%)"
+        : "PF (Employer)";
+    summaryLines.push([pfLabel, money(figures.employerPf)]);
+  }
+  if (figures.employerEsi > 0) {
+    summaryLines.push(["ESI (Employer)", money(figures.employerEsi)]);
+  }
+  summaryLines.push([
+    "Employer Contribution",
+    money(figures.employerContribution),
+    "bold",
+  ]);
   const summaryRowH = 4.6;
   const wordsH = Math.max(summaryRowH, words.length * 3.6 + 2.4);
   const summaryH = wordsH + summaryLines.length * summaryRowH;
@@ -1027,11 +1085,11 @@ function drawSlipPage(
     doc.text(line, margin + 1.4, y + 3.4 + index * 3.4);
   });
   gridLine(doc, margin, y + wordsH, margin + contentW, y + wordsH);
-  summaryLines.forEach(([label, value], index) => {
+  summaryLines.forEach(([label, value, weight], index) => {
     const top = y + wordsH + index * summaryRowH;
     if (index > 0) gridLine(doc, margin, top, margin + contentW, top);
     const baseline = top + summaryRowH - 1.5;
-    doc.setFont("helvetica", label === "Net Payable Salary" ? "bold" : "normal");
+    doc.setFont("helvetica", weight === "bold" ? "bold" : "normal");
     doc.text(label, margin + 1.4, baseline);
     doc.text(value, margin + contentW - 1.4, baseline, { align: "right" });
   });

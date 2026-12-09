@@ -230,7 +230,7 @@ class Settings(BaseSettings):
         description="Local HRMS tenant UUID for punch upserts (defaults to ESS local tenant).",
     )
     biometric_bridge_interval_seconds: float = Field(
-        default=15.0,
+        default=5.0,
         alias="BIOMETRIC_BRIDGE_INTERVAL_SECONDS",
     )
     biometric_bridge_page_size: int = Field(

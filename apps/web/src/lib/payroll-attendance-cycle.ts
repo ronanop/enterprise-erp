@@ -2,7 +2,6 @@ import type { AttendanceRecord } from "@/types/attendance-management";
 import type { LeaveRequestRecord } from "@/types/leave-management";
 import type { PayrollEmployeeAttendance } from "@/types/payroll-management";
 import type { PayrollCycle } from "@/lib/payroll-cycle";
-import { SALARY_DAY_BASIS } from "@/lib/payroll-cycle";
 import { isWeeklyOffDay, type WeeklyOffRuleCode } from "@/lib/hr/weekly-off-rules";
 import {
   DEFAULT_SANDWICH_POLICY,
@@ -224,10 +223,11 @@ export function summarizePayrollAttendance(
       });
       for (const day of sandwiched) {
         if (day < cycle.start || day > cycle.end) continue;
-        sandwichLop += 1;
-        // Convert display: off → LOP bucket (still show original weeklyOff calendar count).
-        const st = statusByDate.get(day);
+        const st = statusByDate.get(day) || "";
+        // Only LOP-count calendar offs. Days already stored as absent (HR sandwich
+        // job) are already in absentDays — do not double-count.
         if (st === "week_off" || st === "weekend" || st === "holiday") {
+          sandwichLop += 1;
           statusByDate.set(day, "absent");
         }
       }
@@ -243,9 +243,38 @@ export function summarizePayrollAttendance(
       leaveByEmployee.get(emp.employeeCode) ??
       0;
     const leaveDays = Math.max(leaveFromAtt, leaveFromRequests);
-    const periodDays = SALARY_DAY_BASIS;
-    // Cycle can be 28–31 calendar days; salary basis is always 30. Cap LOP so
-    // Payable = 30 − LOP never goes negative from a long sandwich month.
+    // Excel audit: period N = calendar days in the pay cycle (28–31), not fixed 30.
+    const periodDays = eachDay(cycle.start, cycle.end).length || 1;
+
+    // Continuous unauthorized absence (no present / half / approved leave):
+    // every weekly off + holiday in the cycle becomes LOP, and unmarked working
+    // days in the cycle are treated as absent — payable drops to zero.
+    const continuousUnauthorizedAbsence =
+      sandwich.enabled &&
+      sandwich.offBecomes === "lop" &&
+      presentDays === 0 &&
+      halfDays === 0 &&
+      leaveDays === 0;
+
+    if (continuousUnauthorizedAbsence) {
+      let offLop = 0;
+      let workingAbsent = 0;
+      for (const day of eachDay(cycle.start, cycle.end)) {
+        if (isNonWorking(day)) {
+          offLop += 1;
+          // Keep weeklyOff/holidays display counts; pay impact is via LOP only.
+          continue;
+        }
+        const st = statusByDate.get(day) || "";
+        if (st === "leave") continue;
+        workingAbsent += 1;
+        statusByDate.set(day, "absent");
+      }
+      absentDays = workingAbsent;
+      sandwichLop = offLop;
+    }
+
+    // Payable = calendar period days − LOP (Excel: Dec 31 − 1.5 = 29.5).
     const rawLop = Math.round((absentDays + halfDays * 0.5 + sandwichLop) * 10) / 10;
     const lopDays = Math.min(periodDays, rawLop);
     const payableDays = Math.max(0, Math.round((periodDays - lopDays) * 10) / 10);

@@ -48,28 +48,28 @@ DEFAULT_ATTENDANCE_PAY_RULES: AttendancePayRules = {
 
 
 def default_company_payroll_policy_fields() -> dict[str, Any]:
-    """TechBank / standard package: 20-20 pay, calendar leave, 60/50 split, fixed PF."""
+    """Excel-aligned statutory package (Vyuha Dec-2026 audit formulas)."""
     return {
         "policy_code": "DEFAULT",
-        "policy_name": "Standard monthly payroll (20th-20th)",
+        "policy_name": "Standard monthly payroll (Excel statutory)",
         "status": "active",
         "payroll_cycle_type": PayrollCycleType.DAY_20_TO_20.value,
         "payroll_cycle_start_day": 21,
         "leave_cycle_type": PayrollCycleType.CALENDAR_MONTH.value,
         "leave_balance_credit_timing": LeaveBalanceCreditTiming.AFTER_CALENDAR_MONTH_END.value,
-        "salary_proration_mode": SalaryProrationMode.FIXED_30_DAY_FACTOR.value,
-        "period_day_denominator": PayrollPeriodDayDenominator.FIXED_30.value,
+        "salary_proration_mode": SalaryProrationMode.PER_DAY_X_OVER_N.value,
+        "period_day_denominator": PayrollPeriodDayDenominator.ALL_CALENDAR_DAYS_IN_PERIOD.value,
         "lop_source": "attendance",
         "basic_percent": Decimal("0.6000"),
         "hra_percent_of_basic": Decimal("0.5000"),
-        "pf_mode": PfDeductionMode.FIXED_SPLIT.value,
+        "pf_mode": PfDeductionMode.STATUTORY_PERCENT.value,
         "pf_employee_amount": Decimal("1800.0000"),
         "pf_employer_amount": Decimal("1900.0000"),
         "pf_total_amount": Decimal("3700.0000"),
         "pf_employee_percent": Decimal("0.1200"),
-        "pf_employer_percent": Decimal("0.1200"),
+        "pf_employer_percent": Decimal("0.1300"),
         "pf_wage_ceiling": Decimal("25000.0000"),
-        "pf_on_lop": PfOnLopMode.FIXED.value,
+        "pf_on_lop": PfOnLopMode.PERCENTAGE_OF_PF_WAGE.value,
         "net_pay_formula": NetPayFormula.GROSS_MINUS_EMPLOYEE_PF_ONLY.value,
         "sandwich_enabled": True,
         "sandwich_off_becomes": SandwichOffBecomes.LOP.value,
@@ -77,9 +77,11 @@ def default_company_payroll_policy_fields() -> dict[str, Any]:
         "attendance_rules_json": dict(DEFAULT_ATTENDANCE_PAY_RULES),
         "notes": (
             "Gross X: Basic=60%×X, HRA=50%×Basic, Special=remainder. "
-            "Payable days = 30 − LOP. Payable gross = X×(paid_days/30) on the 21st–20th cycle. "
-            "Net = payable_gross − employee PF. Employer PF is not deducted from net. "
-            "Sandwich is ON: week-off/holiday between leave or unauthorized absence becomes LOP."
+            "Period N = calendar days in cycle. Payable = N − LOP; earned = X×(paid/N). "
+            "Employee PF = ROUND(MIN((Basic+Special)×paid/N, ceiling)×12%). "
+            "Employer PF+admin = 13% of same PF wage (not deducted from net). "
+            "Ceiling 15k before 17-Sep-2026, 25k after (mid-period blend). "
+            "Sandwich ON: week-off/holiday between leave or unauthorized absence → LOP."
         ),
     }
 

@@ -153,9 +153,9 @@ function moveNextLabel(stage: PipelineStage): string {
     case "interview_round_2":
       return "Move to HR";
     case "hr_discussion":
-      return "Generate & send offer";
+      return "Generate & send LOI";
     case "background_check":
-      return "Generate & send offer";
+      return "Generate & send LOI";
     default:
       return "Advance";
   }
@@ -414,7 +414,7 @@ export function PipelineStageBoard({
                           }}
                         >
                           <FileText className="size-3.5 shrink-0" />
-                          Create offer letter
+                          Create LOI
                         </RowActionsItem>
                       </>
                     ) : null}
@@ -485,7 +485,7 @@ export function PipelineStageBoard({
                             }}
                           >
                             <FileText className="size-3.5 shrink-0" />
-                            Offer letter
+                            View LOI
                           </RowActionsItem>
                         ) : (
                           <RowActionsItem
@@ -495,7 +495,7 @@ export function PipelineStageBoard({
                             }}
                           >
                             <FileText className="size-3.5 shrink-0" />
-                            Create offer letter
+                            Create LOI
                           </RowActionsItem>
                         )}
                         {!isBgTerminalStatus(bgStatus) ? (

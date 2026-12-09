@@ -13,7 +13,6 @@ import {
   readPayrollCutoverDay,
   resolvePayrollCutoverForWorkforce,
 } from "@/lib/payroll-cycle";
-import { splitPresentAndHalf } from "@/lib/payroll-attendance-cycle";
 import { downloadCsv, downloadXlsx } from "@/lib/spreadsheet";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
@@ -36,17 +35,6 @@ import {
   type PayrollWorkforceCategory,
 } from "@/types/payroll-management";
 
-const UUID_LIKE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function displayCode(code?: string | null, fallbackId?: string): string {
-  const c = String(code ?? "").trim();
-  if (c && !UUID_LIKE.test(c)) return c;
-  const id = String(fallbackId ?? "").trim();
-  if (id && !UUID_LIKE.test(id)) return id;
-  return "—";
-}
-
 function monthOptions(count = 12) {
   const now = new Date();
   const out: { value: string; label: string }[] = [];
@@ -56,11 +44,6 @@ function monthOptions(count = 12) {
     out.push({ value, label: monthLabel(value) });
   }
   return out;
-}
-
-function presentValue(line: PayrollRunEmployeeLine): number {
-  const att = splitPresentAndHalf(line.presentDays, line.halfDays);
-  return att.half > 0 ? att.present + att.half * 0.5 : att.present;
 }
 
 type Props = {
@@ -103,7 +86,10 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
           ? findPayrollRunForMonthAndWorkforce(dir.runs, month, workforceCategory)
           : undefined;
       if (matched) {
-        const next = listPayrollRunEmployeeLines(matched.id);
+        const next = listPayrollRunEmployeeLines(matched.id, {
+          start: matched.cycleStart || cycle.start,
+          end: matched.cycleEnd || cycle.end,
+        });
         setRun(matched);
         setLines(next);
         setSource(next.length ? "run" : "empty");
@@ -123,7 +109,7 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
     } finally {
       setLoading(false);
     }
-  }, [cutoverDay, dir?.runs, month, workforceCategory]);
+  }, [cutoverDay, cycle.end, cycle.start, dir?.runs, month, workforceCategory]);
 
   useEffect(() => {
     if (loadingDirectory) return;
@@ -156,6 +142,8 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
         acc.lop += r.lopDays;
         acc.ctc += r.monthlyCtc;
         acc.gross += r.gross;
+        acc.employeePf += r.employeePf;
+        acc.esi += r.esi;
         acc.deductions += r.deductions;
         acc.net += r.net;
         return acc;
@@ -167,11 +155,18 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
         lop: 0,
         ctc: 0,
         gross: 0,
+        employeePf: 0,
+        esi: 0,
         deductions: 0,
         net: 0,
       },
     );
   }, [exportRows]);
+
+  const showEsiColumn = useMemo(
+    () => exportRows.some((r) => r.esi > 0),
+    [exportRows],
+  );
 
   const fileBase = `payroll-${workforceCategory}-${month}`;
 
@@ -255,6 +250,8 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
         <td class="num">${r.payableDays}/${r.periodDays}</td>
         <td class="num">${esc(money(r.monthlyCtc))}</td>
         <td class="num">${esc(money(r.gross))}</td>
+        <td class="num">${esc(money(r.employeePf))}</td>
+        ${showEsiColumn ? `<td class="num">${esc(money(r.esi))}</td>` : ""}
         <td class="num">${esc(money(r.deductions))}</td>
         <td class="num"><strong>${esc(money(r.net))}</strong></td>
       </tr>`,
@@ -308,7 +305,9 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
             <th class="num">#</th><th>Code</th><th>Employee</th><th>Dept</th>
             <th class="num">Present</th><th class="num">Leave</th><th class="num">WO</th>
             <th class="num">LOP</th><th class="num">Payable</th><th class="num">Salary</th>
-            <th class="num">Gross</th><th class="num">Ded.</th><th class="num">Net</th>
+            <th class="num">Gross</th><th class="num">PF</th>
+            ${showEsiColumn ? `<th class="num">ESI</th>` : ""}
+            <th class="num">Ded.</th><th class="num">Net</th>
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
@@ -322,6 +321,8 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
             <td></td>
             <td class="num">${esc(formatInr(totals.ctc))}</td>
             <td class="num">${esc(formatInr(totals.gross))}</td>
+            <td class="num">${esc(formatInr(totals.employeePf))}</td>
+            ${showEsiColumn ? `<td class="num">${esc(formatInr(totals.esi))}</td>` : ""}
             <td class="num">${esc(formatInr(totals.deductions))}</td>
             <td class="num">${esc(formatInr(totals.net))}</td>
           </tr>
@@ -518,98 +519,136 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left text-[12px]">
+            {/*
+              w-max (not w-full): each column grows to its content so INR never overflows
+              into the next column. Scroll horizontally on narrow viewports.
+            */}
+            <table className="w-max min-w-full border-separate border-spacing-0 text-left text-[11px] leading-tight">
               <thead>
                 <tr className="border-b border-border bg-muted/50 text-[10px] uppercase tracking-wide text-muted-foreground">
-                  <th className="px-2.5 py-2 font-semibold">#</th>
-                  <th className="px-2.5 py-2 font-semibold">Code</th>
-                  <th className="px-2.5 py-2 font-semibold">Employee</th>
-                  <th className="px-2.5 py-2 font-semibold">Dept</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Present</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Leave</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">WO</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">LOP</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Payable</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Salary</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Gross</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Ded.</th>
-                  <th className="px-2.5 py-2 text-right font-semibold">Net</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">#</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 font-semibold">Code</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 font-semibold">Employee</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 font-semibold">Dept</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Present</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Leave</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">WO</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">LOP</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Payable</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Salary</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Gross</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">PF</th>
+                  {showEsiColumn ? (
+                    <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">ESI</th>
+                  ) : null}
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Ded.</th>
+                  <th className="whitespace-nowrap px-2.5 py-2 text-right font-semibold">Net</th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map((l, idx) => {
-                  const period = l.periodDays || l.workingDaysInCycle || 30;
-                  const code = displayCode(l.employeeCode, l.employeeId);
+                {exportRows.map((r) => {
+                  const money = (n: number) => (n > 0 ? formatInr(n) : "—");
                   return (
                     <tr
-                      key={l.employeeId}
+                      key={`${r.employeeCode}-${r.sno}`}
                       className="border-b border-border/60 odd:bg-background even:bg-muted/20"
                     >
-                      <td className="px-2.5 py-1.5 tabular-nums text-muted-foreground">
-                        {idx + 1}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums text-muted-foreground">
+                        {r.sno}
                       </td>
-                      <td className="px-2.5 py-1.5 font-mono text-[11px]">{code}</td>
-                      <td className="px-2.5 py-1.5 font-medium">{l.employeeName}</td>
-                      <td className="px-2.5 py-1.5 text-muted-foreground">
-                        {l.department && l.department !== "—" ? l.department : "—"}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-[10px]">
+                        {r.employeeCode}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {presentValue(l)}
+                      <td
+                        className="max-w-[12rem] truncate whitespace-nowrap px-2.5 py-1.5 font-medium"
+                        title={r.employeeName}
+                      >
+                        {r.employeeName}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">{l.leaveDays}</td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.weeklyOff ?? 0}
+                      <td
+                        className="max-w-[6rem] truncate whitespace-nowrap px-2.5 py-1.5 text-muted-foreground"
+                        title={r.department}
+                      >
+                        {r.department}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.lopDays ?? l.absentDays}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {r.presentDays}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.payableDays}/{period}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {r.leaveDays}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.monthlyCtc > 0 ? formatInr(l.monthlyCtc) : "—"}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {r.weeklyOff}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.monthlyCtc > 0 ? formatInr(l.gross) : "—"}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {r.lopDays}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        {l.monthlyCtc > 0 ? formatInr(l.deductionTotal) : "—"}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {r.payableDays}/{r.periodDays}
                       </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums font-semibold">
-                        {l.monthlyCtc > 0 ? formatInr(l.net) : "—"}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {money(r.monthlyCtc)}
+                      </td>
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {money(r.gross)}
+                      </td>
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {money(r.employeePf)}
+                      </td>
+                      {showEsiColumn ? (
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                          {money(r.esi)}
+                        </td>
+                      ) : null}
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">
+                        {money(r.deductions)}
+                      </td>
+                      <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums font-semibold">
+                        {money(r.net)}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-foreground/20 bg-muted/40 text-[12px] font-semibold">
-                  <td className="px-2.5 py-2" colSpan={4}>
-                    Totals · {visible.length} employee{visible.length === 1 ? "" : "s"}
+                <tr className="border-t-2 border-foreground/20 bg-muted/40 text-[11px] font-semibold">
+                  <td className="whitespace-nowrap px-2.5 py-2" colSpan={4}>
+                    Totals · {exportRows.length} employee
+                    {exportRows.length === 1 ? "" : "s"}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {Math.round(totals.present * 10) / 10}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {Math.round(totals.leave * 10) / 10}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {Math.round(totals.wo * 10) / 10}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {Math.round(totals.lop * 10) / 10}
                   </td>
                   <td className="px-2.5 py-2" />
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {formatInr(totals.ctc)}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {formatInr(totals.gross)}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
+                    {formatInr(totals.employeePf)}
+                  </td>
+                  {showEsiColumn ? (
+                    <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
+                      {formatInr(totals.esi)}
+                    </td>
+                  ) : null}
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
                     {formatInr(totals.deductions)}
                   </td>
-                  <td className="px-2.5 py-2 text-right tabular-nums">{formatInr(totals.net)}</td>
+                  <td className="whitespace-nowrap px-2.5 py-2 text-right tabular-nums">
+                    {formatInr(totals.net)}
+                  </td>
                 </tr>
               </tfoot>
             </table>

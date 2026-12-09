@@ -35,22 +35,34 @@ import {
   EXCEL_DEFAULTS,
   amountsFromSplit,
   computeCtcSplit,
+  employeePfFromWage,
+  money2,
+  suggestEmployerContributionFromCtc,
 } from "@/lib/salary-structure-excel";
+import {
+  calculateEsi,
+  calculatePf,
+  computeCodeWagesSec288,
+  computeCtcSplit as computeStatutoryCtcSplit,
+} from "@/lib/payroll-statutory";
 import type { NormalizedSalaryAssignRow } from "@/lib/salary-assign-import";
 import {
   buildPayrollCycle,
   isPfDeductionLabel,
+  isStatutoryEmployeeDeductionLabel,
   readPayrollCutoverDay,
   resolvePayrollCutoverForWorkforce,
   SALARY_DAY_BASIS,
   type PayrollCycle,
 } from "@/lib/payroll-cycle";
-import { summarizePayrollAttendance, type PayrollAttendanceCalendar } from "@/lib/payroll-attendance-cycle";
+import {
+  splitPresentAndHalf,
+  summarizePayrollAttendance,
+  type PayrollAttendanceCalendar,
+} from "@/lib/payroll-attendance-cycle";
 import {
   getCachedPayrollPfPolicy,
   loadResolvedPayrollPfPolicy,
-  pfDeductionRows,
-  replacePfDeductions,
   sandwichPolicyFromPayroll,
   type PayrollPfPolicy,
 } from "@/lib/payroll-pf-policy";
@@ -77,6 +89,16 @@ function resolveEmployerContribution(
     return Math.round(Number(input.employerContribution));
   }
   return fallback;
+}
+
+/** Employee PF from structure wage (basic + special), never employer contribution. */
+function employeePfFromStructure(st: SalaryStructure | undefined | null): number | undefined {
+  if (!st) return undefined;
+  return employeePfFromWage(
+    (st.basic ?? 0) + (st.specialAllowance ?? 0),
+    st.pfPercent ?? EXCEL_DEFAULTS.pfPercent,
+    st.pfWageCeiling ?? EXCEL_DEFAULTS.pfWageCeiling,
+  );
 }
 
 function excelSplitFromInput(input: Omit<SalaryStructure, "id" | "createdAt">) {
@@ -417,9 +439,12 @@ function saveRunEmployeeLines(runId: string, lines: PayrollRunEmployeeLine[]): v
   writeJson(K.runLines, map);
 }
 
-function getSavedRunEmployeeLines(runId: string): PayrollRunEmployeeLine[] {
+function getSavedRunEmployeeLines(
+  runId: string,
+  cycle?: { start?: string; end?: string } | null,
+): PayrollRunEmployeeLine[] {
   const map = readJson<Record<string, PayrollRunEmployeeLine[]>>(K.runLines, {});
-  return (map[runId] ?? []).map(withPolicyPf);
+  return (map[runId] ?? []).map((line) => withPolicyPf(line, cycle));
 }
 
 function scalePayAmount(label: string, amount: number, factor: number): number {
@@ -427,23 +452,159 @@ function scalePayAmount(label: string, amount: number, factor: number): number {
   return Math.round(amount * factor);
 }
 
-/** Apply company payroll-policy PF (not salary-structure employer PF). */
-function withPolicyPf(line: PayrollRunEmployeeLine): PayrollRunEmployeeLine {
-  const factor = Number.isFinite(line.attendanceFactor) && line.attendanceFactor > 0 ? line.attendanceFactor : 1;
-  const cycleBasic = line.earnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
-  const monthlyBasic = factor > 0 ? cycleBasic / factor : cycleBasic;
-  const deductionItems = replacePfDeductions(line.deductionItems, getCachedPayrollPfPolicy(), {
-    monthlyBasic,
-    cycleBasic,
-    factor,
-  });
+type StatutoryLineInput = Pick<
+  PayrollRunEmployeeLine,
+  "periodDays" | "payableDays" | "attendanceFactor" | "earnings"
+> &
+  Partial<Pick<PayrollRunEmployeeLine, "monthlyCtc">>;
+
+function excelPfOptsFromLine(
+  st: SalaryStructure | undefined | null,
+  line: StatutoryLineInput,
+  cycle?: { start?: string; end?: string } | null,
+) {
+  const factor =
+    Number.isFinite(line.attendanceFactor) && (line.attendanceFactor ?? 0) > 0
+      ? Number(line.attendanceFactor)
+      : 1;
+  const rawPeriod = Number(line.periodDays);
+  const periodDays =
+    Number.isFinite(rawPeriod) && rawPeriod > 0 ? rawPeriod : SALARY_DAY_BASIS;
+  const payableDays =
+    line.payableDays != null && Number.isFinite(line.payableDays)
+      ? Number(line.payableDays)
+      : Math.round(periodDays * factor * 10) / 10;
+  const cycleBasic =
+    line.earnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? st?.basic ?? 0;
+  const cycleSpecial =
+    line.earnings.find((e) => e.label.toLowerCase().includes("special"))?.amount ??
+    st?.specialAllowance ??
+    0;
+  const monthlyBasic = factor > 0 ? cycleBasic / factor : (st?.basic ?? cycleBasic);
+  const monthlySpecial =
+    factor > 0 ? cycleSpecial / factor : (st?.specialAllowance ?? cycleSpecial);
+  return {
+    basicPlusSpecial: (st?.basic ?? monthlyBasic) + (st?.specialAllowance ?? monthlySpecial),
+    paidDays: payableDays,
+    periodDays,
+    periodStart: cycle?.start ?? null,
+    periodEnd: cycle?.end ?? null,
+  };
+}
+
+function resolveStructureWageParts(
+  st: SalaryStructure | undefined | null,
+  line: StatutoryLineInput,
+): { basic: number; special: number; hra: number; tel: number; codeWages: number } {
+  let basic = st?.basic ?? 0;
+  let special = st?.specialAllowance ?? 0;
+  let hra = st?.hra ?? 0;
+  const tel = st?.telephoneAllowance ?? 0;
+  if (basic <= 0 && special <= 0) {
+    const factor =
+      Number.isFinite(line.attendanceFactor) && (line.attendanceFactor ?? 0) > 0
+        ? Number(line.attendanceFactor)
+        : 1;
+    const cycleBasic =
+      line.earnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
+    const cycleSpecial =
+      line.earnings.find((e) => e.label.toLowerCase().includes("special"))?.amount ?? 0;
+    const cycleHra =
+      line.earnings.find((e) => e.label.toLowerCase() === "hra")?.amount ?? 0;
+    basic = factor > 0 ? cycleBasic / factor : cycleBasic;
+    special = factor > 0 ? cycleSpecial / factor : cycleSpecial;
+    hra = factor > 0 ? cycleHra / factor : cycleHra;
+  }
+  const monthlyCtc = Number(line.monthlyCtc ?? 0);
+  if (basic <= 0 && special <= 0 && monthlyCtc > 0) {
+    const split = computeStatutoryCtcSplit(
+      monthlyCtc,
+      st?.basicPercent ?? 0.6,
+      st?.hraPercentOfBasic ?? 0.5,
+      tel,
+      0,
+    );
+    basic = split.basic;
+    special = split.special;
+    hra = split.hra;
+  }
+  const { codeWages } = computeCodeWagesSec288(basic, 0, 0, special, hra + tel);
+  return { basic, special, hra, tel, codeWages };
+}
+
+function statutoryDeductionRows(
+  st: SalaryStructure | undefined | null,
+  line: StatutoryLineInput,
+  cycle?: { start?: string; end?: string } | null,
+): { label: string; amount: number }[] {
+  const opts = excelPfOptsFromLine(st, line, cycle);
+  const { codeWages } = resolveStructureWageParts(st, line);
+  const wage = codeWages > 0 ? codeWages : opts.basicPlusSpecial;
+  const start = opts.periodStart || cycle?.start || "2026-11-01";
+  const end = opts.periodEnd || cycle?.end || "2026-11-30";
+  const periodDays = opts.periodDays > 0 ? opts.periodDays : SALARY_DAY_BASIS;
+  const pf = calculatePf(wage, String(start).slice(0, 10), String(end).slice(0, 10), opts.paidDays);
+  const earnedCode = (wage * opts.paidDays) / periodDays;
+  const esi = calculateEsi(wage, earnedCode, opts.paidDays);
+  const rows: { label: string; amount: number }[] = [];
+  if (pf.eePf > 0) rows.push({ label: "Employee PF", amount: pf.eePf });
+  if (pf.vpf > 0) rows.push({ label: "Voluntary PF", amount: pf.vpf });
+  if (esi.eeEsi > 0) rows.push({ label: "ESI", amount: esi.eeEsi });
+  return rows;
+}
+
+function excelPfDeductionRows(
+  st: SalaryStructure | undefined | null,
+  line: StatutoryLineInput,
+  cycle?: { start?: string; end?: string } | null,
+): { label: string; amount: number }[] {
+  return statutoryDeductionRows(st, line, cycle);
+}
+
+/** Re-apply Excel statutory employee PF/ESI on saved/API lines (drops stale fixed ₹1800). */
+function withStructurePf(
+  line: PayrollRunEmployeeLine,
+  cycle?: { start?: string; end?: string } | null,
+): PayrollRunEmployeeLine {
+  const salaries = activeSalaries();
+  const structures = load<SalaryStructure>(K.structures);
+  const sal =
+    salaries.find((s) => s.employeeId.toLowerCase() === line.employeeId.toLowerCase()) ||
+    salaries.find(
+      (s) =>
+        line.employeeCode &&
+        (s.employeeCode || "").toLowerCase() === line.employeeCode.toLowerCase(),
+    );
+  const st =
+    (sal ? structures.find((s) => s.id === sal.structureId) : undefined) ??
+    structures.find(
+      (s) =>
+        sal?.structureName &&
+        s.name.toLowerCase() === sal.structureName.toLowerCase(),
+    );
+  const enriched: PayrollRunEmployeeLine = {
+    ...line,
+    monthlyCtc: line.monthlyCtc > 0 ? line.monthlyCtc : (sal?.monthlyCtc ?? 0),
+  };
+  const pfRows = excelPfDeductionRows(st, enriched, cycle);
+  const rest = (enriched.deductionItems ?? []).filter(
+    (d) => !isStatutoryEmployeeDeductionLabel(d.label),
+  );
+  const deductionItems = [...pfRows, ...rest].filter((d) => d.amount > 0);
   const deductionTotal = deductionItems.reduce((sum, d) => sum + d.amount, 0);
   return {
-    ...line,
+    ...enriched,
     deductionItems,
     deductionTotal,
-    net: Math.max(0, Math.round(line.gross - deductionTotal)),
+    net: Math.max(0, Math.round(enriched.gross - deductionTotal)),
   };
+}
+
+function withPolicyPf(
+  line: PayrollRunEmployeeLine,
+  cycle?: { start?: string; end?: string } | null,
+): PayrollRunEmployeeLine {
+  return withStructurePf(line, cycle);
 }
 
 function findAttendanceLine(
@@ -465,11 +626,15 @@ function buildEmployeePayLine(
   att: PayrollEmployeeAttendance | undefined,
   structures: SalaryStructure[],
   policy: PayrollPfPolicy = getCachedPayrollPfPolicy(),
+  cycle?: { start?: string; end?: string } | null,
 ): PayrollRunEmployeeLine {
+  void policy;
   const lopDays = att?.lopDays ?? att?.absentDays ?? 0;
-  const periodDays = SALARY_DAY_BASIS;
+  // Prefer attendance calendar period (Excel N); fall back to fixed 30 only if missing.
+  const periodDays =
+    att?.periodDays && att.periodDays > 0 ? att.periodDays : SALARY_DAY_BASIS;
   const payableDays =
-    att?.periodDays === SALARY_DAY_BASIS && att.payableDays != null
+    att?.payableDays != null && Number.isFinite(att.payableDays)
       ? att.payableDays
       : Math.max(0, Math.round((periodDays - lopDays) * 10) / 10);
   const factor = periodDays > 0 ? Math.min(1, Math.max(0, payableDays / periodDays)) : 1;
@@ -503,17 +668,25 @@ function buildEmployeePayLine(
         { label: "Other Deductions", amount: st.otherDeductions },
       ].filter((d) => d.amount > 0)
     : [];
-  const scaledEarnings = earnings.map((e) => ({ ...e, amount: Math.round(e.amount * factor) }));
-  const monthlyBasic = earnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
-  const cycleBasic = scaledEarnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
+  // Excel: ROUND(component × paid/period, 2) then display as rupee for UI totals.
+  const scaledEarnings = earnings.map((e) => ({
+    ...e,
+    amount: Math.round(money2(e.amount * factor)),
+  }));
   const scaledOther = deductionItems.map((d) => ({
     ...d,
     amount: scalePayAmount(d.label, d.amount, factor),
   }));
-  const scaledDeductions = [
-    ...pfDeductionRows(policy, { monthlyBasic, cycleBasic, factor }),
-    ...scaledOther,
-  ];
+  const draftLine = {
+    periodDays,
+    payableDays,
+    attendanceFactor: factor,
+    earnings: scaledEarnings,
+  };
+  const statutoryRows = statutoryDeductionRows(st, draftLine, cycle);
+  // Drop structure ESI if statutory ESI already computed (avoid double count).
+  const otherNoEsi = scaledOther.filter((d) => d.label.toLowerCase() !== "esi");
+  const scaledDeductions = [...statutoryRows, ...otherNoEsi];
   const gross = scaledEarnings.reduce((sum, e) => sum + e.amount, 0);
   const deductionTotal = scaledDeductions.reduce((sum, d) => sum + d.amount, 0);
   return {
@@ -606,8 +779,17 @@ export function getPayrollRun(id: string): PayrollRun | null {
   return row ? normalizePayrollRun(row) : null;
 }
 
-export function listPayrollRunEmployeeLines(runId: string): PayrollRunEmployeeLine[] {
-  const saved = getSavedRunEmployeeLines(runId);
+export function listPayrollRunEmployeeLines(
+  runId: string,
+  cycle?: { start?: string; end?: string } | null,
+): PayrollRunEmployeeLine[] {
+  const run = getPayrollRun(runId);
+  const resolvedCycle =
+    cycle ??
+    (run?.cycleStart && run?.cycleEnd
+      ? { start: run.cycleStart, end: run.cycleEnd }
+      : null);
+  const saved = getSavedRunEmployeeLines(runId, resolvedCycle);
   if (saved.length) return saved;
   const salaries = activeSalaries();
   const structures = load<SalaryStructure>(K.structures);
@@ -618,18 +800,21 @@ export function listPayrollRunEmployeeLines(runId: string): PayrollRunEmployeeLi
     const slip = slips.find(
       (p) => p.employeeId.toLowerCase() === sal.employeeId.toLowerCase(),
     );
-    if (!slip) return line;
-    return {
-      ...line,
-      employeeName: slip.employeeName || line.employeeName,
-      department: slip.department || line.department,
-      bankAccount: slip.bankAccount || line.bankAccount,
-      earnings: slip.earnings,
-      deductionItems: slip.deductions,
-      gross: slip.gross,
-      deductionTotal: slip.totalDeductions,
-      net: slip.net,
-    };
+    if (!slip) return withStructurePf(line, resolvedCycle);
+    return withStructurePf(
+      {
+        ...line,
+        employeeName: slip.employeeName || line.employeeName,
+        department: slip.department || line.department,
+        bankAccount: slip.bankAccount || line.bankAccount,
+        earnings: slip.earnings,
+        deductionItems: slip.deductions,
+        gross: slip.gross,
+        deductionTotal: slip.totalDeductions,
+        net: slip.net,
+      },
+      resolvedCycle,
+    );
   }).concat(
     att
       .filter((a) => {
@@ -1043,21 +1228,41 @@ export type PayrollReportExportRow = {
   periodDays: number;
   monthlyCtc: number;
   gross: number;
+  employeePf: number;
+  esi: number;
   deductions: number;
   net: number;
 };
+
+function deductionAmountByLabel(line: PayrollRunEmployeeLine, matcher: RegExp): number {
+  return (line.deductionItems ?? [])
+    .filter((d) => matcher.test(d.label))
+    .reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+}
+
+function reportDisplayCode(code?: string | null, fallbackId?: string): string {
+  const c = String(code ?? "").trim();
+  if (c && !UUID_RE.test(c)) return c;
+  const id = String(fallbackId ?? "").trim();
+  if (id && !UUID_RE.test(id)) return id;
+  return "—";
+}
 
 export function buildPayrollReportExportRows(
   lines: PayrollRunEmployeeLine[],
 ): PayrollReportExportRow[] {
   return lines.map((l, i) => {
     const period = l.periodDays || l.workingDaysInCycle || SALARY_DAY_BASIS;
+    const employeePf = deductionAmountByLabel(l, /employee\s*pf|^pf$/i);
+    const esi = deductionAmountByLabel(l, /^esi$/i);
+    const att = splitPresentAndHalf(l.presentDays, l.halfDays);
+    const presentDays = att.half > 0 ? att.present + att.half * 0.5 : att.present;
     return {
       sno: i + 1,
-      employeeCode: String(l.employeeCode || "").trim() || "—",
+      employeeCode: reportDisplayCode(l.employeeCode, l.employeeId),
       employeeName: l.employeeName,
       department: l.department || "—",
-      presentDays: Number(l.presentDays) || 0,
+      presentDays,
       leaveDays: Number(l.leaveDays) || 0,
       weeklyOff: Number(l.weeklyOff ?? 0) || 0,
       lopDays: Number(l.lopDays ?? l.absentDays) || 0,
@@ -1065,6 +1270,8 @@ export function buildPayrollReportExportRows(
       periodDays: period,
       monthlyCtc: Number(l.monthlyCtc) || 0,
       gross: Number(l.gross) || 0,
+      employeePf,
+      esi,
       deductions: Number(l.deductionTotal) || 0,
       net: Number(l.net) || 0,
     };
@@ -1084,6 +1291,8 @@ export function payrollReportExportSpreadsheetRows(rows: PayrollReportExportRow[
     Payable: `${r.payableDays}/${r.periodDays}`,
     "Monthly CTC": r.monthlyCtc,
     Gross: r.gross,
+    "Employee PF": r.employeePf,
+    ESI: r.esi,
     Deductions: r.deductions,
     Net: r.net,
   }));
@@ -1370,13 +1579,19 @@ function mapApiStructure(
       EXCEL_DEFAULTS.employerContribution,
     ),
   });
-  const basic = asNum(s.basic_amount ?? s.basic, split.basic);
-  const hra = asNum(s.hra_amount ?? s.hra, split.hra);
-  const special = asNum(s.special_allowance, split.specialAllowance);
+  // Prefer API amounts; if blank/0 but CTC exists, use Excel split so PF wage is real.
+  const basic = asNum(s.basic_amount ?? s.basic, 0) || split.basic;
+  const hra = asNum(s.hra_amount ?? s.hra, 0) || split.hra;
+  const special = asNum(s.special_allowance, 0) || split.specialAllowance;
+  const telephone = asNum(s.telephone_allowance, 0) || split.telephoneAllowance;
   const employer = asNum(
     s.employer_contribution ?? prev?.employerContribution,
     split.employerContribution,
   );
+  const pfPercent = asNum(s.pf_percent, EXCEL_DEFAULTS.pfPercent);
+  const pfWageCeiling = asNum(s.pf_wage_ceiling, EXCEL_DEFAULTS.pfWageCeiling);
+  // Employee PF = MIN(basic + special, ceiling) × % — never employer contribution.
+  const employeePf = employeePfFromWage(basic + special, pfPercent, pfWageCeiling);
   return {
     id,
     code,
@@ -1385,11 +1600,11 @@ function mapApiStructure(
     grossCtc: asNum(s.gross_ctc, split.monthlyCtc),
     basicPercent: asNum(s.basic_percent, EXCEL_DEFAULTS.basicPercent),
     hraPercentOfBasic: asNum(s.hra_percent_of_basic, EXCEL_DEFAULTS.hraPercentOfBasic),
-    telephoneAllowance: asNum(s.telephone_allowance, split.telephoneAllowance),
+    telephoneAllowance: telephone,
     employerContribution: employer,
     ctcAmount: asNum(s.ctc_amount, split.ctc),
-    pfPercent: asNum(s.pf_percent, EXCEL_DEFAULTS.pfPercent),
-    pfWageCeiling: asNum(s.pf_wage_ceiling, EXCEL_DEFAULTS.pfWageCeiling),
+    pfPercent,
+    pfWageCeiling,
     pfFixedCeiling: asNum(s.pf_fixed_ceiling, EXCEL_DEFAULTS.pfFixedCeiling),
     edliAdminAmount: asNum(s.edli_admin_amount, EXCEL_DEFAULTS.edliAdminAmount),
     esiPercent: asNum(s.esi_percent, EXCEL_DEFAULTS.esiPercent),
@@ -1409,7 +1624,7 @@ function mapApiStructure(
     arrears: asNum(s.arrears, 0),
     reimbursement: asNum(s.reimbursement, 0),
     otherEarnings: asNum(s.other_earnings, 0),
-    pf: employer,
+    pf: employeePf,
     esi: asNum(s.esi, 0),
     professionalTax: asNum(s.professional_tax, 0),
     tds: asNum(s.tds, 0),
@@ -1424,7 +1639,9 @@ function mapApiStructure(
 function normalizeStructures(rows: SalaryStructure[]): SalaryStructure[] {
   const byId = new Map<string, SalaryStructure>();
   for (const row of rows) {
-    if (!byId.has(row.id)) byId.set(row.id, row);
+    if (byId.has(row.id)) continue;
+    const pf = employeePfFromStructure(row) ?? row.pf;
+    byId.set(row.id, pf === row.pf ? row : { ...row, pf });
   }
   return [...byId.values()];
 }
@@ -2083,8 +2300,8 @@ export type BulkAssignSalaryResult = {
 };
 
 /**
- * For each Excel row: create/update a salary structure from Monthly CTC + employer
- * contribution (Excel 60/50 split), then assign it to the employee by code.
+ * For each Excel row: create/update a salary structure from employee code + Monthly CTC
+ * (Excel 60/50 split; employer PF auto 13% unless sheet overrides), then assign by code.
  */
 export type BulkAssignSalaryProgress = {
   done: number;
@@ -2215,16 +2432,34 @@ export async function bulkAssignSalariesFromImport(
     const structureCode = `SS-${liveCode}`.slice(0, 50);
     const structureName = `${empName} (${liveCode})`.slice(0, 255);
     let employerContribution = Math.max(0, Math.round(Number(row.employerContribution) || 0));
-    // Wrong column mapped as employer (e.g. annual figure) blows Special — fall back to default PF.
+    // Prefer statutory auto when import did not supply employer (or row flagged auto).
+    if (row.employerAuto || employerContribution <= 0) {
+      employerContribution = suggestEmployerContributionFromCtc({
+        grossCtc: row.monthlyCtc,
+        basicPercent: EXCEL_DEFAULTS.basicPercent,
+        hraPercentOfBasic: EXCEL_DEFAULTS.hraPercentOfBasic,
+        telephoneAllowance: EXCEL_DEFAULTS.telephoneAllowance,
+      });
+    }
+    // Wrong column mapped as employer (e.g. annual figure) blows Special — fall back to statutory.
     const maxEmployer = Math.max(
       0,
-      Math.round(row.monthlyCtc * (1 - EXCEL_DEFAULTS.basicPercent * (1 + EXCEL_DEFAULTS.hraPercentOfBasic))),
+      Math.round(
+        row.monthlyCtc *
+          (1 - EXCEL_DEFAULTS.basicPercent * (1 + EXCEL_DEFAULTS.hraPercentOfBasic)),
+      ),
     );
     if (employerContribution > maxEmployer) {
+      const autoEr = suggestEmployerContributionFromCtc({
+        grossCtc: row.monthlyCtc,
+        basicPercent: EXCEL_DEFAULTS.basicPercent,
+        hraPercentOfBasic: EXCEL_DEFAULTS.hraPercentOfBasic,
+        telephoneAllowance: EXCEL_DEFAULTS.telephoneAllowance,
+      });
       result.warnings.push(
-        `Row ${row.rowNumber} (${liveCode}): employer ${employerContribution} too high for CTC ${row.monthlyCtc} — using ${EXCEL_DEFAULTS.employerContribution}`,
+        `Row ${row.rowNumber} (${liveCode}): employer ${employerContribution} too high for CTC ${row.monthlyCtc} — using statutory ${autoEr}`,
       );
-      employerContribution = EXCEL_DEFAULTS.employerContribution;
+      employerContribution = autoEr;
     }
     const split = computeCtcSplit({
       grossCtc: row.monthlyCtc,
@@ -3065,7 +3300,12 @@ export async function generatePayslips(runId: string): Promise<PayslipRecord[]> 
         getPayrollRunAttendance(runId).find(
           (l) => l.employeeId.toLowerCase() === sal.employeeId.toLowerCase(),
         ) ?? null;
-      const factor = att?.attendanceFactor ?? 1;
+      const periodDays = att?.periodDays && att.periodDays > 0 ? att.periodDays : SALARY_DAY_BASIS;
+      const payableDays =
+        att?.payableDays != null && Number.isFinite(att.payableDays)
+          ? att.payableDays
+          : Math.max(0, periodDays - (att?.lopDays ?? att?.absentDays ?? 0));
+      const factor = periodDays > 0 ? Math.min(1, Math.max(0, payableDays / periodDays)) : 1;
       const st = structureMap.get(sal.structureId) ?? structures[0];
       const earnings = st
         ? [
@@ -3089,19 +3329,27 @@ export async function generatePayslips(runId: string): Promise<PayslipRecord[]> 
             { label: "Other Deductions", amount: st.otherDeductions },
           ].filter((d) => d.amount > 0)
         : [];
-      const gross = Math.round(earnings.reduce((s, e) => s + e.amount, 0) * factor);
       const scaledEarnings = earnings.map((e) => ({
         ...e,
-        amount: Math.round(e.amount * factor),
+        amount: Math.round(money2(e.amount * factor)),
       }));
-      const monthlyBasic = earnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
-      const cycleBasic = scaledEarnings.find((e) => e.label.toLowerCase() === "basic")?.amount ?? 0;
+      const gross = scaledEarnings.reduce((s, e) => s + e.amount, 0);
+      const cycle = run.cycleStart && run.cycleEnd
+        ? { start: run.cycleStart, end: run.cycleEnd }
+        : null;
+      const statutoryRows = statutoryDeductionRows(
+        st,
+        { periodDays, payableDays, attendanceFactor: factor, earnings: scaledEarnings },
+        cycle,
+      );
       const scaledDeductions = [
-        ...pfDeductionRows(getCachedPayrollPfPolicy(), { monthlyBasic, cycleBasic, factor }),
-        ...deductions.map((d) => ({
-          ...d,
-          amount: scalePayAmount(d.label, d.amount, factor),
-        })),
+        ...statutoryRows,
+        ...deductions
+          .filter((d) => d.label.toLowerCase() !== "esi")
+          .map((d) => ({
+            ...d,
+            amount: scalePayAmount(d.label, d.amount, factor),
+          })),
       ];
       const totalDeductions = scaledDeductions.reduce((s, d) => s + d.amount, 0);
       return {

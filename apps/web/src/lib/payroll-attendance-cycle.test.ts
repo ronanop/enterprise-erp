@@ -145,4 +145,57 @@ describe("summarizePayrollAttendance", () => {
     expect(row.payableDays).toBe(0);
     expect(row.periodDays).toBe(30);
   });
+
+  it("continuous 0-present absence zeros payable even mid-cycle (whole-month sandwich)", () => {
+    const fullCycle: PayrollCycle = {
+      anchorMonth: "2026-12",
+      start: "2026-11-21",
+      end: "2026-12-20",
+      cutoverDay: 21,
+      label: "21 Nov 2026 – 20 Dec 2026",
+      workingDays: 30,
+    };
+    const [row] = summarizePayrollAttendance(
+      fullCycle,
+      [emp],
+      [],
+      [],
+      {
+        weeklyOffRules: ["saturday", "sunday"],
+        // Mid-cycle as-of: previously left future days payable despite 0 present.
+        asOfDate: "2026-12-08",
+        sandwich: { enabled: true, triggers: "both", offBecomes: "lop" },
+      },
+    );
+    expect(row.presentDays).toBe(0);
+    expect(row.leaveDays).toBe(0);
+    expect(row.weeklyOff).toBeGreaterThan(0); // calendar WO still displayed
+    expect(row.lopDays).toBe(30);
+    expect(row.payableDays).toBe(0);
+  });
+
+  it("does not zero payable when employee has present days", () => {
+    const fullCycle: PayrollCycle = {
+      anchorMonth: "2026-12",
+      start: "2026-11-21",
+      end: "2026-12-20",
+      cutoverDay: 21,
+      label: "21 Nov 2026 – 20 Dec 2026",
+      workingDays: 30,
+    };
+    const [row] = summarizePayrollAttendance(
+      fullCycle,
+      [emp],
+      [punch("2026-12-01", "present")],
+      [],
+      {
+        weeklyOffRules: ["saturday", "sunday"],
+        asOfDate: "2026-12-08",
+        sandwich: { enabled: true, triggers: "both", offBecomes: "lop" },
+      },
+    );
+    expect(row.presentDays).toBe(1);
+    expect(row.payableDays).toBeGreaterThan(0);
+    expect(row.lopDays).toBeLessThan(30);
+  });
 });

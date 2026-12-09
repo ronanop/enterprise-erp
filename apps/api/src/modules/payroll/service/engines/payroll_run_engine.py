@@ -29,6 +29,8 @@ class PayrollRunEngine:
         *,
         paid_days: Decimal | None = None,
         period_days: Decimal | None = None,
+        period_start=None,
+        period_end=None,
         prorate: bool = False,
         overtime_minutes: int | Decimal | None = None,
         bonus_amount: Decimal | int | float | None = None,
@@ -43,6 +45,7 @@ class PayrollRunEngine:
 
         monthly_gross = Decimal(str(gross_amount or 0))
         denom = Decimal(str(period_days if period_days is not None else _STANDARD_DAYS))
+        # Excel default: calendar period days. Only force 30 when policy explicitly says so.
         if str(resolved.get("salary_proration_mode") or "") == SalaryProrationMode.FIXED_30_DAY_FACTOR.value:
             denom = FIXED_SALARY_DAYS
         if str(resolved.get("period_day_denominator") or "") == "fixed_30":
@@ -86,7 +89,9 @@ class PayrollRunEngine:
                 StatutoryContributionEngine,
             )
 
-            statutory = StatutoryContributionEngine().compute_pf_esi_pt(gross, basic)
+            statutory = StatutoryContributionEngine().compute_pf_esi_pt(
+                gross, basic, pf_wage=basic + special_allowance
+            )
             total_deductions = _money(
                 statutory["pf_employee"]
                 + statutory["esi_employee"]
@@ -98,12 +103,26 @@ class PayrollRunEngine:
             )
             net_pay = _money(gross - total_deductions)
         else:
-            pf_on_lop = str(resolved.get("pf_on_lop") or PfOnLopMode.FIXED.value)
-            pf_gross, pf_basic = gross, basic
-            if pf_on_lop == PfOnLopMode.FIXED.value:
-                monthly_basic, _, _ = split_earnings(monthly_gross, resolved)
-                pf_gross, pf_basic = monthly_gross, monthly_basic
-            statutory = compute_pf(resolved, gross=pf_gross, basic=pf_basic)
+            pf_on_lop = str(resolved.get("pf_on_lop") or PfOnLopMode.PERCENTAGE_OF_PF_WAGE.value)
+            monthly_basic, monthly_hra, monthly_special = split_earnings(monthly_gross, resolved)
+            paid_for_pf = (
+                denom
+                if pf_on_lop == PfOnLopMode.FIXED.value
+                else (paid_days if paid_days is not None else denom)
+            )
+            statutory = compute_pf(
+                resolved,
+                gross=gross,
+                basic=monthly_basic,
+                special=monthly_special,
+                hra=monthly_hra,
+                telephone=Decimal("0"),
+                paid_days=paid_for_pf,
+                period_days=denom,
+                period_start=period_start,
+                period_end=period_end,
+                overtime_wages=overtime_pay,
+            )
             total_deductions, net_pay, employer_contribution = compute_net_and_deductions(
                 gross, statutory, resolved, deduction_adjustments=ded_adj
             )
@@ -123,9 +142,19 @@ class PayrollRunEngine:
             "pf_employee": float(statutory["pf_employee"]),
             "pf_employer": float(statutory["pf_employer"]),
             "pf_total": float(statutory.get("pf_total", statutory["pf_employee"] + statutory["pf_employer"])),
+            "pf_wage": float(statutory.get("pf_wage", 0) or 0),
+            "epf_wage": float(statutory.get("epf_wage", 0) or 0),
+            "eps_wage": float(statutory.get("eps_wage", 0) or 0),
+            "edli_wage": float(statutory.get("edli_wage", 0) or 0),
+            "vpf": float(statutory.get("vpf", 0) or 0),
+            "pf_employer_eps": float(statutory.get("pf_employer_eps", 0) or 0),
+            "pf_employer_epf": float(statutory.get("pf_employer_epf", 0) or 0),
+            "pf_employer_edli": float(statutory.get("pf_employer_edli", 0) or 0),
+            "pf_employer_admin": float(statutory.get("pf_employer_admin", 0) or 0),
             "esi_employee": float(statutory.get("esi_employee", 0)),
             "professional_tax": float(statutory.get("professional_tax", 0)),
             "esi_employer": float(statutory.get("esi_employer", 0)),
+            "esi_applies": bool(statutory.get("esi_applies", False)),
             "gross": float(gross),
             "paid_days": float(paid_days if paid_days is not None else denom),
             "period_days": float(denom),

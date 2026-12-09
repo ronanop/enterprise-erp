@@ -155,7 +155,7 @@ export function PayslipLetterhead({
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {(
           [
-            ["Working Days", String(figures.salaryDays)],
+            ["Period Days (N)", String(figures.salaryDays)],
             ["Present Days", String(figures.presentDays)],
             ["Paid Leave", String(figures.leaveDays)],
             ["Unpaid Leave", String(figures.unpaidLeaveDays)],
@@ -199,8 +199,28 @@ export function PayslipLetterhead({
         </div>
         <div className="rounded-md border border-border px-3 py-2">
           <p className="text-[10px] text-muted-foreground">Employer Contribution (Monthly)</p>
-          <p>PF (Employer) {formatInr(figures.employerPf)}</p>
-          <p>ESI (Employer) {formatInr(figures.employerEsi)}</p>
+          {figures.employerEps > 0 ? (
+            <p>EPS Employer (8.33%) {formatInr(figures.employerEps)}</p>
+          ) : null}
+          {figures.employerEpf > 0 ? (
+            <p>EPF Employer (3.67%) {formatInr(figures.employerEpf)}</p>
+          ) : null}
+          {figures.employerEdli > 0 ? (
+            <p>EDLI (0.5%) {formatInr(figures.employerEdli)}</p>
+          ) : null}
+          {figures.employerAdmin > 0 ? (
+            <p>PF Admin Charges (0.5%) {formatInr(figures.employerAdmin)}</p>
+          ) : null}
+          {figures.employerPf > 0 ? (
+            figures.employerEps > 0 || figures.employerEpf > 0 ? (
+              <p>PF Employer Total (13%) {formatInr(figures.employerPf)}</p>
+            ) : (
+              <p>PF (Employer) {formatInr(figures.employerPf)}</p>
+            )
+          ) : null}
+          {figures.employerEsi > 0 ? (
+            <p>ESI (Employer) {formatInr(figures.employerEsi)}</p>
+          ) : null}
           <p className="font-semibold">Total {formatInr(figures.employerContribution)}</p>
         </div>
       </div>

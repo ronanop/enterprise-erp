@@ -1,8 +1,7 @@
 import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import autoTable, { type Styles } from "jspdf-autotable";
 
 import type { PayrollReportExportRow } from "@/services/payroll-management-service";
-import { formatInr } from "@/services/payroll-management-service";
 
 export type PayrollReportPdfInput = {
   entityName: string;
@@ -22,6 +21,8 @@ type Totals = {
   lop: number;
   ctc: number;
   gross: number;
+  employeePf: number;
+  esi: number;
   deductions: number;
   net: number;
 };
@@ -35,28 +36,72 @@ function sumRows(rows: PayrollReportExportRow[]): Totals {
       acc.lop += r.lopDays;
       acc.ctc += r.monthlyCtc;
       acc.gross += r.gross;
+      acc.employeePf += r.employeePf;
+      acc.esi += r.esi;
       acc.deductions += r.deductions;
       acc.net += r.net;
       return acc;
     },
-    { present: 0, leave: 0, wo: 0, lop: 0, ctc: 0, gross: 0, deductions: 0, net: 0 },
+    {
+      present: 0,
+      leave: 0,
+      wo: 0,
+      lop: 0,
+      ctc: 0,
+      gross: 0,
+      employeePf: 0,
+      esi: 0,
+      deductions: 0,
+      net: 0,
+    },
   );
 }
 
-function money(n: number): string {
-  return n > 0 ? formatInr(n) : "—";
+/**
+ * Helvetica (jsPDF built-in) cannot render ₹ — Intl currency breaks width measure
+ * and glyphs show as garbage / clipped. Use ASCII "Rs." like payslip PDF.
+ */
+function pdfMoney(n: number): string {
+  if (!(n > 0)) return "-";
+  const grouped = new Intl.NumberFormat("en-IN", {
+    maximumFractionDigits: 0,
+  }).format(Math.round(n));
+  return `Rs.${grouped}`;
 }
 
 function round1(n: number): string {
   return String(Math.round(n * 10) / 10);
 }
 
+function textWidth(doc: jsPDF, text: string, fontSize: number, bold = false): number {
+  doc.setFont("helvetica", bold ? "bold" : "normal");
+  doc.setFontSize(fontSize);
+  return doc.getTextWidth(text);
+}
+
+function colWidthFor(
+  doc: jsPDF,
+  samples: string[],
+  fontSize: number,
+  padMm: number,
+  minMm: number,
+): number {
+  let max = 0;
+  for (const s of samples) {
+    max = Math.max(max, textWidth(doc, s, fontSize));
+  }
+  return Math.max(minMm, Math.ceil((max + padMm) * 10) / 10);
+}
+
 export function createPayrollReportPdf(input: PayrollReportPdfInput): jsPDF {
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
-  const marginX = 10;
+  const marginX = 6;
+  const contentW = pageW - marginX * 2;
   const totals = sumRows(input.rows);
   const generatedAt = input.generatedAt || new Date().toLocaleString("en-IN");
+  const showEsi = input.rows.some((r) => r.esi > 0);
+  const fontSize = 7;
 
   // Top navbar / letterhead
   doc.setFillColor(15, 23, 42);
@@ -91,99 +136,222 @@ export function createPayrollReportPdf(input: PayrollReportPdfInput): jsPDF {
   const meta = [
     `Cycle ${input.cycleLabel}`,
     `Employees ${input.rows.length}`,
-    `Net total ${formatInr(totals.net)}`,
+    `Net total ${pdfMoney(totals.net)}`,
     `Generated ${generatedAt}`,
-  ].join("   ·   ");
+  ].join("  |  ");
   doc.text(meta, marginX, 28.5);
+
+  const head = [
+    "#",
+    "Code",
+    "Employee",
+    "Dept",
+    "Present",
+    "Leave",
+    "WO",
+    "LOP",
+    "Payable",
+    "Salary",
+    "Gross",
+    "PF",
+    ...(showEsi ? ["ESI"] : []),
+    "Ded.",
+    "Net",
+  ];
 
   const body = input.rows.map((r) => [
     String(r.sno),
     r.employeeCode,
     r.employeeName,
-    r.department,
+    r.department === "—" ? "-" : r.department,
     String(r.presentDays),
     String(r.leaveDays),
     String(r.weeklyOff),
     String(r.lopDays),
     `${r.payableDays}/${r.periodDays}`,
-    money(r.monthlyCtc),
-    money(r.gross),
-    money(r.deductions),
-    money(r.net),
+    pdfMoney(r.monthlyCtc),
+    pdfMoney(r.gross),
+    pdfMoney(r.employeePf),
+    ...(showEsi ? [pdfMoney(r.esi)] : []),
+    pdfMoney(r.deductions),
+    pdfMoney(r.net),
   ]);
 
   body.push([
     "",
     "",
-    `Totals · ${input.rows.length}`,
+    `Totals (${input.rows.length})`,
     "",
     round1(totals.present),
     round1(totals.leave),
     round1(totals.wo),
     round1(totals.lop),
     "",
-    formatInr(totals.ctc),
-    formatInr(totals.gross),
-    formatInr(totals.deductions),
-    formatInr(totals.net),
+    pdfMoney(totals.ctc),
+    pdfMoney(totals.gross),
+    pdfMoney(totals.employeePf),
+    ...(showEsi ? [pdfMoney(totals.esi)] : []),
+    pdfMoney(totals.deductions),
+    pdfMoney(totals.net),
   ]);
+
+  const pad = 2.2;
+  const snoW = 6;
+  const codeW = colWidthFor(
+    doc,
+    ["Code", ...input.rows.map((r) => r.employeeCode || "")],
+    fontSize,
+    pad,
+    12,
+  );
+  const deptW = 18;
+  const presentW = 11;
+  const leaveW = 10;
+  const woW = 8;
+  const lopW = 10;
+  const payableW = 14;
+
+  const salaryW = colWidthFor(
+    doc,
+    ["Salary", ...input.rows.map((r) => pdfMoney(r.monthlyCtc)), pdfMoney(totals.ctc)],
+    fontSize,
+    pad,
+    18,
+  );
+  const grossW = colWidthFor(
+    doc,
+    ["Gross", ...input.rows.map((r) => pdfMoney(r.gross)), pdfMoney(totals.gross)],
+    fontSize,
+    pad,
+    18,
+  );
+  const pfW = colWidthFor(
+    doc,
+    ["PF", ...input.rows.map((r) => pdfMoney(r.employeePf)), pdfMoney(totals.employeePf)],
+    fontSize,
+    pad,
+    14,
+  );
+  const esiW = showEsi
+    ? colWidthFor(
+        doc,
+        ["ESI", ...input.rows.map((r) => pdfMoney(r.esi)), pdfMoney(totals.esi)],
+        fontSize,
+        pad,
+        12,
+      )
+    : 0;
+  const dedW = colWidthFor(
+    doc,
+    ["Ded.", ...input.rows.map((r) => pdfMoney(r.deductions)), pdfMoney(totals.deductions)],
+    fontSize,
+    pad,
+    14,
+  );
+  const netW = colWidthFor(
+    doc,
+    ["Net", ...input.rows.map((r) => pdfMoney(r.net)), pdfMoney(totals.net)],
+    fontSize,
+    pad,
+    18,
+  );
+
+  let sW = salaryW;
+  let gW = grossW;
+  let pW = pfW;
+  let eW = esiW;
+  let dW = dedW;
+  let nW = netW;
+  const nonEmp =
+    snoW + codeW + deptW + presentW + leaveW + woW + lopW + payableW;
+  const employeeW = 32;
+  let moneySum = sW + gW + pW + eW + dW + nW;
+  const maxMoney = contentW - nonEmp - employeeW;
+  if (moneySum > maxMoney && moneySum > 0) {
+    const scale = maxMoney / moneySum;
+    sW *= scale;
+    gW *= scale;
+    pW *= scale;
+    eW *= scale;
+    dW *= scale;
+    nW *= scale;
+    moneySum = sW + gW + pW + eW + dW + nW;
+  }
+  // Exact table width = column sum (no stretch / fake letter-spacing).
+  const tableW = nonEmp + employeeW + moneySum;
+
+  type ColStyle = Partial<Styles> & { cellWidth: number };
+  const columnStyles: Record<number, ColStyle> = {
+    0: { cellWidth: snoW, halign: "right", overflow: "ellipsize" },
+    1: { cellWidth: codeW, halign: "left", overflow: "ellipsize", fontSize: 6.5 },
+    2: { cellWidth: employeeW, halign: "left", overflow: "ellipsize" },
+    3: { cellWidth: deptW, halign: "left", overflow: "ellipsize" },
+    4: { cellWidth: presentW, halign: "right", overflow: "ellipsize" },
+    5: { cellWidth: leaveW, halign: "right", overflow: "ellipsize" },
+    6: { cellWidth: woW, halign: "right", overflow: "ellipsize" },
+    7: { cellWidth: lopW, halign: "right", overflow: "ellipsize" },
+    8: { cellWidth: payableW, halign: "right", overflow: "ellipsize" },
+    9: { cellWidth: sW, halign: "right", overflow: "ellipsize" },
+    10: { cellWidth: gW, halign: "right", overflow: "ellipsize" },
+    11: { cellWidth: pW, halign: "right", overflow: "ellipsize" },
+  };
+  if (showEsi) {
+    columnStyles[12] = { cellWidth: eW, halign: "right", overflow: "ellipsize" };
+    columnStyles[13] = { cellWidth: dW, halign: "right", overflow: "ellipsize" };
+    columnStyles[14] = {
+      cellWidth: nW,
+      halign: "right",
+      overflow: "ellipsize",
+      fontStyle: "bold",
+    };
+  } else {
+    columnStyles[12] = { cellWidth: dW, halign: "right", overflow: "ellipsize" };
+    columnStyles[13] = {
+      cellWidth: nW,
+      halign: "right",
+      overflow: "ellipsize",
+      fontStyle: "bold",
+    };
+  }
 
   autoTable(doc, {
     startY: 36,
     margin: { left: marginX, right: marginX },
-    head: [
-      [
-        "#",
-        "Code",
-        "Employee",
-        "Dept",
-        "Present",
-        "Leave",
-        "WO",
-        "LOP",
-        "Payable",
-        "Salary",
-        "Gross",
-        "Ded.",
-        "Net",
-      ],
-    ],
+    head: [head],
     body,
     theme: "grid",
+    // Exact width = sum of columns so autoTable does not stretch cells.
+    tableWidth: tableW,
     styles: {
       font: "helvetica",
-      fontSize: 7.5,
-      cellPadding: 1.4,
+      fontSize,
+      cellPadding: { top: 1.15, right: 1.1, bottom: 1.15, left: 1.1 },
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
-      lineWidth: 0.2,
+      lineWidth: 0.15,
       valign: "middle",
-      overflow: "linebreak",
+      overflow: "ellipsize",
+      minCellHeight: 5.2,
     },
     headStyles: {
       fillColor: [241, 245, 249],
       textColor: [71, 85, 105],
       fontStyle: "bold",
-      fontSize: 7,
+      fontSize: 6.5,
+      overflow: "ellipsize",
       halign: "left",
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
-    columnStyles: {
-      0: { halign: "right", cellWidth: 8 },
-      1: { cellWidth: 18 },
-      2: { cellWidth: 36 },
-      3: { cellWidth: 22 },
-      4: { halign: "right", cellWidth: 14 },
-      5: { halign: "right", cellWidth: 12 },
-      6: { halign: "right", cellWidth: 10 },
-      7: { halign: "right", cellWidth: 12 },
-      8: { halign: "right", cellWidth: 16 },
-      9: { halign: "right", cellWidth: 22 },
-      10: { halign: "right", cellWidth: 22 },
-      11: { halign: "right", cellWidth: 20 },
-      12: { halign: "right", cellWidth: 22, fontStyle: "bold" },
-    },
+    columnStyles,
     didParseCell(data) {
+      if (data.section === "head") {
+        const right = showEsi
+          ? [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+          : [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+        if (right.includes(data.column.index)) {
+          data.cell.styles.halign = "right";
+        }
+      }
       if (data.section === "body" && data.row.index === body.length - 1) {
         data.cell.styles.fontStyle = "bold";
         data.cell.styles.fillColor = [238, 242, 247];
@@ -193,19 +361,19 @@ export function createPayrollReportPdf(input: PayrollReportPdfInput): jsPDF {
 
   const finalY =
     (doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 36;
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    `System-generated payroll report · ${input.workforceLabel} workforce · Payable = period − LOP`,
+    `System-generated payroll report · ${input.workforceLabel} workforce · Payable = period - LOP`,
     marginX,
-    Math.min(finalY + 6, doc.internal.pageSize.getHeight() - 8),
+    finalY + 6,
   );
 
   return doc;
 }
 
 export async function downloadPayrollReportPdf(input: PayrollReportPdfInput): Promise<void> {
-  if (!input.rows.length) return;
   const doc = createPayrollReportPdf(input);
-  doc.save(input.fileName || `payroll-report-${Date.now()}.pdf`);
+  doc.save(input.fileName || "payroll-report.pdf");
 }

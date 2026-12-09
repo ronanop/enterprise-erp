@@ -173,7 +173,7 @@ export function AssignSalaryBulkImportDrawer({
       onClose={resetAndClose}
       wide
       title="Bulk assign salary"
-      description="Upload Excel/CSV with employee_code, monthly_ctc, employer_contribution. Creates a CTC structure (60/50 Excel split) and assigns it to each employee."
+      description="Upload Excel/CSV with employee_code + monthly_ctc only. Basic / HRA / Special / Employee PF / Employer PF (13%) auto-calculate and assign."
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button
@@ -223,12 +223,10 @@ export function AssignSalaryBulkImportDrawer({
                 {
                   employee_code: "CT5354",
                   monthly_ctc: 200000,
-                  employer_contribution: 3000,
                 },
                 {
                   employee_code: "CT1001",
                   monthly_ctc: 36000,
-                  employer_contribution: 1800,
                 },
               ]);
             }}
@@ -256,10 +254,10 @@ export function AssignSalaryBulkImportDrawer({
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Required columns: <span className="font-medium text-foreground">employee_code</span>,{" "}
-          <span className="font-medium text-foreground">monthly_ctc</span>,{" "}
-          <span className="font-medium text-foreground">employer_contribution</span>. Optional:
-          employee_name, effective_date. Sample:{" "}
+          Required: <span className="font-medium text-foreground">employee_code</span>,{" "}
+          <span className="font-medium text-foreground">monthly_ctc</span>. PF / ESI / Basic /
+          HRA / Special / Employer 13% calculate automatically. Optional: employee_name,
+          effective_date, employer_contribution (override). Sample:{" "}
           <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
             {SALARY_ASSIGN_IMPORT_SAMPLE_CSV.split("\n")[1]}
           </code>
@@ -324,7 +322,7 @@ export function AssignSalaryBulkImportDrawer({
                 <tr>
                   <th className="px-2 py-1.5 font-medium">Code</th>
                   <th className="px-2 py-1.5 font-medium">Monthly CTC</th>
-                  <th className="px-2 py-1.5 font-medium">Employer</th>
+                  <th className="px-2 py-1.5 font-medium">Employer PF</th>
                   <th className="px-2 py-1.5 font-medium">Employee</th>
                 </tr>
               </thead>
@@ -348,6 +346,11 @@ export function AssignSalaryBulkImportDrawer({
                       <td className="px-2 py-1.5 tabular-nums">{formatInr(r.monthlyCtc)}</td>
                       <td className="px-2 py-1.5 tabular-nums">
                         {formatInr(r.employerContribution)}
+                        {r.employerAuto ? (
+                          <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                            auto
+                          </span>
+                        ) : null}
                       </td>
                       <td className="px-2 py-1.5">
                         {emp?.label?.split(" · ")[0] || r.employeeName || (

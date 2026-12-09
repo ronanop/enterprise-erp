@@ -1,22 +1,14 @@
 /**
  * Payroll CTC + statutory formulas (mapped from Payroll Calculator.xlsx, corrected).
- *
- * H = G (monthly CTC)
- * I = H × basic%
- * J = I × hra%
- * K = H − I − J − M − L   (Special; must stay ≥ 0)
- * N = SUM(I:M)
- * R/S/U = component × Q/O
- * T = K × Q/O             (NOT (N×Q/O)−R−S−U−M — that breaks under LOP)
- * W = R+S+T+U+V
- * X = R+T
- * Y = MIN(X, pfCeiling) × pf%
- * Z = EDLI/admin — employer cost only (never in employee AC)
- * AA = employee ESI 0.75% when annualised gross < ceiling
- * AE = N×12; AG = annual tax on AE; AH = ROUNDUP(AG/12) (Excel sheet)
- * AC = Y + AA + AB (+ PT/other EE only)
- * AD = W − AC
+ * Full FY 2026-27 EPF/ESI/tax live in `@/lib/payroll-statutory` — this file keeps
+ * CTC split + thin wrappers used by existing payroll UI.
  */
+
+import {
+  calculateEsi,
+  calculatePf,
+  computeCodeWagesSec288,
+} from "@/lib/payroll-statutory";
 
 export type CtcSplitInput = {
   grossCtc: number;
@@ -66,8 +58,13 @@ export const EXCEL_DEFAULTS = {
   telephoneAllowance: 0,
   employerContribution: 1800,
   pfPercent: 0.12,
+  /** Employer PF + admin bundle (Excel audit: 13% of PF wage used). */
+  employerPfPercent: 0.13,
   /** Matches sheet Y: IF(X<25000, X*12%, 3000) ≡ MIN(X,25000)*12%. */
   pfWageCeiling: 25000,
+  pfWageCeilingOld: 15000,
+  /** EPFO ceiling raised 15k → 25k (Excel: 17 Sep 2026). */
+  pfCeilingChangeDate: "2026-09-17",
   pfFixedCeiling: 3000,
   edliAdminAmount: 0,
   esiPercent: 0.0075,
@@ -81,6 +78,18 @@ export const EXCEL_DEFAULTS = {
 export function rupee(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.round(n);
+}
+
+/** Excel ROUND(x, 2) for earned salary. */
+export function money2(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/** Excel ROUND(x, -1) for yearly tax. */
+export function roundTaxNearest10(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n / 10) * 10;
 }
 
 export function roundUpRupee(n: number): number {
@@ -97,6 +106,99 @@ export function employeePfFromWage(
   const base = Math.max(0, pfWage);
   const cap = ceiling > 0 ? Math.min(base, ceiling) : base;
   return rupee(cap * percent);
+}
+
+export function pfCeilingOn(isoDate?: string | null): number {
+  if (!isoDate) return EXCEL_DEFAULTS.pfWageCeiling;
+  const d = String(isoDate).slice(0, 10);
+  return d >= EXCEL_DEFAULTS.pfCeilingChangeDate
+    ? EXCEL_DEFAULTS.pfWageCeiling
+    : EXCEL_DEFAULTS.pfWageCeilingOld;
+}
+
+/**
+ * Month_Wise col F — PF salary limit used.
+ * Normal: MIN(wage × paid/period, ceiling)
+ * Spanning 17-Sep-2026: day-weighted 15k / 25k blend (Excel Sep row).
+ */
+export function pfWageLimitUsed(opts: {
+  basicPlusSpecial: number;
+  paidDays: number;
+  periodDays: number;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+}): number {
+  const wage = Math.max(0, opts.basicPlusSpecial);
+  const paid = Math.max(0, opts.paidDays);
+  const period = opts.periodDays;
+  if (!(period > 0) || paid <= 0 || wage <= 0) return 0;
+
+  const start = opts.periodStart ? String(opts.periodStart).slice(0, 10) : "";
+  const end = opts.periodEnd ? String(opts.periodEnd).slice(0, 10) : "";
+  const change = EXCEL_DEFAULTS.pfCeilingChangeDate;
+
+  if (start && end && start < change && change <= end) {
+    const startMs = Date.parse(`${start}T00:00:00Z`);
+    const changeMs = Date.parse(`${change}T00:00:00Z`);
+    const daysBefore = Math.max(0, Math.round((changeMs - startMs) / 86400000));
+    const daysAfter = Math.max(0, period - daysBefore);
+    const paidBefore = (paid * daysBefore) / period;
+    const paidAfter = paid - paidBefore;
+    const part1 = Math.min(
+      (wage * paidBefore) / period,
+      (EXCEL_DEFAULTS.pfWageCeilingOld * paidBefore) / period,
+    );
+    const part2 = Math.min(
+      (wage * paidAfter) / period,
+      (EXCEL_DEFAULTS.pfWageCeiling * paidAfter) / period,
+    );
+    return money2(part1 + part2);
+  }
+
+  const ceiling = pfCeilingOn(end || start);
+  return money2(Math.min((wage * paid) / period, ceiling));
+}
+
+export function excelEmployeePf(opts: {
+  basicPlusSpecial: number;
+  paidDays: number;
+  periodDays: number;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+}): number {
+  if (opts.periodStart && opts.periodEnd) {
+    return calculatePf(
+      opts.basicPlusSpecial,
+      String(opts.periodStart).slice(0, 10),
+      String(opts.periodEnd).slice(0, 10),
+      opts.paidDays,
+    ).eePf;
+  }
+  return rupee(pfWageLimitUsed(opts) * EXCEL_DEFAULTS.pfPercent);
+}
+
+/** Company PF + admin = 13% of PF wage used (not deducted from net). */
+export function excelEmployerPf(opts: {
+  basicPlusSpecial: number;
+  paidDays: number;
+  periodDays: number;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+}): number {
+  if (opts.periodStart && opts.periodEnd) {
+    return calculatePf(
+      opts.basicPlusSpecial,
+      String(opts.periodStart).slice(0, 10),
+      String(opts.periodEnd).slice(0, 10),
+      opts.paidDays,
+    ).erTotalExcel13Pct;
+  }
+  return rupee(pfWageLimitUsed(opts) * EXCEL_DEFAULTS.employerPfPercent);
+}
+
+export function earnedSalary(monthly: number, paidDays: number, periodDays: number): number {
+  if (!(periodDays > 0)) return 0;
+  return money2(monthly * paidDays / periodDays);
 }
 
 /** Excel H–N */
@@ -124,7 +226,7 @@ export function computeCtcSplit(input: CtcSplitInput): CtcSplit {
   };
 }
 
-/** Excel AG2 — new regime (standard deduction ₹75,000 inside). */
+/** Excel AG2 — new regime (standard deduction ₹75,000 inside); ROUND to nearest ₹10. */
 export function tdsForTheYear(annualSalary: number): number {
   const ni = Math.max(0, annualSalary - 75000);
   const baseTax =
@@ -141,7 +243,7 @@ export function tdsForTheYear(annualSalary: number): number {
   } else if (ni > 5000000) {
     totalBeforeCess = Math.min(taxAfterRebate * 1.1, 1080000 + (ni - 5000000));
   }
-  return rupee(totalBeforeCess * 1.04);
+  return roundTaxNearest10(totalBeforeCess * 1.04);
 }
 
 /** Excel AH — remaining tax / remaining months (falls back to ÷12). */
@@ -178,15 +280,25 @@ export type PayablePreview = {
   payableSpecial: number;
   payableTelephone: number;
   gross: number;
+  /** Sec 2(88) code wages (full month). */
+  codeWages: number;
+  /** Excel X — payable basic + special (uncapped). */
   pfWage: number;
+  /** PF wage after statutory ceiling (used for 12%/13%). */
+  pfWageUsed: number;
   pf: number;
-  /** Employer cost — not in totalDed. */
+  employerPf: number;
+  employerEps: number;
+  employerEpf: number;
+  employerEdli: number;
+  employerAdmin: number;
+  /** @deprecated Prefer employerEdli + employerAdmin — kept for older callers. */
   edli: number;
   esi: number;
   employerEsi: number;
   tdsYear: number;
   tdsMonth: number;
-  /** Employee deductions only (Y + AA + AB). */
+  /** Employee deductions only (EE PF + EE ESI + TDS). */
   totalDed: number;
   net: number;
   /** Excel AE = N×12 (full CTC annual, matches sheet). */
@@ -194,7 +306,52 @@ export type PayablePreview = {
   employerCost: number;
 };
 
-/** Excel O–AD sample month (does not post payroll). */
+/**
+ * Suggest employer CTC bucket (M) = Excel 13% of PF wage used.
+ * Iterates a few times because Special depends on M and PF wage depends on Special.
+ */
+export function suggestEmployerContributionFromCtc(input: {
+  grossCtc: number;
+  basicPercent: number;
+  hraPercentOfBasic: number;
+  telephoneAllowance?: number;
+  periodStart?: string;
+  periodEnd?: string;
+}): number {
+  const telephoneAllowance = rupee(input.telephoneAllowance ?? 0);
+  let employerContribution = 0;
+  for (let i = 0; i < 4; i++) {
+    const split = computeCtcSplit({
+      grossCtc: input.grossCtc,
+      basicPercent: input.basicPercent,
+      hraPercentOfBasic: input.hraPercentOfBasic,
+      telephoneAllowance,
+      employerContribution,
+    });
+    const { codeWages } = computeCodeWagesSec288(
+      split.basic,
+      0,
+      0,
+      Math.max(0, split.specialAllowance),
+      split.hra + split.telephoneAllowance,
+    );
+    const start = input.periodStart || "2026-11-01";
+    const end = input.periodEnd || "2026-11-30";
+    const days = Math.max(
+      1,
+      Math.round(
+        (Date.parse(end) - Date.parse(start)) / 86_400_000,
+      ) + 1,
+    );
+    const pf = calculatePf(codeWages, start, end, days);
+    const next = pf.erTotalExcel13Pct;
+    if (next === employerContribution) break;
+    employerContribution = next;
+  }
+  return employerContribution;
+}
+
+/** Excel O–AD sample month (does not post payroll) — statutory PF/ESI aligned. */
 export function computePayablePreview(split: CtcSplit, statutory: StatutoryInput): PayablePreview {
   const o = statutory.totalDays || 30;
   const q = Math.max(0, statutory.payableDays);
@@ -206,16 +363,30 @@ export function computePayablePreview(split: CtcSplit, statutory: StatutoryInput
   const payableSpecial = rupee(Math.max(0, split.specialAllowance) * factor);
   const advance = rupee(statutory.advanceArrear);
   const gross = rupee(payableBasic + payableHra + payableSpecial + payableTelephone + advance);
-  const pfWage = rupee(payableBasic + payableSpecial);
-  const pf = employeePfFromWage(pfWage, statutory.pfPercent, statutory.pfWageCeiling);
-  const edli = rupee(statutory.edliAdminAmount);
-  const earned = Math.max(0, gross - advance);
-  const annualised = q > 0 ? rupee((earned * o) / q) : rupee(split.employeeGross);
-  const esiRate = statutory.esiPercent;
-  const esiErRate = statutory.esiEmployerPercent ?? EXCEL_DEFAULTS.esiEmployerPercent;
-  const esiApplies = annualised < statutory.esiMonthlyCeiling;
-  const esi = esiApplies ? rupee(earned * esiRate) : 0;
-  const employerEsi = esiApplies ? rupee(earned * esiErRate) : 0;
+
+  const { codeWages } = computeCodeWagesSec288(
+    split.basic,
+    0,
+    0,
+    Math.max(0, split.specialAllowance),
+    split.hra + split.telephoneAllowance,
+  );
+  // Sample month dates — ceiling follows end date (post 17-Sep-2026 = 25k).
+  const start = "2026-11-01";
+  const end = "2026-11-30";
+  const pfCalc = calculatePf(codeWages, start, end, q > 0 ? q : o);
+  const earnedCode = o > 0 ? (codeWages * q) / o : codeWages;
+  const esiCalc = calculateEsi(codeWages, earnedCode, q > 0 ? q : o);
+
+  // Manual EDLI override still supported for legacy templates; else use statutory.
+  const edliManual = rupee(statutory.edliAdminAmount);
+  const edli =
+    edliManual > 0 ? edliManual : pfCalc.erEdli + pfCalc.erAdmin;
+  const pf = pfCalc.eePf;
+  const esi = esiCalc.eeEsi;
+  const employerEsi = esiCalc.erEsi;
+  const employerPf = pfCalc.erTotalExcel13Pct;
+
   // Excel AE = N×12; AH = ROUNDUP(AG/12) (or remaining tax ÷ remaining months when provided)
   const annualSalary = rupee(split.ctc * 12);
   const tdsYear = tdsForTheYear(annualSalary);
@@ -225,15 +396,22 @@ export function computePayablePreview(split: CtcSplit, statutory: StatutoryInput
   });
   const totalDed = rupee(pf + esi + tdsMonth);
   const net = rupee(gross - totalDed);
-  const employerCost = rupee(split.employerContribution + edli + employerEsi);
+  const employerCost = rupee(employerPf + employerEsi);
   return {
     payableBasic,
     payableHra,
     payableSpecial,
     payableTelephone,
     gross,
-    pfWage,
+    codeWages: rupee(codeWages),
+    pfWage: rupee(payableBasic + payableSpecial),
+    pfWageUsed: rupee(pfCalc.pfWageUsed),
     pf,
+    employerPf,
+    employerEps: pfCalc.erEps,
+    employerEpf: pfCalc.erEpf,
+    employerEdli: pfCalc.erEdli,
+    employerAdmin: pfCalc.erAdmin,
     edli,
     esi,
     employerEsi,
@@ -270,11 +448,15 @@ export function blankRunComponents() {
 }
 
 export function amountsFromSplit(split: CtcSplit) {
-  const employeePf = employeePfFromWage(
-    split.basic + split.specialAllowance,
-    EXCEL_DEFAULTS.pfPercent,
-    EXCEL_DEFAULTS.pfWageCeiling,
+  const { codeWages } = computeCodeWagesSec288(
+    split.basic,
+    0,
+    0,
+    Math.max(0, split.specialAllowance),
+    split.hra + split.telephoneAllowance,
   );
+  const pfCalc = calculatePf(codeWages, "2026-11-01", "2026-11-30", 30);
+  const employeePf = pfCalc.eePf;
   return {
     grossCtc: split.monthlyCtc,
     telephoneAllowance: split.telephoneAllowance,
