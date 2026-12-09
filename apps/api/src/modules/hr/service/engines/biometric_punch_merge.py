@@ -15,10 +15,11 @@ Rules (same calendar day):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Sequence
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 HALF_DAY_HOURS_DEFAULT = Decimal("4.25")
 FULL_DAY_HOURS_DEFAULT = Decimal("8.50")
@@ -52,9 +53,7 @@ def normalize_punch_times(
             dt = _as_aware(raw)
         else:
             try:
-                dt = _as_aware(
-                    datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-                )
+                dt = _as_aware(datetime.fromisoformat(str(raw).replace("Z", "+00:00")))
             except ValueError:
                 continue
         if dt is None:
@@ -92,12 +91,8 @@ def resolve_status_from_span_hours(
     if preserved in {"holiday", "week_off", "on_duty", "work_from_home"}:
         return preserved
 
-    half = float(
-        half_day_hours if half_day_hours is not None else HALF_DAY_HOURS_DEFAULT
-    )
-    full = float(
-        full_day_hours if full_day_hours is not None else FULL_DAY_HOURS_DEFAULT
-    )
+    half = float(half_day_hours if half_day_hours is not None else HALF_DAY_HOURS_DEFAULT)
+    full = float(full_day_hours if full_day_hours is not None else FULL_DAY_HOURS_DEFAULT)
     if half > full:
         half, full = full, half
 

@@ -59,4 +59,3 @@ class DatasetService:
         row = self.get(ctx, row_id)
         self._engine.refresh(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

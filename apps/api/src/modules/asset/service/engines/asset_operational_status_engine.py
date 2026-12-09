@@ -53,9 +53,7 @@ class AssetOperationalStatusEngine:
             )
 
         if edge not in ALLOWED_OPERATIONAL_TRANSITIONS:
-            raise InvalidTransition(
-                f"Transition {current_norm!r} → {target_norm!r} is not allowed"
-            )
+            raise InvalidTransition(f"Transition {current_norm!r} → {target_norm!r} is not allowed")
 
     def resolve_transition(self, current: str | None, target: str) -> str:
         """Validate and return the target status value."""

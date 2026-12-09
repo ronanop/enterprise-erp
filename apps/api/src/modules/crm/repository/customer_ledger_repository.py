@@ -61,7 +61,9 @@ class _AccountChildRepository(CrmScopedRepository):
 class CompanyGstRepository(_AccountChildRepository):
     model = CrmCompanyGst
 
-    def find(self, ctx: TenantContext, company_account_id: UUID, gstin: str) -> CrmCompanyGst | None:
+    def find(
+        self, ctx: TenantContext, company_account_id: UUID, gstin: str
+    ) -> CrmCompanyGst | None:
         stmt = select(CrmCompanyGst).where(
             CrmCompanyGst.company_account_id == company_account_id,
             CrmCompanyGst.gstin == gstin,
@@ -72,7 +74,9 @@ class CompanyGstRepository(_AccountChildRepository):
 class CustomerExpenseRepository(_AccountChildRepository):
     model = CrmCustomerExpense
 
-    def list_for_opportunity(self, ctx: TenantContext, opportunity_id: UUID) -> list[CrmCustomerExpense]:
+    def list_for_opportunity(
+        self, ctx: TenantContext, opportunity_id: UUID
+    ) -> list[CrmCustomerExpense]:
         stmt = select(CrmCustomerExpense).where(CrmCustomerExpense.opportunity_id == opportunity_id)
         stmt = self.apply_tenant_filter(stmt, CrmCustomerExpense, ctx)
         return list(self.db.scalars(stmt.order_by(CrmCustomerExpense.expense_date.desc())).all())

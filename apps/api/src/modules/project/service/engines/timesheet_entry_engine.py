@@ -18,4 +18,3 @@ class TimesheetEntryEngine:
         if row.status == TimesheetEntryStatus.CANCELLED.value:
             raise InvalidTimesheetEntryState("Entry already cancelled")
         row.status = TimesheetEntryStatus.CANCELLED.value
-

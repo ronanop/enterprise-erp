@@ -62,4 +62,6 @@ class QmQualityCharacteristic(Base, *QmMasterMixin):
     is_mandatory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)
 
-    inspection_plan: Mapped[QmInspectionPlan | None] = relationship(back_populates="characteristics")
+    inspection_plan: Mapped[QmInspectionPlan | None] = relationship(
+        back_populates="characteristics"
+    )

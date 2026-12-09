@@ -26,4 +26,3 @@ class RetentionPolicyEngine:
 
     def deactivate(self, row) -> None:
         row.status = RetentionPolicyStatus.INACTIVE.value
-

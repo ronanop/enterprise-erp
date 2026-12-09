@@ -59,9 +59,7 @@ class MaintenanceValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_serviceable(asset.status)
-        self._validate_operational_allows_maintenance(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_maintenance(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, asset_id)
         if asset.company_id != company_id:
             raise MaintenanceValidationError("Asset does not belong to this company")
@@ -79,9 +77,7 @@ class MaintenanceValidator:
         if "document_number" in fields:
             raise MaintenanceValidationError("document_number cannot be changed")
 
-        service_detail_keys = frozenset(
-            {"vendor_id", "cost_amount", "technician_employee_id"}
-        )
+        service_detail_keys = frozenset({"vendor_id", "cost_amount", "technician_employee_id"})
         mutable_keys = set(fields.keys()) - {"version"}
         structural_keys = mutable_keys - service_detail_keys
 
@@ -92,9 +88,7 @@ class MaintenanceValidator:
                 "technician_employee_id": fields.get(
                     "technician_employee_id", row.technician_employee_id
                 ),
-                "maintenance_plan_id": fields.get(
-                    "maintenance_plan_id", row.maintenance_plan_id
-                ),
+                "maintenance_plan_id": fields.get("maintenance_plan_id", row.maintenance_plan_id),
                 "scheduled_date": fields.get("scheduled_date", row.scheduled_date),
                 "cost_amount": fields.get("cost_amount", row.cost_amount),
                 "reason": fields.get("reason", row.reason),
@@ -116,24 +110,17 @@ class MaintenanceValidator:
             return
 
         if row.status not in OPEN_STATUSES:
-            raise MaintenanceValidationError(
-                "Completed or cancelled maintenance cannot be updated"
-            )
+            raise MaintenanceValidationError("Completed or cancelled maintenance cannot be updated")
         if structural_keys:
             raise MaintenanceValidationError(
                 "Only cost, technician, and vendor can be updated after the work order leaves draft"
             )
         if not mutable_keys:
             raise MaintenanceValidationError("No updatable fields provided")
-        self._validate_cost_amount(
-            fields["cost_amount"] if "cost_amount" in fields else row.cost_amount
-        )
+        self._validate_cost_amount(fields.get("cost_amount", row.cost_amount))
         if "vendor_id" in fields and fields["vendor_id"] is not None:
             self._master.get_vendor(ctx, fields["vendor_id"])
-        if (
-            "technician_employee_id" in fields
-            and fields["technician_employee_id"] is not None
-        ):
+        if "technician_employee_id" in fields and fields["technician_employee_id"] is not None:
             self._master.get_employee(ctx, fields["technician_employee_id"])
 
     def validate_submit_readiness(self, ctx: TenantContext, row: AstAssetMaintenance) -> None:
@@ -143,9 +130,7 @@ class MaintenanceValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_serviceable(asset.status)
-        self._validate_operational_allows_maintenance(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_maintenance(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, row.asset_id)
         self._validate_type_and_refs(
             ctx,
@@ -166,9 +151,7 @@ class MaintenanceValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_serviceable(asset.status)
-        self._validate_operational_allows_maintenance(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_maintenance(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, row.asset_id)
 
     def validate_start_readiness(self, ctx: TenantContext, row: AstAssetMaintenance) -> None:
@@ -176,14 +159,14 @@ class MaintenanceValidator:
             AssetMaintenanceStatus.APPROVED.value,
             AssetMaintenanceStatus.SCHEDULED.value,
         }:
-            raise MaintenanceValidationError("Only approved or scheduled maintenance can be started")
+            raise MaintenanceValidationError(
+                "Only approved or scheduled maintenance can be started"
+            )
         asset = self._assets.get(ctx, row.asset_id)
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_serviceable(asset.status)
-        self._validate_operational_allows_maintenance(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_maintenance(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, row.asset_id)
         self._validate_pending_transfer(ctx, row.asset_id)
 
@@ -207,7 +190,9 @@ class MaintenanceValidator:
         """Ensure reopening does not create a second open work order (MNT-03)."""
         self._validate_open_work_order(ctx, row.asset_id, exclude_id=row.id)
 
-    def validate_start_maintenance_fields(self, *, reason: str | None, expected_duration_days: int | None) -> None:
+    def validate_start_maintenance_fields(
+        self, *, reason: str | None, expected_duration_days: int | None
+    ) -> None:
         if not reason or not str(reason).strip():
             raise MaintenanceValidationError("reason is required")
         if expected_duration_days is None or int(expected_duration_days) < 1:

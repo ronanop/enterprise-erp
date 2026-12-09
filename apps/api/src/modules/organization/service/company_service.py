@@ -6,10 +6,10 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.platform.compat.notify_facade import PlatformNotifyFacade
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.service.org_scope_validator import OrgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+from modules.platform.compat.notify_facade import PlatformNotifyFacade
 
 
 class CompanyService:

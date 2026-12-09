@@ -126,10 +126,14 @@ def _svc() -> DcChallanService:
 
 
 def test_employee_snapshots_phone_optional() -> None:
-    ready = SimpleNamespace(employee_code="E", employee_name="N", employee_email="a@b.c", employee_phone="")
+    ready = SimpleNamespace(
+        employee_code="E", employee_name="N", employee_email="a@b.c", employee_phone=""
+    )
     assert employee_snapshots_ready(ready) is True
     assert employee_phone_missing(ready) is True
-    incomplete = SimpleNamespace(employee_code="E", employee_name="N", employee_email="", employee_phone="1")
+    incomplete = SimpleNamespace(
+        employee_code="E", employee_name="N", employee_email="", employee_phone="1"
+    )
     assert employee_snapshots_ready(incomplete) is False
 
 
@@ -191,7 +195,9 @@ def test_create_maps_open_unique_integrity_error() -> None:
     svc = _svc()
     ctx = _ctx()
     asset = _asset()
-    orig = Exception("duplicate key value violates unique constraint uq_ast_dc_challan_one_open_per_asset")
+    orig = Exception(
+        "duplicate key value violates unique constraint uq_ast_dc_challan_one_open_per_asset"
+    )
     with (
         patch.object(svc._validator, "require_asset", return_value=asset),
         patch.object(svc._scope, "validate_company_access"),
@@ -371,7 +377,9 @@ def test_auto_cancel_assignment_includes_signed_not_received() -> None:
     received = _row(status=DcChallanStatus.RECEIVED.value)
     with (
         patch.object(svc._repo, "list_open_for_assignment", return_value=[signed, received]),
-        patch.object(svc._repo, "update_row", side_effect=lambda _ctx, row, **kw: row) as update_row,
+        patch.object(
+            svc._repo, "update_row", side_effect=lambda _ctx, row, **kw: row
+        ) as update_row,
     ):
         count = svc.auto_cancel_for_assignment(ctx, uuid4(), remark="assignment cancelled")
     assert count == 1
@@ -385,7 +393,9 @@ def test_ops_auto_cancel_skips_signed() -> None:
     signed = _row(status=DcChallanStatus.SIGNED.value)
     with (
         patch.object(svc._repo, "list_open_for_asset", return_value=[pending, signed]),
-        patch.object(svc._repo, "update_row", side_effect=lambda _ctx, row, **kw: row) as update_row,
+        patch.object(
+            svc._repo, "update_row", side_effect=lambda _ctx, row, **kw: row
+        ) as update_row,
     ):
         # Service still iterates whatever the repo returned; ops hook passes a status set
         # so SIGNED is not in the list. Simulate repo already filtered, plus a stray SIGNED.

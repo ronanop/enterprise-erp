@@ -15,7 +15,9 @@ class ServiceChecklistRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceChecklist | None:
-        stmt = select(SvcServiceChecklist).where(SvcServiceChecklist.id == row_id, SvcServiceChecklist.is_deleted.is_(False))
+        stmt = select(SvcServiceChecklist).where(
+            SvcServiceChecklist.id == row_id, SvcServiceChecklist.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceChecklist, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

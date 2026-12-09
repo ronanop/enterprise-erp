@@ -241,11 +241,7 @@ def build_plan(
     instruments: tuple[Instrument, ...] = DEFAULT_INSTRUMENTS,
 ) -> TreasuryPlan:
     warnings: list[str] = []
-    lowest = (
-        min(b.closing_balance for b in weekly_balances)
-        if weekly_balances
-        else opening_balance
-    )
+    lowest = min(b.closing_balance for b in weekly_balances) if weekly_balances else opening_balance
     amount, days = deployable_surplus(
         weekly_balances,
         opening_balance=opening_balance,

@@ -182,9 +182,7 @@ class MaintenancePlanValidator:
                 "Disposed or written-off assets cannot have maintenance plans"
             )
         if status == AssetStatus.CANCELLED.value:
-            raise MaintenancePlanValidationError(
-                "Cancelled assets cannot have maintenance plans"
-            )
+            raise MaintenancePlanValidationError("Cancelled assets cannot have maintenance plans")
         if status not in ELIGIBLE_ASSET_STATUSES:
             raise MaintenancePlanValidationError(
                 "Only active, in_maintenance, or transferred assets can have maintenance plans"

@@ -12,7 +12,9 @@ class BomEngine:
     def validate_activatable(self, bom: MfgBom) -> None:
         if bom.status != BomStatus.DRAFT.value:
             raise InvalidBomState("Only draft BOMs can be activated")
-        active = [ln for ln in bom.lines if not ln.is_deleted and ln.status == LineStatus.ACTIVE.value]
+        active = [
+            ln for ln in bom.lines if not ln.is_deleted and ln.status == LineStatus.ACTIVE.value
+        ]
         if not active:
             raise InvalidBomState("BOM must have at least one active component line")
 

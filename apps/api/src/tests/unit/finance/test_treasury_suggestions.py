@@ -29,9 +29,7 @@ def test_only_the_trough_is_spare_not_todays_balance() -> None:
         WeeklyBalance(week_number=6, closing_balance=Decimal("3000000")),
         WeeklyBalance(week_number=7, closing_balance=CRORE),
     ]
-    amount, days = deployable_surplus(
-        weeks, opening_balance=CRORE, operating_buffer=BUFFER
-    )
+    amount, days = deployable_surplus(weeks, opening_balance=CRORE, operating_buffer=BUFFER)
 
     assert amount == Decimal("2000000.00")
     # Holding back the trough amount keeps the buffer intact every week, so the
@@ -73,9 +71,7 @@ def test_plan_warns_when_nothing_is_spare() -> None:
 
 
 def test_suggestions_are_ranked_by_rate_of_return() -> None:
-    plan = build_plan(
-        as_of=TODAY, opening_balance=CRORE * 5, weekly_balances=flat_weeks(CRORE * 5)
-    )
+    plan = build_plan(as_of=TODAY, opening_balance=CRORE * 5, weekly_balances=flat_weeks(CRORE * 5))
 
     assert plan.suggestions
     rates = [s.annual_rate_pct for s in plan.suggestions]

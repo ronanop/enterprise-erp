@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.repository.branch_repository import BranchRepository
 from modules.organization.repository.company_repository import CompanyRepository
 from modules.organization.service.org_scope_validator import OrgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _CODE_RE = re.compile(r"^([A-Za-z]+)-(\d+)$")
 
@@ -95,7 +95,7 @@ class BranchService:
                 country_code=country_code,
                 head_employee_id=head_employee_id,
             )
-        except IntegrityError as exc:
+        except IntegrityError:
             self._repo.db.rollback()
             # Race: another request took the code - allocate again once
             existing_codes = self._repo.list_branch_codes(

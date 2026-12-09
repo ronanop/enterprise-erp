@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, true, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLead

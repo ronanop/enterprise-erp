@@ -13,7 +13,9 @@ class CodeSequenceRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def next_code(self, entity: EcommerceEntityType, company_id: UUID, model, code_column: str) -> str:
+    def next_code(
+        self, entity: EcommerceEntityType, company_id: UUID, model, code_column: str
+    ) -> str:
         prefix, width, include_year = CODE_PREFIXES[entity]
         year = datetime.now(timezone.utc).year
         full_prefix = f"{prefix}{year}-" if include_year else prefix

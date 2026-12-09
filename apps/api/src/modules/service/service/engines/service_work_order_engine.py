@@ -25,7 +25,10 @@ class ServiceWorkOrderEngine:
         row.status = ServiceWorkOrderStatus.ASSIGNED.value
 
     def start(self, row) -> None:
-        if row.status not in {ServiceWorkOrderStatus.APPROVED.value, ServiceWorkOrderStatus.ASSIGNED.value}:
+        if row.status not in {
+            ServiceWorkOrderStatus.APPROVED.value,
+            ServiceWorkOrderStatus.ASSIGNED.value,
+        }:
             raise InvalidServiceWorkOrderState("Work order not startable")
         row.status = ServiceWorkOrderStatus.IN_PROGRESS.value
 
@@ -41,4 +44,3 @@ class ServiceWorkOrderEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceWorkOrderStatus.CANCELLED.value
-

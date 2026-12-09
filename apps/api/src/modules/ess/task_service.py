@@ -61,9 +61,7 @@ ASSIGNEE_MILESTONES = (
 )
 
 # Proof submit only after work has started (accept alone does not start the timer).
-SUBMITTABLE_STATUSES = frozenset(
-    {"started", "in_progress", "redo_requested"}
-)
+SUBMITTABLE_STATUSES = frozenset({"started", "in_progress", "redo_requested"})
 
 
 def _display_name(first: str, last: str) -> str:
@@ -294,9 +292,7 @@ class EssTaskService:
             )
         return items
 
-    def _proof_items(
-        self, task_id: UUID, proofs
-    ) -> dict[UUID, list[EssTaskProofItem]]:
+    def _proof_items(self, task_id: UUID, proofs) -> dict[UUID, list[EssTaskProofItem]]:
         by_assignee: dict[UUID, list[EssTaskProofItem]] = {}
         for p in proofs or []:
             by_assignee.setdefault(p.assignee_id, []).append(
@@ -323,9 +319,7 @@ class EssTaskService:
         items: list[EssTaskAssigneeItem] = []
         proof_map = proofs_by_assignee or {}
         for a in assignees:
-            name, initials, code = authors.get(
-                a.employee_id, ("Employee", "E", "")
-            )
+            name, initials, code = authors.get(a.employee_id, ("Employee", "E", ""))
             items.append(
                 EssTaskAssigneeItem(
                     id=a.id,
@@ -356,9 +350,7 @@ class EssTaskService:
                 EssTaskMilestone(key=end_key, label=end_label, done=True),
                 EssTaskMilestone(key="accepted", label="Accepted", done=False),
                 EssTaskMilestone(key="started", label="Started", done=False),
-                EssTaskMilestone(
-                    key="pending_verification", label="Submitted", done=False
-                ),
+                EssTaskMilestone(key="pending_verification", label="Submitted", done=False),
                 EssTaskMilestone(key="completed", label="Verified", done=False),
             ]
         if status == "redo_requested":
@@ -367,9 +359,7 @@ class EssTaskService:
                 EssTaskMilestone(key="accepted", label="Accepted", done=True),
                 EssTaskMilestone(key="started", label="Started", done=True),
                 EssTaskMilestone(key="in_progress", label="In progress", done=True),
-                EssTaskMilestone(
-                    key="pending_verification", label="Submitted", done=True
-                ),
+                EssTaskMilestone(key="pending_verification", label="Submitted", done=True),
                 EssTaskMilestone(key="redo_requested", label="Redo", done=True),
                 EssTaskMilestone(key="completed", label="Verified", done=False),
             ]
@@ -387,13 +377,9 @@ class EssTaskService:
             "pending_verification": "Submitted",
             "completed": "Verified",
         }
-        return [
-            EssTaskMilestone(key=k, label=labels[k], done=k in reached) for k in order
-        ]
+        return [EssTaskMilestone(key=k, label=labels[k], done=k in reached) for k in order]
 
-    def _can_reassign(
-        self, ctx: TenantContext, task, me: MasterEmployee
-    ) -> bool:
+    def _can_reassign(self, ctx: TenantContext, task, me: MasterEmployee) -> bool:
         if getattr(task, "assignment_mode", "users") != "department":
             return False
         if not task.department_id:
@@ -423,13 +409,9 @@ class EssTaskService:
         me: MasterEmployee | None = None,
         ctx: TenantContext | None = None,
     ) -> EssTaskItem:
-        cname, cinit, ccode = creators.get(
-            task.creator_employee_id, ("Employee", "E", "")
-        )
+        cname, cinit, ccode = creators.get(task.creator_employee_id, ("Employee", "E", ""))
         proof_map = self._proof_items(task.id, proofs)
-        assignee_items = self._assignee_items(
-            assignees, authors, proofs_by_assignee=proof_map
-        )
+        assignee_items = self._assignee_items(assignees, authors, proofs_by_assignee=proof_map)
         my_status = None
         if my_employee_id:
             for a in assignee_items:
@@ -492,9 +474,7 @@ class EssTaskService:
         self, ctx: TenantContext, *, scope: str = "all", limit: int = 50
     ) -> list[EssTaskItem]:
         me = self.resolve_employee(ctx)
-        rows = self._tasks.list_for_employee(
-            ctx, employee_id=me.id, scope=scope, limit=limit
-        )
+        rows = self._tasks.list_for_employee(ctx, employee_id=me.id, scope=scope, limit=limit)
         task_ids = [r.id for r in rows]
         amap = self._assignees.list_for_tasks(ctx, task_ids)
         pmap = self._proofs.list_for_tasks(ctx, task_ids)
@@ -569,11 +549,7 @@ class EssTaskService:
         deadline = body.deadline
         if deadline is not None:
             now = datetime.now(timezone.utc)
-            cmp = (
-                deadline
-                if deadline.tzinfo is not None
-                else deadline.replace(tzinfo=timezone.utc)
-            )
+            cmp = deadline if deadline.tzinfo is not None else deadline.replace(tzinfo=timezone.utc)
             if cmp < now:
                 raise AppException("Deadline cannot be in the past")
             deadline = cmp
@@ -594,9 +570,7 @@ class EssTaskService:
                 raise AppException("Department not found")
             head = self._resolve_department_head(ctx, department)
             if head is None:
-                raise AppException(
-                    "This department has no head or manager to receive the task"
-                )
+                raise AppException("This department has no head or manager to receive the task")
             people = [head]
         else:
             assignee_ids = list(dict.fromkeys(body.assignee_employee_ids or []))
@@ -680,9 +654,7 @@ class EssTaskService:
         )
         return self.get_task(ctx, task.id)
 
-    def reassign(
-        self, ctx: TenantContext, task_id: UUID, body: EssTaskReassign
-    ) -> EssTaskItem:
+    def reassign(self, ctx: TenantContext, task_id: UUID, body: EssTaskReassign) -> EssTaskItem:
         me = self.resolve_employee(ctx)
         task = self._tasks.get(ctx, task_id)
         if task is None:
@@ -712,9 +684,7 @@ class EssTaskService:
             ).all()
         )
         if len(people) != len(assignee_ids):
-            raise AppException(
-                "Assignees must be active employees in the same department"
-            )
+            raise AppException("Assignees must be active employees in the same department")
 
         existing = self._assignees.list_for_tasks(ctx, [task.id]).get(task.id, [])
         for row in existing:
@@ -759,9 +729,7 @@ class EssTaskService:
         )
         return self.get_task(ctx, task.id)
 
-    def transfer(
-        self, ctx: TenantContext, task_id: UUID, body: EssTaskTransfer
-    ) -> EssTaskItem:
+    def transfer(self, ctx: TenantContext, task_id: UUID, body: EssTaskTransfer) -> EssTaskItem:
         """Current assignee hands off a pending assignment to a person or department."""
         me = self.resolve_employee(ctx)
         task = self._tasks.get(ctx, task_id)
@@ -774,9 +742,7 @@ class EssTaskService:
         if my_row is None:
             raise ForbiddenException("You are not an assignee on this task")
         if my_row.status != "assigned":
-            raise AppException(
-                "Only newly assigned tasks can be transferred before accept"
-            )
+            raise AppException("Only newly assigned tasks can be transferred before accept")
 
         mode = (body.assignment_mode or "users").strip().lower()
         if mode not in {"users", "department"}:
@@ -798,9 +764,7 @@ class EssTaskService:
                 raise AppException("Department not found")
             head = self._resolve_department_head(ctx, department)
             if head is None:
-                raise AppException(
-                    "This department has no head or manager to receive the task"
-                )
+                raise AppException("This department has no head or manager to receive the task")
             if head.id == me.id:
                 raise AppException("Cannot transfer the task back to yourself")
             people = [head]
@@ -880,9 +844,7 @@ class EssTaskService:
                 )
             person_label = _display_name(person.first_name, person.last_name)
             if department is not None:
-                person_label = (
-                    f"{department.department_name} head ({person_label})"
-                )
+                person_label = f"{department.department_name} head ({person_label})"
             target_labels.append(person_label)
             detail = f"{me_name} transferred the task to {person_label}"
             if note:
@@ -962,10 +924,7 @@ class EssTaskService:
                     continue
                 body = f"{creator_name} assigned you: {task.title}"
                 if department_name:
-                    body = (
-                        f"{creator_name} assigned a task to {department_name}: "
-                        f"{task.title}"
-                    )
+                    body = f"{creator_name} assigned a task to {department_name}: " f"{task.title}"
                 ntf.send(
                     tenant_id=ctx.tenant_id,
                     template_id=tpl.id,
@@ -1072,9 +1031,7 @@ class EssTaskService:
                 "in_progress",
                 "redo_requested",
             }:
-                raise AppException(
-                    "Task cannot be rejected from the current state"
-                )
+                raise AppException("Task cannot be rejected from the current state")
             reason_text = (reason or "").strip()
             if not reason_text:
                 raise AppException("Rejection reason is required")
@@ -1149,13 +1106,9 @@ class EssTaskService:
 
         return self.get_task(ctx, task.id)
 
-    def _roll_up_if_verified(
-        self, ctx: TenantContext, task, *, actor_employee_id: UUID
-    ) -> None:
+    def _roll_up_if_verified(self, ctx: TenantContext, task, *, actor_employee_id: UUID) -> None:
         assignees = self._assignees.list_for_tasks(ctx, [task.id]).get(task.id, [])
-        active = [
-            a for a in assignees if a.status not in {"declined", "transferred"}
-        ]
+        active = [a for a in assignees if a.status not in {"declined", "transferred"}]
         if active and all(a.status == "completed" for a in active):
             task.status = "completed"
             task.updated_at = utcnow()
@@ -1183,9 +1136,7 @@ class EssTaskService:
         body: EssTaskDeclineBody | None = None,
     ) -> EssTaskItem:
         reason = body.reason if body is not None else None
-        return self._mutate_assignee(
-            ctx, task_id, action="decline", reason=reason
-        )
+        return self._mutate_assignee(ctx, task_id, action="decline", reason=reason)
 
     def start(self, ctx: TenantContext, task_id: UUID) -> EssTaskItem:
         return self._mutate_assignee(ctx, task_id, action="start")
@@ -1193,9 +1144,7 @@ class EssTaskService:
     def progress(self, ctx: TenantContext, task_id: UUID) -> EssTaskItem:
         return self._mutate_assignee(ctx, task_id, action="progress")
 
-    def complete(
-        self, ctx: TenantContext, task_id: UUID, body: EssTaskCompleteBody
-    ) -> EssTaskItem:
+    def complete(self, ctx: TenantContext, task_id: UUID, body: EssTaskCompleteBody) -> EssTaskItem:
         me = self.resolve_employee(ctx)
         task = self._tasks.get(ctx, task_id)
         if task is None:
@@ -1253,9 +1202,7 @@ class EssTaskService:
         row.started_at = row.started_at or now
         row.updated_at = now
         row.updated_by = ctx.user_id
-        if task.status == "open":
-            task.status = "in_progress"
-        elif task.status == "completed":
+        if task.status == "open" or task.status == "completed":
             task.status = "in_progress"
         task.updated_at = now
         task.updated_by = ctx.user_id
@@ -1288,9 +1235,7 @@ class EssTaskService:
         )
         return self.get_task(ctx, task.id)
 
-    def verify_assignee(
-        self, ctx: TenantContext, task_id: UUID, assignee_id: UUID
-    ) -> EssTaskItem:
+    def verify_assignee(self, ctx: TenantContext, task_id: UUID, assignee_id: UUID) -> EssTaskItem:
         me = self.resolve_employee(ctx)
         task = self._tasks.get(ctx, task_id)
         if task is None:
@@ -1409,9 +1354,7 @@ class EssTaskService:
         row.verified_by_employee_id = None
         row.updated_at = now
         row.updated_by = ctx.user_id
-        if task.status == "completed":
-            task.status = "in_progress"
-        elif task.status == "open":
+        if task.status == "completed" or task.status == "open":
             task.status = "in_progress"
         task.updated_at = now
         task.updated_by = ctx.user_id

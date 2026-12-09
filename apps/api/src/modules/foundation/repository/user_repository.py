@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from modules.foundation.domain.entities import UserEntity
-from modules.foundation.models.security import SecUser, SecUserModule, SecUserRole
+from modules.foundation.models.security import SecUser, SecUserRole
 from modules.foundation.repository.base import TenantScopedRepository, utcnow
 
 
@@ -162,9 +162,7 @@ class UserRepository(TenantScopedRepository):
             failed_login_count=row.failed_login_count,
             locked_until=row.locked_until,
             role_ids=[ur.role_id for ur in row.user_roles],
-            role_codes=sorted(
-                {ur.role.role_code for ur in row.user_roles if ur.role is not None}
-            ),
+            role_codes=sorted({ur.role.role_code for ur in row.user_roles if ur.role is not None}),
             assigned_module_keys=sorted(um.module_key for um in row.user_modules),
             admin_module_keys=sorted(
                 um.module_key for um in row.user_modules if (um.role or "member") == "admin"

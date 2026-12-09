@@ -15,7 +15,9 @@ class TimesheetRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjTimesheet | None:
-        stmt = select(PrjTimesheet).where(PrjTimesheet.id == row_id, PrjTimesheet.is_deleted.is_(False))
+        stmt = select(PrjTimesheet).where(
+            PrjTimesheet.id == row_id, PrjTimesheet.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjTimesheet, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

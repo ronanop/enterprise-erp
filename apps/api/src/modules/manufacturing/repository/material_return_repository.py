@@ -27,7 +27,9 @@ class MaterialReturnRepository(MfgScopedRepository):
         stmt = (
             select(MfgMaterialReturn)
             .options(selectinload(MfgMaterialReturn.lines))
-            .where(MfgMaterialReturn.company_id == company_id, MfgMaterialReturn.is_deleted.is_(False))
+            .where(
+                MfgMaterialReturn.company_id == company_id, MfgMaterialReturn.is_deleted.is_(False)
+            )
         )
         stmt = self.apply_mfg_filter(stmt, MfgMaterialReturn, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
@@ -44,7 +46,9 @@ class MaterialReturnRepository(MfgScopedRepository):
         self.db.flush()
         return row
 
-    def add_line(self, ctx: TenantContext, header: MfgMaterialReturn, **fields) -> MfgMaterialReturnLine:
+    def add_line(
+        self, ctx: TenantContext, header: MfgMaterialReturn, **fields
+    ) -> MfgMaterialReturnLine:
         line = MfgMaterialReturnLine(
             id=uuid4(),
             tenant_id=ctx.tenant_id,

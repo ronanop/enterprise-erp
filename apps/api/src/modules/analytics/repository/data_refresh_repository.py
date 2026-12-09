@@ -15,7 +15,9 @@ class DataRefreshRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDataRefresh | None:
-        stmt = select(BiDataRefresh).where(BiDataRefresh.id == row_id, BiDataRefresh.is_deleted.is_(False))
+        stmt = select(BiDataRefresh).where(
+            BiDataRefresh.id == row_id, BiDataRefresh.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDataRefresh, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

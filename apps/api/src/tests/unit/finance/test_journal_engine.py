@@ -1,6 +1,5 @@
 """Unit tests for journal engine."""
 
-
 import pytest
 
 from modules.finance.domain.exceptions import PeriodClosed, UnbalancedJournal

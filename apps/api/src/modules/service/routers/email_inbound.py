@@ -3,11 +3,17 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from modules.service.dependencies import TenantContext, get_db, get_tenant_context, require_permission
+from modules.service.dependencies import (
+    TenantContext,
+    get_db,
+    get_tenant_context,
+    require_permission,
+)
 from modules.service.email_inbound_schemas import (
     EmailAutomationStatus,
     EmailToTicketResult,
@@ -21,7 +27,6 @@ from modules.service.service.mailbox_inbox_service import MailboxInboxService
 from modules.service.service.mailbox_ticket_classifier import resolved_subject_patterns
 from modules.service.service.service_email_parser import parse_service_email_body
 from shared.schemas import APIResponse
-from pydantic import BaseModel, Field
 
 
 class EmailParseRequest(BaseModel):
@@ -155,7 +160,9 @@ def list_mailbox_messages(
     return APIResponse(message="OK", data=result)
 
 
-@email_inbound_router.get("/mailbox-messages/{graph_id}", response_model=APIResponse[MailboxMessageDetail])
+@email_inbound_router.get(
+    "/mailbox-messages/{graph_id}", response_model=APIResponse[MailboxMessageDetail]
+)
 def get_mailbox_message(
     graph_id: str,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -183,11 +190,16 @@ def email_automation_status(
     db: Annotated[Session, Depends(get_db)],
 ):
     """Email automation status — NOC TL / manager only."""
-    recent = db.scalar(
-        select(func.count()).select_from(SvcEmailIngestLog).where(
-            SvcEmailIngestLog.tenant_id == ctx.tenant_id,
+    recent = (
+        db.scalar(
+            select(func.count())
+            .select_from(SvcEmailIngestLog)
+            .where(
+                SvcEmailIngestLog.tenant_id == ctx.tenant_id,
+            )
         )
-    ) or 0
+        or 0
+    )
     patterns = resolved_subject_patterns()
     mailbox = settings.resolved_support_mailbox() or settings.imap_user or None
     return APIResponse(
@@ -206,6 +218,7 @@ def email_automation_status(
             accept_all=bool(settings.email_ticket_accept_all),
         ),
     )
+
 
 @email_inbound_router.post("/parse", response_model=APIResponse[EmailParseResult])
 def parse_inbound_email_body(

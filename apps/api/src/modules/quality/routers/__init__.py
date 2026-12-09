@@ -88,7 +88,9 @@ sampling_plans_router = APIRouter(prefix="/sampling-plans", tags=["Quality - Sam
 characteristics_router = APIRouter(prefix="/characteristics", tags=["Quality - Characteristics"])
 defect_types_router = APIRouter(prefix="/defect-types", tags=["Quality - Defect Types"])
 incoming_router = APIRouter(prefix="/incoming-inspections", tags=["Quality - Incoming Inspections"])
-inprocess_router = APIRouter(prefix="/inprocess-inspections", tags=["Quality - In-Process Inspections"])
+inprocess_router = APIRouter(
+    prefix="/inprocess-inspections", tags=["Quality - In-Process Inspections"]
+)
 final_router = APIRouter(prefix="/final-inspections", tags=["Quality - Final Inspections"])
 defects_router = APIRouter(prefix="/defects", tags=["Quality - Defects"])
 ncrs_router = APIRouter(prefix="/ncrs", tags=["Quality - NCRs"])
@@ -123,7 +125,9 @@ def create_plan(
 ):
     row = InspectionPlanService(db).create_plan(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Inspection plan created", data=InspectionPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Inspection plan created", data=InspectionPlanResponse.model_validate(row)
+    )
 
 
 @plans_router.get("/{plan_id}", response_model=APIResponse[InspectionPlanResponse])
@@ -133,7 +137,9 @@ def get_plan(
     db: Annotated[Session, Depends(get_db)],
 ):
     row = InspectionPlanService(db).get_plan(ctx, plan_id)
-    return APIResponse(message="Inspection plan retrieved", data=InspectionPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Inspection plan retrieved", data=InspectionPlanResponse.model_validate(row)
+    )
 
 
 @plans_router.patch("/{plan_id}", response_model=APIResponse[InspectionPlanResponse])
@@ -145,7 +151,9 @@ def update_plan(
 ):
     row = InspectionPlanService(db).update_plan(ctx, plan_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(message="Inspection plan updated", data=InspectionPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Inspection plan updated", data=InspectionPlanResponse.model_validate(row)
+    )
 
 
 @plans_router.post("/{plan_id}/activate", response_model=APIResponse[InspectionPlanResponse])
@@ -156,7 +164,9 @@ def activate_plan(
 ):
     row = InspectionPlanService(db).activate(ctx, plan_id)
     db.commit()
-    return APIResponse(message="Inspection plan activated", data=InspectionPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Inspection plan activated", data=InspectionPlanResponse.model_validate(row)
+    )
 
 
 @sampling_plans_router.get("", response_model=APIResponse[list[SamplingPlanResponse]])
@@ -181,7 +191,9 @@ def create_sampling_plan(
 ):
     row = SamplingPlanService(db).create_plan(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Sampling plan created", data=SamplingPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Sampling plan created", data=SamplingPlanResponse.model_validate(row)
+    )
 
 
 @sampling_plans_router.patch("/{plan_id}", response_model=APIResponse[SamplingPlanResponse])
@@ -193,7 +205,9 @@ def update_sampling_plan(
 ):
     row = SamplingPlanService(db).update_plan(ctx, plan_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(message="Sampling plan updated", data=SamplingPlanResponse.model_validate(row))
+    return APIResponse(
+        message="Sampling plan updated", data=SamplingPlanResponse.model_validate(row)
+    )
 
 
 @characteristics_router.get("", response_model=APIResponse[list[CharacteristicResponse]])
@@ -219,10 +233,14 @@ def create_characteristic(
 ):
     row = CharacteristicService(db).create_characteristic(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Characteristic created", data=CharacteristicResponse.model_validate(row))
+    return APIResponse(
+        message="Characteristic created", data=CharacteristicResponse.model_validate(row)
+    )
 
 
-@characteristics_router.patch("/{characteristic_id}", response_model=APIResponse[CharacteristicResponse])
+@characteristics_router.patch(
+    "/{characteristic_id}", response_model=APIResponse[CharacteristicResponse]
+)
 def update_characteristic(
     characteristic_id: UUID,
     body: CharacteristicUpdateRequest,
@@ -233,7 +251,9 @@ def update_characteristic(
         ctx, characteristic_id, **extract_update_fields(body)
     )
     db.commit()
-    return APIResponse(message="Characteristic updated", data=CharacteristicResponse.model_validate(row))
+    return APIResponse(
+        message="Characteristic updated", data=CharacteristicResponse.model_validate(row)
+    )
 
 
 @defect_types_router.get("", response_model=APIResponse[list[DefectTypeResponse]])
@@ -290,7 +310,9 @@ def list_incoming(
 @incoming_router.post("", response_model=APIResponse[IncomingInspectionResponse])
 def create_incoming(
     body: IncomingInspectionCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.incoming_inspection:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.incoming_inspection:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     data = body.model_dump()
@@ -320,7 +342,9 @@ def get_incoming(
 def update_incoming(
     inspection_id: UUID,
     body: IncomingInspectionUpdateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.incoming_inspection:update"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.incoming_inspection:update"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = IncomingInspectionService(db).update_inspection(
@@ -333,10 +357,14 @@ def update_incoming(
     )
 
 
-@incoming_router.post("/{inspection_id}/complete", response_model=APIResponse[IncomingInspectionResponse])
+@incoming_router.post(
+    "/{inspection_id}/complete", response_model=APIResponse[IncomingInspectionResponse]
+)
 def complete_incoming(
     inspection_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.incoming_inspection:complete"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.incoming_inspection:complete"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = IncomingInspectionService(db).complete(ctx, inspection_id)
@@ -347,11 +375,15 @@ def complete_incoming(
     )
 
 
-@incoming_router.post("/{inspection_id}/approve", response_model=APIResponse[IncomingInspectionResponse])
+@incoming_router.post(
+    "/{inspection_id}/approve", response_model=APIResponse[IncomingInspectionResponse]
+)
 def approve_incoming(
     inspection_id: UUID,
     body: IncomingApproveRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.incoming_inspection:approve"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.incoming_inspection:approve"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = IncomingInspectionService(db).approve(ctx, inspection_id, **body.model_dump())
@@ -379,7 +411,9 @@ def list_inprocess(
 @inprocess_router.post("", response_model=APIResponse[InprocessInspectionResponse])
 def create_inprocess(
     body: InprocessInspectionCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.inprocess_inspection:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.inprocess_inspection:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = InProcessInspectionService(db).create_inspection(ctx, **body.model_dump())
@@ -407,10 +441,14 @@ def update_inprocess(
     )
 
 
-@inprocess_router.post("/{inspection_id}/complete", response_model=APIResponse[InprocessInspectionResponse])
+@inprocess_router.post(
+    "/{inspection_id}/complete", response_model=APIResponse[InprocessInspectionResponse]
+)
 def complete_inprocess(
     inspection_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("quality.inprocess_inspection:complete"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("quality.inprocess_inspection:complete"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = InProcessInspectionService(db).complete(ctx, inspection_id)
@@ -443,7 +481,9 @@ def create_final(
 ):
     row = FinalInspectionService(db).create_inspection(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Final inspection created", data=FinalInspectionResponse.model_validate(row))
+    return APIResponse(
+        message="Final inspection created", data=FinalInspectionResponse.model_validate(row)
+    )
 
 
 @final_router.patch("/{inspection_id}", response_model=APIResponse[FinalInspectionResponse])
@@ -457,7 +497,9 @@ def update_final(
         ctx, inspection_id, **extract_update_fields(body)
     )
     db.commit()
-    return APIResponse(message="Final inspection updated", data=FinalInspectionResponse.model_validate(row))
+    return APIResponse(
+        message="Final inspection updated", data=FinalInspectionResponse.model_validate(row)
+    )
 
 
 @final_router.post("/{inspection_id}/submit", response_model=APIResponse[FinalInspectionResponse])
@@ -468,7 +510,9 @@ def submit_final(
 ):
     row = FinalInspectionService(db).submit(ctx, inspection_id)
     db.commit()
-    return APIResponse(message="Final inspection submitted", data=FinalInspectionResponse.model_validate(row))
+    return APIResponse(
+        message="Final inspection submitted", data=FinalInspectionResponse.model_validate(row)
+    )
 
 
 @final_router.post("/{inspection_id}/approve", response_model=APIResponse[FinalInspectionResponse])
@@ -479,7 +523,9 @@ def approve_final(
 ):
     row = FinalInspectionService(db).approve(ctx, inspection_id)
     db.commit()
-    return APIResponse(message="Final inspection approved", data=FinalInspectionResponse.model_validate(row))
+    return APIResponse(
+        message="Final inspection approved", data=FinalInspectionResponse.model_validate(row)
+    )
 
 
 @final_router.post("/{inspection_id}/complete", response_model=APIResponse[FinalInspectionResponse])
@@ -491,7 +537,9 @@ def complete_final(
 ):
     row = FinalInspectionService(db).complete(ctx, inspection_id, **body.model_dump())
     db.commit()
-    return APIResponse(message="Final inspection completed", data=FinalInspectionResponse.model_validate(row))
+    return APIResponse(
+        message="Final inspection completed", data=FinalInspectionResponse.model_validate(row)
+    )
 
 
 @defects_router.get("", response_model=APIResponse[list[DefectResponse]])
@@ -749,7 +797,9 @@ def update_supplier_quality(
     )
 
 
-@supplier_quality_router.post("/{score_id}/publish", response_model=APIResponse[SupplierQualityResponse])
+@supplier_quality_router.post(
+    "/{score_id}/publish", response_model=APIResponse[SupplierQualityResponse]
+)
 def publish_supplier_quality(
     score_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("quality.supplier_quality:publish"))],
@@ -785,7 +835,9 @@ def create_complaint(
 ):
     row = CustomerComplaintService(db).create_complaint(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Complaint created", data=CustomerComplaintResponse.model_validate(row))
+    return APIResponse(
+        message="Complaint created", data=CustomerComplaintResponse.model_validate(row)
+    )
 
 
 @complaints_router.patch("/{complaint_id}", response_model=APIResponse[CustomerComplaintResponse])
@@ -799,10 +851,14 @@ def update_complaint(
         ctx, complaint_id, **extract_update_fields(body)
     )
     db.commit()
-    return APIResponse(message="Complaint updated", data=CustomerComplaintResponse.model_validate(row))
+    return APIResponse(
+        message="Complaint updated", data=CustomerComplaintResponse.model_validate(row)
+    )
 
 
-@complaints_router.post("/{complaint_id}/investigate", response_model=APIResponse[CustomerComplaintResponse])
+@complaints_router.post(
+    "/{complaint_id}/investigate", response_model=APIResponse[CustomerComplaintResponse]
+)
 def investigate_complaint(
     complaint_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("quality.customer_complaint:update"))],
@@ -810,10 +866,14 @@ def investigate_complaint(
 ):
     row = CustomerComplaintService(db).investigate(ctx, complaint_id)
     db.commit()
-    return APIResponse(message="Complaint investigating", data=CustomerComplaintResponse.model_validate(row))
+    return APIResponse(
+        message="Complaint investigating", data=CustomerComplaintResponse.model_validate(row)
+    )
 
 
-@complaints_router.post("/{complaint_id}/close", response_model=APIResponse[CustomerComplaintResponse])
+@complaints_router.post(
+    "/{complaint_id}/close", response_model=APIResponse[CustomerComplaintResponse]
+)
 def close_complaint(
     complaint_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("quality.customer_complaint:close"))],
@@ -821,7 +881,9 @@ def close_complaint(
 ):
     row = CustomerComplaintService(db).close(ctx, complaint_id)
     db.commit()
-    return APIResponse(message="Complaint closed", data=CustomerComplaintResponse.model_validate(row))
+    return APIResponse(
+        message="Complaint closed", data=CustomerComplaintResponse.model_validate(row)
+    )
 
 
 @audits_router.get("", response_model=APIResponse[list[QualityAuditResponse]])
@@ -917,7 +979,9 @@ def create_score(
 ):
     row = QualityScoreService(db).create_score(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Quality score created", data=QualityScoreResponse.model_validate(row))
+    return APIResponse(
+        message="Quality score created", data=QualityScoreResponse.model_validate(row)
+    )
 
 
 @scores_router.patch("/{score_id}", response_model=APIResponse[QualityScoreResponse])
@@ -929,7 +993,9 @@ def update_score(
 ):
     row = QualityScoreService(db).update_score(ctx, score_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(message="Quality score updated", data=QualityScoreResponse.model_validate(row))
+    return APIResponse(
+        message="Quality score updated", data=QualityScoreResponse.model_validate(row)
+    )
 
 
 @scores_router.post("/{score_id}/publish", response_model=APIResponse[QualityScoreResponse])
@@ -941,7 +1007,9 @@ def publish_score(
 ):
     row = QualityScoreService(db).compute_and_publish(ctx, score_id, body.model_dump())
     db.commit()
-    return APIResponse(message="Quality score published", data=QualityScoreResponse.model_validate(row))
+    return APIResponse(
+        message="Quality score published", data=QualityScoreResponse.model_validate(row)
+    )
 
 
 @reports_router.get("/inspection-summary", response_model=APIResponse[ReportSummaryResponse])

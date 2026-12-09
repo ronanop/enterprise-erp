@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.helpdesk.models import HdTicketAttachment
 from modules.helpdesk.repository.ticket_attachment_repository import TicketAttachmentRepository
 from modules.helpdesk.service.engines import TicketAttachmentEngine
 from modules.helpdesk.service.helpdesk_scope_validator import HelpdeskScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class TicketAttachmentService:

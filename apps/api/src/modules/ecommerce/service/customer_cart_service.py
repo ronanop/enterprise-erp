@@ -35,7 +35,9 @@ class CustomerCartService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(EcommerceEntityType.CUSTOMER_CART, cid, EcCustomerCart, "cart_number")
+        doc = self._numbers.generate(
+            EcommerceEntityType.CUSTOMER_CART, cid, EcCustomerCart, "cart_number"
+        )
         return self._repo.create(ctx, company_id=cid, cart_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -44,4 +46,3 @@ class CustomerCartService:
         if row is None:
             raise NotFoundException("CustomerCartService not found")
         return row
-

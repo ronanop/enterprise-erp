@@ -3,7 +3,8 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, CheckConstraint, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -31,7 +32,9 @@ class AstNonitAssetType(Base, *AstMasterMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     prefix: Mapped[str] = mapped_column(String(20), nullable=False)
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     assignment_mode: Mapped[str] = mapped_column(String(20), nullable=False)
     category: Mapped[str] = mapped_column(
         String(40), nullable=False, default="OTHER", server_default="OTHER"

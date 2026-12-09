@@ -44,7 +44,9 @@ class RoutingRepository(MfgScopedRepository):
         self.db.flush()
         return row
 
-    def add_operation(self, ctx: TenantContext, routing: MfgRouting, **fields) -> MfgRoutingOperation:
+    def add_operation(
+        self, ctx: TenantContext, routing: MfgRouting, **fields
+    ) -> MfgRoutingOperation:
         op = MfgRoutingOperation(
             id=uuid4(),
             tenant_id=ctx.tenant_id,

@@ -102,13 +102,9 @@ class ReinstateService:
                 "Asset lifecycle must be active or in_maintenance before reinstating."
             )
 
-        open_asn = self._assignments.find_pending_or_active_for_asset(
-            ctx, row.id, exclude_id=None
-        )
+        open_asn = self._assignments.find_pending_or_active_for_asset(ctx, row.id, exclude_id=None)
         if open_asn is not None:
-            raise ReinstateValidationError(
-                "Asset cannot be reinstated while it is assigned."
-            )
+            raise ReinstateValidationError("Asset cannot be reinstated while it is assigned.")
 
         issued = self._assignment_components.list_issued_for_asset(ctx, row.id)
         if issued:
@@ -125,15 +121,13 @@ class ReinstateService:
         open_wo = self._maintenances.find_open_for_asset(ctx, row.id, exclude_id=None)
         if open_wo is not None:
             raise ReinstateValidationError(
-                "Asset cannot be reinstated while an active maintenance "
-                "workflow exists."
+                "Asset cannot be reinstated while an active maintenance " "workflow exists."
             )
 
         open_disp = self._disposals.find_pending_for_asset(ctx, row.id, exclude_id=None)
         if open_disp is not None:
             raise ReinstateValidationError(
-                f"Cancel the open disposal ({open_disp.document_number}) "
-                "before reinstating."
+                f"Cancel the open disposal ({open_disp.document_number}) " "before reinstating."
             )
 
     @staticmethod

@@ -51,7 +51,13 @@ def test_attendance_lock():
 
 def test_leave_balance_usage():
     engine = LeaveBalanceEngine()
-    row = SimpleNamespace(status="open", opening_balance=Decimal("10"), accrued=Decimal("0"), used=Decimal("0"), closing_balance=Decimal("10"))
+    row = SimpleNamespace(
+        status="open",
+        opening_balance=Decimal("10"),
+        accrued=Decimal("0"),
+        used=Decimal("0"),
+        closing_balance=Decimal("10"),
+    )
     engine.apply_usage(row, Decimal("2"))
     assert row.used == Decimal("2")
     assert row.closing_balance == Decimal("8")

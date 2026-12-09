@@ -41,4 +41,3 @@ class DocRetentionPolicy(Base, *DocMasterMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

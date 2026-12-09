@@ -24,7 +24,9 @@ def _minimal_docx() -> bytes:
 
 
 def test_display_filename_preserves_original_name() -> None:
-    assert display_filename(r"C:\invoices\HP_Laptop_Invoice_2026.pdf") == "HP_Laptop_Invoice_2026.pdf"
+    assert (
+        display_filename(r"C:\invoices\HP_Laptop_Invoice_2026.pdf") == "HP_Laptop_Invoice_2026.pdf"
+    )
 
 
 def test_validate_pdf_upload() -> None:
@@ -45,7 +47,9 @@ def test_validate_rejects_exe() -> None:
 
 
 def test_sniff_docx() -> None:
-    assert sniff_content_type(_minimal_docx(), original_filename="a.docx").endswith("wordprocessingml.document")
+    assert sniff_content_type(_minimal_docx(), original_filename="a.docx").endswith(
+        "wordprocessingml.document"
+    )
 
 
 def test_asset_doc_uri_roundtrip() -> None:

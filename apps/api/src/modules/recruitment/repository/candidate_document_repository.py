@@ -15,7 +15,9 @@ class CandidateDocumentRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecCandidateDocument | None:
-        stmt = select(RecCandidateDocument).where(RecCandidateDocument.id == row_id, RecCandidateDocument.is_deleted.is_(False))
+        stmt = select(RecCandidateDocument).where(
+            RecCandidateDocument.id == row_id, RecCandidateDocument.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecCandidateDocument, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

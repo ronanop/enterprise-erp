@@ -15,7 +15,9 @@ class FactTableRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiFactTable | None:
-        stmt = select(BiFactTable).where(BiFactTable.id == row_id, BiFactTable.is_deleted.is_(False))
+        stmt = select(BiFactTable).where(
+            BiFactTable.id == row_id, BiFactTable.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiFactTable, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

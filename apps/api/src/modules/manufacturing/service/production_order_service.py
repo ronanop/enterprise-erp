@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.manufacturing.domain.enums import MfgEntityType, ProductionOrderStatus, VarianceType
 from modules.manufacturing.domain.exceptions import InvalidBomState
 from modules.manufacturing.models.production_order import MfgProductionOrder
@@ -25,6 +24,7 @@ from modules.manufacturing.service.engines import (
     WipEngine,
 )
 from modules.manufacturing.service.mfg_scope_validator import MfgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ProductionOrderService:
@@ -173,7 +173,9 @@ class ProductionOrderService:
         self._db.flush()
         return self.get_order(ctx, order_id)
 
-    def close(self, ctx: TenantContext, order_id: UUID, *, standard_material_cost: Decimal | None = None) -> MfgProductionOrder:
+    def close(
+        self, ctx: TenantContext, order_id: UUID, *, standard_material_cost: Decimal | None = None
+    ) -> MfgProductionOrder:
         order = self.get_order(ctx, order_id)
         self._engine.apply_close(order)
         wip = self._wip.get_by_order(ctx, order_id)

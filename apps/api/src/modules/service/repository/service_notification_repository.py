@@ -15,7 +15,9 @@ class ServiceNotificationRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceNotification | None:
-        stmt = select(SvcServiceNotification).where(SvcServiceNotification.id == row_id, SvcServiceNotification.is_deleted.is_(False))
+        stmt = select(SvcServiceNotification).where(
+            SvcServiceNotification.id == row_id, SvcServiceNotification.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceNotification, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

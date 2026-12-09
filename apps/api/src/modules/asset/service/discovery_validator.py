@@ -55,9 +55,7 @@ class DiscoveryValidator:
     def validate_platform(self, platform: str) -> str:
         key = (platform or "").strip().lower()
         if key not in SUPPORTED_PLATFORMS:
-            raise DiscoveryValidationError(
-                "platform must be one of: windows, linux, macos"
-            )
+            raise DiscoveryValidationError("platform must be one of: windows, linux, macos")
         return key
 
     def validate_raw_output(self, raw_output: str) -> str:
@@ -119,6 +117,4 @@ class DiscoveryValidator:
             ctx, company_id, serial_number, exclude_id=exclude_id
         )
         if existing is not None:
-            raise DiscoveryValidationError(
-                f"Serial number '{serial_number}' is already registered"
-            )
+            raise DiscoveryValidationError(f"Serial number '{serial_number}' is already registered")

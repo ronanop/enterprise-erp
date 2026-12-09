@@ -43,9 +43,7 @@ class QuoteRevisionRepository(CrmScopedRepository):
         stmt = self.apply_crm_filter(stmt, CrmQuoteRevisionSnapshot, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def soft_delete_revision(
-        self, ctx: TenantContext, quote_id: UUID, revision_no: int
-    ) -> bool:
+    def soft_delete_revision(self, ctx: TenantContext, quote_id: UUID, revision_no: int) -> bool:
         row = self.get_for_revision(ctx, quote_id, revision_no)
         if row is None:
             return False

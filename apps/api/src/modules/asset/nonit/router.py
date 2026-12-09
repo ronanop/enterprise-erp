@@ -103,9 +103,7 @@ def update_nonit_asset_type(
     ctx: Annotated[TenantContext, Depends(require_nonit_type_admin("asset.nonit_type:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = NonItAssetTypeService(db).update(
-        ctx, row_id, **body.model_dump(exclude_unset=True)
-    )
+    row = NonItAssetTypeService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True))
     return APIResponse(message="Updated", data=NonItAssetTypeResponse(**row))
 
 
@@ -162,9 +160,7 @@ def update_nonit_location(
     ctx: Annotated[TenantContext, Depends(require_nonit_type_admin("asset.nonit_type:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = NonItLocationService(db).update(
-        ctx, row_id, **body.model_dump(exclude_unset=True)
-    )
+    row = NonItLocationService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True))
     return APIResponse(message="Updated", data=NonItLocationResponse(**row))
 
 
@@ -183,9 +179,7 @@ def list_nonit_assets(
     asset_type_id: UUID | None = None,
     location_id: UUID | None = None,
     status: str | None = None,
-    assignment: Annotated[
-        str | None, Query(description="assigned | unassigned")
-    ] = None,
+    assignment: Annotated[str | None, Query(description="assigned | unassigned")] = None,
     q: str | None = None,
 ):
     items, total = NonItAssetService(db).list(
@@ -218,9 +212,7 @@ def nonit_dashboard_summary(
     company_id: UUID | None = None,
 ):
     summary = NonItAssetService(db).dashboard_summary(ctx, company_id=company_id)
-    return APIResponse(
-        message="OK", data=NonItDashboardSummaryResponse(**summary)
-    )
+    return APIResponse(message="OK", data=NonItDashboardSummaryResponse(**summary))
 
 
 @nonit_router.post(
@@ -300,9 +292,7 @@ def unassign_nonit_asset(
     ctx: Annotated[TenantContext, Depends(require_nonit_access("asset.nonit_asset:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = NonItAssetService(db).unassign(
-        ctx, row_id, version=body.version, remarks=body.remarks
-    )
+    row = NonItAssetService(db).unassign(ctx, row_id, version=body.version, remarks=body.remarks)
     return APIResponse(message="Unassigned", data=NonItAssetResponse(**row))
 
 

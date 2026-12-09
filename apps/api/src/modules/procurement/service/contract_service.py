@@ -100,7 +100,6 @@ class ContractService:
         instance = self._governance.submit_for_approval(
             ctx, entity_name="proc_vendor_contract", entity_id=contract_id
         )
-        instance_id = instance.id
         return self._repo.update_contract(
             ctx,
             contract_id,
@@ -136,6 +135,4 @@ class ContractService:
         contract = self.get_contract(ctx, contract_id)
         if contract.status != ContractStatus.ACTIVE.value:
             raise InvalidDocumentState("Only active contracts can be terminated")
-        return self._repo.update_contract(
-            ctx, contract_id, status=ContractStatus.TERMINATED.value
-        )
+        return self._repo.update_contract(ctx, contract_id, status=ContractStatus.TERMINATED.value)

@@ -334,7 +334,9 @@ def test_create_rejects_non_transferable_asset(
     assert response.status_code in {400, 422}
 
 
-def test_create_rejects_missing_destination(route_db: Session, route_ids: dict[str, object]) -> None:
+def test_create_rejects_missing_destination(
+    route_db: Session, route_ids: dict[str, object]
+) -> None:
     ctx = _ctx(route_ids)
     asset = _insert_asset(route_db, route_ids)
     patches = _create_side_channel_patches(route_ids["company_id"])

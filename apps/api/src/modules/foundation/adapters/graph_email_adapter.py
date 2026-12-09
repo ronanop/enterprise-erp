@@ -38,7 +38,9 @@ class GraphEmailAdapter:
 
     @property
     def configured(self) -> bool:
-        return bool(self._tenant_id and self._client_id and self._client_secret and self._from_email)
+        return bool(
+            self._tenant_id and self._client_id and self._client_secret and self._from_email
+        )
 
     @property
     def from_email(self) -> str:
@@ -147,7 +149,9 @@ class GraphEmailAdapter:
         with httpx.Client(timeout=45.0) as client:
             response = client.get(url, headers=headers)
         if response.status_code >= 400:
-            raise RuntimeError(f"Graph list mail error {response.status_code}: {response.text[:800]}")
+            raise RuntimeError(
+                f"Graph list mail error {response.status_code}: {response.text[:800]}"
+            )
         return list(response.json().get("value") or [])
 
     def get_message(self, message_id: str) -> dict:
@@ -165,7 +169,9 @@ class GraphEmailAdapter:
         with httpx.Client(timeout=45.0) as client:
             response = client.get(url, headers=headers)
         if response.status_code >= 400:
-            raise RuntimeError(f"Graph get mail error {response.status_code}: {response.text[:800]}")
+            raise RuntimeError(
+                f"Graph get mail error {response.status_code}: {response.text[:800]}"
+            )
         return dict(response.json())
 
     def mark_message_read(self, message_id: str) -> None:
@@ -181,7 +187,9 @@ class GraphEmailAdapter:
         with httpx.Client(timeout=30.0) as client:
             response = client.patch(url, headers=headers, json={"isRead": True})
         if response.status_code >= 400:
-            raise RuntimeError(f"Graph mark-read error {response.status_code}: {response.text[:500]}")
+            raise RuntimeError(
+                f"Graph mark-read error {response.status_code}: {response.text[:500]}"
+            )
 
     def test_connection(self) -> GraphSendResult:
         """Validate credentials by acquiring a Graph access token."""

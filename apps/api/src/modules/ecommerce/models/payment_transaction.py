@@ -35,7 +35,6 @@ class EcPaymentTransaction(Base, *EcRowMixin):
         index=True,
     )
 
-
     payment_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(

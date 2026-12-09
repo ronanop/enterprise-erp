@@ -16,7 +16,9 @@ class SeparationRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrSeparation | None:
-        stmt = select(HrSeparation).where(HrSeparation.id == row_id, HrSeparation.is_deleted.is_(False))
+        stmt = select(HrSeparation).where(
+            HrSeparation.id == row_id, HrSeparation.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrSeparation, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

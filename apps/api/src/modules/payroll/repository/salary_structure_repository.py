@@ -15,7 +15,9 @@ class SalaryStructureRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PaySalaryStructure | None:
-        stmt = select(PaySalaryStructure).where(PaySalaryStructure.id == row_id, PaySalaryStructure.is_deleted.is_(False))
+        stmt = select(PaySalaryStructure).where(
+            PaySalaryStructure.id == row_id, PaySalaryStructure.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PaySalaryStructure, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.coa import FinAccountGroup, FinChartOfAccount
@@ -26,10 +26,18 @@ class COARepository(FinanceScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
 
-    def list_account_groups(self, ctx: TenantContext, company_id: UUID | None) -> list[FinAccountGroup]:
-        stmt = select(FinAccountGroup).where((FinAccountGroup.company_id == company_id if company_id is not None else true()))
+    def list_account_groups(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> list[FinAccountGroup]:
+        stmt = select(FinAccountGroup).where(
+            FinAccountGroup.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinAccountGroup, ctx)
-        return list(self.db.scalars(stmt.order_by(FinAccountGroup.display_order, FinAccountGroup.group_code)).all())
+        return list(
+            self.db.scalars(
+                stmt.order_by(FinAccountGroup.display_order, FinAccountGroup.group_code)
+            ).all()
+        )
 
     def get_account_group(self, ctx: TenantContext, group_id: UUID) -> FinAccountGroup | None:
         stmt = select(FinAccountGroup).where(
@@ -79,7 +87,9 @@ class COARepository(FinanceScopedRepository):
         sort_by: str = "account_code",
         sort_dir: str = "asc",
     ) -> list[FinChartOfAccount]:
-        stmt = select(FinChartOfAccount).where((FinChartOfAccount.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinChartOfAccount).where(
+            FinChartOfAccount.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinChartOfAccount, ctx)
         if status:
             stmt = stmt.where(FinChartOfAccount.status == status)
@@ -123,7 +133,9 @@ class COARepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_account_for_update(self, ctx: TenantContext, account_id: UUID) -> FinChartOfAccount | None:
+    def get_account_for_update(
+        self, ctx: TenantContext, account_id: UUID
+    ) -> FinChartOfAccount | None:
         stmt = (
             select(FinChartOfAccount)
             .where(
@@ -144,10 +156,14 @@ class COARepository(FinanceScopedRepository):
         return list(self.db.scalars(stmt.order_by(FinChartOfAccount.account_code)).all())
 
     def count_children(self, ctx: TenantContext, parent_account_id: UUID) -> int:
-        stmt = select(func.count()).select_from(FinChartOfAccount).where(
-            FinChartOfAccount.parent_account_id == parent_account_id,
-            FinChartOfAccount.tenant_id == ctx.tenant_id,
-            FinChartOfAccount.is_deleted.is_(False),
+        stmt = (
+            select(func.count())
+            .select_from(FinChartOfAccount)
+            .where(
+                FinChartOfAccount.parent_account_id == parent_account_id,
+                FinChartOfAccount.tenant_id == ctx.tenant_id,
+                FinChartOfAccount.is_deleted.is_(False),
+            )
         )
         return int(self.db.scalar(stmt) or 0)
 
@@ -191,7 +207,9 @@ class COARepository(FinanceScopedRepository):
         self.db.flush()
         return True
 
-    def account_balances(self, ctx: TenantContext, company_id: UUID | None) -> dict[UUID, tuple[float, float]]:
+    def account_balances(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> dict[UUID, tuple[float, float]]:
         stmt = (
             select(
                 FinGlEntry.account_id,
@@ -209,7 +227,9 @@ class COARepository(FinanceScopedRepository):
         rows = self.db.execute(stmt).all()
         return {row[0]: (float(row[1]), float(row[2])) for row in rows}
 
-    def account_balance(self, ctx: TenantContext, company_id: UUID | None, account_id: UUID) -> tuple[float, float]:
+    def account_balance(
+        self, ctx: TenantContext, company_id: UUID | None, account_id: UUID
+    ) -> tuple[float, float]:
         balances = self.account_balances(ctx, company_id)
         return balances.get(account_id, (0.0, 0.0))
 

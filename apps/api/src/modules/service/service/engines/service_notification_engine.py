@@ -8,4 +8,3 @@ from modules.service.domain.enums import (
 class ServiceNotificationEngine:
     def archive(self, row) -> None:
         row.status = ServiceNotificationStatus.ARCHIVED.value
-

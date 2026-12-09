@@ -62,4 +62,6 @@ class PrjProjectRisk(Base, *PrjDetailMixin):
     )
     mitigation_plan: Mapped[str | None] = mapped_column(Text, nullable=True)
     review_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, default="identified", index=True)
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="identified", index=True
+    )

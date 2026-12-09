@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination, paginate
+from modules.finance.dependencies import (
+    PaginationParams,
+    extract_update_fields,
+    get_pagination,
+    paginate,
+)
 from modules.finance.schemas import (
     BulkPeriodActionRequest,
     BulkPeriodActionResult,
@@ -156,7 +161,9 @@ def close_fiscal_year(
     return APIResponse(message="Fiscal year closed", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/archive", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/archive", response_model=APIResponse[FiscalYearResponse]
+)
 def archive_fiscal_year(
     fiscal_year_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("finance.fiscal_year:close"))],
@@ -167,7 +174,9 @@ def archive_fiscal_year(
     return APIResponse(message="Fiscal year archived", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/activate", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/activate", response_model=APIResponse[FiscalYearResponse]
+)
 def activate_fiscal_year(
     fiscal_year_id: UUID,
     _body: WorkflowActionRequest,
@@ -179,7 +188,9 @@ def activate_fiscal_year(
     return APIResponse(message="Fiscal year activated", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/deactivate", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/deactivate", response_model=APIResponse[FiscalYearResponse]
+)
 def deactivate_fiscal_year(
     fiscal_year_id: UUID,
     _body: WorkflowActionRequest,
@@ -191,7 +202,9 @@ def deactivate_fiscal_year(
     return APIResponse(message="Fiscal year deactivated", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/submit", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/submit", response_model=APIResponse[FiscalYearResponse]
+)
 def submit_fiscal_year(
     fiscal_year_id: UUID,
     body: WorkflowActionRequest,
@@ -203,7 +216,9 @@ def submit_fiscal_year(
     return APIResponse(message="Fiscal year submitted", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/approve", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/approve", response_model=APIResponse[FiscalYearResponse]
+)
 def approve_fiscal_year(
     fiscal_year_id: UUID,
     body: WorkflowActionRequest,
@@ -215,7 +230,9 @@ def approve_fiscal_year(
     return APIResponse(message="Fiscal year approved", data=fy)
 
 
-@fiscal_years_router.post("/{fiscal_year_id}/reject", response_model=APIResponse[FiscalYearResponse])
+@fiscal_years_router.post(
+    "/{fiscal_year_id}/reject", response_model=APIResponse[FiscalYearResponse]
+)
 def reject_fiscal_year(
     fiscal_year_id: UUID,
     body: WorkflowActionRequest,

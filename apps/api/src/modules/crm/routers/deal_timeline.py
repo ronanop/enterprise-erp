@@ -30,9 +30,7 @@ def list_deal_timelines(
     return APIResponse(message="OK", data=rows)
 
 
-@deal_timeline_router.get(
-    "/{opportunity_id}", response_model=APIResponse[DealTimelineResponse]
-)
+@deal_timeline_router.get("/{opportunity_id}", response_model=APIResponse[DealTimelineResponse])
 def get_deal_timeline(
     opportunity_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:read"))],

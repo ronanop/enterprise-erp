@@ -15,7 +15,9 @@ class ResourcePlanRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjResourcePlan | None:
-        stmt = select(PrjResourcePlan).where(PrjResourcePlan.id == row_id, PrjResourcePlan.is_deleted.is_(False))
+        stmt = select(PrjResourcePlan).where(
+            PrjResourcePlan.id == row_id, PrjResourcePlan.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjResourcePlan, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

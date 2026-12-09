@@ -148,9 +148,7 @@ def sniff_content_type(data: bytes, *, original_filename: str | None = None) -> 
         return "application/msword"
     if data.startswith(_ZIP_MAGIC):
         return _sniff_ooxml(data)
-    raise DocumentValidationError(
-        "File type is not supported. " + allowed_types_message()
-    )
+    raise DocumentValidationError("File type is not supported. " + allowed_types_message())
 
 
 def validate_upload_bytes(
@@ -179,8 +177,7 @@ def validate_upload_bytes(
             )
         if declared != sniffed:
             raise DocumentValidationError(
-                "File contents do not match the declared content type. "
-                + allowed_types_message()
+                "File contents do not match the declared content type. " + allowed_types_message()
             )
 
     filename = display_filename(original_filename)

@@ -103,9 +103,7 @@ def usage_statistics_refresh() -> dict:
     db = SessionLocal()
     try:
         rows = list(
-            db.scalars(
-                select(BiUsageAudit).where(BiUsageAudit.is_deleted.is_(False))
-            ).all()
+            db.scalars(select(BiUsageAudit).where(BiUsageAudit.is_deleted.is_(False))).all()
         )
         return {"status": "ok", "usage_rows": len(rows)}
     finally:

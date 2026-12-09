@@ -42,7 +42,9 @@ from modules.asset.service.transfer_validator import TransferValidator
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 
-_USER_TRANSFER_VERIFICATION_KEY = "asset:user_transfer_verification:{tenant_id}:{asset_id}:{verification_id}"
+_USER_TRANSFER_VERIFICATION_KEY = (
+    "asset:user_transfer_verification:{tenant_id}:{asset_id}:{verification_id}"
+)
 
 
 class UserTransferCompletionService:
@@ -245,9 +247,7 @@ class UserTransferCompletionService:
             "document_number": transfer_row.document_number,
             "previous_assignment_id": str(previous_assignment_id),
             "new_assignment_id": str(activated.id),
-            "previous_employee_id": str(assignment.employee_id)
-            if assignment.employee_id
-            else None,
+            "previous_employee_id": str(assignment.employee_id) if assignment.employee_id else None,
             "new_employee_id": str(to_employee_id) if to_employee_id else None,
             "employee_source": source,
             "manual_employee_name": (body.manual_employee_name or "").strip() or None
@@ -391,9 +391,7 @@ class UserTransferCompletionService:
                 "Verification is missing, expired, or already used"
             ) from exc
         if not raw:
-            raise TransferValidationError(
-                "Verification is missing, expired, or already used"
-            )
+            raise TransferValidationError("Verification is missing, expired, or already used")
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
         return UserTransferVerificationResponse.model_validate_json(raw)

@@ -48,9 +48,7 @@ class EmployeeDirectoryRepository(AstScopedRepository):
         statuses: tuple[str, ...] | None = DEFAULT_DIRECTORY_STATUSES,
         limit: int = 500,
     ) -> list[EmployeeDirectoryRow]:
-        full_name = func.trim(
-            func.concat(EmployeeRead.first_name, " ", EmployeeRead.last_name)
-        )
+        full_name = func.trim(func.concat(EmployeeRead.first_name, " ", EmployeeRead.last_name))
         stmt = (
             select(
                 EmployeeRead.id,

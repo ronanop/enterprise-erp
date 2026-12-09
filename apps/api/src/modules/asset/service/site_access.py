@@ -23,7 +23,9 @@ def _has_rbac(ctx: TenantContext, db: Session, permission_code: str) -> bool:
     return RBACService(db).has_permission(ctx.user_id, ctx.tenant_id, permission_code)
 
 
-def ensure_site_read(ctx: TenantContext, db: Session, permission_code: str = "asset.site:read") -> None:
+def ensure_site_read(
+    ctx: TenantContext, db: Session, permission_code: str = "asset.site:read"
+) -> None:
     domains = DomainMembershipService(db)
     if domains.can_access_domain(ctx, AssetDomain.IT.value) or domains.is_module_admin(ctx):
         return
@@ -44,9 +46,7 @@ def ensure_site_admin(ctx: TenantContext, db: Session, permission_code: str) -> 
         return
     if _has_rbac(ctx, db, permission_code):
         return
-    raise ForbiddenException(
-        f"IT domain admin or permission {permission_code} required"
-    )
+    raise ForbiddenException(f"IT domain admin or permission {permission_code} required")
 
 
 def require_site_read(permission_code: str = "asset.site:read") -> Callable:

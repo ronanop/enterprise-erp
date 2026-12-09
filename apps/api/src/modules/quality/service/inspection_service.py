@@ -87,7 +87,9 @@ class IncomingInspectionService:
                 header,
                 line_number=ln.get("line_number", i),
                 characteristic_id=ln["characteristic_id"],
-                measured_value=Decimal(str(ln["measured_value"])) if ln.get("measured_value") is not None else None,
+                measured_value=Decimal(str(ln["measured_value"]))
+                if ln.get("measured_value") is not None
+                else None,
                 measured_text=ln.get("measured_text"),
                 pass_fail=ln.get("pass_fail"),
                 is_out_of_spec=bool(ln.get("is_out_of_spec", False)),
@@ -123,7 +125,9 @@ class IncomingInspectionService:
         assert row is not None
         return self.get_inspection(ctx, inspection_id)
 
-    def _apply_inventory_disposition(self, ctx: TenantContext, inspection: QmIncomingInspection) -> None:
+    def _apply_inventory_disposition(
+        self, ctx: TenantContext, inspection: QmIncomingInspection
+    ) -> None:
         if not (inspection.warehouse_id and inspection.product_id and inspection.uom_id):
             return
         accepted = Decimal(str(inspection.accepted_qty or 0))
@@ -300,7 +304,9 @@ class FinalInspectionService:
             **fields,
         )
 
-    def update_inspection(self, ctx: TenantContext, inspection_id: UUID, **fields) -> QmFinalInspection:
+    def update_inspection(
+        self, ctx: TenantContext, inspection_id: UUID, **fields
+    ) -> QmFinalInspection:
         inspection = self.get_inspection(ctx, inspection_id)
         if inspection.status != FinalStatus.DRAFT.value:
             fields = {k: v for k, v in fields.items() if k in {"inspector_employee_id", "result"}}

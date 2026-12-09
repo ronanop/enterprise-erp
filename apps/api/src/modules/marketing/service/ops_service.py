@@ -11,7 +11,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.marketing.domain.exceptions import NotFoundException, ValidationException
 from modules.marketing.models import (
     MktApproval,
@@ -27,6 +26,7 @@ from modules.marketing.models import (
 )
 from modules.marketing.repository.base import MktScopedRepository, utcnow
 from modules.marketing.service.number_service import MarketingNumberService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from shared.text_safety import assert_safe_plain_text
 from shared.upload_safety import UnsafeUploadError, validate_upload
 
@@ -144,7 +144,8 @@ class TaskService:
             rows = [
                 r
                 for r in rows
-                if isinstance(r.metadata_json, dict) and r.metadata_json.get("is_deliverable") is True
+                if isinstance(r.metadata_json, dict)
+                and r.metadata_json.get("is_deliverable") is True
             ]
         if mine and ctx.user_id:
             rows = [r for r in rows if ctx.user_id in self._involved_user_ids(r)]
@@ -177,7 +178,10 @@ class TaskService:
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields) -> MktTask:
         row = self.get(ctx, row_id)
-        old = {"status": row.status, "assignee_user_id": str(row.assignee_user_id) if row.assignee_user_id else None}
+        old = {
+            "status": row.status,
+            "assignee_user_id": str(row.assignee_user_id) if row.assignee_user_id else None,
+        }
         updated = self._repo.update_row(MktTask, ctx, row_id, **fields)
         if updated is None:
             raise NotFoundException("Task not found")
@@ -195,7 +199,13 @@ class TaskService:
         return updated
 
     def execute(self, ctx: TenantContext, row_id: UUID) -> MktTask:
-        return self.update(ctx, row_id, execution_mode="execute", assignee_user_id=ctx.user_id, status="in_progress")
+        return self.update(
+            ctx,
+            row_id,
+            execution_mode="execute",
+            assignee_user_id=ctx.user_id,
+            status="in_progress",
+        )
 
     def submit_content(
         self,
@@ -219,7 +229,7 @@ class TaskService:
         from core.config import settings
         from modules.foundation.domain.erp_modules import MARKETING_ROLE_HEAD
         from modules.marketing.domain.enums import ContentRequestStatus, ContentStatus
-        from modules.marketing.models import MktContentRequest, MktGeneratedContent
+        from modules.marketing.models import MktGeneratedContent
         from modules.marketing.service.role_access import (
             is_marketing_module_admin,
             marketing_module_role,
@@ -279,7 +289,11 @@ class TaskService:
 
         url = (content_url or "").strip()
         try:
-            doc_name = assert_safe_plain_text(document_name or "", field="document_name") if document_name else ""
+            doc_name = (
+                assert_safe_plain_text(document_name or "", field="document_name")
+                if document_name
+                else ""
+            )
             note_text = assert_safe_plain_text(notes or "", field="notes") if notes else ""
         except ValueError as exc:
             raise ValidationException(str(exc)) from exc
@@ -325,7 +339,9 @@ class TaskService:
             display_url = f"/marketing/tasks/{row.id}/submission-file"
 
         if row.content_request_id:
-            req = self._repo.get_by_id(MktContentRequest, ctx, row.content_request_id, branch_scoped=True)
+            req = self._repo.get_by_id(
+                MktContentRequest, ctx, row.content_request_id, branch_scoped=True
+            )
         else:
             req = None
 
@@ -342,9 +358,8 @@ class TaskService:
             "file_stored_name": stored_name,
             "content_provider_user_id": meta.get("content_provider_user_id"),
             "approval_head_user_id": meta.get("approval_head_user_id"),
-            "approval_head_user_ids": meta.get("approval_head_user_ids") or (
-                [meta["approval_head_user_id"]] if meta.get("approval_head_user_id") else []
-            ),
+            "approval_head_user_ids": meta.get("approval_head_user_ids")
+            or ([meta["approval_head_user_id"]] if meta.get("approval_head_user_id") else []),
             "editor_user_id": meta.get("editor_user_id"),
             "deliverable_type": meta.get("deliverable_type") or row.task_kind,
             "self_checked": True,
@@ -542,7 +557,15 @@ class TaskService:
             status="in_progress",
         )
 
-    def log_time(self, ctx: TenantContext, task_id: UUID, *, hours: Decimal, entry_type: str = "work", notes: str | None = None):
+    def log_time(
+        self,
+        ctx: TenantContext,
+        task_id: UUID,
+        *,
+        hours: Decimal,
+        entry_type: str = "work",
+        notes: str | None = None,
+    ):
         task = self.get(ctx, task_id)
         entry = self._repo.create_row(
             MktTimeEntry,
@@ -573,7 +596,9 @@ class TaskService:
         """Reviewer annotation on image (x/y) or video (timestamp) until final approval."""
         kind_key = (kind or "").strip().lower()
         if kind_key not in {"image_mark", "video_timestamp", "text"}:
-            raise ValidationException("Annotation kind must be image_mark, video_timestamp, or text")
+            raise ValidationException(
+                "Annotation kind must be image_mark, video_timestamp, or text"
+            )
         note = (body or "").strip()
         if not note:
             raise ValidationException("Annotation comment is required")
@@ -851,7 +876,10 @@ class M365Service:
         )
         return {
             "query": query,
-            "campaigns": [{"id": str(c.id), "campaign_name": c.campaign_name, "status": c.status} for c in campaigns[:20]],
+            "campaigns": [
+                {"id": str(c.id), "campaign_name": c.campaign_name, "status": c.status}
+                for c in campaigns[:20]
+            ],
             "tasks": [{"id": str(t.id), "title": t.title, "status": t.status} for t in tasks[:20]],
             "files": [
                 {
@@ -879,19 +907,13 @@ class WorkloadService:
         actual = sum(float(t.actual_hours or 0) for t in tasks)
         complexity = sum(int(t.complexity or 1) for t in open_tasks)
         score = (
-            len(open_tasks) * 10
-            + len(reviews) * 8
-            + complexity * 4
-            + est * 2
-            + len(urgent) * 15
+            len(open_tasks) * 10 + len(reviews) * 8 + complexity * 4 + est * 2 + len(urgent) * 15
         )
         capacity = 40.0
         utilization = round((est / capacity) * 100, 1) if capacity else 0
         completed = [t for t in tasks if t.status == "completed"]
         delayed = [
-            t
-            for t in open_tasks
-            if t.due_at is not None and t.due_at < datetime.now(timezone.utc)
+            t for t in open_tasks if t.due_at is not None and t.due_at < datetime.now(timezone.utc)
         ]
         return {
             "active_tasks": len(open_tasks),
@@ -904,7 +926,11 @@ class WorkloadService:
             "utilization_pct": utilization,
             "completed_tasks": len(completed),
             "delayed_tasks": len(delayed),
-            "reassignment": "overload" if score > 80 or utilization > 100 else "underutilized" if score < 20 else "balanced",
+            "reassignment": "overload"
+            if score > 80 or utilization > 100
+            else "underutilized"
+            if score < 20
+            else "balanced",
         }
 
     def overview(self, ctx: TenantContext, company_id: UUID | None = None) -> dict:
@@ -916,7 +942,7 @@ class WorkloadService:
             by_user[key].append(task)
         from modules.foundation.models.security import SecUser
 
-        user_ids = [UUID(uid) for uid in by_user.keys() if uid != "unassigned"]
+        user_ids = [UUID(uid) for uid in by_user if uid != "unassigned"]
         name_map: dict[str, str] = {}
         if user_ids:
             for u in self.db.scalars(
@@ -936,7 +962,8 @@ class WorkloadService:
             people.append(
                 {
                     "user_id": user_id,
-                    "display_name": name_map.get(user_id) or ("Unassigned" if user_id == "unassigned" else user_id[:8]),
+                    "display_name": name_map.get(user_id)
+                    or ("Unassigned" if user_id == "unassigned" else user_id[:8]),
                     "checklist_pct": round((done / total) * 100, 1),
                     "duration_hours": metrics.get("actual_hours") or 0,
                     **metrics,
@@ -944,7 +971,9 @@ class WorkloadService:
             )
         people.sort(key=lambda r: r["workload_score"], reverse=True)
         company = self._score(tasks)
-        mine = [t for t in tasks if ctx.user_id and ctx.user_id in {t.assignee_user_id, t.owner_user_id}]
+        mine = [
+            t for t in tasks if ctx.user_id and ctx.user_id in {t.assignee_user_id, t.owner_user_id}
+        ]
         return {
             "company": company,
             "people": people,
@@ -975,13 +1004,17 @@ class WorkloadService:
             ],
         }
 
-    def _campaign_health(self, ctx: TenantContext, company_id: UUID, tasks: list[MktTask]) -> list[dict]:
+    def _campaign_health(
+        self, ctx: TenantContext, company_id: UUID, tasks: list[MktTask]
+    ) -> list[dict]:
         campaigns = self._repo.list_by_company(MktCampaign, ctx, company_id)
         out = []
         now = datetime.now(timezone.utc)
         for camp in campaigns:
             ct = [t for t in tasks if t.campaign_id == camp.id]
-            delayed = [t for t in ct if t.due_at and t.due_at < now and t.status in OPEN_TASK_STATUSES]
+            delayed = [
+                t for t in ct if t.due_at and t.due_at < now and t.status in OPEN_TASK_STATUSES
+            ]
             done = [t for t in ct if t.status == "completed"]
             out.append(
                 {
@@ -992,7 +1025,9 @@ class WorkloadService:
                     "task_count": len(ct),
                     "completed": len(done),
                     "delayed": len(delayed),
-                    "budget_amount": str(camp.budget_amount) if camp.budget_amount is not None else None,
+                    "budget_amount": str(camp.budget_amount)
+                    if camp.budget_amount is not None
+                    else None,
                 }
             )
         return out
@@ -1048,9 +1083,13 @@ class AiOpsService:
             "design_brief": f"Visual system for '{topic}': restrained slate UI, one gold accent, high-contrast type.",
             "campaign_concepts": [
                 f"{topic} as an operating system, not a campaign burst.",
-                f"Proof-led narrative: one metric, one customer, one next step.",
+                "Proof-led narrative: one metric, one customer, one next step.",
             ],
-            "visual_recommendations": ["Document grids", "Product stills", "Short kinetic type bumpers"],
+            "visual_recommendations": [
+                "Document grids",
+                "Product stills",
+                "Short kinetic type bumpers",
+            ],
         }
 
     def video_assist(self, topic: str) -> dict:
@@ -1058,7 +1097,11 @@ class AiOpsService:
             "topic": topic,
             "script": f"Open on the problem around {topic}. Cut to one proof. End on a single CTA.",
             "storyboard": ["0-5s problem", "5-20s proof", "20-30s CTA"],
-            "scene_suggestions": ["Desk-side operator", "Dashboard close-up", "Customer quote card"],
+            "scene_suggestions": [
+                "Desk-side operator",
+                "Dashboard close-up",
+                "Customer quote card",
+            ],
             "voiceover_draft": f"If {topic} still lives in slides and inboxes, this is the operating layer.",
         }
 

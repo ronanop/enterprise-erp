@@ -273,8 +273,7 @@ class IncomingAssetService:
                 "grn_line_id": str(updated.grn_line_id),
                 "arrived_quantity": float(updated.arrived_quantity),
                 "pending_quantity": float(
-                    Decimal(str(updated.expected_quantity))
-                    - Decimal(str(updated.arrived_quantity))
+                    Decimal(str(updated.expected_quantity)) - Decimal(str(updated.arrived_quantity))
                 ),
                 "status": updated.status,
             },

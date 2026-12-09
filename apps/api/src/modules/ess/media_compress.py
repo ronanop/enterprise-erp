@@ -83,9 +83,7 @@ def compress_image_bytes(
                 width, height = img.size
 
             # Flatten alpha onto white so JPEG stays lean for feed/stories.
-            if img.mode in ("RGBA", "LA") or (
-                img.mode == "P" and "transparency" in img.info
-            ):
+            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
                 rgba = img.convert("RGBA")
                 background = Image.new("RGB", rgba.size, (255, 255, 255))
                 background.paste(rgba, mask=rgba.split()[-1])
@@ -104,8 +102,10 @@ def compress_image_bytes(
             compressed = out.getvalue()
 
             # Keep original only when somehow larger after encode (rare tiny PNG icons).
-            if len(compressed) >= len(raw) and long_edge <= max_edge and raw.startswith(
-                b"\xff\xd8\xff"
+            if (
+                len(compressed) >= len(raw)
+                and long_edge <= max_edge
+                and raw.startswith(b"\xff\xd8\xff")
             ):
                 return CompressedImage(
                     raw=raw,
@@ -173,9 +173,7 @@ def compress_video_bytes(
                 "+faststart",
                 str(out),
             ]
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=timeout_sec
-            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
             if proc.returncode != 0 or not out.is_file():
                 logger.error(
                     "ffmpeg compress failed: %s",

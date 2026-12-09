@@ -165,7 +165,7 @@ def test_generate_writes_only_report_table(db: Session, ids: dict[str, object]) 
         row = svc.generate(ctx, report_key="asset_summary")
     assert row.status == "draft"
     assert row.metrics_json is not None
-    from sqlalchemy import select, func
+    from sqlalchemy import func, select
 
     assert db.scalar(select(func.count()).select_from(AstAssetReport)) == 1
     asset = db.scalar(select(AstAsset))
@@ -183,8 +183,9 @@ def test_finalize_immutable_update(db: Session, ids: dict[str, object]) -> None:
         row = svc.generate(ctx, report_key="asset_summary")
         finalized = svc.finalize(ctx, row.id)
     assert finalized.status == "finalized"
-    from modules.asset.domain.exceptions import ReportValidationError
     import pytest
+
+    from modules.asset.domain.exceptions import ReportValidationError
 
     with pytest.raises(ReportValidationError):
         svc.update(ctx, row.id, version=int(finalized.version or 1), period_start=date(2026, 1, 1))

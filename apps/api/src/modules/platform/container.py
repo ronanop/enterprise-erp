@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+
 @dataclass(slots=True)
 class PlatformPorts:
     finance: object
@@ -27,8 +28,8 @@ def get_platform_ports(db: Session) -> PlatformPorts:
     from modules.platform.adapters.integration_adapter import IntegrationGatewayAdapter
     from modules.platform.adapters.inventory_adapter import InventoryStockAdapter
     from modules.platform.adapters.master_data_adapter import MasterDataLookupAdapter
-    from modules.platform.adapters.numbering_adapter import DocumentNumberingAdapter
     from modules.platform.adapters.notify_adapter import NotifyAdapter
+    from modules.platform.adapters.numbering_adapter import DocumentNumberingAdapter
     from modules.platform.adapters.workflow_adapter import WorkflowAdapter
     from modules.platform.outbox.service import OutboxService
 

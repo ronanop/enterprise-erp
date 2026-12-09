@@ -18,9 +18,7 @@ class ReturnRepository(ProcScopedRepository):
         stmt = select(ProcReturnHeader).where(ProcReturnHeader.is_deleted.is_(False))
         stmt = self.apply_optional_company_filter(stmt, ProcReturnHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcReturnHeader, ctx, branch_scoped=True)
-        return list(
-            self.db.scalars(stmt.order_by(ProcReturnHeader.document_date.desc())).all()
-        )
+        return list(self.db.scalars(stmt.order_by(ProcReturnHeader.document_date.desc())).all())
 
     def get_return(self, ctx: TenantContext, return_id: UUID) -> ProcReturnHeader | None:
         stmt = (
@@ -34,9 +32,7 @@ class ReturnRepository(ProcScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_return_for_update(
-        self, ctx: TenantContext, return_id: UUID
-    ) -> ProcReturnHeader | None:
+    def get_return_for_update(self, ctx: TenantContext, return_id: UUID) -> ProcReturnHeader | None:
         stmt = (
             select(ProcReturnHeader)
             .options(selectinload(ProcReturnHeader.lines))

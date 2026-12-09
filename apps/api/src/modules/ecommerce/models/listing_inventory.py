@@ -34,7 +34,6 @@ class EcListingInventory(Base, *EcRowMixin):
         index=True,
     )
 
-
     product_listing_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(

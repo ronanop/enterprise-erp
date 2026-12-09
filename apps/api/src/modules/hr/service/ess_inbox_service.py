@@ -141,8 +141,7 @@ class HrEssInboxService:
                     occurred_at=occurred,
                     detail=(
                         f"Earned {row.earned_date} · {row.extra_hours}h OT → "
-                        f"{row.requested_days} day(s)"
-                        + (f" · {row.reason}" if row.reason else "")
+                        f"{row.requested_days} day(s)" + (f" · {row.reason}" if row.reason else "")
                     ),
                     pending=pending,
                     available_actions=_compoff_actions(st),
@@ -202,8 +201,7 @@ class HrEssInboxService:
                     document_number=getattr(row, "document_number", None),
                     occurred_at=occurred,
                     detail=(
-                        f"{getattr(row, 'allotment_date', '')} · "
-                        f"{getattr(row, 'hours', '')}h"
+                        f"{getattr(row, 'allotment_date', '')} · " f"{getattr(row, 'hours', '')}h"
                     ),
                     pending=pending,
                     available_actions=_ot_actions(st),

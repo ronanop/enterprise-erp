@@ -10,7 +10,11 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException, ValidationException
-from modules.crm.domain.customer_po_extract import GST_STATE_CODES, GSTIN_RE, extract_customer_po_fields
+from modules.crm.domain.customer_po_extract import (
+    GST_STATE_CODES,
+    GSTIN_RE,
+    extract_customer_po_fields,
+)
 from modules.crm.models import CrmCompany, CrmCompanyGst
 from modules.crm.repository.customer_ledger_repository import CompanyGstRepository
 from modules.crm.repository.selling_entity_repository import SellingEntityRepository
@@ -41,7 +45,9 @@ class CompanyGstService:
         self._account(ctx, company_account_id)
         return self._repo.list_for_account(ctx, company_account_id)
 
-    def _clear_head_office(self, ctx: TenantContext, company_account_id: UUID, keep_id: UUID | None) -> None:
+    def _clear_head_office(
+        self, ctx: TenantContext, company_account_id: UUID, keep_id: UUID | None
+    ) -> None:
         for row in self._repo.list_for_account(ctx, company_account_id):
             if row.is_head_office and row.id != keep_id:
                 self._repo.update(ctx, row, is_head_office=False)
@@ -167,12 +173,16 @@ class CustomerPoExtractService:
         try:
             raw = base64.b64decode(content_base64, validate=True)
         except (ValueError, binascii.Error) as exc:
-            raise ValidationException("Invalid PO file data. Re-upload the PDF, image or Excel file.") from exc
+            raise ValidationException(
+                "Invalid PO file data. Re-upload the PDF, image or Excel file."
+            ) from exc
         if len(raw) > MAX_PO_BYTES:
             raise ValidationException("PO file is too large (max 12 MB)")
 
         text = text_from_bytes(raw, file_name or "po.pdf", ocr=True)
-        own = [e.entity_gst for e in self._entities.list_entities(ctx, opp.company_id) if e.entity_gst]
+        own = [
+            e.entity_gst for e in self._entities.list_entities(ctx, opp.company_id) if e.entity_gst
+        ]
         fields = extract_customer_po_fields(text, own_gstins=own)
         if capture_gst and opp.company_account_id is not None and fields["gst_registrations"]:
             fields["gst_registrations"] = self._gst.capture_from_po(

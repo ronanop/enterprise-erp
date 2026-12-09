@@ -15,7 +15,9 @@ class RetentionPolicyRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocRetentionPolicy | None:
-        stmt = select(DocRetentionPolicy).where(DocRetentionPolicy.id == row_id, DocRetentionPolicy.is_deleted.is_(False))
+        stmt = select(DocRetentionPolicy).where(
+            DocRetentionPolicy.id == row_id, DocRetentionPolicy.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocRetentionPolicy, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

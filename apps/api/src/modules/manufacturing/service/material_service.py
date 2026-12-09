@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.manufacturing.adapters.inventory_port import ManufacturingInventoryAdapter
 from modules.manufacturing.domain.enums import MaterialDocStatus, MfgEntityType
 from modules.manufacturing.models.material_issue import MfgMaterialIssue
@@ -25,6 +24,7 @@ from modules.manufacturing.service.engines import (
 )
 from modules.manufacturing.service.mfg_scope_validator import MfgScopeValidator
 from modules.manufacturing.service.posting_service import ManufacturingPostingService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class MaterialIssueService:
@@ -93,7 +93,9 @@ class MaterialIssueService:
                 bom_line_id=ln.get("bom_line_id"),
                 batch_reference=ln.get("batch_reference"),
                 bin_reference=ln.get("bin_reference"),
-                unit_cost=Decimal(str(ln["unit_cost"])) if ln.get("unit_cost") is not None else None,
+                unit_cost=Decimal(str(ln["unit_cost"]))
+                if ln.get("unit_cost") is not None
+                else None,
                 status="pending",
             )
         return self.get_issue(ctx, header.id)
@@ -125,7 +127,9 @@ class MaterialIssueService:
                 bin_id=ln.bin_reference,
                 batch_id=ln.batch_reference,
             )
-            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(result, "id", None)
+            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(
+                result, "id", None
+            )
             ln.status = "issued"
             cost = Decimal(str(ln.unit_cost or 0)) * Decimal(str(ln.quantity))
             material_total += cost
@@ -233,7 +237,9 @@ class MaterialReturnService:
                 bom_line_id=ln.get("bom_line_id"),
                 batch_reference=ln.get("batch_reference"),
                 bin_reference=ln.get("bin_reference"),
-                unit_cost=Decimal(str(ln["unit_cost"])) if ln.get("unit_cost") is not None else None,
+                unit_cost=Decimal(str(ln["unit_cost"]))
+                if ln.get("unit_cost") is not None
+                else None,
                 status="pending",
             )
         return self.get_return(ctx, header.id)
@@ -267,7 +273,9 @@ class MaterialReturnService:
                 bin_id=ln.bin_reference,
                 batch_id=ln.batch_reference,
             )
-            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(result, "id", None)
+            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(
+                result, "id", None
+            )
             ln.status = "returned"
             material_total += unit_cost * Decimal(str(ln.quantity))
         wip = self._wip.get_by_order(ctx, header.production_order_id)

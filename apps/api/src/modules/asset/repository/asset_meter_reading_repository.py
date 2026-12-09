@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -124,7 +124,11 @@ class AssetMeterReadingRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetMeterReading], int]:
         stmt = select(AstAssetMeterReading).where(
-            (AstAssetMeterReading.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetMeterReading.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetMeterReading.is_deleted.is_(False),
         )
         if filters.asset_id is not None:
@@ -153,9 +157,7 @@ class AssetMeterReadingRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAssetMeterReading.reading_at.desc())
-                .offset(offset)
-                .limit(limit)
+                stmt.order_by(AstAssetMeterReading.reading_at.desc()).offset(offset).limit(limit)
             ).all()
         )
         return rows, total

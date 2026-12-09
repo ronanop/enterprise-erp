@@ -5,9 +5,7 @@ import httpx
 from core.config import settings
 from core.exceptions import AppException
 
-_ELEVENLABS_SIGNED_URL = (
-    "https://api.elevenlabs.io/v1/convai/conversation/get-signed-url"
-)
+_ELEVENLABS_SIGNED_URL = "https://api.elevenlabs.io/v1/convai/conversation/get-signed-url"
 
 
 class ElevenLabsService:

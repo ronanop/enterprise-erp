@@ -15,7 +15,9 @@ class NotificationRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcNotification | None:
-        stmt = select(EcNotification).where(EcNotification.id == row_id, EcNotification.is_deleted.is_(False))
+        stmt = select(EcNotification).where(
+            EcNotification.id == row_id, EcNotification.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcNotification, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

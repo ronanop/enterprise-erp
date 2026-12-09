@@ -136,9 +136,7 @@ class OrderService:
                 if enrich_commercial:
                     if ovf_id not in commercial_cache:
                         try:
-                            commercial_cache[ovf_id] = self._crm.get_commercial_export(
-                                ctx, ovf_id
-                            )
+                            commercial_cache[ovf_id] = self._crm.get_commercial_export(ctx, ovf_id)
                         except Exception:
                             commercial_cache[ovf_id] = {}
                     summary = commercial_cache[ovf_id]
@@ -293,8 +291,10 @@ class OrderService:
             if payload["rate_currency"] == "USD":
                 payload["tax_rate"] = 0
             line = self._repo.add_line(ctx, order, flush=False, **payload)
-            tax_rate = Decimal("0") if payload["rate_currency"] == "USD" else Decimal(
-                str(getattr(line, "tax_rate", 0) or 0)
+            tax_rate = (
+                Decimal("0")
+                if payload["rate_currency"] == "USD"
+                else Decimal(str(getattr(line, "tax_rate", 0) or 0))
             )
             totals = LineTotals.compute(
                 quantity=Decimal(str(line.quantity)),
@@ -310,9 +310,7 @@ class OrderService:
         self._db.flush()
         return created, order
 
-    def replace_draft_lines(
-        self, ctx: TenantContext, order_id: UUID, line_fields: list[dict]
-    ):
+    def replace_draft_lines(self, ctx: TenantContext, order_id: UUID, line_fields: list[dict]):
         """Soft-delete existing draft lines and insert the replacement set."""
         order = self.get_order(ctx, order_id)
         if order.status != OrderStatus.DRAFT.value:
@@ -363,7 +361,6 @@ class OrderService:
         instance = self._governance.submit_for_approval(
             ctx, entity_name="proc_order_header", entity_id=order_id
         )
-        instance_id = instance.id
         return self._repo.update_order(
             ctx,
             order_id,

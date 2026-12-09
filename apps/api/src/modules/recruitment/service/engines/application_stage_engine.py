@@ -14,4 +14,3 @@ class ApplicationStageEngine:
 
     def cancel(self, row) -> None:
         row.status = ApplicationStageStatus.CANCELLED.value
-

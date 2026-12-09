@@ -5,10 +5,13 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from core.exceptions import ForbiddenException
 from modules.foundation.domain.org_data_scope import (
     apply_org_scope_filter,
+)
+from modules.foundation.domain.org_data_scope import (
     resolve_list_company_id as shared_resolve_list_company_id,
+)
+from modules.foundation.domain.org_data_scope import (
     resolve_write_company_id as shared_resolve_write_company_id,
 )
 from modules.foundation.domain.value_objects import TenantContext
@@ -37,17 +40,13 @@ class MasterScopedRepository(OrgScopedRepository):
         )
 
     @staticmethod
-    def resolve_list_company_id(
-        ctx: TenantContext, company_id: UUID | None
-    ) -> UUID | None:
+    def resolve_list_company_id(ctx: TenantContext, company_id: UUID | None) -> UUID | None:
         """Optional company filter for list/read APIs (never session-pin alone)."""
         if company_id is not None:
             MasterScopedRepository.ensure_company_access(
                 ctx, company_id, module_key=MASTER_DATA_MODULE_KEY
             )
-        return shared_resolve_list_company_id(
-            ctx, company_id, module_key=MASTER_DATA_MODULE_KEY
-        )
+        return shared_resolve_list_company_id(ctx, company_id, module_key=MASTER_DATA_MODULE_KEY)
 
     @staticmethod
     def resolve_company_id(ctx: TenantContext, company_id: UUID | None) -> UUID:

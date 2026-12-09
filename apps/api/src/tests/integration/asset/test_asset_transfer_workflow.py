@@ -239,7 +239,9 @@ def test_int_trf_execute_updates_master_asset_when_linked(wf_db, tenant_ids) -> 
         patches[1],
         patches[2],
         patches[3],
-        patch.object(svc._master, "update_master_asset_transfer", return_value=MagicMock()) as mock_master,
+        patch.object(
+            svc._master, "update_master_asset_transfer", return_value=MagicMock()
+        ) as mock_master,
     ):
         svc.submit(creator_ctx, transfer.id)
         svc.approve(approver_ctx, transfer.id)

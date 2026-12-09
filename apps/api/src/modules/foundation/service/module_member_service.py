@@ -33,7 +33,9 @@ class ModuleMemberService:
         """Employee options for module assignees (admin + member roles)."""
         if module_key not in ERP_MODULE_KEY_SET:
             return []
-        return self._employee_options_for_users(ctx, self._list_module_assigned_users(ctx, module_key))
+        return self._employee_options_for_users(
+            ctx, self._list_module_assigned_users(ctx, module_key)
+        )
 
     def list_all_tenant_member_options(self, ctx: TenantContext) -> list[dict]:
         """Employee options for every active login in the tenant (full org roster)."""

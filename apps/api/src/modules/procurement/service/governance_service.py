@@ -6,10 +6,10 @@ from sqlalchemy.orm import Session
 
 from modules.foundation.domain.enums import WorkflowStatus
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.platform.helpers.workflow_gate import resolve_workflow_definition_id
-from modules.platform.compat.notify_facade import PlatformNotifyFacade
 from modules.foundation.service.workflow_service import WorkflowService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+from modules.platform.compat.notify_facade import PlatformNotifyFacade
+from modules.platform.helpers.workflow_gate import resolve_workflow_definition_id
 from modules.procurement.domain.enums import WORKFLOW_CODES
 
 
@@ -100,9 +100,7 @@ class ProcurementGovernanceService:
         )
         return instance
 
-    def _notify(
-        self, ctx: TenantContext, entity_name: str, entity_id: UUID, event: str
-    ) -> None:
+    def _notify(self, ctx: TenantContext, entity_name: str, entity_id: UUID, event: str) -> None:
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name=entity_name,

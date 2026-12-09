@@ -33,8 +33,12 @@ from modules.procurement.service.service_contract_service import ServiceContract
 from security.public_routes import optional_authentication
 from shared.schemas import APIResponse
 
-service_projects_router = APIRouter(prefix="/scm", tags=["Procurement - Service POs & delivery projects"])
-public_project_tracking_router = APIRouter(prefix="/public/project-tracking", tags=["Public - Project Tracking"])
+service_projects_router = APIRouter(
+    prefix="/scm", tags=["Procurement - Service POs & delivery projects"]
+)
+public_project_tracking_router = APIRouter(
+    prefix="/public/project-tracking", tags=["Public - Project Tracking"]
+)
 
 _READ = require_any_permission("procurement.order:read", "crm.ovf:read")
 _PLAN = require_any_permission("procurement.order:create", "crm.ovf:update")
@@ -42,17 +46,23 @@ _VISIT = require_any_permission("procurement.order:update", "crm.ovf:read")
 
 
 # -- rate contracts -------------------------------------------------------------
-@service_projects_router.get("/service-contracts", response_model=APIResponse[list[ServiceRateContractResponse]])
+@service_projects_router.get(
+    "/service-contracts", response_model=APIResponse[list[ServiceRateContractResponse]]
+)
 def list_service_contracts(
     ctx: Annotated[TenantContext, Depends(_READ)],
     db: Annotated[Session, Depends(get_db)],
     active_only: bool = False,
 ):
     rows = ServiceContractService(db).list_contracts(ctx, active_only=active_only)
-    return APIResponse(message="OK", data=[ServiceRateContractResponse.model_validate(r) for r in rows])
+    return APIResponse(
+        message="OK", data=[ServiceRateContractResponse.model_validate(r) for r in rows]
+    )
 
 
-@service_projects_router.post("/service-contracts", response_model=APIResponse[ServiceRateContractResponse])
+@service_projects_router.post(
+    "/service-contracts", response_model=APIResponse[ServiceRateContractResponse]
+)
 def create_service_contract(
     body: ServiceRateContractCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
@@ -60,7 +70,9 @@ def create_service_contract(
 ):
     row = ServiceContractService(db).create_contract(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Rate contract created", data=ServiceRateContractResponse.model_validate(row))
+    return APIResponse(
+        message="Rate contract created", data=ServiceRateContractResponse.model_validate(row)
+    )
 
 
 @service_projects_router.patch(
@@ -72,13 +84,19 @@ def update_service_contract(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = ServiceContractService(db).update_contract(ctx, contract_id, **body.model_dump(exclude_unset=True))
+    row = ServiceContractService(db).update_contract(
+        ctx, contract_id, **body.model_dump(exclude_unset=True)
+    )
     db.commit()
-    return APIResponse(message="Rate contract updated", data=ServiceRateContractResponse.model_validate(row))
+    return APIResponse(
+        message="Rate contract updated", data=ServiceRateContractResponse.model_validate(row)
+    )
 
 
 # -- service plans / visits ---------------------------------------------------------
-@service_projects_router.get("/service-plans", response_model=APIResponse[list[ServicePlanResponse]])
+@service_projects_router.get(
+    "/service-plans", response_model=APIResponse[list[ServicePlanResponse]]
+)
 def list_service_plans(
     ovf_id: UUID,
     ctx: Annotated[TenantContext, Depends(_READ)],
@@ -99,7 +117,9 @@ def create_service_plan(
     return APIResponse(message="Service plan created", data=row)
 
 
-@service_projects_router.post("/service-plans/{plan_id}/close", response_model=APIResponse[ServicePlanResponse])
+@service_projects_router.post(
+    "/service-plans/{plan_id}/close", response_model=APIResponse[ServicePlanResponse]
+)
 def close_service_plan(
     plan_id: UUID,
     ctx: Annotated[TenantContext, Depends(_PLAN)],
@@ -122,7 +142,9 @@ def list_service_visits(
     return APIResponse(message="OK", data=[ServiceVisitResponse.model_validate(r) for r in rows])
 
 
-@service_projects_router.post("/service-plans/{plan_id}/visits", response_model=APIResponse[ServiceVisitResponse])
+@service_projects_router.post(
+    "/service-plans/{plan_id}/visits", response_model=APIResponse[ServiceVisitResponse]
+)
 def log_service_visit(
     plan_id: UUID,
     body: ServiceVisitCreate,
@@ -135,7 +157,9 @@ def log_service_visit(
     return APIResponse(message="Visit logged", data=ServiceVisitResponse.model_validate(row))
 
 
-@service_projects_router.post("/service-visits/{visit_id}/cancel", response_model=APIResponse[ServiceVisitResponse])
+@service_projects_router.post(
+    "/service-visits/{visit_id}/cancel", response_model=APIResponse[ServiceVisitResponse]
+)
 def cancel_service_visit(
     visit_id: UUID,
     ctx: Annotated[TenantContext, Depends(_VISIT)],
@@ -147,7 +171,9 @@ def cancel_service_visit(
 
 
 # -- delivery projects ------------------------------------------------------------
-@service_projects_router.get("/delivery-projects", response_model=APIResponse[list[DeliveryProjectResponse]])
+@service_projects_router.get(
+    "/delivery-projects", response_model=APIResponse[list[DeliveryProjectResponse]]
+)
 def list_delivery_projects(
     ctx: Annotated[TenantContext, Depends(_READ)],
     db: Annotated[Session, Depends(get_db)],
@@ -159,7 +185,9 @@ def list_delivery_projects(
     )
 
 
-@service_projects_router.post("/delivery-projects", response_model=APIResponse[DeliveryProjectDetailResponse])
+@service_projects_router.post(
+    "/delivery-projects", response_model=APIResponse[DeliveryProjectDetailResponse]
+)
 def create_delivery_project(
     body: DeliveryProjectCreate,
     ctx: Annotated[TenantContext, Depends(_PLAN)],
@@ -190,7 +218,9 @@ def update_delivery_project(
     ctx: Annotated[TenantContext, Depends(_PLAN)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = DeliveryProjectService(db).update_project(ctx, project_id, **body.model_dump(exclude_unset=True))
+    row = DeliveryProjectService(db).update_project(
+        ctx, project_id, **body.model_dump(exclude_unset=True)
+    )
     db.commit()
     return APIResponse(message="Project updated", data=row)
 
@@ -210,7 +240,8 @@ def add_delivery_site(
 
 
 @service_projects_router.post(
-    "/delivery-projects/{project_id}/import-from-opportunity", response_model=APIResponse[dict[str, int]]
+    "/delivery-projects/{project_id}/import-from-opportunity",
+    response_model=APIResponse[dict[str, int]],
 )
 def import_sites_from_opportunity(
     project_id: UUID,
@@ -222,19 +253,25 @@ def import_sites_from_opportunity(
     return APIResponse(message=f"{row['created']} site(s) added from the deal's OVFs", data=row)
 
 
-@service_projects_router.patch("/delivery-sites/{site_id}", response_model=APIResponse[DeliverySiteResponse])
+@service_projects_router.patch(
+    "/delivery-sites/{site_id}", response_model=APIResponse[DeliverySiteResponse]
+)
 def update_delivery_site(
     site_id: UUID,
     body: DeliverySiteInput,
     ctx: Annotated[TenantContext, Depends(_VISIT)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = DeliveryProjectService(db).update_site(ctx, site_id, **body.model_dump(exclude_unset=True))
+    row = DeliveryProjectService(db).update_site(
+        ctx, site_id, **body.model_dump(exclude_unset=True)
+    )
     db.commit()
     return APIResponse(message="Site updated", data=row)
 
 
-@service_projects_router.delete("/delivery-sites/{site_id}", response_model=APIResponse[dict[str, str]])
+@service_projects_router.delete(
+    "/delivery-sites/{site_id}", response_model=APIResponse[dict[str, str]]
+)
 def delete_delivery_site(
     site_id: UUID,
     ctx: Annotated[TenantContext, Depends(_PLAN)],
@@ -260,7 +297,8 @@ def export_delivery_tracker(
 
 
 @service_projects_router.post(
-    "/delivery-projects/{project_id}/excel", response_model=APIResponse[DeliveryTrackerImportResponse]
+    "/delivery-projects/{project_id}/excel",
+    response_model=APIResponse[DeliveryTrackerImportResponse],
 )
 def import_delivery_tracker(
     project_id: UUID,
@@ -269,7 +307,9 @@ def import_delivery_tracker(
     db: Annotated[Session, Depends(get_db)],
 ):
     """Rows with a Site Key update that site; other rows match on Customer PO + Site Code or add a site."""
-    row = DeliveryProjectService(db).import_excel(ctx, project_id, content_base64=body.content_base64)
+    row = DeliveryProjectService(db).import_excel(
+        ctx, project_id, content_base64=body.content_base64
+    )
     db.commit()
     return APIResponse(message="Tracker imported", data=row)
 

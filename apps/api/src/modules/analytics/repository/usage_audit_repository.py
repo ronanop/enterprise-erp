@@ -15,7 +15,9 @@ class UsageAuditRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiUsageAudit | None:
-        stmt = select(BiUsageAudit).where(BiUsageAudit.id == row_id, BiUsageAudit.is_deleted.is_(False))
+        stmt = select(BiUsageAudit).where(
+            BiUsageAudit.id == row_id, BiUsageAudit.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiUsageAudit, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

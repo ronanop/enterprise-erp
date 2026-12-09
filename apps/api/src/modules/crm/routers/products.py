@@ -58,4 +58,6 @@ def update_product(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.product:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=ProductService(db).update(ctx, product_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=ProductService(db).update(ctx, product_id, **extract_update_fields(body))
+    )

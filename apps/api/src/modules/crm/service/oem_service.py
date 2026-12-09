@@ -23,7 +23,9 @@ class OemService:
         self._numbers = DocumentNumberService(db)
         self._admin = CrmModuleAdminService(db)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None, *, active_only: bool = False):
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None, *, active_only: bool = False
+    ):
         # OEM Settings is a tenant master list — default to all companies in scope.
         cid = self._scope.resolve_list_company_id(ctx, company_id) if company_id else None
         return self._repo.list_oems(ctx, cid, active_only=active_only)
@@ -101,7 +103,9 @@ class OemService:
         if not self._repo.soft_delete(ctx, row_id):
             raise NotFoundException("OEM not found")
 
-    def seed_stock(self, ctx: TenantContext, names: list[str], company_id: UUID | None = None) -> dict:
+    def seed_stock(
+        self, ctx: TenantContext, names: list[str], company_id: UUID | None = None
+    ) -> dict:
         """Import OEM names for CRM admin (skips case-insensitive duplicates)."""
         self._admin.ensure_admin(ctx)
         cid = self._scope.resolve_company_id(ctx, company_id)

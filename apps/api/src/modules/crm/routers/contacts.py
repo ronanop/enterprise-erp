@@ -59,4 +59,6 @@ def update_contact(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.contact:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=ContactService(db).update(ctx, contact_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=ContactService(db).update(ctx, contact_id, **extract_update_fields(body))
+    )

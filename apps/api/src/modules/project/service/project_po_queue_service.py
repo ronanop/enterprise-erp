@@ -157,7 +157,9 @@ def _parse_sheet_date(value: str | None) -> date | None:
         return None
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%d.%m.%Y", "%Y/%m/%d"):
         try:
-            return datetime.strptime(text[:10] if fmt.startswith("%Y-%m-%d") else text[:10], fmt).date()
+            return datetime.strptime(
+                text[:10] if fmt.startswith("%Y-%m-%d") else text[:10], fmt
+            ).date()
         except ValueError:
             continue
     # openpyxl may already emit ISO with time
@@ -260,9 +262,7 @@ class ProjectPoQueueService:
     def share_to_queue(
         self, ctx: TenantContext, payload: ProjectPoQueueShareCreate
     ) -> ProjectPoQueueHandoffResponse:
-        order = self._procurement.get_order_response(
-            ctx, payload.order_id, enrich_commercial=True
-        )
+        order = self._procurement.get_order_response(ctx, payload.order_id, enrich_commercial=True)
         self._ensure_eligible(order.status, order.company_po_number)
         existing = self._repo.get_by_proc_order_id(ctx, order.id)
         if existing is not None:
@@ -320,12 +320,8 @@ class ProjectPoQueueService:
     def remove_handoff(self, ctx: TenantContext, order_id: UUID) -> None:
         self._handoffs.soft_delete_by_order_id(ctx, order_id)
 
-    def get_prefill(
-        self, ctx: TenantContext, order_id: UUID
-    ) -> ProjectPoPrefillResponse:
-        order = self._procurement.get_order_response(
-            ctx, order_id, enrich_commercial=True
-        )
+    def get_prefill(self, ctx: TenantContext, order_id: UUID) -> ProjectPoPrefillResponse:
+        order = self._procurement.get_order_response(ctx, order_id, enrich_commercial=True)
         self._ensure_eligible(order.status, order.company_po_number)
         existing = self._repo.get_by_proc_order_id(ctx, order.id)
         if existing is not None:
@@ -405,9 +401,8 @@ class ProjectPoQueueService:
             except NotFoundException:
                 pass
 
-        description = (
-            f"PO {order.company_po_number or order.document_number}"
-            + (f" · Customer PO {customer_po_number}" if customer_po_number else "")
+        description = f"PO {order.company_po_number or order.document_number}" + (
+            f" · Customer PO {customer_po_number}" if customer_po_number else ""
         )
         if is_service_po:
             channel_hint = ""
@@ -512,7 +507,9 @@ class ProjectPoQueueService:
 
         cloud = (getattr(row, "cloud_name", None) or "").strip()
         if not cloud:
-            raise AppException("This queue entry has no cloud — open Create Project from a cloud row")
+            raise AppException(
+                "This queue entry has no cloud — open Create Project from a cloud row"
+            )
 
         siblings = self._handoffs.list_by_cloud_name(ctx, row.company_id, cloud)
         if not siblings:
@@ -535,9 +532,7 @@ class ProjectPoQueueService:
                 pass
             circle = (sibling.circle_name or "").strip()
             site = (sibling.site_name or "").strip()
-            line_type = (
-                (getattr(sibling, "line_type", None) or sibling.server_type or "").strip()
-            )
+            line_type = (getattr(sibling, "line_type", None) or sibling.server_type or "").strip()
             po = (sibling.customer_po_number or "").strip()
             if circle and circle not in circles:
                 circles.append(circle)
@@ -593,8 +588,7 @@ class ProjectPoQueueService:
                 "circle_name": (sibling.circle_name or "").strip() or None,
                 "site_name": (sibling.site_name or "").strip() or None,
                 "line_type": (
-                    (getattr(sibling, "line_type", None) or sibling.server_type or "")
-                    .strip()
+                    (getattr(sibling, "line_type", None) or sibling.server_type or "").strip()
                     or None
                 ),
                 "quantity": _handoff_line_qty(sibling),
@@ -652,11 +646,7 @@ class ProjectPoQueueService:
         names are case-insensitive unique — re-uploads update in place.
         """
         col_map = _map_sheet_columns(columns)
-        if (
-            "project" not in col_map
-            and "cloud" not in col_map
-            and "program_code" not in col_map
-        ):
+        if "project" not in col_map and "cloud" not in col_map and "program_code" not in col_map:
             return {"created": 0, "updated": 0, "removed": 0, "skipped": len(rows)}
 
         tracker_default_program = _program_from_tracker_label(tracker_name, file_name)
@@ -669,17 +659,13 @@ class ProjectPoQueueService:
         filtered_old_po = 0
 
         for raw in rows:
-            program_raw = (
-                _clip(str(raw.get(col_map.get("program_code", ""), "") or ""), 80) or ""
-            )
+            program_raw = _clip(str(raw.get(col_map.get("program_code", ""), "") or ""), 80) or ""
             project = _clip(str(raw.get(col_map.get("project", ""), "") or ""), 255) or ""
             circle = _clip(str(raw.get(col_map.get("circle", ""), "") or ""), 255) or ""
             site = _clip(str(raw.get(col_map.get("site", ""), "") or ""), 255) or ""
             cloud_raw = _clip(str(raw.get(col_map.get("cloud", ""), "") or ""), 255) or ""
             line_type = _clip(str(raw.get(col_map.get("type", ""), "") or ""), 255) or ""
-            qty = (
-                _parse_sheet_qty(raw.get(col_map["qty"])) if "qty" in col_map else 0
-            )
+            qty = _parse_sheet_qty(raw.get(col_map["qty"])) if "qty" in col_map else 0
             po = _clip(str(raw.get(col_map.get("po", ""), "") or ""), 100) or ""
             po_date = _parse_sheet_date(
                 str(raw.get(col_map.get("po_date", ""), "") or "") if "po_date" in col_map else ""
@@ -707,11 +693,7 @@ class ProjectPoQueueService:
                     project = f"{program_code} - {site}"
                 else:
                     project = site or po or program_code or "Untitled project"
-            elif (
-                program_code
-                and site
-                and project.casefold() == site.casefold()
-            ):
+            elif program_code and site and project.casefold() == site.casefold():
                 # Legacy rows used Site as Project — normalize to Code - Site.
                 project = f"{program_code} - {site}"
 
@@ -852,8 +834,9 @@ class ProjectPoQueueService:
 
         Soft-deleted queue rows without a project do not block re-upload.
         """
-        from modules.project.models.site_installation import PrjSiteInstallation
         from sqlalchemy import select
+
+        from modules.project.models.site_installation import PrjSiteInstallation
 
         consumed = self._handoffs.list_active_seed_customer_po_numbers(
             ctx,
@@ -891,9 +874,7 @@ class ProjectPoQueueService:
             return rows, 0
         marker = _sheet_tracker_marker(tracker_id) if tracker_id else None
         # New tables have no marker yet — filter against every known PO.
-        consumed = self._consumed_customer_po_numbers(
-            ctx, company_id, exclude_seed_marker=marker
-        )
+        consumed = self._consumed_customer_po_numbers(ctx, company_id, exclude_seed_marker=marker)
         if not consumed:
             return rows, 0
         kept: list[dict[str, Any]] = []
@@ -1005,9 +986,7 @@ class ProjectPoQueueService:
                 if not customer_name:
                     customer_name = crm_ctx.get("customer_name") or customer_name
                 if not customer_po_number:
-                    customer_po_number = (
-                        crm_ctx.get("customer_po_number") or customer_po_number
-                    )
+                    customer_po_number = crm_ctx.get("customer_po_number") or customer_po_number
             except Exception:
                 pass
         return ProjectPoQueueItem(

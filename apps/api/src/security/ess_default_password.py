@@ -41,8 +41,4 @@ def verify_ess_dob_password(password: str, employee_code: str, date_of_birth: da
         styled = clean_code.upper()
     else:
         styled = f"{clean_code[0].upper()}{clean_code[1:].lower()}"
-    if password.strip() == f"{styled}@{dob_str}":
-        return True
-
-    return False
-
+    return password.strip() == f"{styled}@{dob_str}"

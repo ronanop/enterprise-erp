@@ -68,9 +68,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     document_number: Mapped[str] = mapped_column(String(50), nullable=False)
 
     # Delivery scope (Type 1 / 2 / 3)
-    delivery_type: Mapped[str] = mapped_column(
-        String(40), nullable=False, default="server_os_rack"
-    )
+    delivery_type: Mapped[str] = mapped_column(String(40), nullable=False, default="server_os_rack")
     workflow_stage: Mapped[str] = mapped_column(
         String(30), nullable=False, default="intake", index=True
     )
@@ -193,9 +191,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     scm_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     iut_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     onsite_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    onsite_delivery_attachment_name: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
+    onsite_delivery_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     material_handover_attachment_name: Mapped[str | None] = mapped_column(
         String(255), nullable=True
     )
@@ -207,12 +203,8 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     scm_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     iut_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     onsite_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    onsite_delivery_progress_status: Mapped[str | None] = mapped_column(
-        String(40), nullable=True
-    )
-    material_handover_progress_status: Mapped[str | None] = mapped_column(
-        String(40), nullable=True
-    )
+    onsite_delivery_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    material_handover_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     installation_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     acceptance_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     survey_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)

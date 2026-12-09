@@ -34,7 +34,9 @@ class DocDocument(Base, *DocTransactionMixin):
             "'archived','expired','disposed','cancelled')",
             name="ck_doc_document_status",
         ),
-        CheckConstraint("file_size_bytes IS NULL OR file_size_bytes >= 0", name="ck_doc_document_size"),
+        CheckConstraint(
+            "file_size_bytes IS NULL OR file_size_bytes >= 0", name="ck_doc_document_size"
+        ),
         Index("ix_doc_document_tenant_co_status", "tenant_id", "company_id", "status"),
         Index("ix_doc_document_classification", "classification_level"),
         Index("ix_doc_document_expires_at", "expires_at"),
@@ -50,7 +52,9 @@ class DocDocument(Base, *DocTransactionMixin):
         index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    classification_level: Mapped[str] = mapped_column(String(30), nullable=False, default="internal")
+    classification_level: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="internal"
+    )
     document_category: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     owner_employee_id: Mapped[UUID] = mapped_column(
@@ -130,4 +134,3 @@ class DocDocument(Base, *DocTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

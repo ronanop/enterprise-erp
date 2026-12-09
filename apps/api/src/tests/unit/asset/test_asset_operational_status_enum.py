@@ -18,14 +18,17 @@ def test_operational_status_values_locked() -> None:
 
 
 def test_operational_status_values_frozenset() -> None:
-    assert ASSET_OPERATIONAL_STATUS_VALUES == frozenset(
-        {
-            "READY_TO_MOVE",
-            "ASSIGNED",
-            "RETIRED",
-            "PENDING_DISPOSAL",
-            "DISPOSED",
-            "IN_USE_AS_COMPONENT",
-            "IN_MAINTENANCE",
-        }
+    assert (
+        frozenset(
+            {
+                "READY_TO_MOVE",
+                "ASSIGNED",
+                "RETIRED",
+                "PENDING_DISPOSAL",
+                "DISPOSED",
+                "IN_USE_AS_COMPONENT",
+                "IN_MAINTENANCE",
+            }
+        )
+        == ASSET_OPERATIONAL_STATUS_VALUES
     )

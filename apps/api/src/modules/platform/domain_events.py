@@ -31,8 +31,9 @@ def publish_domain_event(
         "payload": payload,
     }
     try:
-        from core.config import settings
         from kombu import Connection, Exchange, Producer
+
+        from core.config import settings
 
         exchange = Exchange("erp.domain.events", type="topic", durable=True)
         with Connection(settings.celery_broker_url) as conn:

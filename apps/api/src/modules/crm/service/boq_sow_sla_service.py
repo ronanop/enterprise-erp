@@ -17,7 +17,10 @@ from sqlalchemy.orm import Session
 from core.exceptions import ConflictException, ForbiddenException
 from modules.crm.models import CrmApprovalTask
 from modules.crm.service.crm_module_admin import CrmModuleAdminService
-from modules.crm.service.crm_notification_service import notify_crm_user, resolve_user_manager_user_id
+from modules.crm.service.crm_notification_service import (
+    notify_crm_user,
+    resolve_user_manager_user_id,
+)
 from modules.foundation.domain.value_objects import TenantContext
 
 SLA_ACTIONS = frozenset({"provide_boq_attachment", "provide_sow_attachment"})
@@ -80,7 +83,9 @@ class BoqSowSlaService:
             raise ForbiddenException("Only the assignee can respond to this task")
         text = (reason or "").strip()
         if not can_submit and not text:
-            raise ConflictException("Say why the document cannot be submitted (call not aligned, questions open...)")
+            raise ConflictException(
+                "Say why the document cannot be submitted (call not aligned, questions open...)"
+            )
         if task.responded_at is not None:
             raise ConflictException("A response is already recorded for this request")
 
@@ -144,7 +149,9 @@ class BoqSowSlaService:
                 continue
             attach_missed = task.due_at is not None and now > task.due_at
             response_missed = (
-                task.responded_at is None and task.response_due_at is not None and now > task.response_due_at
+                task.responded_at is None
+                and task.response_due_at is not None
+                and now > task.response_due_at
             )
             if attach_missed and task.escalation_level < _LEVEL_ATTACH_MISSED:
                 self._escalate(task, level=_LEVEL_ATTACH_MISSED, now=now)

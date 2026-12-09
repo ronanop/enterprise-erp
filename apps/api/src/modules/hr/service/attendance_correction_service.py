@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.exceptions import InvalidAttendanceState
 from modules.hr.repository.attendance_correction_repository import AttendanceCorrectionRepository
 from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.service.engines import AttendanceEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _VALID_FIELDS = {"check_in", "check_out", "attendance_status"}
 _VALID_STATUS = {"draft", "submitted", "approved", "rejected"}
@@ -108,9 +108,13 @@ class AttendanceCorrectionService:
                 tenant_id=ctx.tenant_id,
                 employee_id=row.employee_id,
                 template_code="hr.miss_punch" if is_miss else "hr.attendance_correction_submitted",
-                template_name="Miss Punch Request" if is_miss else "Attendance Correction Submitted",
+                template_name="Miss Punch Request"
+                if is_miss
+                else "Attendance Correction Submitted",
                 event_type="hr.miss_punch" if is_miss else "hr.attendance_correction_submitted",
-                title="Miss punch request submitted" if is_miss else "Attendance correction submitted",
+                title="Miss punch request submitted"
+                if is_miss
+                else "Attendance correction submitted",
                 body=f"Correction for {row.attendance_date} ({row.field_name}) is pending approval.",
                 kind="miss_punch" if is_miss else "attendance",
             )

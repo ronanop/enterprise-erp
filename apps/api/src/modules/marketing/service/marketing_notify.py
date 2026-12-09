@@ -88,11 +88,17 @@ def notify_users(
         return
 
 
-def start_content_workflow(db: Session, ctx: TenantContext, content: MktGeneratedContent) -> str | None:
+def start_content_workflow(
+    db: Session, ctx: TenantContext, content: MktGeneratedContent
+) -> str | None:
     try:
         workflow = WorkflowService(db)
         definition = next(
-            (row for row in workflow.list_definitions(ctx.tenant_id) if row.workflow_code == WORKFLOW_CODE),
+            (
+                row
+                for row in workflow.list_definitions(ctx.tenant_id)
+                if row.workflow_code == WORKFLOW_CODE
+            ),
             None,
         )
         if definition is None:
@@ -125,7 +131,9 @@ def start_content_workflow(db: Session, ctx: TenantContext, content: MktGenerate
         return None
 
 
-def approve_content_workflow(db: Session, ctx: TenantContext, instance_id: str | None, comment: str | None) -> None:
+def approve_content_workflow(
+    db: Session, ctx: TenantContext, instance_id: str | None, comment: str | None
+) -> None:
     if not instance_id:
         return
     try:

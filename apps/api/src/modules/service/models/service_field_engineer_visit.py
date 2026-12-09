@@ -12,7 +12,9 @@ from database.base import Base
 from database.mixins import AuditMixin, CompanyMixin, SoftDeleteMixin, TenantMixin, VersionMixin
 
 
-class SvcServiceFieldEngineerVisit(Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin):
+class SvcServiceFieldEngineerVisit(
+    Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin
+):
     __tablename__ = "svc_service_field_engineer_visit"
     __table_args__ = ({"schema": "service"},)
 

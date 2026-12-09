@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 
 def external_post_id(payload: dict | None) -> str:
     if not isinstance(payload, dict):

@@ -1,6 +1,6 @@
 """Unit tests for ADR-REG-04 document sequence formatting."""
 
-from modules.asset.domain.enums import AstEntityType, CODE_PREFIXES
+from modules.asset.domain.enums import CODE_PREFIXES, AstEntityType
 
 
 def test_asset_code_prefix_includes_year() -> None:

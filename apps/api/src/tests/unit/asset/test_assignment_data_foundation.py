@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
-
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
 
 
 def _load_migration():
@@ -36,7 +35,11 @@ from modules.asset.domain.enums import (
 )
 from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.repository.asset_assignment_repository import AssetAssignmentRepository
-from modules.asset.schemas import AssetAssignmentCreate, AssetAssignmentResponse, AssetAssignmentUpdate
+from modules.asset.schemas import (
+    AssetAssignmentCreate,
+    AssetAssignmentResponse,
+    AssetAssignmentUpdate,
+)
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.workflow import WfInstance
 
@@ -422,7 +425,9 @@ def test_repository_stale_version_on_foundation_update() -> None:
         ("LONG-REF", "multi\nline"),
     ],
 )
-def test_repository_roundtrip_reference_and_remarks(number: str | None, remarks: str | None) -> None:
+def test_repository_roundtrip_reference_and_remarks(
+    number: str | None, remarks: str | None
+) -> None:
     session, raw = _sqlite_session()
     ctx = _ctx()
     repo = AssetAssignmentRepository(session)

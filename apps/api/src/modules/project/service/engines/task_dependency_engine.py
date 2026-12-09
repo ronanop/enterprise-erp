@@ -11,4 +11,3 @@ class TaskDependencyEngine:
 
     def deactivate(self, row) -> None:
         row.status = TaskDependencyStatus.INACTIVE.value
-

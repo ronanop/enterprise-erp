@@ -49,9 +49,7 @@ def validate_delivery_reference_status(status: str | None) -> str:
     normalized = normalize_delivery_reference_status(status)
     if normalized not in ASSIGNMENT_DELIVERY_REFERENCE_STATUS_VALUES:
         allowed = ", ".join(sorted(ASSIGNMENT_DELIVERY_REFERENCE_STATUS_VALUES))
-        raise AssignmentValidationError(
-            f"delivery_reference_status must be one of: {allowed}"
-        )
+        raise AssignmentValidationError(f"delivery_reference_status must be one of: {allowed}")
     return normalized
 
 

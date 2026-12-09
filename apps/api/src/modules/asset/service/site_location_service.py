@@ -17,8 +17,8 @@ from modules.asset.repository.site_location_repository import (
 from modules.asset.service.asset_scope_validator import AssetScopeValidator
 from modules.asset.service.site_access import ensure_site_admin, ensure_site_read
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.models.hierarchy import OrgLocation
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 def compose_site_label(location_name: str, building_name: str) -> str:
@@ -116,9 +116,7 @@ class SiteLocationService:
         try:
             self._locs.update(ctx, row, **updates)
         except IntegrityError as exc:
-            raise ConflictException(
-                "Only one Head Office Location is allowed per company"
-            ) from exc
+            raise ConflictException("Only one Head Office Location is allowed per company") from exc
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="ast_location",
@@ -155,9 +153,7 @@ class SiteLocationService:
             cid = self._scope.resolve_list_company_id(ctx, company_id)
         return [
             self._bldg_dict(r)
-            for r in self._bldgs.list_rows(
-                ctx, cid, location_id=location_id, search=search
-            )
+            for r in self._bldgs.list_rows(ctx, cid, location_id=location_id, search=search)
         ]
 
     def create_building(self, ctx: TenantContext, **fields) -> dict:
@@ -182,9 +178,7 @@ class SiteLocationService:
                 name=name,
             )
         except IntegrityError as exc:
-            raise ConflictException(
-                f"Building '{name}' already exists for this Location"
-            ) from exc
+            raise ConflictException(f"Building '{name}' already exists for this Location") from exc
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="ast_building",

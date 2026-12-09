@@ -15,7 +15,9 @@ class PaymentTransactionRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcPaymentTransaction | None:
-        stmt = select(EcPaymentTransaction).where(EcPaymentTransaction.id == row_id, EcPaymentTransaction.is_deleted.is_(False))
+        stmt = select(EcPaymentTransaction).where(
+            EcPaymentTransaction.id == row_id, EcPaymentTransaction.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcPaymentTransaction, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

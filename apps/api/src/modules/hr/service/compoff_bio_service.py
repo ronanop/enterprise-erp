@@ -27,24 +27,29 @@ except ModuleNotFoundError:  # optional runtime dep (pyzk) - not always in the A
     class ZKNetworkError(Exception):
         """Fallback when pyzk is not installed."""
 
+
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.base import hash_token
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import AttendanceSource
 from modules.hr.domain.exceptions import InvalidLeaveRequestState
-from modules.hr.schemas import BiometricDeviceFeedResponse, BiometricDeviceLiveLogItem, BiometricDeviceResponse
 from modules.hr.repository.attendance_repository import AttendanceRepository
 from modules.hr.repository.compoff_bio_repository import (
     BiometricDeviceRepository,
     CompoffRequestRepository,
 )
-from modules.hr.service.attendance_service import AttendanceService
+from modules.hr.schemas import (
+    BiometricDeviceFeedResponse,
+    BiometricDeviceLiveLogItem,
+    BiometricDeviceResponse,
+)
 from modules.hr.service.attendance_policy_apply import AttendancePolicyApplyService
 from modules.hr.service.attendance_policy_service import AttendanceRuleService
+from modules.hr.service.attendance_service import AttendanceService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.hr.service.leave_service import LeaveBalanceService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class CompoffRequestService:
@@ -69,8 +74,12 @@ class CompoffRequestService:
 
     def suggest_days(self, ctx: TenantContext, company_id: UUID, hours: Decimal) -> Decimal:
         rule = self._rules.get_active(ctx, company_id)
-        half = Decimal(str(getattr(rule, "compoff_half_day_hours", 4) or 4)) if rule else Decimal("4")
-        full = Decimal(str(getattr(rule, "compoff_full_day_hours", 8) or 8)) if rule else Decimal("8")
+        half = (
+            Decimal(str(getattr(rule, "compoff_half_day_hours", 4) or 4)) if rule else Decimal("4")
+        )
+        full = (
+            Decimal(str(getattr(rule, "compoff_full_day_hours", 8) or 8)) if rule else Decimal("8")
+        )
         if hours >= full:
             return Decimal("1")
         if hours >= half:
@@ -96,7 +105,11 @@ class CompoffRequestService:
         hours = Decimal(str(extra_hours))
         if hours <= 0:
             raise AppException("extra_hours must be positive")
-        days = Decimal(str(requested_days)) if requested_days is not None else self.suggest_days(ctx, cid, hours)
+        days = (
+            Decimal(str(requested_days))
+            if requested_days is not None
+            else self.suggest_days(ctx, cid, hours)
+        )
         if days <= 0:
             raise AppException("Hours below Comp Off half-day threshold")
         return self._repo.create(
@@ -134,10 +147,14 @@ class CompoffRequestService:
             pass
         return updated
 
-    def manager_approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def manager_approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status != "submitted":
-            raise InvalidLeaveRequestState("Only submitted Comp Off requests can be manager-approved")
+            raise InvalidLeaveRequestState(
+                "Only submitted Comp Off requests can be manager-approved"
+            )
         return self._repo.update(
             ctx,
             row_id,
@@ -145,10 +162,14 @@ class CompoffRequestService:
             manager_approver_id=approver_employee_id,
         )
 
-    def approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status not in {"submitted", "manager_approved"}:
-            raise InvalidLeaveRequestState("Comp Off must be submitted or manager-approved for HR allocation")
+            raise InvalidLeaveRequestState(
+                "Comp Off must be submitted or manager-approved for HR allocation"
+            )
         self._balances.credit_compoff(
             ctx,
             branch_id=row.branch_id,
@@ -193,7 +214,9 @@ class CompoffRequestService:
     def reject(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
         row = self.get(ctx, row_id)
         if row.status not in {"submitted", "manager_approved"}:
-            raise InvalidLeaveRequestState("Only submitted/manager-approved Comp Off can be rejected")
+            raise InvalidLeaveRequestState(
+                "Only submitted/manager-approved Comp Off can be rejected"
+            )
         return self._repo.update(
             ctx,
             row_id,
@@ -206,9 +229,7 @@ class CompoffRequestService:
 _DEVICE_LOCAL_TZ = timezone(timedelta(hours=5, minutes=30))
 _LOG_LOOKBACK_DAYS = 31
 
-_IPV4 = re.compile(
-    r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$"
-)
+_IPV4 = re.compile(r"^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$")
 
 
 def _clean_ipv4(value: str | None, label: str) -> str | None:
@@ -318,7 +339,9 @@ class BiometricDeviceService:
             raise NotFoundException("Biometric device not found")
         return row
 
-    def live_feed(self, ctx: TenantContext, row_id: UUID, *, days: int = 14) -> BiometricDeviceFeedResponse:
+    def live_feed(
+        self, ctx: TenantContext, row_id: UUID, *, days: int = 14
+    ) -> BiometricDeviceFeedResponse:
         device = self.get(ctx, row_id)
         reachable, reachability_message = self._probe_device(device.ip_address, device.port)
         cid = device.company_id
@@ -340,9 +363,14 @@ class BiometricDeviceService:
             emp_code: str | None = None
             try:
                 emp = self._master.get_employee(ctx, row.employee_id)
-                emp_name = " ".join(
-                    p for p in (getattr(emp, "first_name", None), getattr(emp, "last_name", None)) if p
-                ).strip() or None
+                emp_name = (
+                    " ".join(
+                        p
+                        for p in (getattr(emp, "first_name", None), getattr(emp, "last_name", None))
+                        if p
+                    ).strip()
+                    or None
+                )
                 emp_code = str(getattr(emp, "employee_code", None) or "") or None
             except Exception:
                 pass
@@ -403,9 +431,7 @@ class BiometricDeviceService:
     ):
         # Module-wide HR admins resolve company_id as None — create must use branch.company_id.
         self._scope.validate_branch_access(ctx, branch_id)
-        cid = self._scope.resolve_create_company_id(
-            ctx, branch_id=branch_id, company_id=company_id
-        )
+        cid = self._scope.resolve_create_company_id(ctx, branch_id=branch_id, company_id=company_id)
         if device_model not in {"fingerprint_k40_timelabs", "fingerprint_k40_zkteco_pro"}:
             raise AppException(f"Unsupported biometric device model: {device_model}")
         code = (device_code or "").strip()
@@ -624,7 +650,9 @@ class BiometricDeviceService:
         """Ingest biometric punches → attendance rows with source=biometric (idempotent by emp+date)."""
         cid = self._scope.resolve_company_id(ctx, company_id)
         if device_code and api_key:
-            self.verify_device_api_key(ctx, company_id=cid, device_code=device_code, api_key=api_key)
+            self.verify_device_api_key(
+                ctx, company_id=cid, device_code=device_code, api_key=api_key
+            )
         elif device_code:
             device = self._repo.get_by_code(ctx, cid, device_code)
             if device is None:
@@ -777,6 +805,11 @@ class BiometricDeviceService:
             entity_id=cid,
             operation="device_sync",
             performed_by=ctx.user_id,
-            new_value={"created": created, "updated": updated, "skipped": skipped, "device_code": device_code},
+            new_value={
+                "created": created,
+                "updated": updated,
+                "skipped": skipped,
+                "device_code": device_code,
+            },
         )
         return {"created": created, "updated": updated, "skipped": skipped, "total": len(punches)}

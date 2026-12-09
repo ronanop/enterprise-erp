@@ -11,7 +11,9 @@ from modules.foundation.service.notification_service import NotificationService
 
 
 def _event(**overrides):
-    payload = overrides.pop("payload_json", {"title": "Leave Pending", "body": "Needs approval", "kind": "leave"})
+    payload = overrides.pop(
+        "payload_json", {"title": "Leave Pending", "body": "Needs approval", "kind": "leave"}
+    )
     base = dict(
         id=uuid4(),
         tenant_id=uuid4(),
@@ -43,7 +45,11 @@ class _FakeRepo:
 
     def get_inbox_event(self, *, tenant_id, user_id, event_id):
         for row in self.rows:
-            if row.id == event_id and row.tenant_id == tenant_id and row.recipient_user_id == user_id:
+            if (
+                row.id == event_id
+                and row.tenant_id == tenant_id
+                and row.recipient_user_id == user_id
+            ):
                 return row
         return None
 
@@ -83,7 +89,12 @@ def test_unread_count_excludes_read() -> None:
     tenant_id = uuid4()
     user_id = uuid4()
     unread = _event(tenant_id=tenant_id, recipient_user_id=user_id)
-    read = _event(tenant_id=tenant_id, recipient_user_id=user_id, status="read", read_at=datetime.now(timezone.utc))
+    read = _event(
+        tenant_id=tenant_id,
+        recipient_user_id=user_id,
+        status="read",
+        read_at=datetime.now(timezone.utc),
+    )
     svc = _service([unread, read])
     assert svc.unread_count(tenant_id=tenant_id, user_id=user_id) == 1
 

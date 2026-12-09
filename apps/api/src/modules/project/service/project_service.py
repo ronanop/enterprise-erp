@@ -10,9 +10,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
+from modules.master_data.published import CustomerRead, EmployeeRead
 from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.master_data.published import EmployeeRead
-from modules.master_data.published import CustomerRead
 from modules.project.adapters.master_data_port import ProjectMasterDataAdapter
 from modules.project.domain.enums import PrjEntityType, SiteInstallationStatus, SiteWorkflowStage
 from modules.project.models import PrjProject
@@ -153,7 +152,11 @@ class ProjectService:
         if stage_key == "onsite":
             stage_key = SiteWorkflowStage.ONSITE_DELIVERY.value
         if stage_key in {SiteWorkflowStage.INTAKE.value, SiteWorkflowStage.COMPLETED.value}:
-            return project.project_manager_employee_id if stage_key == SiteWorkflowStage.INTAKE.value else None
+            return (
+                project.project_manager_employee_id
+                if stage_key == SiteWorkflowStage.INTAKE.value
+                else None
+            )
         field = site_engine.STAGE_ASSIGNEE_FIELDS.get(stage_key)
         if not field:
             return project.project_manager_employee_id
@@ -214,9 +217,7 @@ class ProjectService:
         resolved: dict[UUID, str] = {}
         for order_id in order_ids:
             try:
-                order = procurement.get_order_response(
-                    ctx, order_id, enrich_commercial=True
-                )
+                order = procurement.get_order_response(ctx, order_id, enrich_commercial=True)
             except Exception:
                 continue
             name = (getattr(order, "customer_name", None) or "").strip()
@@ -224,7 +225,9 @@ class ProjectService:
                 resolved[order_id] = name
         return resolved
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         self._module_admin.ensure_admin(ctx)
 
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -264,9 +267,7 @@ class ProjectService:
             if not (site.get("site_name") or "").strip() and prefill.site_name:
                 site["site_name"] = prefill.site_name
             if not (site.get("circle") or "").strip():
-                site["circle"] = (
-                    prefill.entity_state or prefill.circle_name or ""
-                ).strip() or None
+                site["circle"] = (prefill.entity_state or prefill.circle_name or "").strip() or None
             if not (site.get("cloud_name") or "").strip():
                 cloud_hint = (getattr(prefill, "cloud_name", None) or "").strip()
                 if cloud_hint:
@@ -324,9 +325,7 @@ class ProjectService:
         except IntegrityError:
             # Soft-deleted rows still hold project_code uniqueness — re-allocate once.
             self._db.rollback()
-            doc = self._numbers.generate(
-                PrjEntityType.PROJECT, cid, PrjProject, "project_code"
-            )
+            doc = self._numbers.generate(PrjEntityType.PROJECT, cid, PrjProject, "project_code")
             project = self._repo.create(
                 ctx, company_id=cid, branch_id=branch_id, project_code=doc, **fields
             )
@@ -389,9 +388,7 @@ class ProjectService:
                 ctx, company_id, branch_id
             )
 
-    def _resolve_default_pm(
-        self, ctx: TenantContext, company_id: UUID, branch_id: UUID
-    ) -> UUID:
+    def _resolve_default_pm(self, ctx: TenantContext, company_id: UUID, branch_id: UUID) -> UUID:
         employees = self._master.list_employees(ctx, company_id=company_id, branch_id=branch_id)
         if not employees:
             employees = self._master.list_employees(ctx, company_id=company_id)

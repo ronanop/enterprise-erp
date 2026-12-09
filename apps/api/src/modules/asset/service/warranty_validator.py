@@ -136,9 +136,7 @@ class WarrantyValidator:
         if row.warranty_type not in WARRANTY_TYPES:
             raise WarrantyValidationError("warranty_type is invalid")
         if row.warranty_type in {"extended", "service"} and row.vendor_id is None:
-            raise WarrantyValidationError(
-                "vendor_id (provider) is required before activate"
-            )
+            raise WarrantyValidationError("vendor_id (provider) is required before activate")
         self._validate_row_asset(ctx, row)
         self._validate_no_open_warranty(ctx, row)
 
@@ -161,9 +159,7 @@ class WarrantyValidator:
 
     def validate_expire_readiness(self, ctx: TenantContext, row: AstAssetWarranty) -> None:
         if row.status not in OPEN_WARRANTY_STATUSES:
-            raise WarrantyValidationError(
-                "Only active or extended warranties can be expired"
-            )
+            raise WarrantyValidationError("Only active or extended warranties can be expired")
         if row.status == AssetWarrantyStatus.EXPIRED.value:
             raise WarrantyValidationError("Warranty is already expired")
 
@@ -175,9 +171,7 @@ class WarrantyValidator:
             exclude_id=row.id,
         )
         if existing is not None:
-            raise WarrantyValidationError(
-                "Asset already has an active or extended warranty"
-            )
+            raise WarrantyValidationError("Asset already has an active or extended warranty")
 
     def _validate_row_asset(self, ctx: TenantContext, row: AstAssetWarranty) -> None:
         if row.asset_id is None:
@@ -205,9 +199,7 @@ class WarrantyValidator:
     @staticmethod
     def _validate_asset_eligible(status: str) -> None:
         if status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value}:
-            raise WarrantyValidationError(
-                "Disposed or written-off assets cannot have warranties"
-            )
+            raise WarrantyValidationError("Disposed or written-off assets cannot have warranties")
         if status not in ELIGIBLE_ASSET_STATUSES:
             raise WarrantyValidationError(
                 "Only active, in_maintenance, or transferred assets can have warranties"

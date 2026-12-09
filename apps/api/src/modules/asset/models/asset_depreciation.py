@@ -16,7 +16,10 @@ class AstAssetDepreciation(Base, *AstDetailMixin):
     __table_args__ = (
         UniqueConstraint("company_id", "document_number", name="uk_ast_asset_depreciation_doc"),
         UniqueConstraint(
-            "asset_id", "period_year", "period_month", "idempotency_key",
+            "asset_id",
+            "period_year",
+            "period_month",
+            "idempotency_key",
             name="uk_ast_asset_depreciation_period",
         ),
         CheckConstraint(

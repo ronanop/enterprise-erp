@@ -5,7 +5,9 @@ import pytest
 from modules.asset.domain.enums import AssetOperationalStatus
 from modules.asset.domain.operational_status_exceptions import InvalidTransition, TerminalState
 from modules.asset.domain.operational_status_rules import ALLOWED_OPERATIONAL_TRANSITIONS
-from modules.asset.service.engines.asset_operational_status_engine import AssetOperationalStatusEngine
+from modules.asset.service.engines.asset_operational_status_engine import (
+    AssetOperationalStatusEngine,
+)
 
 ALL = [s.value for s in AssetOperationalStatus]
 ENGINE = AssetOperationalStatusEngine()

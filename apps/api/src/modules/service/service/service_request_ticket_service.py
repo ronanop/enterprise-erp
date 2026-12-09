@@ -27,15 +27,24 @@ from modules.foundation.models.security import (
 from modules.foundation.service.audit_service import AuditService
 from modules.foundation.service.rbac_service import RBACService
 from modules.foundation.service.user_service import UserService
+from modules.master_data.models.employee import MasterEmployee
+from modules.service.adapters.hr_port import ServiceHrAdapter
+from modules.service.domain.city_sla_standards import (
+    TIER_SLA,
+    city_sla_snapshot,
+    lookup_city_tier,
+    resolve_city_sla,
+)
 from modules.service.domain.enums import SvcEntityType
+from modules.service.domain.ticket_status import status_label
 from modules.service.models import (
     SvcServiceFieldEngineerVisit,
     SvcServiceNotification,
     SvcServiceOemSupport,
     SvcServiceRequest,
     SvcServiceRequestAttachment,
-    SvcServiceRequestCoOwner,
     SvcServiceRequestComment,
+    SvcServiceRequestCoOwner,
     SvcServiceRequestStakeholder,
     SvcServiceRequestStatusHistory,
     SvcTicketAssignmentHistory,
@@ -45,16 +54,8 @@ from modules.service.models import (
     SvcTicketSlaPause,
 )
 from modules.service.models.service_sla import SvcServiceSla
-from modules.master_data.models.employee import MasterEmployee
 from modules.service.permissions import SERVICE_FIELD_ENGINEER_PERMISSIONS
 from modules.service.repository.service_request_repository import ServiceRequestRepository
-from modules.service.domain.city_sla_standards import (
-    TIER_SLA,
-    city_sla_snapshot,
-    lookup_city_tier,
-    resolve_city_sla,
-)
-from modules.service.domain.ticket_status import status_label
 from modules.service.service.customer_priority_sla_service import (
     CustomerPrioritySlaService,
     compute_due_at,
@@ -63,29 +64,28 @@ from modules.service.service.customer_priority_sla_service import (
 from modules.service.service.document_number_service import DocumentNumberService
 from modules.service.service.engines.service_request_ticket_engine import ServiceRequestTicketEngine
 from modules.service.service.service_channel_notifier import ServiceChannelNotifier
-from modules.service.adapters.hr_port import ServiceHrAdapter
-from modules.service.service.ticket_access_service import TicketAccessLevel, TicketAccessService
 from modules.service.service.service_scope_validator import ServiceScopeValidator
+from modules.service.service.ticket_access_service import TicketAccessLevel, TicketAccessService
 from modules.service.service_request_ticket_schemas import (
     AssignmentHistoryItem,
     CircuitHistoryItem,
     CircuitHistoryResponse,
+    FieldEngineerTicketItem,
     FieldEngineerVisitPayload,
     OemSupportPayload,
+    ServiceAssignableEmployee,
     ServiceRequestCoOwnerResponse,
     ServiceRequestReopenRequestResponse,
+    ServiceRequestResolvedTicketItem,
     ServiceRequestSlaPauseItem,
+    ServiceRequestSlaTrackerItem,
     ServiceRequestStakeholderResponse,
     ServiceRequestStakeholderView,
     ServiceRequestTicketAccessInfo,
     ServiceRequestTicketDetail,
-    ServiceAssignableEmployee,
-    ServiceRequestSlaTrackerItem,
-    ServiceRequestResolvedTicketItem,
     ServiceSlaComplianceSummary,
     StakeholderFieldEngineerWork,
     TicketFieldEngineerResponse,
-    FieldEngineerTicketItem,
 )
 from security.password import PasswordHasher
 from shared.email_utils import send_smtp_email
@@ -95,8 +95,19 @@ logger = logging.getLogger(__name__)
 UPLOAD_ROOT = Path(__file__).resolve().parents[3] / "var" / "service-attachments"
 MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024
 ALLOWED_EXTENSIONS = {
-    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".xls", ".xlsx",
-    ".doc", ".docx", ".zip", ".txt", ".log",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".pdf",
+    ".xls",
+    ".xlsx",
+    ".doc",
+    ".docx",
+    ".zip",
+    ".txt",
+    ".log",
 }
 
 ASSET_CONFIRM_FIELDS = (
@@ -263,7 +274,9 @@ class ServiceRequestTicketService:
         )
         rows = list(self._db.scalars(stmt).all())
         now = datetime.now(timezone.utc)
-        owner_names = self._owner_display_names([r.owner_employee_id for r in rows if r.owner_employee_id])
+        owner_names = self._owner_display_names(
+            [r.owner_employee_id for r in rows if r.owner_employee_id]
+        )
         items: list[ServiceRequestSlaTrackerItem] = []
         for row in rows:
             started = row.sla_started_at
@@ -282,7 +295,9 @@ class ServiceRequestTicketService:
                     sla_started_at=started,
                     due_at=row.due_at,
                     owner_employee_id=row.owner_employee_id,
-                    owner_name=owner_names.get(row.owner_employee_id) if row.owner_employee_id else None,
+                    owner_name=owner_names.get(row.owner_employee_id)
+                    if row.owner_employee_id
+                    else None,
                     elapsed_minutes=clock["elapsed_minutes"],
                     remaining_minutes=clock["remaining_minutes"],
                     is_breached=clock["is_breached"],
@@ -379,13 +394,17 @@ class ServiceRequestTicketService:
             active_stmt = active_stmt.where(SvcServiceRequest.created_at >= date_from)
         if date_to is not None:
             active_stmt = active_stmt.where(SvcServiceRequest.created_at <= date_to)
-        active_stmt = self._scope.apply_svc_filter(active_stmt, SvcServiceRequest, ctx, branch_scoped=True)
+        active_stmt = self._scope.apply_svc_filter(
+            active_stmt, SvcServiceRequest, ctx, branch_scoped=True
+        )
         active_stmt = self._apply_roster_visibility_filter(active_stmt, ctx, company_id=cid)
         if mine:
             active_stmt = self._apply_mine_filter(active_stmt, ctx)
         active_rows = list(self._db.scalars(active_stmt).all())
         active_breached = sum(1 for row in active_rows if self._is_active_breached(row, now=now))
-        active_paused = sum(1 for row in active_rows if getattr(row, "sla_paused_at", None) is not None)
+        active_paused = sum(
+            1 for row in active_rows if getattr(row, "sla_paused_at", None) is not None
+        )
 
         closed_stmt = select(SvcServiceRequest).where(
             SvcServiceRequest.company_id == cid,
@@ -397,7 +416,9 @@ class ServiceRequestTicketService:
                 SvcServiceRequest.resolved_at.isnot(None),
             ),
         )
-        closed_stmt = self._scope.apply_svc_filter(closed_stmt, SvcServiceRequest, ctx, branch_scoped=True)
+        closed_stmt = self._scope.apply_svc_filter(
+            closed_stmt, SvcServiceRequest, ctx, branch_scoped=True
+        )
         closed_stmt = self._apply_roster_visibility_filter(closed_stmt, ctx, company_id=cid)
         if mine:
             closed_stmt = self._apply_mine_filter(closed_stmt, ctx)
@@ -478,7 +499,9 @@ class ServiceRequestTicketService:
             SvcServiceRequest.closed_at.desc().nullslast(),
         )
         rows = list(self._db.scalars(stmt).all())
-        owner_names = self._owner_display_names([r.owner_employee_id for r in rows if r.owner_employee_id])
+        owner_names = self._owner_display_names(
+            [r.owner_employee_id for r in rows if r.owner_employee_id]
+        )
         reopen_by_ticket = self._latest_reopen_requests_by_ticket([r.id for r in rows])
         return [
             ServiceRequestResolvedTicketItem(
@@ -492,14 +515,24 @@ class ServiceRequestTicketService:
                 resolved_at=row.resolved_at,
                 closed_at=row.closed_at,
                 due_at=row.due_at,
-                closed_within_sla=self._closed_within_sla(row.due_at, row.resolved_at or row.closed_at),
+                closed_within_sla=self._closed_within_sla(
+                    row.due_at, row.resolved_at or row.closed_at
+                ),
                 owner_employee_id=row.owner_employee_id,
-                owner_name=owner_names.get(row.owner_employee_id) if row.owner_employee_id else None,
+                owner_name=owner_names.get(row.owner_employee_id)
+                if row.owner_employee_id
+                else None,
                 reopened_at=row.reopened_at,
-                reopen_request_status=(reopen_by_ticket[row.id].status if row.id in reopen_by_ticket else None),
-                reopen_request_reason=(reopen_by_ticket[row.id].reason if row.id in reopen_by_ticket else None),
+                reopen_request_status=(
+                    reopen_by_ticket[row.id].status if row.id in reopen_by_ticket else None
+                ),
+                reopen_request_reason=(
+                    reopen_by_ticket[row.id].reason if row.id in reopen_by_ticket else None
+                ),
                 reopen_rejection_reason=(
-                    reopen_by_ticket[row.id].rejection_reason if row.id in reopen_by_ticket else None
+                    reopen_by_ticket[row.id].rejection_reason
+                    if row.id in reopen_by_ticket
+                    else None
                 ),
             )
             for row in rows
@@ -531,7 +564,13 @@ class ServiceRequestTicketService:
 
         unique_ids = list({eid for eid in employee_ids})
         stmt = (
-            select(MasterEmployee.id, SecUser.display_name, MasterEmployee.first_name, MasterEmployee.last_name, MasterEmployee.employee_code)
+            select(
+                MasterEmployee.id,
+                SecUser.display_name,
+                MasterEmployee.first_name,
+                MasterEmployee.last_name,
+                MasterEmployee.employee_code,
+            )
             .outerjoin(SecUser, SecUser.id == MasterEmployee.user_id)
             .where(MasterEmployee.id.in_(unique_ids), MasterEmployee.is_deleted.is_(False))
         )
@@ -573,7 +612,11 @@ class ServiceRequestTicketService:
             seen.add(emp.id)
             if on_duty is not None and emp.id not in on_duty:
                 continue
-            label = (user_display_name or f"{emp.first_name} {emp.last_name}".strip() or emp.employee_code)
+            label = (
+                user_display_name
+                or f"{emp.first_name} {emp.last_name}".strip()
+                or emp.employee_code
+            )
             options.append(
                 ServiceAssignableEmployee(
                     id=emp.id,
@@ -591,19 +634,24 @@ class ServiceRequestTicketService:
         access = self._access.evaluate(ctx, row)
         if access.level == TicketAccessLevel.DENIED:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to this ticket")
         if access.level == TicketAccessLevel.STAKEHOLDER:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("Use the stakeholder status view for this ticket")
         return self._build_detail(ctx, row, access)
 
-    def get_stakeholder_view(self, ctx: TenantContext, row_id: UUID) -> ServiceRequestStakeholderView:
+    def get_stakeholder_view(
+        self, ctx: TenantContext, row_id: UUID
+    ) -> ServiceRequestStakeholderView:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
         access = self._access.evaluate(ctx, row)
         if access.level not in (TicketAccessLevel.STAKEHOLDER, TicketAccessLevel.FULL):
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have stakeholder access to this ticket")
         fe_work = [
             StakeholderFieldEngineerWork(
@@ -631,7 +679,9 @@ class ServiceRequestTicketService:
             field_engineer_work=fe_work,
         )
 
-    def _build_detail(self, ctx: TenantContext, row: SvcServiceRequest, access) -> ServiceRequestTicketDetail:
+    def _build_detail(
+        self, ctx: TenantContext, row: SvcServiceRequest, access
+    ) -> ServiceRequestTicketDetail:
         fe = self._get_field_engineer(row.id)
         oem = self._get_oem_support(row.id)
         detail = ServiceRequestTicketDetail.model_validate(row)
@@ -643,7 +693,8 @@ class ServiceRequestTicketService:
             ServiceRequestCoOwnerResponse.model_validate(c) for c in self._list_co_owners(row.id)
         ]
         detail.stakeholders = [
-            ServiceRequestStakeholderResponse.model_validate(s) for s in self._list_stakeholders(row.id)
+            ServiceRequestStakeholderResponse.model_validate(s)
+            for s in self._list_stakeholders(row.id)
         ]
         detail.field_engineers = [
             self._fe_response_with_attachments(fe) for fe in self._list_field_engineers(row.id)
@@ -725,7 +776,9 @@ class ServiceRequestTicketService:
         self._repo.update(ctx, row_id, **updates)
         self._record_status(ctx, row, old, row.status, sla_msg)
         self._notify(ctx, row, "ticket_opened", "Ticket opened by owner")
-        self._notify_service_heads(ctx, row, "ticket_opened", f"Ticket {row.document_number} opened")
+        self._notify_service_heads(
+            ctx, row, "ticket_opened", f"Ticket {row.document_number} opened"
+        )
         return self.get_ticket(ctx, row_id)
 
     def _apply_city_tier_fields(self, fields: dict) -> dict:
@@ -769,7 +822,9 @@ class ServiceRequestTicketService:
             "low": 2880,
             "p4": 2880,
         }
-        return int(priority_map.get((row.priority or "p3").lower(), TIER_SLA["tier_3"]["duration_minutes"]))
+        return int(
+            priority_map.get((row.priority or "p3").lower(), TIER_SLA["tier_3"]["duration_minutes"])
+        )
 
     def _sla_start_updates(self, row: SvcServiceRequest, start: datetime) -> dict:
         """Snapshot SLA on the ticket (customer policy → city-wise sheet → fallback)."""
@@ -822,7 +877,9 @@ class ServiceRequestTicketService:
             return None
         return normalized
 
-    def _validate_option_code(self, ctx: TenantContext, company_id: UUID, option_type: str, code: str) -> None:
+    def _validate_option_code(
+        self, ctx: TenantContext, company_id: UUID, option_type: str, code: str
+    ) -> None:
         normalized = (code or "").strip().lower()
         exists = self._db.scalar(
             select(SvcTicketOption.id).where(
@@ -864,10 +921,13 @@ class ServiceRequestTicketService:
 
     def _pending_reopen_request(self, request_id: UUID) -> SvcTicketReopenRequest | None:
         return self._db.scalar(
-            select(SvcTicketReopenRequest).where(
+            select(SvcTicketReopenRequest)
+            .where(
                 SvcTicketReopenRequest.request_id == request_id,
                 SvcTicketReopenRequest.status == "pending",
-            ).order_by(SvcTicketReopenRequest.requested_at.desc()).limit(1)
+            )
+            .order_by(SvcTicketReopenRequest.requested_at.desc())
+            .limit(1)
         )
 
     def _reopen_request_response(
@@ -884,7 +944,7 @@ class ServiceRequestTicketService:
         """Make audit payloads JSON-serializable (datetimes, UUIDs, Decimals, etc.)."""
         if isinstance(value, dict):
             return {k: ServiceRequestTicketService._json_safe(v) for k, v in value.items()}
-        if isinstance(value, (list, tuple)):
+        if isinstance(value, list | tuple):
             return [ServiceRequestTicketService._json_safe(v) for v in value]
         if isinstance(value, datetime):
             return value.isoformat()
@@ -927,7 +987,9 @@ class ServiceRequestTicketService:
             if not current and new_cat and not self._ticket_is_opened(row):
                 raise AppException("Open the ticket before choosing category")
 
-    def create_ticket(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create_ticket(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
 
@@ -942,7 +1004,9 @@ class ServiceRequestTicketService:
         fields["ticket_category"] = None
         fields = self._apply_city_tier_fields(fields)
 
-        doc = self._numbers.generate(SvcEntityType.REQUEST, cid, SvcServiceRequest, "document_number")
+        doc = self._numbers.generate(
+            SvcEntityType.REQUEST, cid, SvcServiceRequest, "document_number"
+        )
         row = self._repo.create(
             ctx,
             company_id=cid,
@@ -994,14 +1058,19 @@ class ServiceRequestTicketService:
 
         if row.ownership_locked and "owner_employee_id" in fields:
             raise AppException("Ownership cannot be changed after the ticket is closed")
-        if "owner_employee_id" in fields and fields.get("owner_employee_id") != row.owner_employee_id:
+        if (
+            "owner_employee_id" in fields
+            and fields.get("owner_employee_id") != row.owner_employee_id
+        ):
             raise AppException("Use the assign endpoint to change ticket owner")
 
         self._enforce_support_selection_rules(row, fields)
         if "end_customer_city" in fields or "end_customer_city_type" in fields:
             merged_city = {
                 "end_customer_city": fields.get("end_customer_city", row.end_customer_city),
-                "end_customer_city_type": fields.get("end_customer_city_type", row.end_customer_city_type),
+                "end_customer_city_type": fields.get(
+                    "end_customer_city_type", row.end_customer_city_type
+                ),
             }
             fields.update(self._apply_city_tier_fields(merged_city))
 
@@ -1010,7 +1079,9 @@ class ServiceRequestTicketService:
         old_status = row.status
         old_mode = row.mode_of_action
 
-        if any(k in fields and fields.get(k) != getattr(row, k, None) for k in ASSET_CONFIRM_FIELDS):
+        if any(
+            k in fields and fields.get(k) != getattr(row, k, None) for k in ASSET_CONFIRM_FIELDS
+        ):
             fields["asset_confirmed_at"] = None
             fields["asset_confirmed_by"] = None
 
@@ -1061,7 +1132,13 @@ class ServiceRequestTicketService:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
-        self._repo.update(ctx, row_id, is_deleted=True, deleted_at=datetime.now(timezone.utc), deleted_by=ctx.user_id)
+        self._repo.update(
+            ctx,
+            row_id,
+            is_deleted=True,
+            deleted_at=datetime.now(timezone.utc),
+            deleted_by=ctx.user_id,
+        )
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="svc_service_request",
@@ -1070,7 +1147,9 @@ class ServiceRequestTicketService:
             performed_by=ctx.user_id,
         )
 
-    def change_status(self, ctx: TenantContext, row_id: UUID, *, status: str, reason: str | None = None):
+    def change_status(
+        self, ctx: TenantContext, row_id: UUID, *, status: str, reason: str | None = None
+    ):
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -1111,7 +1190,12 @@ class ServiceRequestTicketService:
         return self.get_ticket(ctx, row_id)
 
     def assign_owner(
-        self, ctx: TenantContext, row_id: UUID, *, owner_employee_id: UUID, reason: str | None = None
+        self,
+        ctx: TenantContext,
+        row_id: UUID,
+        *,
+        owner_employee_id: UUID,
+        reason: str | None = None,
     ):
         row = self._repo.get(ctx, row_id)
         if row is None:
@@ -1124,7 +1208,13 @@ class ServiceRequestTicketService:
         change_type = "reassign" if prior_owner else "assign"
         old = row.status
         new_status = row.status
-        if row.status in ("ticket_registered", "awaiting_assignment", "new", "submitted", "approved"):
+        if row.status in (
+            "ticket_registered",
+            "awaiting_assignment",
+            "new",
+            "submitted",
+            "approved",
+        ):
             new_status = "assigned"
         self._repo.update(ctx, row_id, owner_employee_id=owner_employee_id, status=new_status)
         self._record_assignment_history(
@@ -1146,7 +1236,9 @@ class ServiceRequestTicketService:
             new_value={"owner_employee_id": str(owner_employee_id)},
         )
         self._notify(ctx, row, "assignment", "Ticket assigned to owner")
-        self._notify_service_heads(ctx, row, "ticket_assigned", f"Ticket {row.document_number} assigned to engineer")
+        self._notify_service_heads(
+            ctx, row, "ticket_assigned", f"Ticket {row.document_number} assigned to engineer"
+        )
         return self.get_ticket(ctx, row_id)
 
     def add_comment(self, ctx: TenantContext, row_id: UUID, *, body: str, is_internal: bool = True):
@@ -1186,14 +1278,20 @@ class ServiceRequestTicketService:
         # Stakeholders cannot read comments; NOC TL (view_only manager) can.
         if access.level in (TicketAccessLevel.DENIED, TicketAccessLevel.STAKEHOLDER):
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket comments")
         if access.level == TicketAccessLevel.VIEW_ONLY and not access.is_manager:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket comments")
-        stmt = select(SvcServiceRequestComment).where(
-            SvcServiceRequestComment.request_id == row_id,
-            SvcServiceRequestComment.is_deleted.is_(False),
-        ).order_by(SvcServiceRequestComment.commented_at.desc())
+        stmt = (
+            select(SvcServiceRequestComment)
+            .where(
+                SvcServiceRequestComment.request_id == row_id,
+                SvcServiceRequestComment.is_deleted.is_(False),
+            )
+            .order_by(SvcServiceRequestComment.commented_at.desc())
+        )
         return list(self._db.scalars(stmt).all())
 
     def upload_attachment(
@@ -1224,11 +1322,15 @@ class ServiceRequestTicketService:
             # FE portal removed — ticket owner/co-owner uploads visit docs on the ticket.
             if not access.can_work:
                 from core.exceptions import ForbiddenException
-                raise ForbiddenException("Only the ticket owner or co-owners can upload visit attachments")
+
+                raise ForbiddenException(
+                    "Only the ticket owner or co-owners can upload visit attachments"
+                )
             if fe_row.status == "solved":
                 raise AppException("Cannot upload after the visit is marked complete")
         elif not access.can_work:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have permission to upload attachments")
 
         ext = Path(file_name).suffix.lower()
@@ -1280,22 +1382,30 @@ class ServiceRequestTicketService:
         )
         return att
 
-    def list_attachments(self, ctx: TenantContext, row_id: UUID) -> list[SvcServiceRequestAttachment]:
+    def list_attachments(
+        self, ctx: TenantContext, row_id: UUID
+    ) -> list[SvcServiceRequestAttachment]:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
         access = self._access.evaluate(ctx, row)
         if access.level == TicketAccessLevel.DENIED:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket attachments")
         # Stakeholders: no attachments. FE (view_only) and workers: yes.
         if access.level == TicketAccessLevel.STAKEHOLDER:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket attachments")
-        stmt = select(SvcServiceRequestAttachment).where(
-            SvcServiceRequestAttachment.request_id == row_id,
-            SvcServiceRequestAttachment.is_deleted.is_(False),
-        ).order_by(SvcServiceRequestAttachment.uploaded_at.desc())
+        stmt = (
+            select(SvcServiceRequestAttachment)
+            .where(
+                SvcServiceRequestAttachment.request_id == row_id,
+                SvcServiceRequestAttachment.is_deleted.is_(False),
+            )
+            .order_by(SvcServiceRequestAttachment.uploaded_at.desc())
+        )
         return list(self._db.scalars(stmt).all())
 
     def delete_attachment(self, ctx: TenantContext, row_id: UUID, attachment_id: UUID) -> None:
@@ -1331,6 +1441,7 @@ class ServiceRequestTicketService:
         access = self._access.evaluate(ctx, row)
         if access.level in (TicketAccessLevel.DENIED, TicketAccessLevel.STAKEHOLDER):
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket attachments")
         att = self._db.scalar(
             select(SvcServiceRequestAttachment).where(
@@ -1356,7 +1467,9 @@ class ServiceRequestTicketService:
                 return data, att.file_name, att.content_type
         raise NotFoundException("Attachment content missing in database")
 
-    def resolve_attachment_path(self, ctx: TenantContext, row_id: UUID, attachment_id: UUID) -> tuple[Path, str, str | None]:
+    def resolve_attachment_path(
+        self, ctx: TenantContext, row_id: UUID, attachment_id: UUID
+    ) -> tuple[Path, str, str | None]:
         """Deprecated disk helper — prefer resolve_attachment_content."""
         data, file_name, content_type = self.resolve_attachment_content(ctx, row_id, attachment_id)
         UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
@@ -1371,106 +1484,131 @@ class ServiceRequestTicketService:
         access = self._access.evaluate(ctx, row)
         if access.level in (TicketAccessLevel.DENIED, TicketAccessLevel.STAKEHOLDER):
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket timeline")
         # NOC TL / manager view_only and assign_preview may read timeline.
         if access.level == TicketAccessLevel.VIEW_ONLY and not access.is_manager:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to ticket timeline")
         items: list[dict] = []
         start_at = row.sla_started_at or row.requested_at or row.created_at
         if start_at:
-            items.append({
-                "event_type": "ticket_start",
-                "title": "Ticket Start",
-                "description": "SLA / ticket timeline started",
-                "actor_id": None,
-                "occurred_at": start_at,
-            })
+            items.append(
+                {
+                    "event_type": "ticket_start",
+                    "title": "Ticket Start",
+                    "description": "SLA / ticket timeline started",
+                    "actor_id": None,
+                    "occurred_at": start_at,
+                }
+            )
         if row.owner_employee_id and row.opened_at:
-            items.append({
-                "event_type": "ticket_opened",
-                "title": "Engineer Opened Ticket",
-                "description": "Service engineer started working",
-                "actor_id": None,
-                "occurred_at": row.opened_at,
-            })
+            items.append(
+                {
+                    "event_type": "ticket_opened",
+                    "title": "Engineer Opened Ticket",
+                    "description": "Service engineer started working",
+                    "actor_id": None,
+                    "occurred_at": row.opened_at,
+                }
+            )
         if row.resolved_at:
-            items.append({
-                "event_type": "ticket_resolved",
-                "title": "Engineer Resolved",
-                "description": row.solution_summary,
-                "actor_id": None,
-                "occurred_at": row.resolved_at,
-            })
+            items.append(
+                {
+                    "event_type": "ticket_resolved",
+                    "title": "Engineer Resolved",
+                    "description": row.solution_summary,
+                    "actor_id": None,
+                    "occurred_at": row.resolved_at,
+                }
+            )
         if row.closed_at:
-            items.append({
-                "event_type": "ticket_end",
-                "title": "Helpdesk End",
-                "description": "Ticket closed / ended",
-                "actor_id": None,
-                "occurred_at": row.closed_at,
-            })
+            items.append(
+                {
+                    "event_type": "ticket_end",
+                    "title": "Helpdesk End",
+                    "description": "Ticket closed / ended",
+                    "actor_id": None,
+                    "occurred_at": row.closed_at,
+                }
+            )
         for fe in self._list_field_engineers(row_id):
             if fe.solved_at:
-                items.append({
-                    "event_type": "field_engineer_solved",
-                    "title": f"Field Engineer Solved — {fe.engineer_name}",
-                    "description": fe.solution_summary,
-                    "actor_id": None,
-                    "occurred_at": fe.solved_at,
-                })
+                items.append(
+                    {
+                        "event_type": "field_engineer_solved",
+                        "title": f"Field Engineer Solved — {fe.engineer_name}",
+                        "description": fe.solution_summary,
+                        "actor_id": None,
+                        "occurred_at": fe.solved_at,
+                    }
+                )
         for pause in self._list_sla_pauses(row_id):
-            items.append({
-                "event_type": "sla_pause",
-                "title": "SLA Paused",
-                "description": pause.reason,
-                "actor_id": pause.paused_by,
-                "occurred_at": pause.paused_at,
-            })
+            items.append(
+                {
+                    "event_type": "sla_pause",
+                    "title": "SLA Paused",
+                    "description": pause.reason,
+                    "actor_id": pause.paused_by,
+                    "occurred_at": pause.paused_at,
+                }
+            )
             if pause.resumed_at:
                 resume_desc = pause.resume_reason or (
                     f"Resumed after {pause.duration_minutes} min"
                     if pause.duration_minutes is not None
                     else "SLA resumed"
                 )
-                items.append({
-                    "event_type": "sla_resume",
-                    "title": "SLA Resumed",
-                    "description": resume_desc,
-                    "actor_id": pause.resumed_by,
-                    "occurred_at": pause.resumed_at,
-                })
+                items.append(
+                    {
+                        "event_type": "sla_resume",
+                        "title": "SLA Resumed",
+                        "description": resume_desc,
+                        "actor_id": pause.resumed_by,
+                        "occurred_at": pause.resumed_at,
+                    }
+                )
         history = self._db.scalars(
             select(SvcServiceRequestStatusHistory)
             .where(SvcServiceRequestStatusHistory.request_id == row_id)
             .order_by(SvcServiceRequestStatusHistory.changed_at.desc())
         ).all()
         for h in history:
-            items.append({
-                "event_type": "status_change",
-                "title": "Status updated",
-                "description": h.reason,
-                "actor_id": h.changed_by,
-                "occurred_at": h.changed_at,
-                "from_status": h.from_status,
-                "to_status": h.to_status,
-            })
+            items.append(
+                {
+                    "event_type": "status_change",
+                    "title": "Status updated",
+                    "description": h.reason,
+                    "actor_id": h.changed_by,
+                    "occurred_at": h.changed_at,
+                    "from_status": h.from_status,
+                    "to_status": h.to_status,
+                }
+            )
         try:
             comments = self.list_comments(ctx, row_id)
         except Exception:
             comments = []
         for c in comments:
-            items.append({
-                "event_type": "comment",
-                "title": "Comment added",
-                "description": c.body,
-                "actor_id": c.author_user_id,
-                "occurred_at": c.commented_at,
-            })
-        items.sort(key=lambda x: x["occurred_at"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+            items.append(
+                {
+                    "event_type": "comment",
+                    "title": "Comment added",
+                    "description": c.body,
+                    "actor_id": c.author_user_id,
+                    "occurred_at": c.commented_at,
+                }
+            )
+        items.sort(
+            key=lambda x: x["occurred_at"] or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
         return items
 
-    def add_co_owner(self, ctx: TenantContext, row_id: UUID, *, employee_id: UUID) -> ServiceRequestCoOwnerResponse:
+    def add_co_owner(
+        self, ctx: TenantContext, row_id: UUID, *, employee_id: UUID
+    ) -> ServiceRequestCoOwnerResponse:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -1615,7 +1753,9 @@ class ServiceRequestTicketService:
         if not row.asset_confirmed_at:
             raise AppException("Confirm asset details before resolving this ticket")
         issue_code = (issue_reported_code or row.issue_reported_code or "").strip().lower()
-        resolution_code = (resolution_comment_code or row.resolution_comment_code or "").strip().lower()
+        resolution_code = (
+            (resolution_comment_code or row.resolution_comment_code or "").strip().lower()
+        )
         if not issue_code or not resolution_code:
             raise AppException(
                 "Select Issue Reported and Resolution Comment in the Resolve dialog before resolving"
@@ -1634,7 +1774,9 @@ class ServiceRequestTicketService:
         for fe in pending_fe:
             fe.status = "solved"
             fe.solved_at = now
-            fe.solution_summary = (solution_summary or "").strip()[:2000] or "Visit completed on resolve"
+            fe.solution_summary = (solution_summary or "").strip()[
+                :2000
+            ] or "Visit completed on resolve"
             fe.updated_by = ctx.user_id
         if pending_fe:
             self._db.flush()
@@ -1652,7 +1794,9 @@ class ServiceRequestTicketService:
         )
         old = row.status
         self._engine.transition(row, "resolved")
-        sla_status = "breached" if self._closed_within_sla(row.due_at, now) is False else "within_sla"
+        sla_status = (
+            "breached" if self._closed_within_sla(row.due_at, now) is False else "within_sla"
+        )
         self._repo.update(
             ctx,
             row_id,
@@ -1696,9 +1840,13 @@ class ServiceRequestTicketService:
         if row.mode_of_action == "onsite_support":
             fe_visit = self._get_field_engineer(row.id)
             if fe_visit is None:
-                raise AppException("Record field engineer visit details before closing onsite tickets")
+                raise AppException(
+                    "Record field engineer visit details before closing onsite tickets"
+                )
             if fe_visit.visit_charges is None and fe_visit.total_charges is None:
-                raise AppException("Enter visit or total charges before closing onsite support tickets")
+                raise AppException(
+                    "Enter visit or total charges before closing onsite support tickets"
+                )
         if field_engineer is not None:
             self._upsert_field_engineer(ctx, row, field_engineer)
         if other_remarks is not None:
@@ -1718,10 +1866,14 @@ class ServiceRequestTicketService:
         )
         self._record_status(ctx, row, old, "closed", reason or "Ticket closed")
         self._notify(ctx, row, "ticket_closed", f"Ticket {row.document_number} closed")
-        self._notify_service_heads(ctx, row, "ticket_closed", f"Ticket {row.document_number} closed")
+        self._notify_service_heads(
+            ctx, row, "ticket_closed", f"Ticket {row.document_number} closed"
+        )
         return self.get_ticket(ctx, row_id)
 
-    def pause_sla(self, ctx: TenantContext, row_id: UUID, *, reason: str) -> ServiceRequestTicketDetail:
+    def pause_sla(
+        self, ctx: TenantContext, row_id: UUID, *, reason: str
+    ) -> ServiceRequestTicketDetail:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -1751,7 +1903,9 @@ class ServiceRequestTicketService:
         self._db.add(pause)
         self._repo.update(ctx, row_id, sla_paused_at=now)
         self._record_status(ctx, row, row.status, row.status, f"SLA paused: {pause_reason[:500]}")
-        self._notify(ctx, row, "sla_paused", f"SLA paused on {row.document_number}: {pause_reason[:200]}")
+        self._notify(
+            ctx, row, "sla_paused", f"SLA paused on {row.document_number}: {pause_reason[:200]}"
+        )
         return self.get_ticket(ctx, row_id)
 
     def resume_sla(
@@ -1763,7 +1917,9 @@ class ServiceRequestTicketService:
         access = self._access.evaluate(ctx, row)
         if not access.can_resume_sla:
             raise AppException("Only the owner or co-owners can resume a paused SLA")
-        self._finalize_open_sla_pause(ctx, row, reason=reason, actor_id=ctx.user_id, require_open=True)
+        self._finalize_open_sla_pause(
+            ctx, row, reason=reason, actor_id=ctx.user_id, require_open=True
+        )
         return self.get_ticket(ctx, row_id)
 
     def list_sla_pauses(self, ctx: TenantContext, row_id: UUID) -> list[ServiceRequestSlaPauseItem]:
@@ -1919,13 +2075,16 @@ class ServiceRequestTicketService:
             ckt_id=circuit,
         )
 
-    def list_assignment_history(self, ctx: TenantContext, row_id: UUID) -> list[AssignmentHistoryItem]:
+    def list_assignment_history(
+        self, ctx: TenantContext, row_id: UUID
+    ) -> list[AssignmentHistoryItem]:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
         access = self._access.evaluate(ctx, row)
         if access.level == TicketAccessLevel.DENIED:
             from core.exceptions import ForbiddenException
+
             raise ForbiddenException("You do not have access to this ticket")
         rows = list(
             self._db.scalars(
@@ -1947,8 +2106,12 @@ class ServiceRequestTicketService:
         out: list[AssignmentHistoryItem] = []
         for h in rows:
             item = AssignmentHistoryItem.model_validate(h)
-            item.old_owner_name = names.get(h.old_owner_employee_id) if h.old_owner_employee_id else None
-            item.new_owner_name = names.get(h.new_owner_employee_id) if h.new_owner_employee_id else None
+            item.old_owner_name = (
+                names.get(h.old_owner_employee_id) if h.old_owner_employee_id else None
+            )
+            item.new_owner_name = (
+                names.get(h.new_owner_employee_id) if h.new_owner_employee_id else None
+            )
             out.append(item)
         return out
 
@@ -1981,11 +2144,15 @@ class ServiceRequestTicketService:
             updates["due_at"] = now + timedelta(minutes=self._resolution_minutes_for(row))
             updates["sla_status"] = "within_sla"
         self._repo.update(ctx, row_id, **updates)
-        self._record_status(ctx, row, old, row.status, reason or "Ticket resumed from awaiting assignment")
+        self._record_status(
+            ctx, row, old, row.status, reason or "Ticket resumed from awaiting assignment"
+        )
         self._notify(ctx, row, "ticket_resumed", f"Ticket {row.document_number} resumed")
         return self.get_ticket(ctx, row_id)
 
-    def pause_awaiting_assignment(self, ctx: TenantContext, row_id: UUID, *, reason: str | None = None):
+    def pause_awaiting_assignment(
+        self, ctx: TenantContext, row_id: UUID, *, reason: str | None = None
+    ):
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -1996,7 +2163,9 @@ class ServiceRequestTicketService:
         self._engine.transition(row, "awaiting_assignment")
         self._repo.update(ctx, row_id, status=row.status)
         self._record_status(ctx, row, old, row.status, reason or "Moved to awaiting assignment")
-        self._notify(ctx, row, "awaiting_assignment", f"Ticket {row.document_number} awaiting assignment")
+        self._notify(
+            ctx, row, "awaiting_assignment", f"Ticket {row.document_number} awaiting assignment"
+        )
         return self.get_ticket(ctx, row_id)
 
     def schedule_follow_up(
@@ -2027,7 +2196,9 @@ class ServiceRequestTicketService:
         self.request_reopen(ctx, row_id, reason=reason.strip())
         return self.get_ticket(ctx, row_id)
 
-    def request_reopen(self, ctx: TenantContext, row_id: UUID, *, reason: str) -> ServiceRequestReopenRequestResponse:
+    def request_reopen(
+        self, ctx: TenantContext, row_id: UUID, *, reason: str
+    ) -> ServiceRequestReopenRequestResponse:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -2112,7 +2283,9 @@ class ServiceRequestTicketService:
             updates["sla_status"] = "within_sla"
             updates.update(self._sla_start_updates(row, now))
         self._repo.update(ctx, row.id, **updates)
-        self._record_status(ctx, row, old, row.status, note or f"Reopen approved: {req.reason[:200]}")
+        self._record_status(
+            ctx, row, old, row.status, note or f"Reopen approved: {req.reason[:200]}"
+        )
         self._notify(ctx, row, "ticket_reopened", f"Ticket {row.document_number} reopened")
         return self.get_ticket(ctx, row.id)
 
@@ -2140,20 +2313,24 @@ class ServiceRequestTicketService:
     def _list_co_owners(self, request_id: UUID) -> list[SvcServiceRequestCoOwner]:
         return list(
             self._db.scalars(
-                select(SvcServiceRequestCoOwner).where(
+                select(SvcServiceRequestCoOwner)
+                .where(
                     SvcServiceRequestCoOwner.request_id == request_id,
                     SvcServiceRequestCoOwner.is_deleted.is_(False),
-                ).order_by(SvcServiceRequestCoOwner.added_at)
+                )
+                .order_by(SvcServiceRequestCoOwner.added_at)
             ).all()
         )
 
     def _list_stakeholders(self, request_id: UUID) -> list[SvcServiceRequestStakeholder]:
         return list(
             self._db.scalars(
-                select(SvcServiceRequestStakeholder).where(
+                select(SvcServiceRequestStakeholder)
+                .where(
                     SvcServiceRequestStakeholder.request_id == request_id,
                     SvcServiceRequestStakeholder.is_deleted.is_(False),
-                ).order_by(SvcServiceRequestStakeholder.added_at)
+                )
+                .order_by(SvcServiceRequestStakeholder.added_at)
             ).all()
         )
 
@@ -2173,7 +2350,9 @@ class ServiceRequestTicketService:
             )
         )
 
-    def _upsert_field_engineer(self, ctx: TenantContext, row: SvcServiceRequest, data: dict | FieldEngineerVisitPayload) -> None:
+    def _upsert_field_engineer(
+        self, ctx: TenantContext, row: SvcServiceRequest, data: dict | FieldEngineerVisitPayload
+    ) -> None:
         payload = data if isinstance(data, dict) else data.model_dump(exclude_none=True)
         payload.pop("visit_notes_history", None)
         visit = payload.get("visit_charges") or 0
@@ -2217,7 +2396,9 @@ class ServiceRequestTicketService:
             new_value=ServiceRequestTicketService._json_safe(payload),
         )
 
-    def _upsert_oem_support(self, ctx: TenantContext, row: SvcServiceRequest, data: dict | OemSupportPayload) -> None:
+    def _upsert_oem_support(
+        self, ctx: TenantContext, row: SvcServiceRequest, data: dict | OemSupportPayload
+    ) -> None:
         payload = data if isinstance(data, dict) else data.model_dump(exclude_none=True)
         existing = self._get_oem_support(row.id)
         if existing:
@@ -2247,7 +2428,14 @@ class ServiceRequestTicketService:
         )
         self._notify(ctx, row, "oem_update", "OEM support details updated")
 
-    def _record_status(self, ctx: TenantContext, row: SvcServiceRequest, from_status: str | None, to_status: str, reason: str | None) -> None:
+    def _record_status(
+        self,
+        ctx: TenantContext,
+        row: SvcServiceRequest,
+        from_status: str | None,
+        to_status: str,
+        reason: str | None,
+    ) -> None:
         hist = SvcServiceRequestStatusHistory(
             id=uuid.uuid4(),
             tenant_id=ctx.tenant_id,
@@ -2263,7 +2451,9 @@ class ServiceRequestTicketService:
         self._db.add(hist)
         self._db.flush()
 
-    def _notify(self, ctx: TenantContext, row: SvcServiceRequest, notification_type: str, message: str) -> None:
+    def _notify(
+        self, ctx: TenantContext, row: SvcServiceRequest, notification_type: str, message: str
+    ) -> None:
         recipient_user_id = ctx.user_id
         if row.owner_employee_id:
             owner_user = self._db.scalar(
@@ -2287,7 +2477,13 @@ class ServiceRequestTicketService:
 
     def _service_head_user_ids(self, ctx: TenantContext) -> list[UUID]:
         """Users who triage / assign tickets (NOC TL + Service Manager)."""
-        from modules.foundation.models.security import SecPermission, SecRole, SecRolePermission, SecUser, SecUserRole
+        from modules.foundation.models.security import (
+            SecPermission,
+            SecRole,
+            SecRolePermission,
+            SecUser,
+            SecUserRole,
+        )
 
         # Prefer assigners: anyone with service.request:approve
         stmt = (
@@ -2394,34 +2590,51 @@ class ServiceRequestTicketService:
         ws = wb.active
         ws.title = "Service Tickets"
         headers = [
-            "Ticket Number", "Subject", "Contact", "Email", "Mobile", "Priority", "Status",
-            "Mode", "Category", "Serial Number", "Asset Status",
-            "Remote Engineer", "Remote Contact", "Remote Date",
-            "SLA Started", "Due", "Resolved", "Closed", "Created",
+            "Ticket Number",
+            "Subject",
+            "Contact",
+            "Email",
+            "Mobile",
+            "Priority",
+            "Status",
+            "Mode",
+            "Category",
+            "Serial Number",
+            "Asset Status",
+            "Remote Engineer",
+            "Remote Contact",
+            "Remote Date",
+            "SLA Started",
+            "Due",
+            "Resolved",
+            "Closed",
+            "Created",
         ]
         ws.append(headers)
         for t in tickets:
-            ws.append([
-                t.document_number,
-                t.subject,
-                t.contact_name or "",
-                getattr(t, "email", None) or "",
-                getattr(t, "mobile", None) or "",
-                t.priority,
-                t.status,
-                t.mode_of_action or "",
-                t.ticket_category or "",
-                getattr(t, "serial_number", None) or "",
-                getattr(t, "asset_status", None) or "",
-                getattr(t, "remote_engineer_name", None) or "",
-                getattr(t, "remote_engineer_contact", None) or "",
-                str(getattr(t, "remote_engineer_date", None) or ""),
-                str(getattr(t, "sla_started_at", None) or ""),
-                str(t.due_at or ""),
-                str(getattr(t, "resolved_at", None) or ""),
-                str(getattr(t, "closed_at", None) or ""),
-                str(t.created_at),
-            ])
+            ws.append(
+                [
+                    t.document_number,
+                    t.subject,
+                    t.contact_name or "",
+                    getattr(t, "email", None) or "",
+                    getattr(t, "mobile", None) or "",
+                    t.priority,
+                    t.status,
+                    t.mode_of_action or "",
+                    t.ticket_category or "",
+                    getattr(t, "serial_number", None) or "",
+                    getattr(t, "asset_status", None) or "",
+                    getattr(t, "remote_engineer_name", None) or "",
+                    getattr(t, "remote_engineer_contact", None) or "",
+                    str(getattr(t, "remote_engineer_date", None) or ""),
+                    str(getattr(t, "sla_started_at", None) or ""),
+                    str(t.due_at or ""),
+                    str(getattr(t, "resolved_at", None) or ""),
+                    str(getattr(t, "closed_at", None) or ""),
+                    str(t.created_at),
+                ]
+            )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()
@@ -2439,17 +2652,29 @@ class ServiceRequestTicketService:
         ws.append(["Ticket", row.document_number if row else str(row_id)])
         ws.append(["Subject", row.subject if row else ""])
         ws.append([])
-        ws.append(["Occurred At", "Event Type", "Title", "From Status", "To Status", "Description", "Actor ID"])
+        ws.append(
+            [
+                "Occurred At",
+                "Event Type",
+                "Title",
+                "From Status",
+                "To Status",
+                "Description",
+                "Actor ID",
+            ]
+        )
         for item in reversed(items):
-            ws.append([
-                str(item.get("occurred_at") or ""),
-                item.get("event_type") or "",
-                item.get("title") or "",
-                item.get("from_status") or "",
-                item.get("to_status") or "",
-                item.get("description") or "",
-                str(item.get("actor_id") or ""),
-            ])
+            ws.append(
+                [
+                    str(item.get("occurred_at") or ""),
+                    item.get("event_type") or "",
+                    item.get("title") or "",
+                    item.get("from_status") or "",
+                    item.get("to_status") or "",
+                    item.get("description") or "",
+                    str(item.get("actor_id") or ""),
+                ]
+            )
         buf = BytesIO()
         wb.save(buf)
         return buf.getvalue()
@@ -2487,7 +2712,9 @@ class ServiceRequestTicketService:
             raise NotFoundException("Service request ticket not found")
         self._access.require_work(ctx, row)
         if row.mode_of_action not in ("onsite_support", "oem_support"):
-            raise AppException("Field engineers can only be added for Onsite Support or OEM Support mode")
+            raise AppException(
+                "Field engineers can only be added for Onsite Support or OEM Support mode"
+            )
         if not row.ticket_category:
             raise AppException("Choose ticket category before adding a field engineer")
         email = (engineer_email or "").strip().lower()
@@ -2515,10 +2742,10 @@ class ServiceRequestTicketService:
         self._db.flush()
         # FE portal login removed — assignment stays on the ticket only.
         label = f"{fe.engineer_name}" + (f" ({email})" if email else "")
-        self._record_status(
-            ctx, row, row.status, row.status, f"Field engineer added: {label}"
+        self._record_status(ctx, row, row.status, row.status, f"Field engineer added: {label}")
+        self._notify(
+            ctx, row, "field_engineer_added", f"Field engineer {fe.engineer_name} assigned"
         )
-        self._notify(ctx, row, "field_engineer_added", f"Field engineer {fe.engineer_name} assigned")
         return TicketFieldEngineerResponse.model_validate(fe)
 
     def update_field_engineer(
@@ -2778,7 +3005,11 @@ class ServiceRequestTicketService:
 
                 sms_msg = (
                     f"[{row.document_number}] FE login: {engineer_email}"
-                    + (f" / {temporary_password}" if temporary_password else " (use existing password)")
+                    + (
+                        f" / {temporary_password}"
+                        if temporary_password
+                        else " (use existing password)"
+                    )
                     + f" → {login_url}"
                 )[:480]
                 httpx.post(
@@ -2925,9 +3156,8 @@ class ServiceRequestTicketService:
         except Exception as exc:
             logger.warning("FE credentials email failed: %s", exc)
 
-        note = (
-            "Login ready. Share these credentials with the field engineer "
-            + ("(also emailed)." if email_sent else "(SMTP off — copy from screen).")
+        note = "Login ready. Share these credentials with the field engineer " + (
+            "(also emailed)." if email_sent else "(SMTP off — copy from screen)."
         )
         data = TicketFieldEngineerResponse.model_validate(fe)
         data.login_email = email
@@ -2937,7 +3167,9 @@ class ServiceRequestTicketService:
         data.credentials_note = note
         return data
 
-    def remove_field_engineer(self, ctx: TenantContext, row_id: UUID, *, field_engineer_id: UUID) -> None:
+    def remove_field_engineer(
+        self, ctx: TenantContext, row_id: UUID, *, field_engineer_id: UUID
+    ) -> None:
         row = self._repo.get(ctx, row_id)
         if row is None:
             raise NotFoundException("Service request ticket not found")
@@ -2984,7 +3216,9 @@ class ServiceRequestTicketService:
             items.append(self._fe_ticket_item(fe, req))
         return items
 
-    def _fe_ticket_item(self, fe: SvcTicketFieldEngineer, req: SvcServiceRequest) -> FieldEngineerTicketItem:
+    def _fe_ticket_item(
+        self, fe: SvcTicketFieldEngineer, req: SvcServiceRequest
+    ) -> FieldEngineerTicketItem:
         show_issue = bool(getattr(fe, "show_issue", True))
         show_customer = bool(getattr(fe, "show_customer", True))
         show_site = bool(getattr(fe, "show_site", True))
@@ -3044,7 +3278,9 @@ class ServiceRequestTicketService:
         )
         return [ServiceRequestAttachmentResponse.model_validate(a) for a in rows]
 
-    def _fe_response_with_attachments(self, fe: SvcTicketFieldEngineer) -> TicketFieldEngineerResponse:
+    def _fe_response_with_attachments(
+        self, fe: SvcTicketFieldEngineer
+    ) -> TicketFieldEngineerResponse:
         data = TicketFieldEngineerResponse.model_validate(fe)
         data.attachments = self._attachments_for_field_engineer(fe.id)
         return data

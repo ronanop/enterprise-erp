@@ -40,16 +40,10 @@ _TRANSITIONS: dict[str, dict[str, str]] = {
     # Intake goes straight to Survey - stage owners are assigned from Project Tracking.
     SiteWorkflowStage.INTAKE.value: {"complete_intake": SiteWorkflowStage.SURVEY.value},
     # Legacy sites that still sit on the removed assignment step
-    SiteWorkflowStage.ASSIGNMENT.value: {
-        "complete_assignment": SiteWorkflowStage.SURVEY.value
-    },
+    SiteWorkflowStage.ASSIGNMENT.value: {"complete_assignment": SiteWorkflowStage.SURVEY.value},
     SiteWorkflowStage.SURVEY.value: {"complete_survey": SiteWorkflowStage.SCM.value},
-    SiteWorkflowStage.SCM.value: {
-        "complete_scm": SiteWorkflowStage.IUT.value
-    },
-    SiteWorkflowStage.IUT.value: {
-        "complete_iut": SiteWorkflowStage.ONSITE_DELIVERY.value
-    },
+    SiteWorkflowStage.SCM.value: {"complete_scm": SiteWorkflowStage.IUT.value},
+    SiteWorkflowStage.IUT.value: {"complete_iut": SiteWorkflowStage.ONSITE_DELIVERY.value},
     SiteWorkflowStage.ONSITE_DELIVERY.value: {
         "complete_onsite_delivery": SiteWorkflowStage.MATERIAL_HANDOVER.value
     },
@@ -213,7 +207,11 @@ def assignee_work_status(record: Any, assigned_stage: str, current_stage: str) -
 
     if not qty_keeps_open and is_stage_assignee_completed(record, assigned_stage):
         return "done"
-    effective = resolve_legacy_onsite_stage(record) if current_stage == SiteWorkflowStage.ONSITE.value else current_stage
+    effective = (
+        resolve_legacy_onsite_stage(record)
+        if current_stage == SiteWorkflowStage.ONSITE.value
+        else current_stage
+    )
     delivery = getattr(record, "delivery_type", SiteDeliveryType.SERVER_OS_RACK.value)
     status = stage_work_status(assigned_stage, effective, delivery)
     if qty_keeps_open and status == "done":
@@ -240,7 +238,11 @@ def can_open_stage_form(record: Any, assigned_stage: str, current_stage: str) ->
     field = STAGE_ASSIGNEE_FIELDS.get(assigned_stage)
     if field and getattr(record, field, None):
         return True
-    effective = resolve_legacy_onsite_stage(record) if current_stage == SiteWorkflowStage.ONSITE.value else current_stage
+    effective = (
+        resolve_legacy_onsite_stage(record)
+        if current_stage == SiteWorkflowStage.ONSITE.value
+        else current_stage
+    )
     delivery = getattr(record, "delivery_type", SiteDeliveryType.SERVER_OS_RACK.value)
     if stage_work_status(assigned_stage, effective, delivery) == "in_progress":
         return True
@@ -330,9 +332,7 @@ STAGE_CHECKLIST_NO_FIELDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("power_available", "Power Available"),
         ("survey_completed", "Survey Completed"),
     ),
-    SiteWorkflowStage.ONSITE_DELIVERY.value: (
-        ("mo_request", "MO Request"),
-    ),
+    SiteWorkflowStage.ONSITE_DELIVERY.value: (("mo_request", "MO Request"),),
     SiteWorkflowStage.MATERIAL_HANDOVER.value: (
         ("im_material", "IM Material"),
         ("material_handover_done", "Material Handover (WH → Site)"),
@@ -531,9 +531,7 @@ def _require_material_lines(
     lines = getattr(record, field, None) or []
     need = "type, quantity, and date" if require_date else "type and quantity"
     if not isinstance(lines, list) or not lines:
-        raise InvalidSiteInstallationState(
-            f"{label} {need} are required before advancing"
-        )
+        raise InvalidSiteInstallationState(f"{label} {need} are required before advancing")
     valid = False
     for line in lines:
         if not isinstance(line, dict):
@@ -664,9 +662,7 @@ def _require_cloud_po_lines_fully_delivered_onsite(record: Any) -> None:
     """Onsite Delivery cannot complete until every original PO qty is on site."""
     lines = getattr(record, "cloud_po_lines", None) or []
     if not isinstance(lines, list) or not lines:
-        raise InvalidSiteInstallationState(
-            "No cloud PO lines to receive on site"
-        )
+        raise InvalidSiteInstallationState("No cloud PO lines to receive on site")
     meaningful = 0
     for index, line in enumerate(lines):
         if not isinstance(line, dict):
@@ -683,9 +679,7 @@ def _require_cloud_po_lines_fully_delivered_onsite(record: Any) -> None:
                 f"({label}: {onsite_delivered}/{qty} on site)"
             )
     if meaningful == 0:
-        raise InvalidSiteInstallationState(
-            "No cloud PO quantities to receive on site"
-        )
+        raise InvalidSiteInstallationState("No cloud PO quantities to receive on site")
 
 
 def _require_cloud_po_lines_fully_installed(record: Any) -> None:
@@ -901,9 +895,7 @@ def _assert_installation_and_config_gates(record: Any, delivery: str) -> None:
         _require_true_with_date(
             record, "vm_installation_done", "vm_installation_date", "VM Installation"
         )
-        _require_true_with_date(
-            record, "nw_config_done", "nw_config_date", "N/W Configuration"
-        )
+        _require_true_with_date(record, "nw_config_done", "nw_config_date", "N/W Configuration")
         _require_true_with_date(
             record, "tools_integration_done", "tools_integration_date", "Tools Integration"
         )
@@ -1005,20 +997,14 @@ def apply_iut_site_overwrites(
         if _iut_done_is_yes(raw):
             new_site = str(next_line.get("iut_new_site_name") or "").strip()
             current_site = str(next_line.get("site_name") or "").strip()
-            original = str(
-                next_line.get("iut_original_site_name") or current_site or ""
-            ).strip()
+            original = str(next_line.get("iut_original_site_name") or current_site or "").strip()
             if original:
                 next_line["iut_original_site_name"] = original
                 # Keep the line's site_name on the original site; new site is separate.
                 next_line["site_name"] = original
             if new_site:
                 next_line["iut_new_site_name"] = new_site
-            cap = (
-                _material_iut_cap_qty(next_line)
-                if material
-                else _line_iut_cap_qty(next_line)
-            )
+            cap = _material_iut_cap_qty(next_line) if material else _line_iut_cap_qty(next_line)
             iut_qty = _parse_iut_quantity(next_line.get("iut_quantity"))
             if iut_qty is not None:
                 next_line["iut_quantity"] = min(iut_qty, cap) if cap > 0 else iut_qty
@@ -1066,9 +1052,7 @@ def _assert_material_iut_gates(record: Any) -> None:
                     missing_site += 1
                 cap = _material_iut_cap_qty(line)
                 iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
-                if iut_qty is None or iut_qty < 1:
-                    bad_qty += 1
-                elif cap <= 0 or iut_qty > cap:
+                if iut_qty is None or iut_qty < 1 or cap <= 0 or iut_qty > cap:
                     bad_qty += 1
                 continue
             if _iut_done_is_no(raw):
@@ -1100,7 +1084,7 @@ def _assert_iut_gates(record: Any) -> None:
     missing_site = 0
     bad_qty = 0
     if isinstance(lines, list):
-        for index, line in enumerate(lines, start=1):
+        for _index, line in enumerate(lines, start=1):
             if not isinstance(line, dict):
                 unanswered += 1
                 continue
@@ -1111,9 +1095,7 @@ def _assert_iut_gates(record: Any) -> None:
                     missing_site += 1
                 cap = _line_iut_cap_qty(line)
                 iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
-                if iut_qty is None or iut_qty < 1:
-                    bad_qty += 1
-                elif cap <= 0 or iut_qty > cap:
+                if iut_qty is None or iut_qty < 1 or cap <= 0 or iut_qty > cap:
                     bad_qty += 1
                 continue
             if _iut_done_is_no(raw):
@@ -1137,9 +1119,7 @@ def _assert_iut_gates(record: Any) -> None:
 def _require_stage_attachment(record: Any, field: str, label: str) -> None:
     value = getattr(record, field, None)
     if not (isinstance(value, str) and value.strip()):
-        raise InvalidSiteInstallationState(
-            f"{label} attachment is required before continuing"
-        )
+        raise InvalidSiteInstallationState(f"{label} attachment is required before continuing")
 
 
 def _require_wave_mo_requests(record: Any) -> None:
@@ -1175,9 +1155,7 @@ def _require_wave_mo_requests(record: Any) -> None:
     if not wave_mo:
         # Legacy rows without waves: fall back to site-level MO.
         if not getattr(record, "mo_request", False):
-            raise InvalidSiteInstallationState(
-                "MO Request is required for Onsite Delivery"
-            )
+            raise InvalidSiteInstallationState("MO Request is required for Onsite Delivery")
         _require_true_with_date(record, "mo_request", "mo_request_date", "MO Request")
         return
     missing = sorted(no for no, ok in wave_mo.items() if not ok)
@@ -1192,7 +1170,9 @@ def _assert_onsite_delivery_gates(record: Any, delivery: str) -> None:
     del delivery
     attachment = STAGE_ATTACHMENT_FIELDS[SiteWorkflowStage.ONSITE_DELIVERY.value]
     # Fall back to legacy attachment column when split column empty
-    if not (isinstance(getattr(record, attachment, None), str) and getattr(record, attachment).strip()):
+    if not (
+        isinstance(getattr(record, attachment, None), str) and getattr(record, attachment).strip()
+    ):
         legacy = getattr(record, "onsite_attachment_name", None)
         if not (isinstance(legacy, str) and legacy.strip()):
             raise InvalidSiteInstallationState(
@@ -1206,7 +1186,9 @@ def _assert_onsite_delivery_gates(record: Any, delivery: str) -> None:
 def _assert_material_handover_gates(record: Any, delivery: str) -> None:
     del delivery
     attachment = STAGE_ATTACHMENT_FIELDS[SiteWorkflowStage.MATERIAL_HANDOVER.value]
-    if not (isinstance(getattr(record, attachment, None), str) and getattr(record, attachment).strip()):
+    if not (
+        isinstance(getattr(record, attachment, None), str) and getattr(record, attachment).strip()
+    ):
         legacy = getattr(record, "onsite_attachment_name", None)
         if not (isinstance(legacy, str) and legacy.strip()):
             raise InvalidSiteInstallationState(
@@ -1320,16 +1302,17 @@ def assert_advance_gates(record: Any, action: str) -> None:
         "complete_installation_rack_only",
         "complete_configuration",  # legacy alias
     }:
-        _require_stage_attachment(
-            record, "installation_attachment_name", "Installation"
-        )
+        _require_stage_attachment(record, "installation_attachment_name", "Installation")
         _assert_installation_and_config_gates(record, delivery)
         return
 
     if action == "complete_acceptance":
         _require_stage_attachment(record, "acceptance_attachment_name", "Acceptance")
         _require_true_with_date(
-            record, "handover_to_cloud_done", "handover_to_cloud_date", "Handover to Application Team"
+            record,
+            "handover_to_cloud_done",
+            "handover_to_cloud_date",
+            "Handover to Application Team",
         )
         if delivery_needs_hwat(delivery):
             _require_true_with_date(
@@ -1378,8 +1361,7 @@ def blueprint_state(record: Any) -> dict[str, Any]:
                 "stage": s,
                 "label": (
                     "Installation"
-                    if s == SiteWorkflowStage.INSTALLATION.value
-                    and delivery_is_rack_only(delivery)
+                    if s == SiteWorkflowStage.INSTALLATION.value and delivery_is_rack_only(delivery)
                     else STAGE_LABELS.get(s, s)
                 ),
                 "assignee_employee_id": assignee_val,
@@ -1396,9 +1378,7 @@ def blueprint_state(record: Any) -> dict[str, Any]:
         "delivery_type": delivery,
         "allowed_actions": actions,
         "action_labels": {a: ACTION_LABELS.get(a, a) for a in actions},
-        "stages": [
-            {"key": s, "label": STAGE_LABELS.get(s, s)} for s in DISPLAY_STAGE_ORDER
-        ],
+        "stages": [{"key": s, "label": STAGE_LABELS.get(s, s)} for s in DISPLAY_STAGE_ORDER],
         "stage_assignments": assignments,
         "terminal": stage == SiteWorkflowStage.COMPLETED.value,
         "includes_os": delivery_includes_os(delivery),

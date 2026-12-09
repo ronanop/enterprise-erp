@@ -14,7 +14,9 @@ class PrjTaskDependency(Base, *PrjDetailMixin):
     __tablename__ = "prj_task_dependency"
     __table_args__ = (
         UniqueConstraint(
-            "from_task_id", "to_task_id", "dependency_type",
+            "from_task_id",
+            "to_task_id",
+            "dependency_type",
             name="uk_prj_task_dep_pair_type",
         ),
         CheckConstraint("from_task_id <> to_task_id", name="ck_prj_task_dep_no_self"),
@@ -46,6 +48,8 @@ class PrjTaskDependency(Base, *PrjDetailMixin):
         nullable=False,
         index=True,
     )
-    dependency_type: Mapped[str] = mapped_column(String(30), nullable=False, default="finish_to_start")
+    dependency_type: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="finish_to_start"
+    )
     lag_days: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)

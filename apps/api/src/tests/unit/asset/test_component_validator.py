@@ -111,9 +111,7 @@ def test_install_rejects_company_mismatch(user_type: str) -> None:
     validator = ComponentValidator(MagicMock())
     ctx = _ctx(user_type=user_type)
     asset_id = uuid4()
-    asset = SimpleNamespace(
-        id=asset_id, company_id=uuid4(), status="active", branch_id=None
-    )
+    asset = SimpleNamespace(id=asset_id, company_id=uuid4(), status="active", branch_id=None)
     with patch.object(validator._assets, "get", return_value=asset):
         with pytest.raises(ComponentValidationError, match="does not belong to this company"):
             validator.validate_install_fields(
@@ -131,9 +129,7 @@ def test_install_rejects_duplicate_active_code() -> None:
     validator = ComponentValidator(MagicMock())
     ctx = _ctx()
     asset_id = uuid4()
-    asset = SimpleNamespace(
-        id=asset_id, company_id=ctx.company_id, status="active", branch_id=None
-    )
+    asset = SimpleNamespace(id=asset_id, company_id=ctx.company_id, status="active", branch_id=None)
     with (
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._components, "find_active_by_code", return_value=MagicMock()),
@@ -154,9 +150,7 @@ def test_install_rejects_negative_quantity() -> None:
     validator = ComponentValidator(MagicMock())
     ctx = _ctx()
     asset_id = uuid4()
-    asset = SimpleNamespace(
-        id=asset_id, company_id=ctx.company_id, status="active", branch_id=None
-    )
+    asset = SimpleNamespace(id=asset_id, company_id=ctx.company_id, status="active", branch_id=None)
     with (
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._components, "find_active_by_code", return_value=None),
@@ -188,9 +182,7 @@ def test_update_rejects_immutable_fields() -> None:
     asset = SimpleNamespace(id=row.asset_id, status="active")
     with patch.object(validator._assets, "get", return_value=asset):
         with pytest.raises(ComponentValidationError, match="component_code cannot be changed"):
-            validator.validate_update_fields(
-                ctx, row, {"component_code": "OTHER", "version": 1}
-            )
+            validator.validate_update_fields(ctx, row, {"component_code": "OTHER", "version": 1})
 
 
 def test_update_rejects_non_active() -> None:

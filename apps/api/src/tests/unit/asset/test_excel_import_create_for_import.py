@@ -201,9 +201,7 @@ def test_ensure_import_asset_type_remaps_wrong_company_id_by_name() -> None:
         id=correct_type_id, company_id=company_id, active=True, name="Laptop"
     )
     with (
-        patch(
-            "modules.asset.service.asset_type_service.AssetTypeService.ensure_defaults"
-        ),
+        patch("modules.asset.service.asset_type_service.AssetTypeService.ensure_defaults"),
         patch.object(svc._types, "get", return_value=wrong_row),
         patch.object(svc._types, "get_by_name", return_value=correct_row) as by_name,
     ):
@@ -217,9 +215,7 @@ def test_ensure_import_asset_type_raises_when_missing() -> None:
     ctx = _ctx()
     fields = {"asset_type_id": uuid4(), "asset_name": "Laptop"}
     with (
-        patch(
-            "modules.asset.service.asset_type_service.AssetTypeService.ensure_defaults"
-        ),
+        patch("modules.asset.service.asset_type_service.AssetTypeService.ensure_defaults"),
         patch.object(svc._types, "get", return_value=None),
         patch.object(svc._types, "get_by_name", return_value=None),
         pytest.raises(RegistrationValidationError, match="Asset type not found"),

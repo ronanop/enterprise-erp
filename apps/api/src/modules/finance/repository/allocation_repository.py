@@ -14,7 +14,9 @@ class AllocationRepository(FinanceScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
 
-    def list_for_line(self, ctx: TenantContext, journal_line_id: UUID) -> list[FinCostCenterAllocation]:
+    def list_for_line(
+        self, ctx: TenantContext, journal_line_id: UUID
+    ) -> list[FinCostCenterAllocation]:
         stmt = select(FinCostCenterAllocation).where(
             FinCostCenterAllocation.journal_line_id == journal_line_id,
             FinCostCenterAllocation.tenant_id == ctx.tenant_id,

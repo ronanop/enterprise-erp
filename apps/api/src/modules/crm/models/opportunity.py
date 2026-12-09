@@ -16,7 +16,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -118,14 +119,26 @@ class CrmOpportunity(Base, *CrmTransactionMixin):
         index=True,
     )
     blueprint_state: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
-    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    locked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     custom_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
-    boq_attached: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    boq_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    sow_attached: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    sow_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    sow_skipped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    boq_attached: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    boq_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    sow_attached: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    sow_approved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    sow_skipped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     deal_reg_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
     oem_quotation_received: Mapped[bool] = mapped_column(
@@ -149,8 +162,12 @@ class CrmOpportunity(Base, *CrmTransactionMixin):
     sales_terms_accepted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    sales_terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    sales_terms_accepted_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    sales_terms_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sales_terms_accepted_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     po_finance_status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="not_required", server_default="not_required"
     )
@@ -168,20 +185,30 @@ class CrmOpportunity(Base, *CrmTransactionMixin):
     deal_won_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
 
     project_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    has_hardware: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    has_software: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    has_services: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    has_hardware: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    has_software: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    has_services: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # From lead Service Sourcing Channel: Outsourced | Cache Service.
     service_sourcing_channel: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     # Cloud-specific sales path (billing shift, migration, POC/assessment).
-    cloud_blueprint_variant: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+    cloud_blueprint_variant: Mapped[str | None] = mapped_column(
+        String(30), nullable=True, index=True
+    )
     product_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     cloud_sub_product: Mapped[str | None] = mapped_column(String(100), nullable=True)
     customer_mrr: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     customer_arr: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     customer_discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
-    distributor_discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    distributor_discount_percent: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), nullable=True
+    )
     profitability_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     distributor_discount_locked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -199,7 +226,9 @@ class CrmOpportunity(Base, *CrmTransactionMixin):
     onboarding_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # Soft link to marketing.mkt_campaign (type=event) - credit per deal, not per account.
-    marketing_event_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    marketing_event_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
 
     # CapEx (outright purchase) vs OpEx (lease). Lease terms are filled by Finance.
     purchase_model: Mapped[str | None] = mapped_column(String(20), nullable=True)

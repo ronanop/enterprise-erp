@@ -60,11 +60,17 @@ class HrmsUserProfile(Base, AuditMixin, SoftDeleteMixin, TenantMixin, VersionMix
     )
 
     leave_balances: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
-    leave_balance_total: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
-    leave_used_total: Mapped[float] = mapped_column(Float, nullable=False, default=0, server_default="0")
+    leave_balance_total: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0, server_default="0"
+    )
+    leave_used_total: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0, server_default="0"
+    )
 
     raw_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    profile_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    profile_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     leave_fetched_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

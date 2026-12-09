@@ -198,7 +198,9 @@ class ReportService:
         )
         return {a.id: a for a in self._db.scalars(stmt).all()}
 
-    def _signed_closing(self, closing_raw: float, account_type: str | None, normal_balance: str | None) -> float:
+    def _signed_closing(
+        self, closing_raw: float, account_type: str | None, normal_balance: str | None
+    ) -> float:
         """Present balance in statement natural sign (assets/expenses positive when debit)."""
         if normal_balance == "credit":
             return -closing_raw
@@ -429,7 +431,9 @@ class ReportService:
         if period:
             prev = self._previous_period(ctx, period)
             if prev:
-                prev_tb_lines = self.trial_balance_full(ctx, company_id=cid, period_id=prev.id).lines
+                prev_tb_lines = self.trial_balance_full(
+                    ctx, company_id=cid, period_id=prev.id
+                ).lines
         prev_map = {l.account_id: l for l in prev_tb_lines}
 
         revenue: list[StatementLineResponse] = []
@@ -442,7 +446,9 @@ class ReportService:
             acct = amap.get(line.account_id)
             if not acct:
                 continue
-            signed = self._signed_closing(line.closing - line.opening, acct.account_type, acct.normal_balance)
+            signed = self._signed_closing(
+                line.closing - line.opening, acct.account_type, acct.normal_balance
+            )
             _ = signed
             if acct.account_type == "revenue":
                 movement = line.credit_total - line.debit_total
@@ -575,7 +581,9 @@ class ReportService:
         net_financing = financing_net
         net_operating = expected_change - net_investing - net_financing
         operating.append(
-            CashFlowSectionLine(label="Other operating adjustments", amount=net_operating - pl.net_profit)
+            CashFlowSectionLine(
+                label="Other operating adjustments", amount=net_operating - pl.net_profit
+            )
         )
 
         investing = [CashFlowSectionLine(label="Net investing activities", amount=net_investing)]
@@ -721,7 +729,9 @@ class ReportService:
             key = (r.tax_type, r.transaction_type)
             line = buckets.get(key)
             if line is None:
-                line = TaxSummaryLineResponse(tax_type=r.tax_type, transaction_type=r.transaction_type)
+                line = TaxSummaryLineResponse(
+                    tax_type=r.tax_type, transaction_type=r.transaction_type
+                )
                 buckets[key] = line
             line.taxable_amount += float(r.taxable_amount or 0)
             line.tax_amount += float(r.tax_amount or 0)
@@ -758,7 +768,8 @@ class ReportService:
             if line is None:
                 line = CostCenterSummaryLineResponse(
                     cost_center_id=cc,
-                    cost_center_name=e.cost_center_name or ("Unassigned" if cc is None else str(cc)),
+                    cost_center_name=e.cost_center_name
+                    or ("Unassigned" if cc is None else str(cc)),
                 )
                 buckets[cc] = line
             line.debit_total += float(e.base_debit_amount or 0)
@@ -778,8 +789,12 @@ class ReportService:
     def ap_aging(self, ctx: TenantContext, company_id: UUID | None = None):
         return self._ap.aging_report(ctx, company_id)
 
-    def ar_aging_full(self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None):
+    def ar_aging_full(
+        self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None
+    ):
         return self._ar.aging_report_response(ctx, company_id, as_of)
 
-    def ap_aging_full(self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None):
+    def ap_aging_full(
+        self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None
+    ):
         return self._ap.aging_report_response(ctx, company_id, as_of)

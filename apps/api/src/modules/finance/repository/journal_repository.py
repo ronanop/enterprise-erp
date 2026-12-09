@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from modules.finance.models.journal import FinJournalHeader, FinJournalLine
@@ -27,7 +27,9 @@ class JournalRepository(FinanceScopedRepository):
         sort_by: str = "journal_date",
         sort_dir: str = "desc",
     ) -> list[FinJournalHeader]:
-        stmt = select(FinJournalHeader).where((FinJournalHeader.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinJournalHeader).where(
+            FinJournalHeader.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinJournalHeader, ctx, branch_scoped=True)
         if status:
             stmt = stmt.where(FinJournalHeader.status == status)
@@ -70,7 +72,9 @@ class JournalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_journal_for_update(self, ctx: TenantContext, journal_id: UUID) -> FinJournalHeader | None:
+    def get_journal_for_update(
+        self, ctx: TenantContext, journal_id: UUID
+    ) -> FinJournalHeader | None:
         stmt = (
             select(FinJournalHeader)
             .options(selectinload(FinJournalHeader.lines))
@@ -141,7 +145,9 @@ class JournalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def update_line(self, ctx: TenantContext, line_id: UUID, **fields: object) -> FinJournalLine | None:
+    def update_line(
+        self, ctx: TenantContext, line_id: UUID, **fields: object
+    ) -> FinJournalLine | None:
         row = self.get_line(ctx, line_id)
         if row is None:
             return None

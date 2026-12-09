@@ -9,9 +9,10 @@ Product rules enforced here:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -21,10 +22,10 @@ from modules.crm.domain import delivery_timeline
 from modules.crm.domain.enums import CrmEntityType
 from modules.crm.domain.tax_codes import classify_hsn_sac
 from modules.crm.models import CrmOpportunity, CrmOvf, CrmOvfLine, CrmQuote
+from modules.crm.repository.attachment_repository import AttachmentRepository
 from modules.crm.repository.company_repository import CompanyRepository
 from modules.crm.repository.lead_repository import LeadRepository
 from modules.crm.repository.opportunity_repository import OpportunityRepository
-from modules.crm.repository.attachment_repository import AttachmentRepository
 from modules.crm.repository.ovf_repository import OvfLineRepository, OvfRepository
 from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 from modules.crm.service.blueprint_service import log_state_history
@@ -34,8 +35,8 @@ from modules.crm.service.crm_scope_validator import CrmScopeValidator
 from modules.crm.service.document_number_service import DocumentNumberService
 from modules.crm.service.engines import margin_engine, sales_blueprint_engine
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.service.employee_service import EmployeeService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 def _is_supporting_charge_line(description: str | None) -> bool:
@@ -50,15 +51,14 @@ def _is_service_charge_line(description: str | None, product_name: str | None = 
     name = (product_name or "").strip().lower()
     if " visits - " in name:
         return True
-    if name.startswith("service consumables"):
-        return True
-    return False
+    return bool(name.startswith("service consumables"))
 
 
 def _is_additional_charge_line(description: str | None, product_name: str | None = None) -> bool:
     return _is_supporting_charge_line(description) or _is_service_charge_line(
         description, product_name
     )
+
 
 FREIGHT_MEDIUMS = ("air", "road", "sea", "courier")
 NEGOTIATED_BY_OPTIONS = ("sales", "management", "scm", "presales", "finance", "other")
@@ -183,7 +183,9 @@ class OvfService:
             return created.date()
         return None
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None, opportunity_id: UUID | None = None):
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None, opportunity_id: UUID | None = None
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         if opportunity_id is not None:
             opp = self._opportunities.get(ctx, opportunity_id)
@@ -346,7 +348,7 @@ class OvfService:
             qty = float(ln.qty)
             unit = float(ln.unit_price)
             total = float(ln.line_total) if ln.line_total is not None else qty * unit
-            gst_amount = (total * gst_pct / 100.0)
+            gst_amount = total * gst_pct / 100.0
             return {
                 "line_id": ln.id,
                 "line_no": ln.line_no,
@@ -447,7 +449,9 @@ class OvfService:
             except (NotFoundException, ForbiddenException):
                 account = None
             if account is not None:
-                customer_account_number = (getattr(account, "account_number", None) or "").strip() or None
+                customer_account_number = (
+                    getattr(account, "account_number", None) or ""
+                ).strip() or None
 
         return {
             "ovf_id": ovf.id,
@@ -545,10 +549,7 @@ class OvfService:
         additional = float(ovf.additional_charges or 0)
         finance_pct = float(ovf.finance_cost_pct or 0)
         margin_amount = (
-            products_margin
-            - freight
-            - additional
-            - (vendor_total * finance_pct / 100.0)
+            products_margin - freight - additional - (vendor_total * finance_pct / 100.0)
         )
         return {
             "vendor_total": vendor_total,
@@ -596,7 +597,9 @@ class OvfService:
             "vendor_payment_days": int(ovf.vendor_payment_days or 0),
         }
 
-    def _resolve_lead_scm_context(self, ctx: TenantContext, opportunity_id: UUID) -> dict[str, str | None]:
+    def _resolve_lead_scm_context(
+        self, ctx: TenantContext, opportunity_id: UUID
+    ) -> dict[str, str | None]:
         """Lead fields surfaced to SCM (OEM, distributor, project title)."""
         empty: dict[str, str | None] = {
             "oem_name": None,
@@ -624,7 +627,9 @@ class OvfService:
             "project_title": _first(project_title, lead.project_title),
         }
 
-    def _resolve_oem_context(self, ctx: TenantContext, opportunity_id: UUID) -> dict[str, str | None]:
+    def _resolve_oem_context(
+        self, ctx: TenantContext, opportunity_id: UUID
+    ) -> dict[str, str | None]:
         """OEM + contact from the originating lead (for SCM vendor context)."""
         lead_ctx = self._resolve_lead_scm_context(ctx, opportunity_id)
         return {
@@ -673,16 +678,30 @@ class OvfService:
         billing_address = None
         shipping_address = None
         if account is not None:
-            billing_address = ", ".join(
-                str(value)
-                for value in (account.billing_street, account.billing_city, account.billing_code)
-                if value
-            ) or None
-            shipping_address = ", ".join(
-                str(value)
-                for value in (account.shipping_street, account.shipping_city, account.shipping_code)
-                if value
-            ) or None
+            billing_address = (
+                ", ".join(
+                    str(value)
+                    for value in (
+                        account.billing_street,
+                        account.billing_city,
+                        account.billing_code,
+                    )
+                    if value
+                )
+                or None
+            )
+            shipping_address = (
+                ", ".join(
+                    str(value)
+                    for value in (
+                        account.shipping_street,
+                        account.shipping_city,
+                        account.shipping_code,
+                    )
+                    if value
+                )
+                or None
+            )
 
         return {
             "customer_name": _first(
@@ -715,7 +734,9 @@ class OvfService:
                 current.get("billing_contact_person"),
                 quote.entity_contact,
             ),
-            "shipping_address": _first(current.get("shipping_address"), shipping_address, billing_address),
+            "shipping_address": _first(
+                current.get("shipping_address"), shipping_address, billing_address
+            ),
             "shipping_state": _first(
                 current.get("shipping_state"),
                 account.shipping_state if account is not None else None,
@@ -782,14 +803,8 @@ class OvfService:
     @staticmethod
     def _ovf_source_quotes(quotes: list[Any]) -> list[Any]:
         """Accepted quotes that carry fulfillable qty (exclude split parents)."""
-        parent_ids = {
-            q.parent_quote_id for q in quotes if getattr(q, "parent_quote_id", None)
-        }
-        sources = [
-            q
-            for q in quotes
-            if q.quote_stage == "accepted" and q.id not in parent_ids
-        ]
+        parent_ids = {q.parent_quote_id for q in quotes if getattr(q, "parent_quote_id", None)}
+        sources = [q for q in quotes if q.quote_stage == "accepted" and q.id not in parent_ids]
         return sorted(
             sources,
             key=lambda q: (str(getattr(q, "quote_no", "") or ""), str(q.id)),
@@ -824,9 +839,7 @@ class OvfService:
             )
 
         source_ids = {q.id for q in source_quotes}
-        is_split_parent = any(
-            getattr(q, "parent_quote_id", None) == quote.id for q in opp_quotes
-        )
+        is_split_parent = any(getattr(q, "parent_quote_id", None) == quote.id for q in opp_quotes)
         if quote.id not in source_ids and not is_split_parent:
             if quote.quote_stage != "accepted":
                 raise ConflictException(
@@ -848,7 +861,11 @@ class OvfService:
         # Prefer the split-source (parent) as the OVF's quote_id so Quote No
         # shows DR-…/Q1; lines still come from all accepted children.
         split_parent = next(
-            (q for q in opp_quotes if any(getattr(c, "parent_quote_id", None) == q.id for c in opp_quotes)),
+            (
+                q
+                for q in opp_quotes
+                if any(getattr(c, "parent_quote_id", None) == q.id for c in opp_quotes)
+            ),
             None,
         )
         if is_split_parent:
@@ -860,9 +877,7 @@ class OvfService:
         else:
             anchor = source_quotes[0]
         account = (
-            self._companies.get(ctx, opp.company_account_id)
-            if opp.company_account_id
-            else None
+            self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
         )
         fields.update(
             self._snapshot_fields_from_related(
@@ -991,9 +1006,15 @@ class OvfService:
         next_state = sales_blueprint_engine.transition("opportunity", from_opp_state, "create_ovf")
         self._opportunities.update(ctx, opp.id, blueprint_state=next_state)
         log_state_history(
-            self._db, ctx, company_id=opp.company_id, branch_id=opp.branch_id,
-            entity_type="opportunity", entity_id=opp.id,
-            from_state=from_opp_state, to_state=next_state, action="create_ovf",
+            self._db,
+            ctx,
+            company_id=opp.company_id,
+            branch_id=opp.branch_id,
+            entity_type="opportunity",
+            entity_id=opp.id,
+            from_state=from_opp_state,
+            to_state=next_state,
+            action="create_ovf",
             remark=(
                 f"OVF {code} created "
                 f"(customer from {len(customer_quotes)} quote(s), "
@@ -1006,7 +1027,9 @@ class OvfService:
         ovf = self.get(ctx, ovf_id)
         sales_blueprint_engine.assert_not_locked(ovf)
         if ovf.deal_won or ovf.shared_to_scm:
-            raise ConflictException("OVF cannot be edited after it is shared to SCM or marked Deal Won")
+            raise ConflictException(
+                "OVF cannot be edited after it is shared to SCM or marked Deal Won"
+            )
 
         # Freight is written only via Ask SCM / SCM charges — ignore Sales payload.
         fields.pop("freight", None)
@@ -1024,7 +1047,10 @@ class OvfService:
             vendor_days, customer_days
         )
         self._normalize_commercial_fields(fields)
-        if any(k in fields for k in ("delivery_weeks_min", "delivery_weeks_max", "delivery_period", "po_date")):
+        if any(
+            k in fields
+            for k in ("delivery_weeks_min", "delivery_weeks_max", "delivery_period", "po_date")
+        ):
             fields.update(self._delivery_fields(ovf, fields))
 
         approval_status = fields.get("approval_status")
@@ -1093,7 +1119,9 @@ class OvfService:
             fields["gst_pct"] = Decimal("18")
         else:
             fields["gst_pct"] = Decimal(str(fields["gst_pct"]))
-        line = self._lines.create(ctx, company_id=ovf.company_id, branch_id=ovf.branch_id, ovf_id=ovf_id, **fields)
+        line = self._lines.create(
+            ctx, company_id=ovf.company_id, branch_id=ovf.branch_id, ovf_id=ovf_id, **fields
+        )
         self._recompute_margin(ctx, ovf_id)
         return line
 
@@ -1162,7 +1190,10 @@ class OvfService:
             early_payment_discount_pct=ovf.early_payment_discount_pct,
         )
         self._repo.update(
-            ctx, ovf_id, total_margin_amount=margin.margin_amount, total_margin_pct=margin.margin_pct
+            ctx,
+            ovf_id,
+            total_margin_amount=margin.margin_amount,
+            total_margin_pct=margin.margin_pct,
         )
         if ovf.margin_at_approval_amount is not None and ovf.closed_at is None:
             from modules.crm.service.ovf_finance_service import OvfFinanceService
@@ -1219,7 +1250,9 @@ class OvfService:
             raise ConflictException(
                 "Freight is still pending from SCM. Wait for My Jobs to complete before sending for approval."
             )
-        next_state = sales_blueprint_engine.transition("ovf", ovf.blueprint_state, "send_for_approval")
+        next_state = sales_blueprint_engine.transition(
+            "ovf", ovf.blueprint_state, "send_for_approval"
+        )
 
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
         from modules.crm.service.approval_task_service import ApprovalTaskService
@@ -1251,11 +1284,15 @@ class OvfService:
             )
             or None,
         )
-        row = self._repo.update(ctx, ovf_id, blueprint_state=next_state, approval_status="pending", locked=True)
+        row = self._repo.update(
+            ctx, ovf_id, blueprint_state=next_state, approval_status="pending", locked=True
+        )
         self._log(ctx, ovf, ovf.blueprint_state, next_state, "send_for_approval", remarks)
         return row
 
-    def apply_blueprint_action(self, ctx: TenantContext, ovf_id: UUID, action: str, payload: dict[str, Any]) -> CrmOvf:
+    def apply_blueprint_action(
+        self, ctx: TenantContext, ovf_id: UUID, action: str, payload: dict[str, Any]
+    ) -> CrmOvf:
         ovf = self.get(ctx, ovf_id)
         if action == "approve":
             if not (ovf.locked and ovf.blueprint_state == "approval"):
@@ -1263,7 +1300,9 @@ class OvfService:
                     "Approve is only available for OVFs pending Management approval via My Jobs"
                 )
             next_state = sales_blueprint_engine.transition("ovf", ovf.blueprint_state, "approve")
-            self._repo.update(ctx, ovf_id, blueprint_state=next_state, approval_status="approved", locked=False)
+            self._repo.update(
+                ctx, ovf_id, blueprint_state=next_state, approval_status="approved", locked=False
+            )
             self._log(ctx, ovf, "approval", next_state, "approve", payload.get("remark"))
             from modules.crm.service.ovf_finance_service import OvfFinanceService
 
@@ -1276,7 +1315,9 @@ class OvfService:
                     "Reject is only available for OVFs pending Management approval via My Jobs"
                 )
             next_state = sales_blueprint_engine.transition("ovf", ovf.blueprint_state, "reject")
-            row = self._repo.update(ctx, ovf_id, blueprint_state=next_state, approval_status="rejected", locked=False)
+            row = self._repo.update(
+                ctx, ovf_id, blueprint_state=next_state, approval_status="rejected", locked=False
+            )
             self._log(ctx, ovf, ovf.blueprint_state, next_state, "reject", payload.get("remark"))
             return row
         if action == "share_to_scm":
@@ -1292,9 +1333,7 @@ class OvfService:
         if ovf.shared_to_scm:
             return ovf
         settings = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
-        if CrmSettingsService.policy_flag(
-            settings, "share_to_scm_requires_approved_ovf", True
-        ):
+        if CrmSettingsService.policy_flag(settings, "share_to_scm_requires_approved_ovf", True):
             status = (ovf.approval_status or "").strip().lower()
             state = (ovf.blueprint_state or "").strip().lower()
             if status not in {"approved", "auto_approved"} and state not in {
@@ -1397,7 +1436,9 @@ class OvfService:
             scm_hold_requested_at=now,
             scm_hold_requested_by=ctx.user_id,
         )
-        self._log(ctx, ovf, ovf.blueprint_state, ovf.blueprint_state, "scm_hold_requested", remark_text)
+        self._log(
+            ctx, ovf, ovf.blueprint_state, ovf.blueprint_state, "scm_hold_requested", remark_text
+        )
         return row
 
     def decide_scm_hold(self, ctx: TenantContext, ovf_id: UUID, *, accept: bool) -> CrmOvf:
@@ -1409,7 +1450,9 @@ class OvfService:
         if accept:
             self.set_scm_on_hold(ctx, ovf_id, on_hold=True, remark=remark or "Approved hold")
             row = self._repo.update(ctx, ovf_id, scm_hold_request_status="accepted")
-            self._log(ctx, ovf, ovf.blueprint_state, ovf.blueprint_state, "scm_hold_accepted", remark)
+            self._log(
+                ctx, ovf, ovf.blueprint_state, ovf.blueprint_state, "scm_hold_accepted", remark
+            )
             return row
         row = self._repo.update(ctx, ovf_id, scm_hold_request_status="rejected")
         self._log(ctx, ovf, ovf.blueprint_state, ovf.blueprint_state, "scm_hold_rejected", remark)
@@ -1420,7 +1463,8 @@ class OvfService:
         return [
             row
             for row in rows
-            if (getattr(row, "scm_hold_request_status", None) or "") in {"pending", "accepted", "rejected"}
+            if (getattr(row, "scm_hold_request_status", None) or "")
+            in {"pending", "accepted", "rejected"}
         ]
 
     def request_freight_from_scm(
@@ -1450,7 +1494,9 @@ class OvfService:
         if medium is not None:
             medium = medium.strip().lower()
             if medium not in FREIGHT_MEDIUMS:
-                raise ConflictException(f"Freight medium must be one of {', '.join(FREIGHT_MEDIUMS)}")
+                raise ConflictException(
+                    f"Freight medium must be one of {', '.join(FREIGHT_MEDIUMS)}"
+                )
             freight_fields["freight_medium"] = medium
         if weight_kg is not None:
             weight = Decimal(str(weight_kg))
@@ -1579,8 +1625,7 @@ class OvfService:
         supporting = [
             ln
             for ln in self._lines.list_for_ovf(ctx, ovf.id)
-            if ln.side == "vendor"
-            and str(ln.description or "").strip().startswith("[supporting]")
+            if ln.side == "vendor" and str(ln.description or "").strip().startswith("[supporting]")
         ]
         if not supporting:
             raise ConflictException(
@@ -1607,9 +1652,7 @@ class OvfService:
         )
         if not owner_ids:
             # Fall back to freight SCM owners when pricing owners are not configured yet.
-            owner_ids = ApprovalStepOwnerService(self._db).list_user_ids(
-                ctx, "ovf_provide_freight"
-            )
+            owner_ids = ApprovalStepOwnerService(self._db).list_user_ids(ctx, "ovf_provide_freight")
         if not owner_ids:
             raise ConflictException(
                 "No SCM supporting-item pricing owners configured. "
@@ -1777,10 +1820,12 @@ class OvfService:
             qty = Decimal(str(raw.get("qty") or 0))
             unit_price = Decimal(str(raw.get("unit_price") or 0))
             if not name or qty <= 0:
-                raise ConflictException("Each supporting item needs a name and qty greater than zero")
+                raise ConflictException(
+                    "Each supporting item needs a name and qty greater than zero"
+                )
             if unit_price < 0:
                 raise ConflictException("Unit price cannot be negative")
-            distributor = (raw.get("distributor_name") or None)
+            distributor = raw.get("distributor_name") or None
             if isinstance(distributor, str):
                 distributor = distributor.strip() or None
             description = raw.get("description")
@@ -1788,9 +1833,7 @@ class OvfService:
                 description = description.strip() or None
             # Tag without a schema column so the create-OVF form can show these
             # in a separate Supporting Items table.
-            tagged = (
-                f"[supporting] {description}" if description else "[supporting]"
-            )
+            tagged = f"[supporting] {description}" if description else "[supporting]"
             self.add_line(
                 ctx,
                 ovf_id,
@@ -1826,8 +1869,7 @@ class OvfService:
         supporting = [
             ln
             for ln in self._lines.list_for_ovf(ctx, ovf.id)
-            if ln.side == "vendor"
-            and str(ln.description or "").strip().startswith("[supporting]")
+            if ln.side == "vendor" and str(ln.description or "").strip().startswith("[supporting]")
         ]
         by_id = {str(ln.id): ln for ln in supporting}
         by_name = {(ln.product_name or "").strip().lower(): ln for ln in supporting}
@@ -1865,7 +1907,9 @@ class OvfService:
             if ln.side == "customer_po"
         ]
         ship_to = ", ".join(
-            part for part in (ovf.shipping_address, ovf.shipping_state, ovf.shipping_country) if part
+            part
+            for part in (ovf.shipping_address, ovf.shipping_state, ovf.shipping_country)
+            if part
         )
         parts = [
             "Sales requested freight charges.",
@@ -1904,7 +1948,9 @@ class OvfService:
         }
         # SCM-revised dates win over the recomputed commitment.
         if not (ovf is not None and ovf.delivery_date_history):
-            derived["expected_delivery_date"] = delivery_timeline.expected_delivery_date(start, weeks_max)
+            derived["expected_delivery_date"] = delivery_timeline.expected_delivery_date(
+                start, weeks_max
+            )
         return derived
 
     def update_delivery_dates(
@@ -1922,13 +1968,18 @@ class OvfService:
             raise ConflictException("Delivery dates are managed by SCM after the OVF is shared")
         fields: dict[str, Any] = {}
         history = list(ovf.delivery_date_history or [])
-        if expected_delivery_date is not None and expected_delivery_date != ovf.expected_delivery_date:
+        if (
+            expected_delivery_date is not None
+            and expected_delivery_date != ovf.expected_delivery_date
+        ):
             text = (reason or "").strip()
             if not text:
                 raise ConflictException("Give a reason for changing the expected delivery date")
             history.append(
                 {
-                    "from": ovf.expected_delivery_date.isoformat() if ovf.expected_delivery_date else None,
+                    "from": ovf.expected_delivery_date.isoformat()
+                    if ovf.expected_delivery_date
+                    else None,
                     "to": expected_delivery_date.isoformat(),
                     "reason": text,
                     "changed_by": str(ctx.user_id) if ctx.user_id else None,
@@ -1957,10 +2008,15 @@ class OvfService:
     def _notify_owner_delivery_change(
         self, ctx: TenantContext, ovf: CrmOvf, new_date: date | None, reason: str | None
     ) -> None:
-        from modules.crm.service.crm_notification_service import notify_crm_user, resolve_employee_user_id
+        from modules.crm.service.crm_notification_service import (
+            notify_crm_user,
+            resolve_employee_user_id,
+        )
 
         opp = self._opportunities.get(ctx, ovf.opportunity_id)
-        user_id = resolve_employee_user_id(self._db, ctx.tenant_id, opp.owner_employee_id if opp else None)
+        user_id = resolve_employee_user_id(
+            self._db, ctx.tenant_id, opp.owner_employee_id if opp else None
+        )
         if user_id is None:
             return
         notify_crm_user(
@@ -2027,7 +2083,8 @@ class OvfService:
             mirrors_default = (
                 ln.source_line_id is None
                 and ln.line_no == customer_line.line_no
-                and (ln.product_name or "").strip().lower() == (customer_line.product_name or "").strip().lower()
+                and (ln.product_name or "").strip().lower()
+                == (customer_line.product_name or "").strip().lower()
             )
             if ln.source_line_id == customer_line.id or mirrors_default:
                 self._lines.soft_delete(ctx, ln)
@@ -2105,7 +2162,9 @@ class OvfService:
         if medium is not None:
             medium_norm = medium.strip().lower()
             if medium_norm not in FREIGHT_MEDIUMS:
-                raise ConflictException(f"Freight medium must be one of {', '.join(FREIGHT_MEDIUMS)}")
+                raise ConflictException(
+                    f"Freight medium must be one of {', '.join(FREIGHT_MEDIUMS)}"
+                )
             fields["freight_medium"] = medium_norm
         if weight_kg is not None and str(weight_kg).strip() != "":
             weight = Decimal(str(weight_kg))
@@ -2267,9 +2326,7 @@ class OvfService:
             return ovf
 
         previous_freight = Decimal(str(ovf.freight or 0)).quantize(Decimal("0.0001"))
-        freight_changed = (
-            "freight" in fields and fields["freight"] != previous_freight
-        )
+        freight_changed = "freight" in fields and fields["freight"] != previous_freight
 
         row = self._repo.update(ctx, ovf_id, **fields)
         if row is None:
@@ -2501,9 +2558,9 @@ class OvfService:
             raise ConflictException("Negotiation savings cannot be negative")
         fields: dict[str, Any] = {"scm_savings_amount": amount}
         if negotiated_vendor_total is not None:
-            fields["scm_negotiated_vendor_total"] = Decimal(
-                str(negotiated_vendor_total)
-            ).quantize(Decimal("0.0001"))
+            fields["scm_negotiated_vendor_total"] = Decimal(str(negotiated_vendor_total)).quantize(
+                Decimal("0.0001")
+            )
         row = self._repo.update(ctx, ovf_id, **fields)
         if row is None:
             raise NotFoundException("OVF not found")
@@ -2581,7 +2638,9 @@ class OvfService:
         )
         return row
 
-    def mark_deal_won(self, ctx: TenantContext, ovf_id: UUID, *, deal_won_amount: Decimal | float | str | None) -> CrmOvf:
+    def mark_deal_won(
+        self, ctx: TenantContext, ovf_id: UUID, *, deal_won_amount: Decimal | float | str | None
+    ) -> CrmOvf:
         ovf = self.get(ctx, ovf_id)
         sales_blueprint_engine.assert_not_locked(ovf)
         if deal_won_amount is None:
@@ -2620,9 +2679,15 @@ class OvfService:
             won_at=opp.won_at or datetime.now(timezone.utc),
         )
         log_state_history(
-            self._db, ctx, company_id=opp.company_id, branch_id=opp.branch_id,
-            entity_type="opportunity", entity_id=opp.id,
-            from_state=from_opp_state, to_state=opp_next_state, action="deal_won",
+            self._db,
+            ctx,
+            company_id=opp.company_id,
+            branch_id=opp.branch_id,
+            entity_type="opportunity",
+            entity_id=opp.id,
+            from_state=from_opp_state,
+            to_state=opp_next_state,
+            action="deal_won",
             remark=f"OVF {ovf.ovf_no} fulfilment closed at {amount}",
         )
         if not already_won:
@@ -2632,7 +2697,9 @@ class OvfService:
     def _notify_deal_won_emails(self, ctx: TenantContext, opp, amount) -> None:
         try:
             from modules.crm.models.company import CrmCompany
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
             from modules.crm.service.crm_notification_service import resolve_employee_user_id
             from modules.foundation.models.security import SecUser
 
@@ -2660,9 +2727,24 @@ class OvfService:
         except Exception:  # noqa: BLE001
             pass
 
-    def _log(self, ctx: TenantContext, ovf: CrmOvf, from_state: str, to_state: str, action: str, remark: str | None) -> None:
+    def _log(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        from_state: str,
+        to_state: str,
+        action: str,
+        remark: str | None,
+    ) -> None:
         log_state_history(
-            self._db, ctx, company_id=ovf.company_id, branch_id=ovf.branch_id,
-            entity_type="ovf", entity_id=ovf.id,
-            from_state=from_state, to_state=to_state, action=action, remark=remark,
+            self._db,
+            ctx,
+            company_id=ovf.company_id,
+            branch_id=ovf.branch_id,
+            entity_type="ovf",
+            entity_id=ovf.id,
+            from_state=from_state,
+            to_state=to_state,
+            action=action,
+            remark=remark,
         )

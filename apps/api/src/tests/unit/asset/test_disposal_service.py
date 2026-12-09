@@ -22,7 +22,9 @@ def _ctx(user_id=None) -> TenantContext:
     )
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_approve_enforces_sod(_flag) -> None:
     db = MagicMock()
     svc = DisposalService(db)
@@ -40,7 +42,9 @@ def test_approve_enforces_sod(_flag) -> None:
                     svc.approve(ctx, uuid4(), ceo_instruction="Proceed with scrap")
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_approve_rejects_when_eligibility_fails(_flag) -> None:
     db = MagicMock()
     svc = DisposalService(db)
@@ -105,7 +109,7 @@ def test_create_send_to_disposal_sets_disposed_not_pending() -> None:
         version=1,
         master_asset_id=None,
     )
-    pending = SimpleNamespace(
+    SimpleNamespace(
         id=asset_id,
         company_id=ctx.company_id,
         branch_id=ctx.branch_id,
@@ -155,9 +159,13 @@ def test_create_send_to_disposal_sets_disposed_not_pending() -> None:
             with patch.object(svc._validator, "validate_create_fields", return_value=None):
                 with patch.object(svc, "_assert_no_active_components", return_value=None):
                     with patch.object(
-                        svc._assets, "lock_for_update", side_effect=lambda *_a, **_k: next(lock_returns)
+                        svc._assets,
+                        "lock_for_update",
+                        side_effect=lambda *_a, **_k: next(lock_returns),
                     ):
-                        with patch.object(svc._operational, "apply_action", side_effect=_apply_action):
+                        with patch.object(
+                            svc._operational, "apply_action", side_effect=_apply_action
+                        ):
                             with patch.object(svc._asset_engine, "dispose") as dispose_fn:
                                 with patch.object(
                                     svc._assets, "update", return_value=after_lifecycle
@@ -198,7 +206,9 @@ def test_create_send_to_disposal_sets_disposed_not_pending() -> None:
     assert not hasattr(svc._governance, "submit_for_approval") or True
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_post_claims_then_calls_finance_then_disposes_asset(_flag) -> None:
     db = MagicMock()
     svc = DisposalService(db)
@@ -230,7 +240,9 @@ def test_post_claims_then_calls_finance_then_disposes_asset(_flag) -> None:
         version=2,
         created_by=row.created_by,
     )
-    posted = SimpleNamespace(**{**claimed.__dict__, "status": "posted", "finance_journal_id": journal_id, "version": 3})
+    posted = SimpleNamespace(
+        **{**claimed.__dict__, "status": "posted", "finance_journal_id": journal_id, "version": 3}
+    )
     asset = SimpleNamespace(id=asset_id, status="active", master_asset_id=None, version=1)
 
     def _update(_ctx, _id, **fields):
@@ -248,7 +260,9 @@ def test_post_claims_then_calls_finance_then_disposes_asset(_flag) -> None:
                     with patch.object(svc._repo, "update", side_effect=_update) as repo_update:
                         with patch.object(svc._assets, "get", return_value=asset):
                             with patch.object(svc._asset_engine, "dispose") as dispose_fn:
-                                with patch.object(svc._assets, "update", return_value=asset) as asset_update:
+                                with patch.object(
+                                    svc._assets, "update", return_value=asset
+                                ) as asset_update:
                                     with patch.object(
                                         svc._operational, "apply_action", return_value="DISPOSED"
                                     ) as ops_fn:
@@ -271,7 +285,9 @@ def test_post_claims_then_calls_finance_then_disposes_asset(_flag) -> None:
     assert result is posted
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_post_does_not_call_finance_when_claim_conflicts(_flag) -> None:
     db = MagicMock()
     svc = DisposalService(db)
@@ -308,7 +324,9 @@ def test_post_does_not_call_finance_when_claim_conflicts(_flag) -> None:
                     post_fn.assert_not_called()
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_reject_delegates_audit_to_governance_only(_flag) -> None:
     """Reject audit is owned by AssetGovernanceService — no duplicate service audit."""
     db = MagicMock()

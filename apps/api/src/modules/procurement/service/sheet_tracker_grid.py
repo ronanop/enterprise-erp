@@ -23,7 +23,11 @@ def _cell_text(value: Any) -> str:
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
     if isinstance(value, datetime):
-        return value.date().isoformat() if value.hour == 0 and value.minute == 0 else value.isoformat(sep=" ", timespec="seconds")
+        return (
+            value.date().isoformat()
+            if value.hour == 0 and value.minute == 0
+            else value.isoformat(sep=" ", timespec="seconds")
+        )
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, Decimal):
@@ -161,11 +165,7 @@ def ensure_project_identity_columns(
 
     program_col = _ensure("Project Code")
     name_col = _ensure("Project Name")
-    site_col = (
-        by_label.get("site")
-        or by_label.get("site name")
-        or by_label.get("location")
-    )
+    site_col = by_label.get("site") or by_label.get("site name") or by_label.get("location")
 
     filled = 0
     out_rows: list[dict[str, str]] = []
@@ -180,10 +180,11 @@ def ensure_project_identity_columns(
         existing_name = (row.get(name_col) or "").strip()
         if program and site:
             desired = f"{program} - {site}"
-            if not existing_name or existing_name.casefold() == site.casefold():
-                row[name_col] = desired
-                filled += 1
-            elif not existing_name:
+            if (
+                not existing_name
+                or existing_name.casefold() == site.casefold()
+                or not existing_name
+            ):
                 row[name_col] = desired
                 filled += 1
         elif program and not existing_name:

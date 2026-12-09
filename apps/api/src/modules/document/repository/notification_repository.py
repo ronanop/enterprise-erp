@@ -15,7 +15,9 @@ class NotificationRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocNotification | None:
-        stmt = select(DocNotification).where(DocNotification.id == row_id, DocNotification.is_deleted.is_(False))
+        stmt = select(DocNotification).where(
+            DocNotification.id == row_id, DocNotification.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocNotification, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

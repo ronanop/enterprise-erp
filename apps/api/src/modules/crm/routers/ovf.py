@@ -6,7 +6,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from modules.crm.dependencies import PaginationParams, extract_update_fields, get_db, get_pagination, paginate
+from modules.crm.dependencies import (
+    PaginationParams,
+    extract_update_fields,
+    get_db,
+    get_pagination,
+    paginate,
+)
 from modules.crm.schemas import (
     OvfCreate,
     OvfDealWonRequest,
@@ -15,8 +21,6 @@ from modules.crm.schemas import (
     OvfExpenseDecisionRequest,
     OvfExpenseResponse,
     OvfFreightRequest,
-    OvfSupportingItemsRequest,
-    OvfServiceVisitsRequest,
     OvfFullPaymentRequest,
     OvfInvoiceStatusResponse,
     OvfInvoiceSubmissionRequest,
@@ -30,6 +34,8 @@ from modules.crm.schemas import (
     OvfResponse,
     OvfScmSavingsResponse,
     OvfSendForApprovalRequest,
+    OvfServiceVisitsRequest,
+    OvfSupportingItemsRequest,
     OvfUpdate,
     OvfVendorSplitRequest,
     SalesPerformanceRow,
@@ -84,7 +90,9 @@ def decide_ovf_expense(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = OvfFinanceService(db).decide_expense(ctx, expense_id, decision=body.decision, remark=body.remark)
+    row = OvfFinanceService(db).decide_expense(
+        ctx, expense_id, decision=body.decision, remark=body.remark
+    )
     return APIResponse(message=f"Expense {body.decision}", data=row)
 
 
@@ -130,7 +138,9 @@ def update_ovf(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OvfService(db).update(ctx, ovf_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=OvfService(db).update(ctx, ovf_id, **extract_update_fields(body))
+    )
 
 
 @ovf_router.delete("/{ovf_id}", response_model=APIResponse[dict[str, str]])
@@ -230,7 +240,9 @@ def send_ovf_for_approval(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OvfService(db).send_for_approval(ctx, ovf_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=OvfService(db).send_for_approval(ctx, ovf_id, **body.model_dump())
+    )
 
 
 @ovf_router.post("/{ovf_id}/request-freight", response_model=APIResponse[OvfResponse])
@@ -274,9 +286,7 @@ def request_ovf_supporting_item_prices(
     remarks = body.remarks if body is not None else None
     return APIResponse(
         message="Supporting item prices requested from SCM",
-        data=OvfService(db).request_supporting_item_prices_from_scm(
-            ctx, ovf_id, remarks=remarks
-        ),
+        data=OvfService(db).request_supporting_item_prices_from_scm(ctx, ovf_id, remarks=remarks),
     )
 
 

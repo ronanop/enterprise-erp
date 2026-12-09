@@ -18,13 +18,18 @@ from modules.foundation.models.workflow import WfInstance
 
 def _ctx() -> TenantContext:
     return TenantContext(
-        tenant_id=uuid4(), user_id=uuid4(), user_type="employee",
-        company_id=uuid4(), branch_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        user_type="employee",
+        company_id=uuid4(),
+        branch_id=uuid4(),
     )
 
 
 def _session() -> tuple[Session, object]:
-    raw = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    raw = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
 
     @event.listens_for(raw, "connect")
     def _fk_off(dbapi_conn, _record) -> None:  # noqa: ANN001
@@ -41,11 +46,22 @@ def _session() -> tuple[Session, object]:
 def _row(ctx: TenantContext, *, version: int = 1) -> AstAssetRevaluation:
     now = datetime.now(timezone.utc)
     return AstAssetRevaluation(
-        id=uuid4(), tenant_id=ctx.tenant_id, company_id=ctx.company_id, branch_id=ctx.branch_id,
-        document_number=f"AREV-TEST-{uuid4().hex[:8]}", asset_id=uuid4(),
-        old_book_value=Decimal("100.0000"), new_book_value=Decimal("150.0000"),
-        reason="market value", status="approved", is_deleted=False, version=version,
-        created_at=now, updated_at=now, created_by=ctx.user_id, updated_by=ctx.user_id,
+        id=uuid4(),
+        tenant_id=ctx.tenant_id,
+        company_id=ctx.company_id,
+        branch_id=ctx.branch_id,
+        document_number=f"AREV-TEST-{uuid4().hex[:8]}",
+        asset_id=uuid4(),
+        old_book_value=Decimal("100.0000"),
+        new_book_value=Decimal("150.0000"),
+        reason="market value",
+        status="approved",
+        is_deleted=False,
+        version=version,
+        created_at=now,
+        updated_at=now,
+        created_by=ctx.user_id,
+        updated_by=ctx.user_id,
     )
 
 

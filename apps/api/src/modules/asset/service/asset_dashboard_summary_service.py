@@ -50,15 +50,11 @@ class AssetDashboardSummaryService:
         if branch_id is None and location_id is None:
             by_branch = [
                 self._map_branch_row(row)
-                for row in self._repo.summary_by_branch(
-                    ctx, company_id=cid, asset_domain=domain
-                )
+                for row in self._repo.summary_by_branch(ctx, company_id=cid, asset_domain=domain)
             ]
             by_location = [
                 self._map_location_row(row)
-                for row in self._repo.summary_by_location(
-                    ctx, company_id=cid, asset_domain=domain
-                )
+                for row in self._repo.summary_by_location(ctx, company_id=cid, asset_domain=domain)
             ]
 
         return AssetDashboardSummaryResponse(

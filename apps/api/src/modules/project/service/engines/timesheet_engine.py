@@ -28,4 +28,3 @@ class TimesheetEngine:
         if row.status in {TimesheetStatus.APPROVED.value, TimesheetStatus.CANCELLED.value}:
             raise InvalidTimesheetState("Timesheet already terminal")
         row.status = TimesheetStatus.CANCELLED.value
-

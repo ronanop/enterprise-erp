@@ -336,7 +336,10 @@ def _poll_support_mailbox_graph() -> dict:
     from modules.foundation.adapters.graph_email_adapter import GraphEmailAdapter
     from modules.service.email_inbound_schemas import InboundEmailPayload
     from modules.service.service.email_to_ticket_service import EmailToTicketService
-    from modules.service.service.mailbox_ticket_classifier import is_noise_sender, skip_ticket_reason
+    from modules.service.service.mailbox_ticket_classifier import (
+        is_noise_sender,
+        skip_ticket_reason,
+    )
 
     db = SessionLocal()
     processed = 0
@@ -350,7 +353,7 @@ def _poll_support_mailbox_graph() -> dict:
         service = EmailToTicketService(db)
         for msg in messages:
             try:
-                from_obj = ((msg.get("from") or {}).get("emailAddress") or {})
+                from_obj = (msg.get("from") or {}).get("emailAddress") or {}
                 from_addr = (from_obj.get("address") or "").strip()
                 from_name = (from_obj.get("name") or "").strip() or None
                 if not from_addr:
@@ -374,7 +377,7 @@ def _poll_support_mailbox_graph() -> dict:
                 to_recipients = msg.get("toRecipients") or []
                 to_addr = None
                 if to_recipients:
-                    to_addr = ((to_recipients[0].get("emailAddress") or {}).get("address"))
+                    to_addr = (to_recipients[0].get("emailAddress") or {}).get("address")
                 internet_id = msg.get("internetMessageId")
                 received = msg.get("receivedDateTime") or ""
                 payload_in = InboundEmailPayload(
@@ -467,7 +470,9 @@ def _poll_support_mailbox_imap() -> dict:
                 from_raw = msg.get("From", "")
                 from_name, from_addr = parse_email_address(from_raw)
                 from_addr = from_addr or from_raw
-                reason = skip_ticket_reason(subject=subject or "(No subject)", from_address=from_addr)
+                reason = skip_ticket_reason(
+                    subject=subject or "(No subject)", from_address=from_addr
+                )
                 if reason:
                     skipped += 1
                     mail.store(msg_id, "+FLAGS", "\\Seen")
@@ -483,15 +488,21 @@ def _poll_support_mailbox_imap() -> dict:
                         if ctype == "text/plain" and not body_text:
                             payload = part.get_payload(decode=True)
                             if payload:
-                                body_text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+                                body_text = payload.decode(
+                                    part.get_content_charset() or "utf-8", errors="replace"
+                                )
                         elif ctype == "text/html" and not body_html:
                             payload = part.get_payload(decode=True)
                             if payload:
-                                body_html = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+                                body_html = payload.decode(
+                                    part.get_content_charset() or "utf-8", errors="replace"
+                                )
                 else:
                     payload = msg.get_payload(decode=True)
                     if payload:
-                        body_text = payload.decode(msg.get_content_charset() or "utf-8", errors="replace")
+                        body_text = payload.decode(
+                            msg.get_content_charset() or "utf-8", errors="replace"
+                        )
 
                 payload_in = InboundEmailPayload(
                     message_id=EmailToTicketService.message_id_from_headers(

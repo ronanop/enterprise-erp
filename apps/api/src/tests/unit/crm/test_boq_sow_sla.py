@@ -65,7 +65,9 @@ def test_missed_response_escalates_once(monkeypatch):
 
 
 def test_missed_attach_escalates_to_level_two(monkeypatch):
-    task = _task(escalation_level=1, responded_at=datetime(2026, 9, 28, 10, 20, tzinfo=timezone.utc))
+    task = _task(
+        escalation_level=1, responded_at=datetime(2026, 9, 28, 10, 20, tzinfo=timezone.utc)
+    )
     now = datetime(2026, 9, 28, 16, 30, tzinfo=timezone.utc)
     counts, _sent = _run([task], now, monkeypatch)
     assert counts == {"response_escalations": 0, "attach_escalations": 1}

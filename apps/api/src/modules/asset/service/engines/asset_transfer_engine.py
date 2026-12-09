@@ -35,4 +35,3 @@ class AssetTransferEngine:
         if workflow_status != "rejected":
             raise InvalidAssetTransferState("Only rejected workflow transfers can be reopened")
         row.status = AssetTransferStatus.DRAFT.value
-

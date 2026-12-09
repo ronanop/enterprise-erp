@@ -130,9 +130,7 @@ class InvoiceService:
             )
             totals = self._engine.compute_line_totals(inv_line)
             self._engine.apply_line_totals(inv_line, totals)
-            self._order_engine.apply_invoice_qty(
-                order_line, Decimal(str(gline.quantity))
-            )
+            self._order_engine.apply_invoice_qty(order_line, Decimal(str(gline.quantity)))
             line_number += 1
 
         invoice = self.get_invoice(ctx, invoice.id)
@@ -156,7 +154,6 @@ class InvoiceService:
         instance = self._governance.submit_for_approval(
             ctx, entity_name="proc_invoice_header", entity_id=invoice_id
         )
-        instance_id = instance.id
         return self._repo.update_invoice(
             ctx,
             invoice_id,

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.service.audit_service import AuditService
+from modules.payroll.adapters.master_data_port import PayrollMasterDataAdapter
 from modules.payroll.domain.exceptions import InvalidEmployeeSalaryState
 from modules.payroll.models import PayEmployeeSalary
 from modules.payroll.repository.employee_salary_component_repository import (
@@ -16,7 +17,6 @@ from modules.payroll.repository.employee_salary_component_repository import (
 )
 from modules.payroll.repository.employee_salary_repository import EmployeeSalaryRepository
 from modules.payroll.repository.payroll_run_line_repository import PayrollRunLineRepository
-from modules.payroll.adapters.master_data_port import PayrollMasterDataAdapter
 from modules.payroll.schemas import EmployeeSalaryResponse
 from modules.payroll.service.engines import EmployeeSalaryEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
@@ -32,7 +32,9 @@ class EmployeeSalaryService:
         self._audit = AuditService(db)
         self._master = PayrollMasterDataAdapter(db)
 
-    def _to_response(self, row: PayEmployeeSalary, labels: dict[UUID, tuple[str, str]]) -> EmployeeSalaryResponse:
+    def _to_response(
+        self, row: PayEmployeeSalary, labels: dict[UUID, tuple[str, str]]
+    ) -> EmployeeSalaryResponse:
         payload = EmployeeSalaryResponse.model_validate(row)
         code, name = labels.get(row.employee_id, (None, None))
         payload.employee_code = code
@@ -51,7 +53,14 @@ class EmployeeSalaryService:
             raise NotFoundException("EmployeeSalary not found")
         return row
 
-    def create(self, ctx: TenantContext, company_id: UUID | None = None, *, branch_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        branch_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
         if branch_id is not None:

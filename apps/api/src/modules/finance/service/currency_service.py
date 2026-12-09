@@ -34,9 +34,7 @@ class CurrencyService:
         )
         return rate
 
-    def resolve_rate(
-        self, ctx: TenantContext, company_id: UUID, currency_code: str, on_date: date
-    ):
+    def resolve_rate(self, ctx: TenantContext, company_id: UUID, currency_code: str, on_date: date):
         rate = self._repo.get_effective_rate(ctx, company_id, currency_code, on_date)
         if rate is None:
             raise NotFoundException(f"No exchange rate for {currency_code} on {on_date}")

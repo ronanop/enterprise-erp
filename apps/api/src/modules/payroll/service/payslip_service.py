@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.published import EmployeeRead
 from modules.payroll.adapters.hr_port import PayrollHrAdapter
-from modules.payroll.domain.enums import PayEntityType, PayrollRunStatus
 from modules.payroll.domain.bank_export_builder import build_bank_export_csv
-from modules.payroll.domain.payslip_document_builder import build_payslip_document, format_payslip_text
+from modules.payroll.domain.enums import PayEntityType, PayrollRunStatus
+from modules.payroll.domain.payslip_document_builder import (
+    build_payslip_document,
+    format_payslip_text,
+)
 from modules.payroll.models import PayPayslip
 from modules.payroll.repository.payroll_period_repository import PayrollPeriodRepository
 from modules.payroll.repository.payroll_run_line_repository import PayrollRunLineRepository
@@ -24,6 +26,7 @@ from modules.payroll.schemas import PayslipResponse
 from modules.payroll.service.document_number_service import DocumentNumberService
 from modules.payroll.service.engines import PayslipEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayslipService:
@@ -83,11 +86,15 @@ class PayslipService:
             return str(meta["export_text"])
         return format_payslip_text(meta) if meta.get("version") else ""
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         doc = self._numbers.generate(PayEntityType.PAYSLIP, cid, PayPayslip, "document_number")
-        row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        row = self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
         return self._enrich(row)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -138,7 +145,11 @@ class PayslipService:
                     EmployeeRead.is_deleted.is_(False),
                 )
             )
-            breakdown = line.component_breakdown_json if isinstance(line.component_breakdown_json, dict) else {}
+            breakdown = (
+                line.component_breakdown_json
+                if isinstance(line.component_breakdown_json, dict)
+                else {}
+            )
             day_summary = line.day_summary_json or breakdown.get("day_summary")
 
             doc = build_payslip_document(
@@ -246,9 +257,7 @@ class PayslipService:
             rows.append(
                 {
                     "employee_code": emp.employee_code if emp else "",
-                    "employee_name": (
-                        f"{emp.first_name} {emp.last_name}".strip() if emp else ""
-                    ),
+                    "employee_name": (f"{emp.first_name} {emp.last_name}".strip() if emp else ""),
                     "account_number": bank["account_number"],
                     "ifsc": bank["ifsc"],
                     "bank_name": bank["bank_name"],

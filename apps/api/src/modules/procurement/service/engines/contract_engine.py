@@ -24,9 +24,7 @@ class ContractEngine:
             raise InvalidDocumentState("Only draft contracts can be activated")
         if contract.end_date < contract.start_date:
             raise InvalidDocumentState("Contract end date must be on or after start date")
-        active_lines = [
-            line for line in contract.lines if not getattr(line, "is_deleted", False)
-        ]
+        active_lines = [line for line in contract.lines if not getattr(line, "is_deleted", False)]
         if not active_lines:
             raise InvalidDocumentState("Contract must have at least one line")
 

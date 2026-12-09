@@ -133,8 +133,7 @@ class CrmRecordVisibility:
             select(CrmApprovalTask.id)
             .join(
                 CrmLead,
-                (CrmLead.id == CrmApprovalTask.entity_id)
-                & (CrmApprovalTask.entity_type == "lead"),
+                (CrmLead.id == CrmApprovalTask.entity_id) & (CrmApprovalTask.entity_type == "lead"),
             )
             .where(
                 *pending,
@@ -184,8 +183,7 @@ class CrmRecordVisibility:
             select(CrmApprovalTask.id)
             .join(
                 CrmOvf,
-                (CrmOvf.id == CrmApprovalTask.entity_id)
-                & (CrmApprovalTask.entity_type == "ovf"),
+                (CrmOvf.id == CrmApprovalTask.entity_id) & (CrmApprovalTask.entity_type == "ovf"),
             )
             .where(
                 *pending,
@@ -202,12 +200,14 @@ class CrmRecordVisibility:
             return False
         return (
             self._db.scalar(
-                select(CrmCompanyAccess.id).where(
+                select(CrmCompanyAccess.id)
+                .where(
                     CrmCompanyAccess.tenant_id == ctx.tenant_id,
                     CrmCompanyAccess.company_account_id == company_account_id,
                     CrmCompanyAccess.user_id == ctx.user_id,
                     CrmCompanyAccess.is_deleted.is_(False),
-                ).limit(1)
+                )
+                .limit(1)
             )
             is not None
         )
@@ -250,9 +250,7 @@ class CrmRecordVisibility:
             )
         else:
             lead_hit = self._db.scalar(
-                select(CrmLead.id)
-                .where(*lead_filters, CrmLead.created_by == ctx.user_id)
-                .limit(1)
+                select(CrmLead.id).where(*lead_filters, CrmLead.created_by == ctx.user_id).limit(1)
             )
         if lead_hit is not None:
             return True
@@ -281,7 +279,9 @@ class CrmRecordVisibility:
             )
         return opp_hit is not None
 
-    def can_access_company_account_id(self, ctx: TenantContext, company_account_id: UUID | None) -> bool:
+    def can_access_company_account_id(
+        self, ctx: TenantContext, company_account_id: UUID | None
+    ) -> bool:
         if company_account_id is None:
             return False
         if self.is_admin(ctx):
@@ -371,11 +371,11 @@ class CrmRecordVisibility:
                 return True
             if lead is not None and self._is_assigned_employee(ctx, lead.assign_to_id):
                 return True
-            if lead is not None and self.can_access_company_account_id(ctx, lead.company_account_id):
+            if lead is not None and self.can_access_company_account_id(
+                ctx, lead.company_account_id
+            ):
                 return True
-        if self.has_pending_approval_on(ctx, entity_type="opportunity", entity_id=opp.id):
-            return True
-        return False
+        return bool(self.has_pending_approval_on(ctx, entity_type="opportunity", entity_id=opp.id))
 
     def ensure_opportunity_access(self, ctx: TenantContext, opp: CrmOpportunity) -> None:
         if not self.can_access_opportunity(ctx, opp):
@@ -407,11 +407,10 @@ class CrmRecordVisibility:
             return True
         if self.has_pending_approval_on(ctx, entity_type="quote", entity_id=quote.id):
             return True
-        if quote.company_id is not None and self.has_pending_approval_for_org_company(
-            ctx, quote.company_id
-        ):
-            return True
-        return False
+        return bool(
+            quote.company_id is not None
+            and self.has_pending_approval_for_org_company(ctx, quote.company_id)
+        )
 
     def ensure_quote_access(self, ctx: TenantContext, quote: CrmQuote) -> None:
         if not self.can_access_quote(ctx, quote):
@@ -447,9 +446,7 @@ class CrmRecordVisibility:
             ctx, ovf.company_id
         ):
             return True
-        if bool(ovf.shared_to_scm) and self.can_procurement_read_shared_ovf(ctx, ovf):
-            return True
-        return False
+        return bool(bool(ovf.shared_to_scm) and self.can_procurement_read_shared_ovf(ctx, ovf))
 
     def can_procurement_read_shared_ovf(self, ctx: TenantContext, ovf: CrmOvf) -> bool:
         """SCM queue / Create PO may open OVFs that Sales shared to Procurement."""
@@ -473,11 +470,11 @@ class CrmRecordVisibility:
 
     def ensure_ovf_access(self, ctx: TenantContext, ovf: CrmOvf) -> None:
         if not self.can_access_ovf(ctx, ovf):
-            raise ForbiddenException(
-                "You can only access OVFs on accounts you own or were granted"
-            )
+            raise ForbiddenException("You can only access OVFs on accounts you own or were granted")
 
-    def filter_opportunity_ids_for_user(self, ctx: TenantContext, company_id: UUID) -> list[UUID] | None:
+    def filter_opportunity_ids_for_user(
+        self, ctx: TenantContext, company_id: UUID
+    ) -> list[UUID] | None:
         """Return allowed opportunity ids for non-admins, or None when admin (no filter)."""
         if self.is_admin(ctx):
             return None
@@ -598,7 +595,9 @@ class CrmRecordVisibility:
         )
         return opp_ids, ctx.user_id, approval_ovf_ids
 
-    def company_account_ids_for_user(self, ctx: TenantContext, company_id: UUID) -> list[UUID] | None:
+    def company_account_ids_for_user(
+        self, ctx: TenantContext, company_id: UUID
+    ) -> list[UUID] | None:
         """Allowed sales-account ids for non-admins, or None when admin."""
         if self.is_admin(ctx):
             return None

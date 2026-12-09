@@ -18,9 +18,7 @@ class OrderEngine:
     def validate_confirmable(self, order: ProcOrderHeader) -> None:
         if order.status not in self.CONFIRMABLE:
             raise InvalidDocumentState("Only draft orders can be confirmed")
-        active_lines = [
-            line for line in order.lines if not getattr(line, "is_deleted", False)
-        ]
+        active_lines = [line for line in order.lines if not getattr(line, "is_deleted", False)]
         if not active_lines:
             raise InvalidDocumentState("Order must have at least one line to confirm")
 

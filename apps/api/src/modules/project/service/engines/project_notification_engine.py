@@ -13,4 +13,3 @@ class ProjectNotificationEngine:
         if row.status != ProjectNotificationStatus.ACTIVE.value:
             raise InvalidProjectState("Only active notifications can archive")
         row.status = ProjectNotificationStatus.ARCHIVED.value
-

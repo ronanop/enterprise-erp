@@ -3,8 +3,6 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-import pytest
-
 from modules.service.service.service_request_ticket_service import ServiceRequestTicketService
 
 

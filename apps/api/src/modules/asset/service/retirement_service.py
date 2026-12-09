@@ -96,20 +96,12 @@ class RetirementService:
             if life == AssetStatus.DISPOSED.value:
                 raise RetirementValidationError("Asset has already been disposed.")
             if life == AssetStatus.WRITTEN_OFF.value:
-                raise RetirementValidationError(
-                    "Written-off assets cannot start disposal."
-                )
-            raise RetirementValidationError(
-                "Cancelled assets cannot start disposal."
-            )
+                raise RetirementValidationError("Written-off assets cannot start disposal.")
+            raise RetirementValidationError("Cancelled assets cannot start disposal.")
 
-        open_asn = self._assignments.find_pending_or_active_for_asset(
-            ctx, row.id, exclude_id=None
-        )
+        open_asn = self._assignments.find_pending_or_active_for_asset(ctx, row.id, exclude_id=None)
         if open_asn is not None:
-            raise RetirementValidationError(
-                "Asset cannot start disposal while it is assigned."
-            )
+            raise RetirementValidationError("Asset cannot start disposal while it is assigned.")
 
         issued = self._assignment_components.list_issued_for_asset(ctx, row.id)
         if issued:
@@ -126,8 +118,7 @@ class RetirementService:
         open_wo = self._maintenances.find_open_for_asset(ctx, row.id, exclude_id=None)
         if open_wo is not None:
             raise RetirementValidationError(
-                "Asset cannot be moved to disposal while an active maintenance "
-                "workflow exists."
+                "Asset cannot be moved to disposal while an active maintenance " "workflow exists."
             )
 
         open_disp = self._disposals.find_pending_for_asset(ctx, row.id, exclude_id=None)

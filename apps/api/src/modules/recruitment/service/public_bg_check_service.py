@@ -91,10 +91,12 @@ class PublicBgCheckService:
         branch_id = app.branch_id or cand.branch_id
         if branch_id is None:
             branch = self._db.scalar(
-                select(OrgBranch).where(
+                select(OrgBranch)
+                .where(
                     OrgBranch.company_id == app.company_id,
                     OrgBranch.is_deleted.is_(False),
-                ).limit(1)
+                )
+                .limit(1)
             )
             if branch is None:
                 raise AppException("Branch required to start BG portal", status_code=400)
@@ -170,9 +172,7 @@ class PublicBgCheckService:
         # Advance application to background_check when still earlier
         if (app.current_stage_code or "") == "hr_discussion":
             try:
-                ApplicationService(self._db).advance(
-                    ctx, app.id, stage="background_check"
-                )
+                ApplicationService(self._db).advance(ctx, app.id, stage="background_check")
             except Exception:
                 app.current_stage_code = "background_check"
                 app.updated_by = ctx.user_id
@@ -200,8 +200,8 @@ class PublicBgCheckService:
                 "- HR Team"
             )
             body_html = (
-                "<div style=\"font-family:Segoe UI,Arial,sans-serif;font-size:14px;"
-                "line-height:1.5;color:#111827\">"
+                '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;'
+                'line-height:1.5;color:#111827">'
                 + "<br/>".join(
                     line if line else "<br/>"
                     for line in (
@@ -341,7 +341,9 @@ class PublicBgCheckService:
             "portal": safe,
         }
 
-    def save_portal(self, token: str, portal_patch: dict, *, access_token: str | None = None) -> dict:
+    def save_portal(
+        self, token: str, portal_patch: dict, *, access_token: str | None = None
+    ) -> dict:
         row = self._find_by_token(token)
         scope = _scope(row)
         portal = _portal(scope)
@@ -579,9 +581,7 @@ class PublicBgCheckService:
         self._require_vendor_access(pack, access_token)
         return self._list_vendor_doc_meta(row)
 
-    def get_vendor_document(
-        self, token: str, doc_id: str, *, access_token: str | None
-    ) -> dict:
+    def get_vendor_document(self, token: str, doc_id: str, *, access_token: str | None) -> dict:
         row = self._find_by_vendor_token(token)
         pack = _vendor_pack(_scope(row))
         self._assert_vendor_not_expired(pack)
@@ -787,11 +787,7 @@ class PublicBgCheckService:
                 }
             )
         personal = portal.get("personal") if isinstance(portal.get("personal"), dict) else {}
-        gov = (
-            portal.get("governmentIds")
-            if isinstance(portal.get("governmentIds"), dict)
-            else {}
-        )
+        gov = portal.get("governmentIds") if isinstance(portal.get("governmentIds"), dict) else {}
         # Prefer HR review / portal status; fall back to BGV row status
         status = str(portal.get("status") or row.status or "")
         if row.status == "cleared" and status not in {"verified", "rejected"}:
@@ -883,11 +879,7 @@ class PublicBgCheckService:
         prior: list,
         incoming: list,
     ) -> list[dict]:
-        by_id = {
-            str(d.get("id")): d
-            for d in prior
-            if isinstance(d, dict) and d.get("id")
-        }
+        by_id = {str(d.get("id")): d for d in prior if isinstance(d, dict) and d.get("id")}
         out: list[dict] = []
         for doc in incoming:
             if not isinstance(doc, dict):

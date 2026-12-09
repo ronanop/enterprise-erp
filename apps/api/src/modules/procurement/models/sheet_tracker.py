@@ -4,7 +4,8 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import DateTime, Integer, String
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -18,7 +19,9 @@ class ProcSheetTracker(Base, *ProcTransactionMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     last_file_name: Mapped[str | None] = mapped_column(String(180), nullable=True)
-    column_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    column_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     columns_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     rows_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)

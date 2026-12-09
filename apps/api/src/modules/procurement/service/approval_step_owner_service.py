@@ -148,7 +148,9 @@ class ProcApprovalStepOwnerService:
         users = self._user_map(ctx.tenant_id, set(user_ids))
         missing = [uid for uid in user_ids if uid not in users]
         inactive = [
-            uid for uid in user_ids if uid in users and (users[uid].status or "").lower() != "active"
+            uid
+            for uid in user_ids
+            if uid in users and (users[uid].status or "").lower() != "active"
         ]
         if missing or inactive:
             raise ConflictException("Step owners must be active users in this tenant")

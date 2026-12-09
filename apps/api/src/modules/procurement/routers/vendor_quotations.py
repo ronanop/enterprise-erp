@@ -33,9 +33,7 @@ vendor_quotations_router = APIRouter(
 
 @vendor_quotations_router.get("", response_model=APIResponse[list[VendorQuotationResponse]])
 def list_vendor_quotations(
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
@@ -68,9 +66,7 @@ def create_vendor_quotation(
 )
 def get_vendor_quotation(
     quotation_id: UUID,
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[VendorQuotationResponse]:
     row = VendorQuotationService(db).get_quotation(ctx, quotation_id)
@@ -91,9 +87,7 @@ def update_vendor_quotation(
     ],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[VendorQuotationResponse]:
-    row = VendorQuotationService(db).update(
-        ctx, quotation_id, **extract_update_fields(body)
-    )
+    row = VendorQuotationService(db).update(ctx, quotation_id, **extract_update_fields(body))
     db.commit()
     return APIResponse(
         message="Vendor quotation updated", data=VendorQuotationResponse.model_validate(row)

@@ -79,11 +79,11 @@ class ProcurementCrmAdapter:
             "customer_name": ovf.customer_name,
             "po_number": ovf.po_number,
             "ovf_no": ovf.ovf_no,
-            "company_account_id": (
-                str(ovf.company_account_id) if ovf.company_account_id else None
-            ),
+            "company_account_id": (str(ovf.company_account_id) if ovf.company_account_id else None),
             "account_name": (
-                getattr(account, "customer_name", None) if account is not None else ovf.customer_name
+                getattr(account, "customer_name", None)
+                if account is not None
+                else ovf.customer_name
             ),
         }
 
@@ -183,7 +183,9 @@ class ProcurementCrmAdapter:
             "expected_delivery_date": ovf.expected_delivery_date,
         }
 
-    def list_ovf_briefs_for_opportunity(self, ctx: TenantContext, opportunity_id: UUID) -> list[dict[str, Any]]:
+    def list_ovf_briefs_for_opportunity(
+        self, ctx: TenantContext, opportunity_id: UUID
+    ) -> list[dict[str, Any]]:
         from sqlalchemy import select
 
         from modules.crm.models import CrmOvf, CrmOvfLine
@@ -209,18 +211,24 @@ class ProcurementCrmAdapter:
                     CrmOvfLine.is_deleted.is_(False),
                 )
             ).all()
-            brief["item_summary"] = "; ".join(f"{ln.product_name} x {float(ln.qty):g}" for ln in lines) or None
+            brief["item_summary"] = (
+                "; ".join(f"{ln.product_name} x {float(ln.qty):g}" for ln in lines) or None
+            )
             brief["quantity"] = sum((float(ln.qty) for ln in lines), 0.0) or None
             out.append(brief)
         return out
 
-    def get_opportunity_brief(self, ctx: TenantContext, opportunity_id: UUID) -> dict[str, Any] | None:
+    def get_opportunity_brief(
+        self, ctx: TenantContext, opportunity_id: UUID
+    ) -> dict[str, Any] | None:
         from modules.crm.models import CrmCompany, CrmOpportunity
 
         opp = self._db.get(CrmOpportunity, opportunity_id)
         if opp is None or opp.tenant_id != ctx.tenant_id or opp.is_deleted:
             return None
-        account = self._db.get(CrmCompany, opp.company_account_id) if opp.company_account_id else None
+        account = (
+            self._db.get(CrmCompany, opp.company_account_id) if opp.company_account_id else None
+        )
         return {
             "id": opp.id,
             "name": opp.opportunity_name,

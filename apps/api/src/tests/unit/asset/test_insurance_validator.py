@@ -29,7 +29,12 @@ def test_create_requires_policy_number() -> None:
         validator.validate_create_fields(
             _ctx(),
             company_id=uuid4(),
-            fields={"asset_id": uuid4(), "insurer_name": "Acme", "start_date": date(2026, 1, 1), "end_date": date(2027, 1, 1)},
+            fields={
+                "asset_id": uuid4(),
+                "insurer_name": "Acme",
+                "start_date": date(2026, 1, 1),
+                "end_date": date(2027, 1, 1),
+            },
         )
 
 

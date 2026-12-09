@@ -14,8 +14,8 @@ from modules.project.models import PrjProjectCost
 from modules.project.repository.project_cost_repository import ProjectCostRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import ProjectCostEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class CostService:
@@ -39,13 +39,19 @@ class CostService:
             raise NotFoundException("CostService not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
-        doc = self._numbers.generate(PrjEntityType.PROJECT_COST, cid, PrjProjectCost, "document_number")
+        doc = self._numbers.generate(
+            PrjEntityType.PROJECT_COST, cid, PrjProjectCost, "document_number"
+        )
         if not fields.get("idempotency_key"):
             fields["idempotency_key"] = doc
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self.get(ctx, row_id)
@@ -73,9 +79,7 @@ class CostService:
                 fiscal_year_id=fiscal_year_id,
             )
             self._engine.post(row)
-            return self._repo.update(
-                ctx, row_id, status=row.status, finance_journal_id=journal_id
-            )
+            return self._repo.update(ctx, row_id, status=row.status, finance_journal_id=journal_id)
         except Exception:
             self._engine.fail(row)
             self._repo.update(ctx, row_id, status=row.status)

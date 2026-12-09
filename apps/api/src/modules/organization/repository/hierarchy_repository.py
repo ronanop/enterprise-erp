@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from modules.foundation.domain.org_data_scope import apply_company_scope, effective_company_ids
 from modules.foundation.domain.value_objects import TenantContext
 from modules.organization.domain.entities import (
     BusinessUnitEntity,
@@ -22,7 +23,6 @@ from modules.organization.models.hierarchy import (
     OrgLocation,
     OrgProfitCenter,
 )
-from modules.foundation.domain.org_data_scope import apply_company_scope, effective_company_ids
 from modules.organization.repository.base import OrgScopedRepository, utcnow
 
 ORGANIZATION_MODULE_KEY = "organization"
@@ -42,9 +42,7 @@ class DepartmentRepository(OrgScopedRepository):
         if company_id:
             stmt = stmt.where(OrgDepartment.company_id == company_id)
         elif hasattr(OrgDepartment, "company_id"):
-            stmt = apply_company_scope(
-                stmt, OrgDepartment, ctx, module_key=ORGANIZATION_MODULE_KEY
-            )
+            stmt = apply_company_scope(stmt, OrgDepartment, ctx, module_key=ORGANIZATION_MODULE_KEY)
         if branch_id:
             stmt = stmt.where(OrgDepartment.branch_id == branch_id)
         return [self._to_entity(r) for r in self.db.scalars(stmt).all()]

@@ -39,7 +39,10 @@ def test_date_token_formats():
 
 
 def test_gstins_exclude_our_own():
-    assert find_gstins(SAMPLE_PO, exclude=["07AAECC1234F1Z5"]) == ["06AAACB2894G1ZK", "09AAACB2894G1ZX"]
+    assert find_gstins(SAMPLE_PO, exclude=["07AAECC1234F1Z5"]) == [
+        "06AAACB2894G1ZK",
+        "09AAACB2894G1ZX",
+    ]
 
 
 def test_full_extract():

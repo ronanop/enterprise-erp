@@ -37,7 +37,12 @@ def dep_db():
         cursor.close()
 
     engine = raw.execution_options(
-        schema_translate_map={"asset": None, "foundation": None, "organization": None, "master": None}
+        schema_translate_map={
+            "asset": None,
+            "foundation": None,
+            "organization": None,
+            "master": None,
+        }
     )
     for table in [
         WfInstance.__table__,
@@ -196,11 +201,15 @@ def test_int_dep_generate_batch(dep_db, ids) -> None:
     svc = DepreciationService(dep_db)
     ctx = _ctx(ids)
     with (
-        patch.object(svc._numbers, "generate", side_effect=lambda *a, **k: f"ADEP-{uuid4().hex[:8]}"),
+        patch.object(
+            svc._numbers, "generate", side_effect=lambda *a, **k: f"ADEP-{uuid4().hex[:8]}"
+        ),
         patch.object(svc._audit, "log_entity_change", return_value=None),
         patch.object(svc._validator._disposals, "find_pending_for_asset", return_value=None),
     ):
-        result = svc.generate_period_run(ctx, period_year=2026, period_month=7, company_id=ids["company_id"])
+        result = svc.generate_period_run(
+            ctx, period_year=2026, period_month=7, company_id=ids["company_id"]
+        )
     assert result["created_count"] >= 1
     assert result["depreciation_batch_id"] is not None
     batch_rows = list(

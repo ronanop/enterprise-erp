@@ -24,7 +24,7 @@ class DcChallanDocumentRepository:
             AstDcChallanDocument.is_deleted.is_(False),
         )
         rows = self.db.scalars(stmt).all()
-        if not isinstance(rows, (list, tuple)):
+        if not isinstance(rows, list | tuple):
             return []
         return list(rows)
 
@@ -40,7 +40,7 @@ class DcChallanDocumentRepository:
         )
         grouped: dict[UUID, list[AstDcChallanDocument]] = defaultdict(list)
         rows = self.db.scalars(stmt).all()
-        if not isinstance(rows, (list, tuple)):
+        if not isinstance(rows, list | tuple):
             return {}
         for row in rows:
             grouped[row.dc_challan_id].append(row)

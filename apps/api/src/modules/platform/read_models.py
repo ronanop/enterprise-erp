@@ -27,7 +27,9 @@ class AnaFinancePostingFact(Base, TenantMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     source_module: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     source_document_type: Mapped[str] = mapped_column(String(80), nullable=False)
-    source_document_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    source_document_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
     journal_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     amount: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
     payload_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -45,8 +47,12 @@ class AnaInventoryMovementFact(Base, TenantMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     source_module: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     movement_type: Mapped[str] = mapped_column(String(80), nullable=False)
-    source_document_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
-    product_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    source_document_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    product_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     warehouse_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     quantity: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
     payload_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
@@ -59,8 +65,16 @@ def project_finance_journal_posted(db, *, tenant_id: UUID, payload: dict) -> Non
     row = AnaFinancePostingFact(
         tenant_id=tenant_id,
         source_module=str(payload.get("source_module") or "unknown"),
-        source_document_type=str(payload.get("aggregate_type") or payload.get("source_document_type") or "journal"),
-        source_document_id=UUID(str(payload.get("invoice_id") or payload.get("aggregate_id") or payload.get("source_document_id"))),
+        source_document_type=str(
+            payload.get("aggregate_type") or payload.get("source_document_type") or "journal"
+        ),
+        source_document_id=UUID(
+            str(
+                payload.get("invoice_id")
+                or payload.get("aggregate_id")
+                or payload.get("source_document_id")
+            )
+        ),
         journal_id=UUID(str(payload["journal_id"])) if payload.get("journal_id") else None,
         amount=float(payload["amount"]) if payload.get("amount") is not None else None,
         payload_json=payload,
@@ -88,13 +102,19 @@ class AnaPayrollRunFact(Base, TenantMixin):
 
 
 def project_inventory_movement(db, *, tenant_id: UUID, payload: dict) -> None:
-    doc_id = payload.get("document_id") or payload.get("aggregate_id") or payload.get("source_document_id")
+    doc_id = (
+        payload.get("document_id")
+        or payload.get("aggregate_id")
+        or payload.get("source_document_id")
+    )
     if doc_id is None:
         return
     row = AnaInventoryMovementFact(
         tenant_id=tenant_id,
         source_module=str(payload.get("source_module") or "inventory"),
-        movement_type=str(payload.get("movement_type") or payload.get("aggregate_type") or "movement"),
+        movement_type=str(
+            payload.get("movement_type") or payload.get("aggregate_type") or "movement"
+        ),
         source_document_id=UUID(str(doc_id)),
         product_id=UUID(str(payload["product_id"])) if payload.get("product_id") else None,
         warehouse_id=UUID(str(payload["warehouse_id"])) if payload.get("warehouse_id") else None,
@@ -114,7 +134,9 @@ def project_payroll_run_posted(db, *, tenant_id: UUID, payload: dict) -> None:
         payroll_run_id=UUID(str(run_id)),
         company_id=UUID(str(payload["company_id"])) if payload.get("company_id") else None,
         status=str(payload.get("status") or "posted"),
-        gross_amount=float(payload["gross_amount"]) if payload.get("gross_amount") is not None else None,
+        gross_amount=float(payload["gross_amount"])
+        if payload.get("gross_amount") is not None
+        else None,
         net_amount=float(payload["net_amount"]) if payload.get("net_amount") is not None else None,
         payload_json=payload,
     )

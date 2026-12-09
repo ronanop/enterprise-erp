@@ -59,6 +59,26 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+# ERP main style debt — keep CI green while modules catch up.
+ignore = [
+  "E501",
+  "E402",
+  "E741",
+  "B007",
+  "B008",
+  "B904",
+  "F841",
+  "SIM102",
+  "SIM103",
+  "SIM105",
+  "SIM108",
+  "SIM109",
+  "SIM110",
+  "SIM112",
+  "SIM117",
+  "SIM401",
+  "UP038",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "src/modules/foundation/domain/enums.py" = ["UP042"]

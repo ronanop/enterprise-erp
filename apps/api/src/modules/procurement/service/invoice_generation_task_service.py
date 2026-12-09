@@ -32,9 +32,7 @@ class ProcInvoiceGenerationTaskService:
         self._admin = ProcurementModuleAdminService(db)
         self._users = UserRepository(db)
 
-    def _resolve_user_names(
-        self, tenant_id: UUID, user_ids: set[UUID]
-    ) -> dict[UUID, str]:
+    def _resolve_user_names(self, tenant_id: UUID, user_ids: set[UUID]) -> dict[UUID, str]:
         names: dict[UUID, str] = {}
         for user_id in user_ids:
             if user_id is None:
@@ -106,11 +104,7 @@ class ProcInvoiceGenerationTaskService:
         )
         if bill_qty is None and summary:
             # Fallback: sum "(qty)" groups from items_summary when client omitted totals.
-            parsed = [
-                float(m)
-                for m in re.findall(r"\((\d+(?:\.\d+)?)\)", summary)
-                if float(m) > 0
-            ]
+            parsed = [float(m) for m in re.findall(r"\((\d+(?:\.\d+)?)\)", summary) if float(m) > 0]
             if parsed:
                 bill_qty = round(sum(parsed), 4)
         scm_qty, scm_amt = self.billing_totals_for_batch(
@@ -129,17 +123,17 @@ class ProcInvoiceGenerationTaskService:
             if bill_amt is None or bill_amt <= 0:
                 # Estimate from PO line unit cost × selected qty.
                 active_lines = [
-                    ln
-                    for ln in (order.lines or [])
-                    if not getattr(ln, "is_deleted", False)
+                    ln for ln in (order.lines or []) if not getattr(ln, "is_deleted", False)
                 ]
                 if active_lines:
                     ordered = sum(float(getattr(ln, "quantity", 0) or 0) for ln in active_lines)
                     line_total = sum(
                         float(getattr(ln, "line_total", 0) or 0) for ln in active_lines
                     )
-                    unit = (line_total / ordered) if ordered > 1e-9 else float(
-                        getattr(active_lines[0], "unit_cost", 0) or 0
+                    unit = (
+                        (line_total / ordered)
+                        if ordered > 1e-9
+                        else float(getattr(active_lines[0], "unit_cost", 0) or 0)
                     )
                     bill_amt = round(float(bill_qty) * unit, 2)
 
@@ -231,9 +225,7 @@ class ProcInvoiceGenerationTaskService:
             )
         return created
 
-    def _po_print_email_attachments(
-        self, ctx: TenantContext, order_id: UUID
-    ) -> list[dict]:
+    def _po_print_email_attachments(self, ctx: TenantContext, order_id: UUID) -> list[dict]:
         import base64
 
         from modules.crm.service.attachment_service import AttachmentService
@@ -370,11 +362,7 @@ class ProcInvoiceGenerationTaskService:
         if batch is None or batch.order_header_id != order_id:
             return 0.0, 0.0
 
-        batch_lines = [
-            ln
-            for ln in (batch.lines or [])
-            if not getattr(ln, "is_deleted", False)
-        ]
+        batch_lines = [ln for ln in (batch.lines or []) if not getattr(ln, "is_deleted", False)]
         if not batch_lines:
             return 0.0, 0.0
 
@@ -438,9 +426,7 @@ class ProcInvoiceGenerationTaskService:
         )
         # Stock/partial billing stores selection totals on the task while pending
         # (GRN batch billing_quantity is often 0 for receive-into-stock waves).
-        draft_qty = (
-            float(row.invoice_quantity) if row.invoice_quantity is not None else None
-        )
+        draft_qty = float(row.invoice_quantity) if row.invoice_quantity is not None else None
         draft_amt = float(row.invoice_amount) if row.invoice_amount is not None else None
         if suggested_qty <= 1e-9 and draft_qty is not None and draft_qty > 0:
             suggested_qty = draft_qty

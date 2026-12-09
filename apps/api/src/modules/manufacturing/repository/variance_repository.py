@@ -15,7 +15,9 @@ class VarianceRepository(MfgScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> MfgVariance | None:
-        stmt = select(MfgVariance).where(MfgVariance.id == row_id, MfgVariance.is_deleted.is_(False))
+        stmt = select(MfgVariance).where(
+            MfgVariance.id == row_id, MfgVariance.is_deleted.is_(False)
+        )
         stmt = self.apply_mfg_filter(stmt, MfgVariance, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

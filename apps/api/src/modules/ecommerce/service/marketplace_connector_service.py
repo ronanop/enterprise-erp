@@ -37,7 +37,12 @@ class MarketplaceConnectorService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(EcommerceEntityType.MARKETPLACE_CONNECTOR, cid, EcMarketplaceConnector, "connector_binding_number")
+        doc = self._numbers.generate(
+            EcommerceEntityType.MARKETPLACE_CONNECTOR,
+            cid,
+            EcMarketplaceConnector,
+            "connector_binding_number",
+        )
         return self._repo.create(ctx, company_id=cid, connector_binding_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -61,4 +66,3 @@ class MarketplaceConnectorService:
         row = self.get(ctx, row_id)
         self._engine.sync(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

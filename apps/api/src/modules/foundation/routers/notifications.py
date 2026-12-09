@@ -6,10 +6,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from core.config import settings
 from database.session import get_db
 from modules.foundation.dependencies import get_tenant_context, require_permission
 from modules.foundation.domain.value_objects import TenantContext
-from core.config import settings
 from modules.foundation.schemas import (
     DeviceTokenRegisterRequest,
     EmailComposeRequest,
@@ -99,7 +99,6 @@ def mark_read(
     )
     db.commit()
     return APIResponse(message="Notification marked read", data=_inbox_response(item))
-
 
 
 def _template_dict(t) -> dict:
@@ -260,7 +259,9 @@ def send_notification(
     )
     db.commit()
     return APIResponse(
-        message="Notification queued" if event.status == "queued" else f"Notification {event.status}",
+        message="Notification queued"
+        if event.status == "queued"
+        else f"Notification {event.status}",
         data={"id": str(event.id), "status": event.status},
     )
 

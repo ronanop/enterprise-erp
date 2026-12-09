@@ -25,7 +25,11 @@ class AssetEngine:
         row.status = AssetStatus.ACTIVE.value
 
     def dispose(self, row, *, disposal_type: str | None = None) -> None:
-        if row.status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value, AssetStatus.CANCELLED.value}:
+        if row.status in {
+            AssetStatus.DISPOSED.value,
+            AssetStatus.WRITTEN_OFF.value,
+            AssetStatus.CANCELLED.value,
+        }:
             raise InvalidAssetState("Asset already terminal")
         if disposal_type == "write_off":
             row.status = AssetStatus.WRITTEN_OFF.value
@@ -33,7 +37,11 @@ class AssetEngine:
             row.status = AssetStatus.DISPOSED.value
 
     def cancel(self, row) -> None:
-        if row.status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value, AssetStatus.CANCELLED.value}:
+        if row.status in {
+            AssetStatus.DISPOSED.value,
+            AssetStatus.WRITTEN_OFF.value,
+            AssetStatus.CANCELLED.value,
+        }:
             raise InvalidAssetState("Asset already terminal")
         row.status = AssetStatus.CANCELLED.value
 
@@ -50,4 +58,3 @@ class AssetEngine:
         if row.status != AssetStatus.DRAFT.value:
             raise InvalidAssetState("Only draft assets can be cancelled")
         row.status = AssetStatus.CANCELLED.value
-

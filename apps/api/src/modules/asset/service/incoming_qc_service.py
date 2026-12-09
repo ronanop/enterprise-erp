@@ -12,7 +12,6 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
-from modules.asset.domain.enums import IncomingAssetQcStatus
 from modules.asset.models.incoming_asset import AstIncomingAssetLine
 from modules.asset.repository.incoming_asset_repository import (
     IncomingAssetQcListFilters,

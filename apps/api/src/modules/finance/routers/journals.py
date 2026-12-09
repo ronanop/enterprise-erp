@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination, paginate
+from modules.finance.dependencies import (
+    PaginationParams,
+    extract_update_fields,
+    get_pagination,
+    paginate,
+)
 from modules.finance.schemas import (
     GlEntryResponse,
     JournalCommentRequest,
@@ -127,11 +132,11 @@ def update_journal_line(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.journal:update"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[JournalLineResponse]:
-    line = JournalService(db).update_line(
-        ctx, journal_id, line_id, **extract_update_fields(body)
-    )
+    line = JournalService(db).update_line(ctx, journal_id, line_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(message="Journal line updated", data=JournalLineResponse.model_validate(line))
+    return APIResponse(
+        message="Journal line updated", data=JournalLineResponse.model_validate(line)
+    )
 
 
 @journals_router.delete("/{journal_id}/lines/{line_id}", response_model=APIResponse[dict])
@@ -158,7 +163,9 @@ def reorder_journal_lines(
 ) -> APIResponse[JournalResponse]:
     journal = JournalService(db).reorder_lines(ctx, journal_id, body.line_ids)
     db.commit()
-    return APIResponse(message="Journal lines reordered", data=JournalResponse.model_validate(journal))
+    return APIResponse(
+        message="Journal lines reordered", data=JournalResponse.model_validate(journal)
+    )
 
 
 @journals_router.post("/{journal_id}/comments", response_model=APIResponse[dict])
@@ -231,4 +238,6 @@ def reverse_journal(
 ) -> APIResponse[JournalResponse]:
     reversal = JournalService(db).reverse(ctx, journal_id)
     db.commit()
-    return APIResponse(message="Reversal journal created", data=JournalResponse.model_validate(reversal))
+    return APIResponse(
+        message="Reversal journal created", data=JournalResponse.model_validate(reversal)
+    )

@@ -5,9 +5,9 @@ from __future__ import annotations
 import smtplib
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
-from typing import Sequence
 
 from core.config import get_settings, settings
 from shared.email_utils import format_smtp_from_header, strip_html
@@ -153,7 +153,9 @@ class SmtpEmailAdapter:
 
         for attachment in attachments or []:
             filename = (attachment.filename or "attachment.bin").strip() or "attachment.bin"
-            maintype, _, subtype = (attachment.content_type or "application/octet-stream").partition("/")
+            maintype, _, subtype = (
+                attachment.content_type or "application/octet-stream"
+            ).partition("/")
             if not subtype:
                 maintype, subtype = "application", "octet-stream"
             msg.add_attachment(

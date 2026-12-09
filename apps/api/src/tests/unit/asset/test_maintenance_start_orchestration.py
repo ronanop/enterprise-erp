@@ -21,7 +21,10 @@ def _ctx() -> TenantContext:
     )
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled",
+    return_value=False,
+)
 def test_start_maintenance_chains_submit_approve_start_when_governance_off(_gov) -> None:
     svc = MaintenanceService(MagicMock())
     ctx = _ctx()
@@ -81,7 +84,9 @@ def test_start_maintenance_chains_submit_approve_start_when_governance_off(_gov)
         svc.start.assert_called_once()
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_start_maintenance_surfaces_approval_pending_when_still_submitted(_gov) -> None:
     svc = MaintenanceService(MagicMock())
     ctx = _ctx()
@@ -118,7 +123,10 @@ def test_start_maintenance_surfaces_approval_pending_when_still_submitted(_gov) 
             )
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled",
+    return_value=False,
+)
 def test_start_from_asset_creates_then_starts(_gov) -> None:
     svc = MaintenanceService(MagicMock())
     ctx = _ctx()
@@ -149,7 +157,10 @@ def test_start_from_asset_creates_then_starts(_gov) -> None:
     assert start.call_args.kwargs["expected_duration_days"] == 5
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled",
+    return_value=False,
+)
 def test_start_from_asset_reuses_existing_draft(_gov) -> None:
     svc = MaintenanceService(MagicMock())
     ctx = _ctx()

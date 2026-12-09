@@ -15,7 +15,9 @@ class InterviewRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecInterview | None:
-        stmt = select(RecInterview).where(RecInterview.id == row_id, RecInterview.is_deleted.is_(False))
+        stmt = select(RecInterview).where(
+            RecInterview.id == row_id, RecInterview.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecInterview, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

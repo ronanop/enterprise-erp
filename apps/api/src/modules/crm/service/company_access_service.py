@@ -292,7 +292,9 @@ class CompanyAccessService:
         member_role: str | None,
     ) -> None:
         try:
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
 
             CrmEmailNotificationService(self._db).notify_company_access_granted(
                 tenant_id=ctx.tenant_id,
@@ -312,7 +314,9 @@ class CompanyAccessService:
         request: CrmCompanyAccessRequest,
     ) -> None:
         try:
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
 
             requester = self._db.get(SecUser, request.requested_by)
             CrmEmailNotificationService(self._db).notify_admins_company_access_requested(

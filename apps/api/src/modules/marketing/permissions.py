@@ -51,9 +51,7 @@ _ALL = [p[0] for p in MARKETING_PERMISSIONS]
 
 MARKETING_MANAGER_PERMISSIONS = list(_ALL)
 MARKETING_EDITOR_PERMISSIONS = [
-    p
-    for p in _ALL
-    if not any(x in p for x in (":approve", "campaign:submit"))
+    p for p in _ALL if not any(x in p for x in (":approve", "campaign:submit"))
 ]
 MARKETING_VIEWER_PERMISSIONS = [p for p in _ALL if p.endswith(":read")]
 MARKETING_ADMIN_PERMISSIONS = list(_ALL)

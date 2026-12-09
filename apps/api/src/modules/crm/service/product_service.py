@@ -32,7 +32,9 @@ class ProductService:
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
         if not fields.get("product_code"):
-            fields["product_code"] = self._numbers.generate(CrmEntityType.PRODUCT, cid, CrmProduct, "product_code")
+            fields["product_code"] = self._numbers.generate(
+                CrmEntityType.PRODUCT, cid, CrmProduct, "product_code"
+            )
         fields.setdefault("status", "active")
         return self._repo.create(ctx, company_id=cid, **fields)
 

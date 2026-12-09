@@ -105,9 +105,7 @@ class AssetComponentService:
         )
 
         ac_repo = AssignmentComponentRepository(self._repo.db)
-        blocked = ac_repo.list_blocking_component_ids(
-            ctx, component_ids=[r.id for r in rows]
-        )
+        blocked = ac_repo.list_blocking_component_ids(ctx, component_ids=[r.id for r in rows])
         enriched = []
         for r in rows:
             availability = "unavailable" if r.id in blocked else "available"
@@ -127,9 +125,7 @@ class AssetComponentService:
         status: str | None = "active",
     ) -> list[AstAssetComponent]:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
-        return self._repo.list_by_asset_ids(
-            ctx, company_id=cid, asset_ids=asset_ids, status=status
-        )
+        return self._repo.list_by_asset_ids(ctx, company_id=cid, asset_ids=asset_ids, status=status)
 
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -218,6 +214,7 @@ class AssetComponentService:
             return []
 
         from sqlalchemy import or_, select
+
         from modules.asset.models import AstAsset
 
         stmt = select(AstAsset).where(
@@ -364,9 +361,7 @@ class AssetComponentService:
         )
         return self._enrich_row(ctx, updated)
 
-    def update_charger_identity(
-        self, ctx: TenantContext, row_id: UUID, *, charger_code: str
-    ):
+    def update_charger_identity(self, ctx: TenantContext, row_id: UUID, *, charger_code: str):
         """Update an active CHARGER accessory code (component_code + serial_number).
 
         Preserves the same component row id (no parallel charger record). Enforces
@@ -380,7 +375,9 @@ class AssetComponentService:
 
         row = self.get_model(ctx, row_id)
         if str(row.component_type or "").upper() != AssetComponentType.CHARGER.value:
-            raise ComponentValidationError("Only CHARGER components can use charger identity update")
+            raise ComponentValidationError(
+                "Only CHARGER components can use charger identity update"
+            )
         code = str(charger_code or "").strip()
         if not code:
             raise ComponentValidationError("Charger Code is required")
@@ -457,9 +454,7 @@ class AssetComponentService:
             component_asset_id=None,
             component_code=fields["component_code"],
             component_name=fields["component_name"],
-            component_type=fields.get(
-                "component_type", getattr(row, "component_type", "OTHER")
-            ),
+            component_type=fields.get("component_type", getattr(row, "component_type", "OTHER")),
             product_id=fields.get("product_id"),
             serial_number=fields.get("serial_number"),
             quantity=fields.get("quantity"),

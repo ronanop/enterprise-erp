@@ -67,7 +67,9 @@ class AssetAuditService:
             raise NotFoundException("Asset audit not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._validator.validate_create_fields(ctx, company_id=cid, fields=fields)
@@ -76,9 +78,7 @@ class AssetAuditService:
         if asset is None:
             raise NotFoundException("Asset not found")
         if asset.branch_id != branch_id:
-            raise AssetAuditValidationError(
-                "Audit branch must match the asset's current branch"
-            )
+            raise AssetAuditValidationError("Audit branch must match the asset's current branch")
 
         doc = self._numbers.generate(
             AstEntityType.AUDIT,

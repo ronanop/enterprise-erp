@@ -214,9 +214,9 @@ class GeneralLedgerService:
             account_type=account.account_type,
             normal_balance=account.normal_balance,
             status=account.status,
-            opening_balance=opening if account.normal_balance == "debit" else (
-                (opening_credit - opening_debit)
-            ),
+            opening_balance=opening
+            if account.normal_balance == "debit"
+            else (opening_credit - opening_debit),
             debit_total=debit_total,
             credit_total=credit_total,
             closing_balance=closing if account.normal_balance == "credit" else closing_raw,
@@ -231,9 +231,7 @@ class GeneralLedgerService:
         total_debits, total_credits, _ = self._gl.aggregate_totals(ctx, cid)
         _, _, today_count = self._gl.aggregate_totals(ctx, cid, from_date=today, to_date=today)
         accounts = self._coa.list_accounts(ctx, cid)
-        active_ledger = sum(
-            1 for a in accounts if a.status == "active" and a.is_posting_account
-        )
+        active_ledger = sum(1 for a in accounts if a.status == "active" and a.is_posting_account)
         current_period = self._fiscal.get_current_period(ctx, cid, today)
         fy = None
         if current_period:

@@ -3,7 +3,8 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import Integer, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -20,5 +21,7 @@ class CrmTenantSettings(Base, AuditMixin, TenantMixin, SoftDeleteMixin, VersionM
     )
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
-    config_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    config_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

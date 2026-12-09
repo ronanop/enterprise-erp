@@ -88,7 +88,9 @@ class CustomerPrioritySlaService:
         if not ids:
             return {}
         rows = self._db.execute(
-            select(MasterCustomer.id, MasterCustomer.customer_name).where(MasterCustomer.id.in_(set(ids)))
+            select(MasterCustomer.id, MasterCustomer.customer_name).where(
+                MasterCustomer.id.in_(set(ids))
+            )
         ).all()
         return {cid: name for cid, name in rows}
 
@@ -119,7 +121,9 @@ class CustomerPrioritySlaService:
         if customer_id:
             stmt = stmt.where(SvcCustomerPrioritySla.customer_id == customer_id)
         if priority:
-            stmt = stmt.where(func.lower(SvcCustomerPrioritySla.priority) == normalize_priority(priority))
+            stmt = stmt.where(
+                func.lower(SvcCustomerPrioritySla.priority) == normalize_priority(priority)
+            )
         if active_only:
             stmt = stmt.where(SvcCustomerPrioritySla.is_active.is_(True))
         stmt = stmt.order_by(
@@ -195,7 +199,14 @@ class CustomerPrioritySlaService:
             row.priority = self._validate_priority(fields.pop("priority"))
         else:
             fields.pop("priority", None)
-        for key in ("calendar_type", "effective_from", "effective_to", "escalation_json", "sla_id", "is_active"):
+        for key in (
+            "calendar_type",
+            "effective_from",
+            "effective_to",
+            "escalation_json",
+            "sla_id",
+            "is_active",
+        ):
             if key in fields:
                 setattr(row, key, fields[key])
         if row.effective_from and row.effective_to and row.effective_to < row.effective_from:

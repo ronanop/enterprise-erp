@@ -110,6 +110,7 @@ class ProjectCreate(BaseModel):
     status: str | None = None
     site_installation: SiteInstallationNestedCreate | None = None
 
+
 class ProjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -131,6 +132,7 @@ class ProjectUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     status: str | None = Field(default=None, max_length=40)
     version: int | None = None
+
 
 class ProjectResponse(OrmModel):
     id: UUID
@@ -290,6 +292,7 @@ class ProjectPhaseCreate(BaseModel):
     planned_end_date: date
     status: str | None = None
 
+
 class ProjectPhaseUpdate(BaseModel):
     phase_name: str | None = Field(default=None, min_length=1, max_length=255)
     sequence_no: int | None = Field(default=None, ge=1)
@@ -297,6 +300,7 @@ class ProjectPhaseUpdate(BaseModel):
     planned_end_date: date | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectPhaseResponse(OrmModel):
     id: UUID
@@ -312,6 +316,7 @@ class ProjectPhaseResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectMilestoneCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -323,6 +328,7 @@ class ProjectMilestoneCreate(BaseModel):
     due_date: date
     status: str | None = None
 
+
 class ProjectMilestoneUpdate(BaseModel):
     phase_id: UUID | None = None
     milestone_name: str | None = Field(default=None, min_length=1, max_length=255)
@@ -331,6 +337,7 @@ class ProjectMilestoneUpdate(BaseModel):
     achieved_at: datetime | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectMilestoneResponse(OrmModel):
     id: UUID
@@ -346,6 +353,7 @@ class ProjectMilestoneResponse(OrmModel):
     company_id: UUID
     created_at: datetime | None = None
     version: int
+
 
 class ProjectTaskCreate(BaseModel):
     company_id: UUID | None = None
@@ -363,6 +371,7 @@ class ProjectTaskCreate(BaseModel):
     percent_complete: Decimal | None = Field(default=None, ge=0, le=100)
     status: str | None = None
 
+
 class ProjectTaskUpdate(BaseModel):
     phase_id: UUID | None = None
     milestone_id: UUID | None = None
@@ -376,6 +385,7 @@ class ProjectTaskUpdate(BaseModel):
     percent_complete: Decimal | None = Field(default=None, ge=0, le=100)
     status: str | None = None
     version: int | None = None
+
 
 class ProjectTaskResponse(OrmModel):
     id: UUID
@@ -399,6 +409,7 @@ class ProjectTaskResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class TaskDependencyCreate(BaseModel):
     company_id: UUID | None = None
     project_id: UUID
@@ -408,11 +419,13 @@ class TaskDependencyCreate(BaseModel):
     lag_days: int = Field(default=0, ge=0)
     status: str | None = None
 
+
 class TaskDependencyUpdate(BaseModel):
     dependency_type: str | None = None
     lag_days: int | None = Field(default=None, ge=0)
     status: str | None = None
     version: int | None = None
+
 
 class TaskDependencyResponse(OrmModel):
     id: UUID
@@ -426,6 +439,7 @@ class TaskDependencyResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class TaskAssignmentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -437,11 +451,13 @@ class TaskAssignmentCreate(BaseModel):
     assigned_at: datetime | None = None
     status: str | None = None
 
+
 class TaskAssignmentUpdate(BaseModel):
     role_on_task: str | None = None
     allocation_percent: Decimal | None = Field(default=None, ge=0, le=100)
     status: str | None = None
     version: int | None = None
+
 
 class TaskAssignmentResponse(OrmModel):
     id: UUID
@@ -457,6 +473,7 @@ class TaskAssignmentResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class TimesheetCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -467,6 +484,7 @@ class TimesheetCreate(BaseModel):
     total_hours: Decimal | None = Field(default=None, ge=0)
     status: str | None = None
 
+
 class TimesheetUpdate(BaseModel):
     employee_id: UUID | None = None
     project_id: UUID | None = None
@@ -475,6 +493,7 @@ class TimesheetUpdate(BaseModel):
     total_hours: Decimal | None = Field(default=None, ge=0)
     status: str | None = None
     version: int | None = None
+
 
 class TimesheetResponse(OrmModel):
     id: UUID
@@ -492,6 +511,7 @@ class TimesheetResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class TimesheetEntryCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -504,6 +524,7 @@ class TimesheetEntryCreate(BaseModel):
     description: str | None = None
     status: str | None = None
 
+
 class TimesheetEntryUpdate(BaseModel):
     task_id: UUID | None = None
     work_date: date | None = None
@@ -511,6 +532,7 @@ class TimesheetEntryUpdate(BaseModel):
     description: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class TimesheetEntryResponse(OrmModel):
     id: UUID
@@ -527,6 +549,7 @@ class TimesheetEntryResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ResourcePlanCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -536,12 +559,14 @@ class ResourcePlanCreate(BaseModel):
     planned_to: date
     status: str | None = None
 
+
 class ResourcePlanUpdate(BaseModel):
     plan_name: str | None = Field(default=None, min_length=1, max_length=255)
     planned_from: date | None = None
     planned_to: date | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ResourcePlanResponse(OrmModel):
     id: UUID
@@ -556,6 +581,7 @@ class ResourcePlanResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ResourceAllocationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -568,6 +594,7 @@ class ResourceAllocationCreate(BaseModel):
     end_date: date
     status: str | None = None
 
+
 class ResourceAllocationUpdate(BaseModel):
     resource_type: str | None = None
     allocation_percent: Decimal | None = Field(default=None, ge=0, le=100)
@@ -575,6 +602,7 @@ class ResourceAllocationUpdate(BaseModel):
     end_date: date | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ResourceAllocationResponse(OrmModel):
     id: UUID
@@ -591,6 +619,7 @@ class ResourceAllocationResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectBudgetCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -602,6 +631,7 @@ class ProjectBudgetCreate(BaseModel):
     cost_center_code: str | None = Field(default=None, max_length=50)
     status: str | None = None
 
+
 class ProjectBudgetUpdate(BaseModel):
     budget_type: str | None = None
     budget_amount: Decimal | None = Field(default=None, ge=0)
@@ -610,6 +640,7 @@ class ProjectBudgetUpdate(BaseModel):
     cost_center_code: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectBudgetResponse(OrmModel):
     id: UUID
@@ -629,6 +660,7 @@ class ProjectBudgetResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectCostCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -643,6 +675,7 @@ class ProjectCostCreate(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=100)
     status: str | None = None
 
+
 class ProjectCostUpdate(BaseModel):
     cost_source: str | None = None
     cost_amount: Decimal | None = Field(default=None, ge=0)
@@ -652,6 +685,7 @@ class ProjectCostUpdate(BaseModel):
     product_id: UUID | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectCostResponse(OrmModel):
     id: UUID
@@ -678,6 +712,7 @@ class ProjectCostResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectIssueCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -689,6 +724,7 @@ class ProjectIssueCreate(BaseModel):
     opened_at: datetime | None = None
     status: str | None = None
 
+
 class ProjectIssueUpdate(BaseModel):
     task_id: UUID | None = None
     issue_title: str | None = Field(default=None, min_length=1, max_length=255)
@@ -697,6 +733,7 @@ class ProjectIssueUpdate(BaseModel):
     resolved_at: datetime | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectIssueResponse(OrmModel):
     id: UUID
@@ -714,6 +751,7 @@ class ProjectIssueResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectRiskCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -727,6 +765,7 @@ class ProjectRiskCreate(BaseModel):
     review_date: date | None = None
     status: str | None = None
 
+
 class ProjectRiskUpdate(BaseModel):
     risk_name: str | None = Field(default=None, min_length=1, max_length=255)
     impact: str | None = None
@@ -737,6 +776,7 @@ class ProjectRiskUpdate(BaseModel):
     review_date: date | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectRiskResponse(OrmModel):
     id: UUID
@@ -755,6 +795,7 @@ class ProjectRiskResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ChangeRequestCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -767,6 +808,7 @@ class ChangeRequestCreate(BaseModel):
     schedule_impact_days: int | None = None
     status: str | None = None
 
+
 class ChangeRequestUpdate(BaseModel):
     change_title: str | None = Field(default=None, min_length=1, max_length=255)
     change_type: str | None = None
@@ -776,6 +818,7 @@ class ChangeRequestUpdate(BaseModel):
     schedule_impact_days: int | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ChangeRequestResponse(OrmModel):
     id: UUID
@@ -795,6 +838,7 @@ class ChangeRequestResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectDocumentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -808,12 +852,14 @@ class ProjectDocumentCreate(BaseModel):
     uploaded_by_employee_id: UUID | None = None
     status: str | None = None
 
+
 class ProjectDocumentUpdate(BaseModel):
     document_type: str | None = None
     document_name: str | None = Field(default=None, min_length=1, max_length=255)
     storage_uri: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectDocumentResponse(OrmModel):
     id: UUID
@@ -900,10 +946,12 @@ class ProjectCommentCreate(BaseModel):
     comment_text: str = Field(min_length=1)
     status: str | None = None
 
+
 class ProjectCommentUpdate(BaseModel):
     comment_text: str | None = Field(default=None, min_length=1)
     status: str | None = None
     version: int | None = None
+
 
 class ProjectCommentResponse(OrmModel):
     id: UUID
@@ -919,6 +967,7 @@ class ProjectCommentResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectStatusHistoryCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -930,10 +979,12 @@ class ProjectStatusHistoryCreate(BaseModel):
     reason: str | None = None
     status: str | None = None
 
+
 class ProjectStatusHistoryUpdate(BaseModel):
     reason: str | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectStatusHistoryResponse(OrmModel):
     id: UUID
@@ -949,6 +1000,7 @@ class ProjectStatusHistoryResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectNotificationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -959,11 +1011,13 @@ class ProjectNotificationCreate(BaseModel):
     payload_json: dict | None = None
     status: str | None = None
 
+
 class ProjectNotificationUpdate(BaseModel):
     delivery_status: str | None = None
     sent_at: datetime | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectNotificationResponse(OrmModel):
     id: UUID
@@ -980,6 +1034,7 @@ class ProjectNotificationResponse(OrmModel):
     created_at: datetime | None = None
     version: int
 
+
 class ProjectReportCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -990,10 +1045,12 @@ class ProjectReportCreate(BaseModel):
     metrics_json: dict | None = None
     status: str | None = None
 
+
 class ProjectReportUpdate(BaseModel):
     metrics_json: dict | None = None
     status: str | None = None
     version: int | None = None
+
 
 class ProjectReportResponse(OrmModel):
     id: UUID
@@ -1009,6 +1066,7 @@ class ProjectReportResponse(OrmModel):
     company_id: UUID
     created_at: datetime | None = None
     version: int
+
 
 class ProjectCostPostRequest(BaseModel):
     debit_account_id: UUID

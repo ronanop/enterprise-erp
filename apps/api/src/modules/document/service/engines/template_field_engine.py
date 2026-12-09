@@ -11,4 +11,3 @@ class TemplateFieldEngine:
 
     def deactivate(self, row) -> None:
         row.status = TemplateFieldStatus.INACTIVE.value
-

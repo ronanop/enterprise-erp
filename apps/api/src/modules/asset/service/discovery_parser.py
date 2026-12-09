@@ -15,24 +15,24 @@ _COMMANDS: dict[str, str] = {
         "$bios=Get-CimInstance Win32_BIOS; "
         "$os=Get-CimInstance Win32_OperatingSystem; "
         "$cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; "
-        "$disk=Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Select-Object -First 1; "
+        '$disk=Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object -First 1; '
         "$nic=Get-CimInstance Win32_NetworkAdapterConfiguration | "
         "Where-Object { $_.MACAddress -and $_.IPEnabled } | Select-Object -First 1; "
-        "Write-Output (\"HOSTNAME=\"+$cs.Name); "
-        "Write-Output (\"SERIAL=\"+$bios.SerialNumber); "
-        "Write-Output (\"BIOS=\"+$bios.SMBIOSBIOSVersion); "
-        "Write-Output (\"UUID=\"+(Get-CimInstance Win32_ComputerSystemProduct).UUID); "
-        "Write-Output (\"OS_NAME=\"+$os.Caption); "
-        "Write-Output (\"OS_VERSION=\"+$os.Version); "
-        "Write-Output (\"OS_BUILD=\"+$os.BuildNumber); "
-        "Write-Output (\"OS_ARCH=\"+$os.OSArchitecture); "
-        "Write-Output (\"CPU=\"+$cpu.Name); "
-        "Write-Output (\"RAM_GB=\"+[math]::Round($cs.TotalPhysicalMemory/1GB,2)); "
-        "Write-Output (\"MANUFACTURER=\"+$cs.Manufacturer); "
-        "Write-Output (\"MODEL=\"+$cs.Model); "
-        "Write-Output (\"DISK=\"+$disk.DeviceID); "
-        "Write-Output (\"DISK_CAPACITY_GB=\"+[math]::Round($disk.Size/1GB,2)); "
-        "Write-Output (\"MAC=\"+$nic.MACAddress)"
+        'Write-Output ("HOSTNAME="+$cs.Name); '
+        'Write-Output ("SERIAL="+$bios.SerialNumber); '
+        'Write-Output ("BIOS="+$bios.SMBIOSBIOSVersion); '
+        'Write-Output ("UUID="+(Get-CimInstance Win32_ComputerSystemProduct).UUID); '
+        'Write-Output ("OS_NAME="+$os.Caption); '
+        'Write-Output ("OS_VERSION="+$os.Version); '
+        'Write-Output ("OS_BUILD="+$os.BuildNumber); '
+        'Write-Output ("OS_ARCH="+$os.OSArchitecture); '
+        'Write-Output ("CPU="+$cpu.Name); '
+        'Write-Output ("RAM_GB="+[math]::Round($cs.TotalPhysicalMemory/1GB,2)); '
+        'Write-Output ("MANUFACTURER="+$cs.Manufacturer); '
+        'Write-Output ("MODEL="+$cs.Model); '
+        'Write-Output ("DISK="+$disk.DeviceID); '
+        'Write-Output ("DISK_CAPACITY_GB="+[math]::Round($disk.Size/1GB,2)); '
+        'Write-Output ("MAC="+$nic.MACAddress)'
     ),
     "linux": (
         "echo HOSTNAME=$(hostname 2>/dev/null); "
@@ -52,7 +52,7 @@ _COMMANDS: dict[str, str] = {
         "echo MODEL=$( (cat /sys/class/dmi/id/product_name 2>/dev/null) || echo unknown ); "
         "echo DISK=$(lsblk -ndo NAME,TYPE 2>/dev/null | awk '$2==\"disk\"{print $1; exit}'); "
         "echo DISK_CAPACITY_GB=$(lsblk -bno SIZE,TYPE 2>/dev/null | "
-        "awk '$2==\"disk\"{printf \"%.2f\", $1/1024/1024/1024; exit}'); "
+        'awk \'$2=="disk"{printf "%.2f", $1/1024/1024/1024; exit}\'); '
         "echo MAC=$(ip -o link show 2>/dev/null | awk -F'link/ether ' 'NF>1{print $2; exit}' | "
         "awk '{print $1}')"
     ),
@@ -69,7 +69,7 @@ _COMMANDS: dict[str, str] = {
         "echo OS_BUILD=$(sw_vers -buildVersion 2>/dev/null); "
         "echo OS_ARCH=$(uname -m 2>/dev/null); "
         "echo CPU=$(sysctl -n machdep.cpu.brand_string 2>/dev/null); "
-        "echo RAM_GB=$(echo \"scale=2; $(sysctl -n hw.memsize 2>/dev/null)/1024/1024/1024\" | bc); "
+        'echo RAM_GB=$(echo "scale=2; $(sysctl -n hw.memsize 2>/dev/null)/1024/1024/1024" | bc); '
         "echo MANUFACTURER=Apple; "
         "echo MODEL=$(sysctl -n hw.model 2>/dev/null); "
         "echo DISK=$(diskutil info disk0 2>/dev/null | awk -F': ' '/Device Node/{print $2; exit}'); "

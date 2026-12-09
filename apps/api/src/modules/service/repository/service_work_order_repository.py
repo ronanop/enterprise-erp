@@ -15,7 +15,9 @@ class ServiceWorkOrderRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceWorkOrder | None:
-        stmt = select(SvcServiceWorkOrder).where(SvcServiceWorkOrder.id == row_id, SvcServiceWorkOrder.is_deleted.is_(False))
+        stmt = select(SvcServiceWorkOrder).where(
+            SvcServiceWorkOrder.id == row_id, SvcServiceWorkOrder.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceWorkOrder, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

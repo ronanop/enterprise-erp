@@ -16,7 +16,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -57,7 +58,9 @@ class CrmLead(Base, *CrmTransactionMixin):
     )
     partner_names: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Soft link to marketing.mkt_campaign (type=event) — no cross-module FK (C-02).
-    marketing_event_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    marketing_event_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     owner_employee_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("master.master_employee.id", ondelete="RESTRICT"),
@@ -92,7 +95,9 @@ class CrmLead(Base, *CrmTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-    converted_opportunity_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    converted_opportunity_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     lost_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -152,16 +157,28 @@ class CrmLead(Base, *CrmTransactionMixin):
     entity_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     entity_gst: Mapped[str | None] = mapped_column(String(30), nullable=True)
     entity_contact: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    requires_boq: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    requires_sow: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    boq_attached: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    sow_attached: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    requires_boq: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    requires_sow: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    boq_attached: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    sow_attached: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Gate before BOQ/SOW My Jobs: Yes + contact name unlocks document routing.
     presales_call_aligned: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     presales_call_contact_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     # JSON map: { "Hardware": { "aligned": true, "contact_name": "…" }, … }
     presales_call_by_product: Mapped[str | None] = mapped_column(Text, nullable=True)
-    blueprint_state: Mapped[str] = mapped_column(String(30), nullable=False, default="open", server_default="open")
-    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    blueprint_state: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="open", server_default="open"
+    )
+    locked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     convert_remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     custom_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

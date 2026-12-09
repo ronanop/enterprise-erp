@@ -15,7 +15,9 @@ class SalesChannelRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcSalesChannel | None:
-        stmt = select(EcSalesChannel).where(EcSalesChannel.id == row_id, EcSalesChannel.is_deleted.is_(False))
+        stmt = select(EcSalesChannel).where(
+            EcSalesChannel.id == row_id, EcSalesChannel.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcSalesChannel, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

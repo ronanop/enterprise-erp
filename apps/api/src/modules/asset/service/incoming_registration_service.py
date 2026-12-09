@@ -145,8 +145,7 @@ class IncomingRegistrationService:
             accepted_units = [
                 u
                 for u in (line.units or [])
-                if not u.is_deleted
-                and u.qc_status == IncomingAssetUnitQcStatus.ACCEPTED.value
+                if not u.is_deleted and u.qc_status == IncomingAssetUnitQcStatus.ACCEPTED.value
             ]
             registered_n = sum(1 for u in accepted_units if u.registered_asset_id is not None)
             line_status = compute_line_registration_status(
@@ -279,7 +278,9 @@ class IncomingRegistrationService:
         self._materialize_company_accepted(ctx, cid)
         units, _ = self._repo.search_registration_queue(
             ctx,
-            IncomingRegistrationQueueFilters(company_id=cid, branch_id=branch_id, pending_only=True),
+            IncomingRegistrationQueueFilters(
+                company_id=cid, branch_id=branch_id, pending_only=True
+            ),
             offset=0,
             limit=5000,
         )
@@ -324,7 +325,10 @@ class IncomingRegistrationService:
 
         for idx, raw in enumerate(rows, start=1):
             row_errors: list[str] = []
-            normalized = {str(k).strip().lower(): (v.strip() if isinstance(v, str) else v) for k, v in raw.items()}
+            normalized = {
+                str(k).strip().lower(): (v.strip() if isinstance(v, str) else v)
+                for k, v in raw.items()
+            }
             unit_id_raw = str(normalized.get("incoming_unit_id") or "").strip()
             asset_name = str(normalized.get("asset_name") or "").strip()
             serial = str(normalized.get("serial_number") or "").strip() or None
@@ -399,15 +403,14 @@ class IncomingRegistrationService:
                         line = self.assert_unit_registrable(ctx, unit)
                         if serial and unit.serial_number and serial != unit.serial_number:
                             row_errors.append("Serial mismatch")
-                        if (
-                            serial
-                            and not unit.serial_number
-                        ):
+                        if serial and not unit.serial_number:
                             pass  # allow setting serial at registration
                         if branch_raw:
                             try:
                                 if UUID(branch_raw) != line.branch_id:
-                                    row_errors.append("branch_id does not match incoming unit branch")
+                                    row_errors.append(
+                                        "branch_id does not match incoming unit branch"
+                                    )
                             except ValueError:
                                 row_errors.append("branch_id is not a valid UUID")
                     except ConflictException as exc:
@@ -457,8 +460,12 @@ class IncomingRegistrationService:
                     "branch_id": branch_raw or None,
                     "asset_category_id": category_raw or None,
                     "asset_type": asset_type or None,
-                    "purchase_date": purchase_date.isoformat() if purchase_date else purchase_date_raw or None,
-                    "purchase_cost": str(purchase_cost) if purchase_cost is not None else purchase_cost_raw or None,
+                    "purchase_date": purchase_date.isoformat()
+                    if purchase_date
+                    else purchase_date_raw or None,
+                    "purchase_cost": str(purchase_cost)
+                    if purchase_cost is not None
+                    else purchase_cost_raw or None,
                     "currency_code": currency_code,
                     "make": make,
                     "model": model,

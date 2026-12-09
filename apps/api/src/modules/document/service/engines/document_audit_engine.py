@@ -8,4 +8,3 @@ from modules.document.domain.enums import (
 class DocumentAuditEngine:
     def record(self, row) -> None:
         row.status = DocumentAuditStatus.RECORDED.value
-

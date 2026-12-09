@@ -15,7 +15,9 @@ class DashboardRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDashboard | None:
-        stmt = select(BiDashboard).where(BiDashboard.id == row_id, BiDashboard.is_deleted.is_(False))
+        stmt = select(BiDashboard).where(
+            BiDashboard.id == row_id, BiDashboard.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDashboard, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

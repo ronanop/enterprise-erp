@@ -170,9 +170,7 @@ def evaluate_customer_credit(
 
     ceiling = _money(turnover * (Decimal(max(requested_days, 0)) / DAYS_IN_YEAR))
     exposure_ratio_pct = _money(requested_limit / turnover * 100)
-    ceiling_multiple = (
-        _money(requested_limit / ceiling) if ceiling > 0 else Decimal("0.00")
-    )
+    ceiling_multiple = _money(requested_limit / ceiling) if ceiling > 0 else Decimal("0.00")
     band = _risk_band(ceiling_multiple) if ceiling > 0 else "high"
     decision = DECISION_BY_BAND[band]
 

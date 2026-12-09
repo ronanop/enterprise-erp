@@ -22,15 +22,15 @@ from modules.asset.domain.exceptions import (
 )
 from modules.asset.domain.workflow_codes import ENTITY_AST_MAINTENANCE
 from modules.asset.models import AstAsset, AstAssetMaintenance
-from modules.asset.schemas import AssetMaintenanceResponse
 from modules.asset.repository.asset_maintenance_repository import (
     AssetMaintenanceListFilters,
     AssetMaintenanceRepository,
 )
 from modules.asset.repository.asset_repository import AssetRepository
 from modules.asset.repository.base import utcnow
-from modules.asset.service.asset_scope_validator import AssetScopeValidator
+from modules.asset.schemas import AssetMaintenanceResponse
 from modules.asset.service.asset_operational_status_service import AssetOperationalStatusService
+from modules.asset.service.asset_scope_validator import AssetScopeValidator
 from modules.asset.service.document_number_service import DocumentNumberService
 from modules.asset.service.engines import AssetMaintenanceEngine
 from modules.asset.service.governance_service import AssetGovernanceService
@@ -96,9 +96,7 @@ class MaintenanceService:
             return []
         asset_ids = list({row.asset_id for row in rows})
         asset_map = {asset.id: asset for asset in self._assets.get_by_ids(ctx, asset_ids)}
-        return [
-            self.to_response(ctx, row, asset=asset_map.get(row.asset_id)) for row in rows
-        ]
+        return [self.to_response(ctx, row, asset=asset_map.get(row.asset_id)) for row in rows]
 
     def search(
         self,
@@ -136,7 +134,9 @@ class MaintenanceService:
             raise NotFoundException("Asset maintenance not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._validator.validate_create_fields(ctx, company_id=cid, fields=fields)
@@ -453,7 +453,9 @@ class MaintenanceService:
             workflow_status=WorkflowStatus.APPROVED.value,
         )
 
-    def quick_create_draft(self, ctx: TenantContext, *, asset_id: UUID, company_id: UUID | None = None):
+    def quick_create_draft(
+        self, ctx: TenantContext, *, asset_id: UUID, company_id: UUID | None = None
+    ):
         """Create a minimal draft WO for an asset (legacy inventory path)."""
         asset = self._assets.get(ctx, asset_id)
         if asset is None:
@@ -493,9 +495,7 @@ class MaintenanceService:
         existing = self._repo.find_open_for_asset(ctx, asset_id)
         if existing is not None:
             if existing.status == AssetMaintenanceStatus.IN_PROGRESS.value:
-                raise MaintenanceValidationError(
-                    "This asset already has maintenance in progress"
-                )
+                raise MaintenanceValidationError("This asset already has maintenance in progress")
             if existing.status not in {
                 AssetMaintenanceStatus.DRAFT.value,
                 AssetMaintenanceStatus.SUBMITTED.value,
@@ -614,9 +614,7 @@ class MaintenanceService:
         if row.status == AssetMaintenanceStatus.IN_PROGRESS.value:
             return row, "started", None
 
-        raise MaintenanceValidationError(
-            f"Maintenance cannot be started from status {row.status}"
-        )
+        raise MaintenanceValidationError(f"Maintenance cannot be started from status {row.status}")
 
     def get_timeline(self, ctx: TenantContext, row_id: UUID) -> list[dict]:
         row = self.get(ctx, row_id)

@@ -141,9 +141,7 @@ class SessionStore:
         self, exchange_code: str, payload: dict[str, Any], *, ttl_seconds: int = 120
     ) -> None:
         try:
-            self._client.setex(
-                f"oauth:exchange:{exchange_code}", ttl_seconds, json.dumps(payload)
-            )
+            self._client.setex(f"oauth:exchange:{exchange_code}", ttl_seconds, json.dumps(payload))
         except RedisError as exc:
             logger.error("Redis unavailable for set_oauth_exchange: %s", exc)
             raise RedisUnavailableException(
@@ -251,9 +249,7 @@ class SessionStore:
 
     # -- ERP web password reset (link token) ---------------------------------
 
-    def set_password_reset(
-        self, token: str, user_id: UUID, *, ttl_seconds: int = 1800
-    ) -> None:
+    def set_password_reset(self, token: str, user_id: UUID, *, ttl_seconds: int = 1800) -> None:
         try:
             self._client.setex(
                 f"auth:password_reset:{token}",
@@ -262,9 +258,7 @@ class SessionStore:
             )
         except RedisError as exc:
             logger.error("Redis unavailable for set_password_reset: %s", exc)
-            raise RedisUnavailableException(
-                "Password reset temporarily unavailable"
-            ) from exc
+            raise RedisUnavailableException("Password reset temporarily unavailable") from exc
 
     def pop_password_reset(self, token: str) -> UUID | None:
         key = f"auth:password_reset:{token}"
@@ -276,9 +270,7 @@ class SessionStore:
             return UUID(raw)
         except (RedisError, ValueError) as exc:
             logger.error("Redis unavailable for pop_password_reset: %s", exc)
-            raise RedisUnavailableException(
-                "Password reset temporarily unavailable"
-            ) from exc
+            raise RedisUnavailableException("Password reset temporarily unavailable") from exc
 
     # -- ESS mobile password reset (email OTP) -------------------------------
 
@@ -297,24 +289,18 @@ class SessionStore:
             )
         except RedisError as exc:
             logger.error("Redis unavailable for set_ess_password_otp: %s", exc)
-            raise RedisUnavailableException(
-                "Password reset temporarily unavailable"
-            ) from exc
+            raise RedisUnavailableException("Password reset temporarily unavailable") from exc
 
     def get_ess_password_otp(self, employee_id: UUID) -> dict[str, Any] | None:
         try:
-            raw = cast(
-                str | None, self._client.get(f"auth:ess_password_otp:{employee_id}")
-            )
+            raw = cast(str | None, self._client.get(f"auth:ess_password_otp:{employee_id}"))
             if raw is None:
                 return None
             data = json.loads(raw)
             return data if isinstance(data, dict) else None
         except RedisError as exc:
             logger.error("Redis unavailable for get_ess_password_otp: %s", exc)
-            raise RedisUnavailableException(
-                "Password reset temporarily unavailable"
-            ) from exc
+            raise RedisUnavailableException("Password reset temporarily unavailable") from exc
 
     def delete_ess_password_otp(self, employee_id: UUID) -> None:
         try:

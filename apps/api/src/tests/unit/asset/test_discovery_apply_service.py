@@ -26,7 +26,9 @@ def test_apply_discovery_profile_audits() -> None:
     ctx = _ctx()
     row_id = uuid4()
     row = SimpleNamespace(id=row_id, company_id=ctx.company_id, status="active", version=1)
-    updated = SimpleNamespace(id=row_id, version=2, discovery_profile_json={"a": 1}, serial_number="S")
+    updated = SimpleNamespace(
+        id=row_id, version=2, discovery_profile_json={"a": 1}, serial_number="S"
+    )
     with (
         patch.object(svc, "get", return_value=row),
         patch.object(svc._repo, "update", return_value=updated) as update,

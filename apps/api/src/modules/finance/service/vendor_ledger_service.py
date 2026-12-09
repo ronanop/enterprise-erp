@@ -23,7 +23,6 @@ from modules.finance.service.finance_scope_validator import FinanceScopeValidato
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 
-
 INVOICE_TYPES = {"invoice", "credit_note"}
 PAYMENT_TYPES = {"payment"}
 ADJUSTMENT_TYPES = {"debit_note", "adjustment", "write_off"}
@@ -36,7 +35,9 @@ class VendorLedgerService:
         self._numbers = DocumentNumberService(db)
         self._audit = PlatformAuditFacade(db)
 
-    def _to_response(self, entry: FinVendorLedger, vendor_map: dict | None = None) -> VendorLedgerResponse:
+    def _to_response(
+        self, entry: FinVendorLedger, vendor_map: dict | None = None
+    ) -> VendorLedgerResponse:
         vmap = vendor_map or {}
         vendor = vmap.get(entry.vendor_id)
         credit = float(entry.credit_amount or 0)
@@ -52,7 +53,11 @@ class VendorLedgerService:
             paid = debit
             outstanding = balance
         days_overdue = None
-        if entry.document_type in INVOICE_TYPES and entry.status in ("open", "partial") and balance > 0:
+        if (
+            entry.document_type in INVOICE_TYPES
+            and entry.status in ("open", "partial")
+            and balance > 0
+        ):
             days_overdue = (date.today() - entry.due_date).days
         data = VendorLedgerResponse.model_validate(entry)
         return data.model_copy(
@@ -71,16 +76,28 @@ class VendorLedgerService:
             }
         )
 
-    def _enrich(self, ctx: TenantContext, entries: list[FinVendorLedger]) -> list[VendorLedgerResponse]:
+    def _enrich(
+        self, ctx: TenantContext, entries: list[FinVendorLedger]
+    ) -> list[VendorLedgerResponse]:
         vmap = self._repo.get_vendor_map(ctx, [e.vendor_id for e in entries])
         return [self._to_response(e, vmap) for e in entries]
 
-    def list_entries(self, ctx: TenantContext, company_id: UUID | None = None, vendor_id: UUID | None = None, **filters):
+    def list_entries(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        vendor_id: UUID | None = None,
+        **filters,
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_vendor_ledger(ctx, cid, vendor_id, **filters)
 
     def list_responses(
-        self, ctx: TenantContext, company_id: UUID | None = None, vendor_id: UUID | None = None, **filters
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        vendor_id: UUID | None = None,
+        **filters,
     ) -> list[VendorLedgerResponse]:
         entries = self.list_entries(ctx, company_id, vendor_id, **filters)
         return self._enrich(ctx, entries)
@@ -370,7 +387,11 @@ class VendorLedgerService:
         entry = self._repo.get_vendor_entry(ctx, entry_id)
         if entry is None:
             raise NotFoundException("AP entry not found")
-        if entry.status == "paid" and float(entry.debit_amount or 0) > 0 and entry.document_type in INVOICE_TYPES:
+        if (
+            entry.status == "paid"
+            and float(entry.debit_amount or 0) > 0
+            and entry.document_type in INVOICE_TYPES
+        ):
             raise AppException("Cannot cancel a paid invoice; reverse payments first")
         updated = self._repo.update_vendor_entry(
             ctx,
@@ -456,7 +477,9 @@ class VendorLedgerService:
         )
         return updated
 
-    def list_invoice_payments(self, ctx: TenantContext, invoice_id: UUID) -> list[VendorLedgerResponse]:
+    def list_invoice_payments(
+        self, ctx: TenantContext, invoice_id: UUID
+    ) -> list[VendorLedgerResponse]:
         rows = self._repo.list_payments_for_ap_invoice(ctx, invoice_id)
         return self._enrich(ctx, rows)
 
@@ -490,7 +513,9 @@ class VendorLedgerService:
             payment_count=stats["payment_count"],
         )
 
-    def aging_report(self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None):
+    def aging_report(
+        self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         as_of_date = as_of or date.today()
         entries = self._repo.list_open_ap_for_aging(ctx, cid)
@@ -535,7 +560,9 @@ class VendorLedgerService:
                 vs.bucket_90_plus += amt
         return ApAgingReportResponse(
             as_of=as_of_date,
-            buckets=[ApAgingBucket(bucket=k, amount=v, count=counts[k]) for k, v in buckets.items()],
+            buckets=[
+                ApAgingBucket(bucket=k, amount=v, count=counts[k]) for k, v in buckets.items()
+            ],
             items=enriched,
             vendor_summary=list(vendor_acc.values()),
             total_outstanding=total,

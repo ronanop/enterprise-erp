@@ -28,4 +28,3 @@ class ProjectCostEngine:
         if row.status in {ProjectCostStatus.POSTED.value, ProjectCostStatus.CANCELLED.value}:
             raise InvalidProjectCostState("Cost already terminal")
         row.status = ProjectCostStatus.CANCELLED.value
-

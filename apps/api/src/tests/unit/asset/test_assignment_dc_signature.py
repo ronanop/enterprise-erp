@@ -1,12 +1,16 @@
 """Sub-phase 4D — delivery challan signature enrichment tests."""
 
+from uuid import uuid4
+
 import pytest
 
 from modules.asset.domain import assignment_enrichment as enrich
 from modules.asset.domain.exceptions import AssignmentValidationError
-from modules.asset.schemas import AssetAssignmentCreate, AssetAssignmentResponse, AssetAssignmentUpdate
-from uuid import uuid4
-from datetime import datetime
+from modules.asset.schemas import (
+    AssetAssignmentCreate,
+    AssetAssignmentResponse,
+    AssetAssignmentUpdate,
+)
 
 
 def test_signature_defaults_to_not_signed() -> None:
@@ -36,9 +40,7 @@ def test_draft_enrichment_includes_signature() -> None:
 
 
 def test_received_status_still_valid() -> None:
-    number, status = enrich.validate_delivery_reference_pair(
-        number="DC-OLD", status="received"
-    )
+    number, status = enrich.validate_delivery_reference_pair(number="DC-OLD", status="received")
     assert number == "DC-OLD"
     assert status == "received"
 

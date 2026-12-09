@@ -182,7 +182,8 @@ def wbs_for_delivery_type(delivery_type: str) -> tuple[WbsPhaseSpec, ...]:
                 tasks = tuple(
                     t
                     for t in tasks
-                    if t.task_name not in {
+                    if t.task_name
+                    not in {
                         "OS installation",
                         "VM installation",
                         "N/W configuration",
@@ -205,9 +206,8 @@ def wbs_for_delivery_type(delivery_type: str) -> tuple[WbsPhaseSpec, ...]:
                     else t
                     for t in tasks
                 )
-            elif (
-                delivery_includes_server(delivery_type)
-                and not delivery_includes_rack(delivery_type)
+            elif delivery_includes_server(delivery_type) and not delivery_includes_rack(
+                delivery_type
             ):
                 renamed: list[WbsTaskSpec] = []
                 for t in tasks:

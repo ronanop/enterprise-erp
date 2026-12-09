@@ -10,7 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from core.exceptions import AppException, ForbiddenException, NotFoundException
+from core.exceptions import AppException, NotFoundException
 from modules.ess.feed_storage import (
     MAX_PHOTOS_PER_POST,
     MAX_VIDEO_SECONDS,
@@ -61,9 +61,7 @@ class EssFeedService:
             out[eid] = (name, row.employee_code)
         return out
 
-    def _profile_photo_map(
-        self, employee_ids: set[UUID]
-    ) -> dict[UUID, datetime | None]:
+    def _profile_photo_map(self, employee_ids: set[UUID]) -> dict[UUID, datetime | None]:
         """employee_id → social_photo_updated_at when an iConnect+ avatar is set."""
         if not employee_ids:
             return {}
@@ -175,9 +173,7 @@ class EssFeedService:
         liked = post.id in self._feed.liked_post_ids(employee_id=emp.id, post_ids=[post.id])
         authors = self._author_map({post.author_employee_id})
         photos = self._profile_photo_map({post.author_employee_id})
-        return self._to_post_item(
-            post, media, liked=liked, authors=authors, photos=photos
-        )
+        return self._to_post_item(post, media, liked=liked, authors=authors, photos=photos)
 
     def get_author_profile(
         self, ctx: TenantContext, employee_id: UUID, *, limit: int = 48
@@ -293,9 +289,7 @@ class EssFeedService:
             if item.media_type == "video":
                 duration = item.duration_seconds or 0
                 if duration > MAX_VIDEO_SECONDS:
-                    raise AppException(
-                        f"Videos must be {MAX_VIDEO_SECONDS} seconds or shorter"
-                    )
+                    raise AppException(f"Videos must be {MAX_VIDEO_SECONDS} seconds or shorter")
                 uri, content_type, size = save_feed_media_bytes(
                     company_id=emp.company_id,
                     employee_id=emp.id,
@@ -371,9 +365,7 @@ class EssFeedService:
             author_employee_id=emp.id,
             entity_id=post.id,
         )
-        return self._to_post_item(
-            post, saved_media, liked=False, authors=authors, photos=photos
-        )
+        return self._to_post_item(post, saved_media, liked=False, authors=authors, photos=photos)
 
     def toggle_like(self, ctx: TenantContext, post_id: UUID) -> EssFeedPostItem:
         from modules.ess.service import EssService
@@ -411,9 +403,7 @@ class EssFeedService:
         media = self._feed.list_media_for_posts([post.id])
         authors = self._author_map({post.author_employee_id})
         photos = self._profile_photo_map({post.author_employee_id})
-        return self._to_post_item(
-            post, media, liked=liked, authors=authors, photos=photos
-        )
+        return self._to_post_item(post, media, liked=liked, authors=authors, photos=photos)
 
     def list_likes(self, ctx: TenantContext, post_id: UUID) -> list[EssFeedLikeItem]:
         from modules.ess.service import EssService
@@ -568,6 +558,4 @@ class EssFeedService:
                 ctx.user_type or "employee",
             )
         except Exception:  # noqa: BLE001
-            logger.exception(
-                "feed broadcast enqueue failed kind=%s entity=%s", kind, entity_id
-            )
+            logger.exception("feed broadcast enqueue failed kind=%s entity=%s", kind, entity_id)

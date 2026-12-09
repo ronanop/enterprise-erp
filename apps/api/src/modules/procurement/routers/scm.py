@@ -4,30 +4,36 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from core.exceptions import AppException, ValidationException
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
+from core.exceptions import AppException, ValidationException
 from database.session import get_db
 from modules.crm.schemas import AttachmentResponse
 from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.schemas import (
     OrderResponse,
+    OvfTimelineEventRecordRequest,
+    OvfTimelineListItemResponse,
+    OvfTimelineResponse,
     ProcApprovalCapabilitiesResponse,
     ProcApprovalStepOwnersGroup,
     ProcApprovalStepOwnersReplaceRequest,
     ProcInvoiceGenerationTaskCreateRequest,
     ProcInvoiceGenerationTaskResponse,
     ProcInvoiceGenerationTaskSubmitRequest,
+    ScmChargeApprovalResponse,
     ScmCommercialAttachmentCreate,
     ScmCommercialAttachmentSummary,
-    ScmCreateInventoryPoRequest,
-    ScmCreatePoFromOvfRequest,
     ScmCorrespondenceDeliveryResponse,
     ScmCorrespondenceTemplateResponse,
     ScmCorrespondenceTemplateUpsertRequest,
+    ScmCreateInventoryPoRequest,
+    ScmCreatePoFromOvfRequest,
+    ScmCustomerDeliveryUpsertRequest,
+    ScmCustomerPodUploadRequest,
     ScmDeliveryContactResponse,
     ScmDeliveryNotificationRunResponse,
     ScmDummyDeliverySendRequest,
@@ -36,21 +42,18 @@ from modules.procurement.schemas import (
     ScmEtdUpdateResponse,
     ScmFinalizeApprovalRequest,
     ScmFinalizeApprovalResponse,
-    ScmChargeApprovalResponse,
-    ScmHoldApprovalResponse,
     ScmFinalizeRequest,
-    ScmCustomerDeliveryUpsertRequest,
-    ScmCustomerPodUploadRequest,
     ScmFulfillFromStockRequest,
     ScmFulfillFromStockResponse,
     ScmFulfillmentCustomerMailRequest,
     ScmFulfillmentSendToVendorRequest,
     ScmFulfillmentStateResponse,
     ScmFulfillmentVendorResponseRequest,
-    ScmVendorDispatchCreateRequest,
+    ScmHoldApprovalResponse,
     ScmInventoryConsumeUnitsRequest,
     ScmInventoryDescriptionUpdate,
     ScmInventoryImportRequest,
+    ScmInventoryItemCodeCatalogResponse,
     ScmInventorySerialUpdate,
     ScmItemPlanVendorUpdateRequest,
     ScmLineReceiptUpdateRequest,
@@ -60,7 +63,6 @@ from modules.procurement.schemas import (
     ScmNextCompanyPoResponse,
     ScmOvfHoldRequest,
     ScmOvfPreviewResponse,
-    ScmInventoryItemCodeCatalogResponse,
     ScmProcurementInventoryRowResponse,
     ScmQueueItemResponse,
     ScmReceiptBatchAttachmentCreate,
@@ -69,14 +71,13 @@ from modules.procurement.schemas import (
     ScmReceiptBatchReverseRequest,
     ScmReceiptBatchVendorInvoiceUpdate,
     ScmUpdateOvfChargesRequest,
+    ScmVendorDispatchCreateRequest,
     ScmVendorInvoiceExtractRequest,
     ScmVendorInvoiceExtractResponse,
     ScmVendorPoResponse,
-    OvfTimelineListItemResponse,
-    OvfTimelineEventRecordRequest,
-    OvfTimelineResponse,
 )
 from modules.procurement.service.approval_step_owner_service import ProcApprovalStepOwnerService
+from modules.procurement.service.inventory_item_code_service import InventoryItemCodeService
 from modules.procurement.service.invoice_generation_task_service import (
     ProcInvoiceGenerationTaskService,
 )
@@ -86,7 +87,6 @@ from modules.procurement.service.scm_delivery_notification_service import (
     ScmDeliveryNotificationService,
 )
 from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
-from modules.procurement.service.inventory_item_code_service import InventoryItemCodeService
 from modules.procurement.service.scm_handoff_service import ScmHandoffService
 from shared.schemas import APIResponse
 
@@ -126,7 +126,9 @@ def get_ovf_timeline(
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[OvfTimelineResponse]:
     row = OvfTimelineService(db).timeline(ctx, ovf_id)
-    return APIResponse(message="OVF timeline retrieved", data=OvfTimelineResponse.model_validate(row))
+    return APIResponse(
+        message="OVF timeline retrieved", data=OvfTimelineResponse.model_validate(row)
+    )
 
 
 @scm_router.post(
@@ -304,11 +306,7 @@ def download_scm_commercial_attachment(
 
     media = content_type or "application/octet-stream"
     # Never inline active content; only PDF/images may render in-browser.
-    disposition = (
-        "attachment"
-        if download
-        else content_disposition_type(file_name, content_type)
-    )
+    disposition = "attachment" if download else content_disposition_type(file_name, content_type)
     headers = {"X-Content-Type-Options": "nosniff"}
     if content is not None:
         return StreamingResponse(
@@ -736,9 +734,7 @@ def send_scm_customer_order_processed(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ScmFulfillmentStateResponse]:
-    row = ScmFulfillmentService(db).send_customer_order_processed(
-        ctx, order_id, email=body.email
-    )
+    row = ScmFulfillmentService(db).send_customer_order_processed(ctx, order_id, email=body.email)
     db.commit()
     return APIResponse(
         message="Customer order-processed mail sent",
@@ -806,9 +802,7 @@ def share_scm_customer_dispatch(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ScmFulfillmentStateResponse]:
-    row = ScmFulfillmentService(db).share_customer_dispatch(
-        ctx, order_id, email=body.email
-    )
+    row = ScmFulfillmentService(db).share_customer_dispatch(ctx, order_id, email=body.email)
     db.commit()
     return APIResponse(
         message="Customer dispatch details shared",
@@ -1261,7 +1255,9 @@ def finalize_scm_order(
         po_pdf_filename=payload.get("po_pdf_filename"),
     )
     db.commit()
-    return APIResponse(message="SCM purchase order finalized", data=OrderResponse.model_validate(row))
+    return APIResponse(
+        message="SCM purchase order finalized", data=OrderResponse.model_validate(row)
+    )
 
 
 @scm_router.get("/vendor-pos", response_model=APIResponse[list[ScmVendorPoResponse]])

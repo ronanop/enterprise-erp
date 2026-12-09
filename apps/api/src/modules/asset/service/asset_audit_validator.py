@@ -123,9 +123,7 @@ class AssetAuditValidator:
     @staticmethod
     def _validate_asset_eligible(status: str) -> None:
         if status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value}:
-            raise AssetAuditValidationError(
-                "Disposed or written-off assets cannot be audited"
-            )
+            raise AssetAuditValidationError("Disposed or written-off assets cannot be audited")
         if status not in ELIGIBLE_ASSET_STATUSES:
             raise AssetAuditValidationError(
                 "Only active, in_maintenance, or transferred assets can be audited"

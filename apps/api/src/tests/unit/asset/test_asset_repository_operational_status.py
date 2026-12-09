@@ -81,7 +81,9 @@ def test_set_operational_status_version_conflict() -> None:
     from modules.asset.domain.operational_status_exceptions import OperationalStatusConflict
 
     repo = AssetRepository(MagicMock())
-    row = SimpleNamespace(id=uuid4(), version=2, operational_status="READY_TO_MOVE", updated_at=None, updated_by=None)
+    row = SimpleNamespace(
+        id=uuid4(), version=2, operational_status="READY_TO_MOVE", updated_at=None, updated_by=None
+    )
     with patch.object(repo, "lock_for_update", return_value=row):
         with pytest.raises(OperationalStatusConflict):
             repo.set_operational_status(_ctx(), row.id, "ASSIGNED", expected_version=1)

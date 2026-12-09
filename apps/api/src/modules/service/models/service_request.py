@@ -15,7 +15,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -103,7 +104,9 @@ class SvcServiceRequest(Base, *SvcTransactionMixin):
     crm_customer_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     project_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     sla_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(
@@ -143,7 +146,9 @@ class SvcServiceRequest(Base, *SvcTransactionMixin):
         nullable=True,
         index=True,
     )
-    contact_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    contact_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
 
     # SOP — Ticket Information
     ticket_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -184,7 +189,9 @@ class SvcServiceRequest(Base, *SvcTransactionMixin):
     amc_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     asset_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     amc_mail_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    asset_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    asset_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     asset_confirmed_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     # ITSM — issue / resolution classification (codes from svc_ticket_option)
@@ -236,4 +243,3 @@ class SvcServiceRequest(Base, *SvcTransactionMixin):
     # Mail parsing — Present Type + manual override guard (field name -> True)
     present_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
     field_manual_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-

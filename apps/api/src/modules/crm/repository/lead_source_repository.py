@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLeadSource
@@ -15,7 +15,9 @@ class LeadSourceRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmLeadSource | None:
-        stmt = select(CrmLeadSource).where(CrmLeadSource.id == row_id, CrmLeadSource.is_deleted.is_(False))
+        stmt = select(CrmLeadSource).where(
+            CrmLeadSource.id == row_id, CrmLeadSource.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmLeadSource, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

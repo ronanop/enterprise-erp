@@ -1,4 +1,4 @@
-﻿"""HRMS Superadmin Panel API ΓÇö assign employees as HR Admins."""
+"""HRMS Superadmin Panel API ΓÇö assign employees as HR Admins."""
 
 from collections.abc import Callable
 from typing import Annotated
@@ -86,7 +86,9 @@ def assign_hr_admin(
     return APIResponse(message="Employee assigned as HR Admin", data=data)
 
 
-@superadmin_router.patch("/admins/{employee_id}/entities", response_model=APIResponse[HrAdminRecord])
+@superadmin_router.patch(
+    "/admins/{employee_id}/entities", response_model=APIResponse[HrAdminRecord]
+)
 def set_hr_admin_entities(
     employee_id: UUID,
     body: HrAdminEntitiesRequest,

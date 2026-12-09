@@ -10,4 +10,3 @@ class DocumentCommentEngine:
         if row.status != DocumentCommentStatus.ACTIVE.value:
             raise ValueError("Only active comments can soft-delete")
         row.status = DocumentCommentStatus.DELETED_SOFT.value
-

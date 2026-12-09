@@ -95,7 +95,9 @@ def test_manual_entry_create_succeeds_with_required_fields() -> None:
         )
 
 
-@pytest.mark.parametrize("missing", ["manual_employee_name", "manual_employee_phone", "manual_employee_deployed_to"])
+@pytest.mark.parametrize(
+    "missing", ["manual_employee_name", "manual_employee_phone", "manual_employee_deployed_to"]
+)
 def test_manual_entry_create_fails_without_required_field(missing: str) -> None:
     validator = AssignmentValidator(MagicMock())
     ctx = _ctx()

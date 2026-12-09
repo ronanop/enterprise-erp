@@ -16,7 +16,11 @@ def _earning_rows(bd: dict, gross: float) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = [
         {"code": "basic", "label": "Basic", "amount": _f(bd.get("basic"))},
         {"code": "hra", "label": "HRA", "amount": _f(bd.get("hra"))},
-        {"code": "special", "label": "Special Allowance", "amount": _f(bd.get("special_allowance"))},
+        {
+            "code": "special",
+            "label": "Special Allowance",
+            "amount": _f(bd.get("special_allowance")),
+        },
     ]
     room = gross - sum(row["amount"] for row in rows)
     for code, label, key in (
@@ -74,7 +78,9 @@ def build_payslip_document(
     if _f(bd.get("esi_employee")) > 0:
         deductions.append({"code": "esi", "label": "ESI", "amount": _f(bd.get("esi_employee"))})
     if _f(bd.get("professional_tax")) > 0:
-        deductions.append({"code": "pt", "label": "Professional Tax", "amount": _f(bd.get("professional_tax"))})
+        deductions.append(
+            {"code": "pt", "label": "Professional Tax", "amount": _f(bd.get("professional_tax"))}
+        )
     if _f(bd.get("deduction_adjustments")) > 0:
         deductions.append(
             {

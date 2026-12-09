@@ -15,7 +15,9 @@ class ShippingTrackingRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcShippingTracking | None:
-        stmt = select(EcShippingTracking).where(EcShippingTracking.id == row_id, EcShippingTracking.is_deleted.is_(False))
+        stmt = select(EcShippingTracking).where(
+            EcShippingTracking.id == row_id, EcShippingTracking.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcShippingTracking, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

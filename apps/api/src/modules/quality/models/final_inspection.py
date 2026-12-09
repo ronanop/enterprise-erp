@@ -31,7 +31,9 @@ class QmFinalInspection(Base, *QmTransactionMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     document_number: Mapped[str] = mapped_column(String(50), nullable=False)
     document_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    production_order_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    production_order_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
     production_receipt_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     product_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -69,7 +71,9 @@ class QmFinalInspection(Base, *QmTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    source_module: Mapped[str | None] = mapped_column(String(50), nullable=True, default="manufacturing")
+    source_module: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, default="manufacturing"
+    )
     source_document_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     source_document_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     inventory_event_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)

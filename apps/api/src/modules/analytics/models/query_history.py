@@ -32,7 +32,6 @@ class BiQueryHistory(Base, *BiRowMixin):
         index=True,
     )
 
-
     dataset_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(
@@ -65,5 +64,7 @@ class BiQueryHistory(Base, *BiRowMixin):
     query_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    executed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="recorded", index=True)

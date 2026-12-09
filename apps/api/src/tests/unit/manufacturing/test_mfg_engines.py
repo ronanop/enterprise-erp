@@ -76,7 +76,9 @@ def test_wip_proportional_relief():
 
 def test_wip_closed_blocks_add():
     engine = WipEngine()
-    wip = SimpleNamespace(status="closed", material_cost=0, labor_cost=0, overhead_cost=0, total_cost=0)
+    wip = SimpleNamespace(
+        status="closed", material_cost=0, labor_cost=0, overhead_cost=0, total_cost=0
+    )
     with pytest.raises(InvalidWipState):
         engine.add_material(wip, Decimal("10"))
 

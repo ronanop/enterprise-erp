@@ -6,10 +6,12 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import (
-    DBAPIError,
     DataError,
+    DBAPIError,
     IntegrityError,
     OperationalError,
+)
+from sqlalchemy.exc import (
     TimeoutError as SATimeoutError,
 )
 from sqlalchemy.orm.exc import StaleDataError
@@ -137,8 +139,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         # In production, avoid leaking detailed schema paths / validator internals (VAPT info).
         if settings.is_development:
             errors = [
-                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-                for err in exc.errors()
+                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}" for err in exc.errors()
             ]
         else:
             errors = ["One or more fields failed validation"]
@@ -183,7 +184,12 @@ def register_exception_handlers(app: FastAPI) -> None:
         detail = "One or more field values are out of range or invalid for storage"
         try:
             orig = getattr(exc, "orig", None)
-            raw = str(getattr(orig, "diag", None) and getattr(orig.diag, "message_primary", None) or orig or "")
+            raw = str(
+                getattr(orig, "diag", None)
+                and getattr(orig.diag, "message_primary", None)
+                or orig
+                or ""
+            )
             raw = " ".join(raw.split())
             if raw:
                 # Keep response compact; full exception stays in server logs.

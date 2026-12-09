@@ -30,8 +30,7 @@ class InvTransferHeader(Base, *InvTransactionMixin):
         ),
         CheckConstraint(
             "status IN ("
-            "'draft','submitted','approved','in_transit','received','closed','cancelled')"
-            ,
+            "'draft','submitted','approved','in_transit','received','closed','cancelled')",
             name="ck_inv_th_status",
         ),
         {"schema": "inventory"},

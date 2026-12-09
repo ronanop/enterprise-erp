@@ -54,7 +54,5 @@ class ProcVendorPerformance(Base, *ProcMasterMixin):
     contract_compliance_score: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     issue_resolution_days: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     overall_score: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False, default=0)
-    calculated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    calculated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="current")

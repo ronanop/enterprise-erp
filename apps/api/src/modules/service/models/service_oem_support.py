@@ -11,7 +11,9 @@ from database.base import Base
 from database.mixins import AuditMixin, CompanyMixin, SoftDeleteMixin, TenantMixin, VersionMixin
 
 
-class SvcServiceOemSupport(Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin):
+class SvcServiceOemSupport(
+    Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin
+):
     __tablename__ = "svc_service_oem_support"
     __table_args__ = ({"schema": "service"},)
 

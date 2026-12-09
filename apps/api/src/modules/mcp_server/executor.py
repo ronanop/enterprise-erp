@@ -24,7 +24,9 @@ def _internal_base_url() -> str:
     return f"http://{settings.api_host}:{settings.api_port}"
 
 
-def _split_path_and_query(path_template: str, arguments: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _split_path_and_query(
+    path_template: str, arguments: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
     remaining = dict(arguments)
 
     def replacer(match: re.Match[str]) -> str:

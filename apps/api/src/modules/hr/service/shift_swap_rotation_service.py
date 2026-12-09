@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.exceptions import InvalidLeaveRequestState
 from modules.hr.repository.roster_entry_repository import RosterEntryRepository
@@ -20,6 +19,7 @@ from modules.hr.repository.shift_swap_rotation_repository import (
     ShiftSwapRepository,
 )
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ShiftRotationService:
@@ -122,7 +122,9 @@ class ShiftSwapService:
             raise InvalidLeaveRequestState("Only draft swap requests can be submitted")
         return self._repo.update(ctx, row_id, status="submitted")
 
-    def manager_approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def manager_approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         if row.status != "submitted":
             raise InvalidLeaveRequestState("Only submitted swaps can be manager-approved")
@@ -191,7 +193,9 @@ class ShiftSwapService:
             old_shift = emp_roster.shift_id
             self._roster.update(ctx, emp_roster.id, shift_id=row.requested_shift_id)
             if other_roster is not None and row.current_shift_id:
-                self._roster.update(ctx, other_roster.id, shift_id=old_shift or row.current_shift_id)
+                self._roster.update(
+                    ctx, other_roster.id, shift_id=old_shift or row.current_shift_id
+                )
             return
 
         # Fallback: update active assignment for requester

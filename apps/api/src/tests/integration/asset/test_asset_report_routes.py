@@ -72,7 +72,12 @@ def route_db():
         cursor.close()
 
     engine = raw.execution_options(
-        schema_translate_map={"asset": None, "foundation": None, "master": None, "organization": None}
+        schema_translate_map={
+            "asset": None,
+            "foundation": None,
+            "master": None,
+            "organization": None,
+        }
     )
     for table in _TABLES:
         table.create(bind=engine, checkfirst=True)

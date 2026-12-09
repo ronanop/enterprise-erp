@@ -21,4 +21,3 @@ class ServiceVisitEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceVisitStatus.CANCELLED.value
-

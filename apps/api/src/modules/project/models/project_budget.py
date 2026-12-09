@@ -56,4 +56,3 @@ class PrjProjectBudget(Base, *PrjDetailMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

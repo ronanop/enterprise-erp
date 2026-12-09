@@ -22,13 +22,17 @@ class ProcInvoiceGenerationTask(Base, *ProcTransactionMixin):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     order_header_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
-    receipt_batch_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    receipt_batch_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
     grn_number: Mapped[str] = mapped_column(String(80), nullable=False, default="")
     purchase_order_number: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     vendor_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     customer_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     items_summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
-    assigned_user_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    assigned_user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
     requested_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)

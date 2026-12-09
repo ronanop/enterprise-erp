@@ -21,7 +21,12 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.exceptions import ConflictException, ForbiddenException, NotFoundException, ValidationException
+from core.exceptions import (
+    ConflictException,
+    ForbiddenException,
+    NotFoundException,
+    ValidationException,
+)
 from modules.foundation.domain.org_data_scope import apply_company_scope
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
@@ -63,9 +68,22 @@ EXCEL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("last_note", "Note"),
 )
 _EDITABLE = {
-    "circle", "site_code", "site_name", "address", "state", "gstin", "customer_po_number",
-    "item_summary", "quantity", "milestone", "status", "expected_delivery_date",
-    "actual_delivery_date", "awb_number", "delay_reason", "last_note",
+    "circle",
+    "site_code",
+    "site_name",
+    "address",
+    "state",
+    "gstin",
+    "customer_po_number",
+    "item_summary",
+    "quantity",
+    "milestone",
+    "status",
+    "expected_delivery_date",
+    "actual_delivery_date",
+    "awb_number",
+    "delay_reason",
+    "last_note",
 }
 _TYPED_FIELDS = {"quantity", "expected_delivery_date", "actual_delivery_date"}
 _MAX_IMPORT_BYTES = 8 * 1024 * 1024
@@ -168,7 +186,9 @@ class DeliveryProjectService:
             "circles": sorted({s.circle for s in sites if s.circle}),
         }
 
-    def _project_dto(self, project: ProcDeliveryProject, sites: list[ProcDeliveryProjectSite] | None = None) -> dict[str, Any]:
+    def _project_dto(
+        self, project: ProcDeliveryProject, sites: list[ProcDeliveryProjectSite] | None = None
+    ) -> dict[str, Any]:
         rows = sites if sites is not None else self._sites(project.id)
         return {
             "id": project.id,
@@ -185,7 +205,9 @@ class DeliveryProjectService:
             **self._summary(rows),
         }
 
-    def list_projects(self, ctx: TenantContext, *, company_account_id: UUID | None = None) -> list[dict[str, Any]]:
+    def list_projects(
+        self, ctx: TenantContext, *, company_account_id: UUID | None = None
+    ) -> list[dict[str, Any]]:
         cid = self._scope.resolve_list_company_id(ctx, None)
         stmt = select(ProcDeliveryProject).where(
             ProcDeliveryProject.tenant_id == ctx.tenant_id,
@@ -194,9 +216,7 @@ class DeliveryProjectService:
         if cid is not None:
             stmt = stmt.where(ProcDeliveryProject.company_id == cid)
         else:
-            stmt = apply_company_scope(
-                stmt, ProcDeliveryProject, ctx, module_key="procurement"
-            )
+            stmt = apply_company_scope(stmt, ProcDeliveryProject, ctx, module_key="procurement")
         if company_account_id is not None:
             stmt = stmt.where(ProcDeliveryProject.company_account_id == company_account_id)
         rows = self._db.scalars(stmt.order_by(ProcDeliveryProject.created_at.desc())).all()
@@ -212,7 +232,10 @@ class DeliveryProjectService:
         count = self._db.scalar(
             select(func.count())
             .select_from(ProcDeliveryProject)
-            .where(ProcDeliveryProject.company_id == company_id, ProcDeliveryProject.project_code.like(f"{prefix}%"))
+            .where(
+                ProcDeliveryProject.company_id == company_id,
+                ProcDeliveryProject.project_code.like(f"{prefix}%"),
+            )
         )
         return f"{prefix}{int(count or 0) + 1}"
 
@@ -316,14 +339,25 @@ class DeliveryProjectService:
         self._get(ctx, site.project_id)
         return site
 
-    def _apply(self, ctx: TenantContext, site: ProcDeliveryProjectSite, fields: dict[str, Any], *, source: str) -> bool:
+    def _apply(
+        self,
+        ctx: TenantContext,
+        site: ProcDeliveryProjectSite,
+        fields: dict[str, Any],
+        *,
+        source: str,
+    ) -> bool:
         """Apply edits with the tracker's rules; returns True if anything changed."""
         changes: dict[str, Any] = {}
         for key, value in fields.items():
             if key not in _EDITABLE:
                 continue
             if key not in _TYPED_FIELDS and value is not None and not isinstance(value, str):
-                value = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+                value = (
+                    str(int(value))
+                    if isinstance(value, float) and value.is_integer()
+                    else str(value)
+                )
             if isinstance(value, str):
                 value = value.strip() or None
             if key == "milestone":
@@ -373,7 +407,13 @@ class DeliveryProjectService:
                 "by": str(ctx.user_id) if ctx.user_id else None,
                 "source": source,
                 "changes": {
-                    k: (v.isoformat() if isinstance(v, date) else str(v) if isinstance(v, Decimal) else v)
+                    k: (
+                        v.isoformat()
+                        if isinstance(v, date)
+                        else str(v)
+                        if isinstance(v, Decimal)
+                        else v
+                    )
                     for k, v in changes.items()
                 },
             }
@@ -409,7 +449,9 @@ class DeliveryProjectService:
         )
         self._db.add(site)
         self._db.flush()
-        self._apply(ctx, site, {k: v for k, v in fields.items() if k != "site_name"}, source="manual")
+        self._apply(
+            ctx, site, {k: v for k, v in fields.items() if k != "site_name"}, source="manual"
+        )
         for key in ("ovf_id", "order_header_id"):
             if fields.get(key):
                 setattr(site, key, fields[key])
@@ -520,7 +562,9 @@ class DeliveryProjectService:
         milestone_col = [k for k, _ in EXCEL_COLUMNS].index("milestone") + 1
         status_col = [k for k, _ in EXCEL_COLUMNS].index("status") + 1
         last_row = max(len(sites) + 200, 200)
-        milestones = DataValidation(type="list", formula1='"' + ",".join(MILESTONE_LABELS.values()) + '"')
+        milestones = DataValidation(
+            type="list", formula1='"' + ",".join(MILESTONE_LABELS.values()) + '"'
+        )
         statuses = DataValidation(type="list", formula1='"' + ",".join(SITE_STATUSES) + '"')
         ws.add_data_validation(milestones)
         ws.add_data_validation(statuses)
@@ -538,7 +582,9 @@ class DeliveryProjectService:
         wb.save(buf)
         return f"{project.project_code}-tracker.xlsx", buf.getvalue()
 
-    def import_excel(self, ctx: TenantContext, project_id: UUID, *, content_base64: str) -> dict[str, Any]:
+    def import_excel(
+        self, ctx: TenantContext, project_id: UUID, *, content_base64: str
+    ) -> dict[str, Any]:
         from openpyxl import load_workbook
 
         project = self._get(ctx, project_id)
@@ -551,7 +597,9 @@ class DeliveryProjectService:
         try:
             ws = load_workbook(BytesIO(raw), data_only=True).worksheets[0]
         except Exception as exc:
-            raise ValidationException("Could not read the Excel file - upload the downloaded .xlsx tracker") from exc
+            raise ValidationException(
+                "Could not read the Excel file - upload the downloaded .xlsx tracker"
+            ) from exc
 
         header = [str(c.value or "").strip().lower() for c in ws[1]]
         by_label = {label.lower(): key for key, label in EXCEL_COLUMNS}
@@ -562,7 +610,9 @@ class DeliveryProjectService:
 
         sites = self._sites(project.id)
         by_id = {str(s.id): s for s in sites}
-        by_po_code = {((s.customer_po_number or "").lower(), (s.site_code or "").lower()): s for s in sites}
+        by_po_code = {
+            ((s.customer_po_number or "").lower(), (s.site_code or "").lower()): s for s in sites
+        }
         summary: dict[str, Any] = {"updated": 0, "created": 0, "unchanged": 0, "errors": []}
         for index, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
             values = {col: row[i] for i, col in enumerate(columns) if col and i < len(row)}
@@ -582,7 +632,12 @@ class DeliveryProjectService:
                             raise ValidationException("New rows need a Site Name")
                         site = self._create_site(ctx, project, values)
                         by_id[str(site.id)] = site
-                        by_po_code[((site.customer_po_number or "").lower(), (site.site_code or "").lower())] = site
+                        by_po_code[
+                            (
+                                (site.customer_po_number or "").lower(),
+                                (site.site_code or "").lower(),
+                            )
+                        ] = site
                         summary["created"] += 1
                     elif self._apply(ctx, site, values, source="excel"):
                         self._db.flush()
@@ -590,7 +645,9 @@ class DeliveryProjectService:
                     else:
                         summary["unchanged"] += 1
             except (ValidationException, ConflictException) as exc:
-                summary["errors"].append({"row": index, "message": str(getattr(exc, "message", None) or exc)})
+                summary["errors"].append(
+                    {"row": index, "message": str(getattr(exc, "message", None) or exc)}
+                )
         return summary
 
     # -- public view ----------------------------------------------------------------

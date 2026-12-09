@@ -10,7 +10,10 @@ from modules.project.domain.exceptions import (
 
 class ProjectMilestoneEngine:
     def achieve(self, row) -> None:
-        if row.status not in {ProjectMilestoneStatus.PLANNED.value, ProjectMilestoneStatus.DELAYED.value}:
+        if row.status not in {
+            ProjectMilestoneStatus.PLANNED.value,
+            ProjectMilestoneStatus.DELAYED.value,
+        }:
             raise InvalidProjectMilestoneState("Milestone not achievable")
         row.status = ProjectMilestoneStatus.ACHIEVED.value
 
@@ -20,7 +23,9 @@ class ProjectMilestoneEngine:
         row.status = ProjectMilestoneStatus.DELAYED.value
 
     def cancel(self, row) -> None:
-        if row.status in {ProjectMilestoneStatus.ACHIEVED.value, ProjectMilestoneStatus.CANCELLED.value}:
+        if row.status in {
+            ProjectMilestoneStatus.ACHIEVED.value,
+            ProjectMilestoneStatus.CANCELLED.value,
+        }:
             raise InvalidProjectMilestoneState("Milestone already terminal")
         row.status = ProjectMilestoneStatus.CANCELLED.value
-

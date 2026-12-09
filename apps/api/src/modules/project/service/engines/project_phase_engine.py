@@ -23,4 +23,3 @@ class ProjectPhaseEngine:
         if row.status in {ProjectPhaseStatus.COMPLETED.value, ProjectPhaseStatus.CANCELLED.value}:
             raise InvalidProjectPhaseState("Phase already terminal")
         row.status = ProjectPhaseStatus.CANCELLED.value
-

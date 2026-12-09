@@ -4,9 +4,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from modules.platform.helpers.ssot_numbering import generate_with_ssot
 from modules.project.domain.enums import PrjEntityType
 from modules.project.repository.code_sequence_repository import CodeSequenceRepository
-from modules.platform.helpers.ssot_numbering import generate_with_ssot
 
 
 class DocumentNumberService:

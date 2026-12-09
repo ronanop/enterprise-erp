@@ -12,8 +12,8 @@ from modules.project.models import PrjProjectReport
 from modules.project.repository.project_report_repository import ProjectReportRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import ProjectReportEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class ProjectReportService:
@@ -38,9 +38,10 @@ class ProjectReportService:
         return row
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
-
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(PrjEntityType.PROJECT_REPORT, cid, PrjProjectReport, "report_code")
+        doc = self._numbers.generate(
+            PrjEntityType.PROJECT_REPORT, cid, PrjProjectReport, "report_code"
+        )
         return self._repo.create(ctx, company_id=cid, report_code=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -54,4 +55,3 @@ class ProjectReportService:
         row = self.get(ctx, row_id)
         self._engine.finalize(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType
 from modules.hr.domain.exit_agreements import (
@@ -33,6 +32,7 @@ from modules.hr.models import HrExitAgreement, HrSeparation
 from modules.hr.repository.exit_agreement_repository import ExitAgreementRepository
 from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 ENTITY_NAME = "hr_exit_agreement"
 
@@ -74,9 +74,7 @@ class ExitAgreementService:
             if row.status == ExitAgreementStatus.SIGNED.value
         }
 
-    def missing_required_signatures(
-        self, ctx: TenantContext, separation_id: UUID
-    ) -> list[str]:
+    def missing_required_signatures(self, ctx: TenantContext, separation_id: UUID) -> list[str]:
         signed = self.signed_types(ctx, separation_id)
         return [t.value for t in REQUIRED_FOR_COMPLETION if t.value not in signed]
 
@@ -206,9 +204,7 @@ class ExitAgreementService:
         )
         return updated
 
-    def decline(
-        self, ctx: TenantContext, agreement_id: UUID, *, reason: str
-    ) -> HrExitAgreement:
+    def decline(self, ctx: TenantContext, agreement_id: UUID, *, reason: str) -> HrExitAgreement:
         row = self.get(ctx, agreement_id)
         if row.status != ExitAgreementStatus.ISSUED.value:
             raise ValidationException(f"A {row.status} agreement cannot be declined")
@@ -248,9 +244,7 @@ class ExitAgreementService:
         if kind is not ExitAgreementType.NON_SOLICIT:
             return None
         months = (
-            restriction_months
-            if restriction_months is not None
-            else DEFAULT_NON_SOLICIT_MONTHS
+            restriction_months if restriction_months is not None else DEFAULT_NON_SOLICIT_MONTHS
         )
         if months < 1 or months > MAX_NON_SOLICIT_MONTHS:
             raise ValidationException(
@@ -310,9 +304,7 @@ class ExitAgreementService:
         except Exception:
             pass
 
-    def _log(
-        self, ctx: TenantContext, agreement_id: UUID, operation: str, payload: dict
-    ) -> None:
+    def _log(self, ctx: TenantContext, agreement_id: UUID, operation: str, payload: dict) -> None:
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name=ENTITY_NAME,

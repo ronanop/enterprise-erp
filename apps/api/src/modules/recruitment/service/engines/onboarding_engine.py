@@ -34,4 +34,3 @@ class OnboardingEngine:
 
     def cancel(self, row) -> None:
         row.status = OnboardingStatus.CANCELLED.value
-

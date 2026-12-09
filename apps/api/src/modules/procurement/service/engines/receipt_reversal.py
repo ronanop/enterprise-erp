@@ -37,12 +37,13 @@ def order_receipt_status(lines: list) -> tuple[str, Decimal]:
         >= Decimal(str(getattr(ln, "quantity", 0) or 0))
         for ln in orderable
     )
-    any_received = any(
-        Decimal(str(getattr(ln, "quantity_received", 0) or 0)) > 0 for ln in active
-    )
+    any_received = any(Decimal(str(getattr(ln, "quantity_received", 0) or 0)) > 0 for ln in active)
     if all_delivered:
         received_amount = sum(
-            (Decimal(str(getattr(ln, "quantity", 0) or 0)) * Decimal(str(getattr(ln, "unit_cost", 0) or 0)))
+            (
+                Decimal(str(getattr(ln, "quantity", 0) or 0))
+                * Decimal(str(getattr(ln, "unit_cost", 0) or 0))
+            )
             for ln in orderable
         )
         return OrderStatus.RECEIVED.value, received_amount

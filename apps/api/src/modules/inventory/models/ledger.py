@@ -30,8 +30,7 @@ class InvStockLedger(Base, *InvLedgerMixin):
             "movement_type IN ("
             "'receipt','issue','transfer_out','transfer_in',"
             "'adjustment_in','adjustment_out','return_in','return_out',"
-            "'count_gain','count_loss')"
-            ,
+            "'count_gain','count_loss')",
             name="ck_inv_sl_movement",
         ),
         Index(

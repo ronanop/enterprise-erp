@@ -35,7 +35,9 @@ class ReturnRequestService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(EcommerceEntityType.RETURN_REQUEST, cid, EcReturnRequest, "return_number")
+        doc = self._numbers.generate(
+            EcommerceEntityType.RETURN_REQUEST, cid, EcReturnRequest, "return_number"
+        )
         return self._repo.create(ctx, company_id=cid, return_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -59,4 +61,3 @@ class ReturnRequestService:
         row = self.get(ctx, row_id)
         self._engine.reject(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

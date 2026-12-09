@@ -6,15 +6,15 @@ from uuid import uuid4
 import pytest
 
 from core.config import get_settings
-from modules.asset.domain.exceptions import DcChallanValidationError
 from modules.asset.domain.enums import DcChallanStatus
+from modules.asset.domain.exceptions import DcChallanValidationError
+from modules.asset.service.dc_challan_service import DcChallanService
 from modules.asset.storage.http_fetch import (
     SsrfBlockedError,
     download_document_bytes,
     guard_document_url,
     host_allowed,
 )
-from modules.asset.service.dc_challan_service import DcChallanService
 
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
 
@@ -112,15 +112,16 @@ def test_blocked_redirect_to_internal(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_allowed_host_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_settings(), "environment", "development")
-    monkeypatch.setattr(
-        get_settings(), "asset_dc_challan_scm_allowed_hosts", "files.example.com"
-    )
+    monkeypatch.setattr(get_settings(), "asset_dc_challan_scm_allowed_hosts", "files.example.com")
     responses = [_FakeResponse(200, body=PDF)]
     with (
         patch("modules.asset.storage.http_fetch.resolve_host_ips", return_value=["8.8.8.8"]),
         patch("modules.asset.storage.http_fetch.httpx.Client", return_value=_FakeClient(responses)),
     ):
-        assert download_document_bytes("https://files.example.com/dc.pdf", max_bytes=1024 * 1024) == PDF
+        assert (
+            download_document_bytes("https://files.example.com/dc.pdf", max_bytes=1024 * 1024)
+            == PDF
+        )
 
 
 def test_disallowed_public_host_when_allowlist_set(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,8 +172,8 @@ def test_callback_blocked_url_audits_and_does_not_transition() -> None:
 
 
 def test_startup_probe_writes_and_deletes(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from modules.asset.storage.startup import validate_asset_storage_on_startup
     from modules.asset.storage import reset_storage_cache
+    from modules.asset.storage.startup import validate_asset_storage_on_startup
 
     monkeypatch.setattr(get_settings(), "asset_storage_backend", "local")
     monkeypatch.setattr(get_settings(), "asset_storage_path", str(tmp_path / "store"))

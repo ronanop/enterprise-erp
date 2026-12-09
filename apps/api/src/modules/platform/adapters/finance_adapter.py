@@ -62,9 +62,7 @@ class FinancePostingAdapter:
                 description=line.description,
             )
         # PostingEngine requires APPROVED; system journals skip human workflow.
-        self._journal_repo.update_journal(
-            ctx, journal.id, status=JournalStatus.APPROVED.value
-        )
+        self._journal_repo.update_journal(ctx, journal.id, status=JournalStatus.APPROVED.value)
         gl_entries = self._posting.post_system_journal(ctx, journal.id)
         result = PostingResult(
             journal_id=journal.id,

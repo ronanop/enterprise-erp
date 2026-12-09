@@ -71,9 +71,7 @@ class WorkplaceTaskRepository(HrScopedRepository):
                 .where(
                     HrWorkplaceTaskAssignee.employee_id == employee_id,
                     HrWorkplaceTaskAssignee.is_deleted.is_(False),
-                    HrWorkplaceTaskAssignee.status.notin_(
-                        ("declined", "transferred")
-                    ),
+                    HrWorkplaceTaskAssignee.status.notin_(("declined", "transferred")),
                     HrWorkplaceTask.is_deleted.is_(False),
                 )
             )
@@ -95,9 +93,7 @@ class WorkplaceTaskRepository(HrScopedRepository):
                 .where(
                     HrWorkplaceTaskAssignee.employee_id == employee_id,
                     HrWorkplaceTaskAssignee.is_deleted.is_(False),
-                    HrWorkplaceTaskAssignee.status.notin_(
-                        ("declined", "transferred")
-                    ),
+                    HrWorkplaceTaskAssignee.status.notin_(("declined", "transferred")),
                     HrWorkplaceTask.is_deleted.is_(False),
                     HrWorkplaceTaskEvent.is_deleted.is_(False),
                     HrWorkplaceTaskEvent.event_type == "transferred",
@@ -224,9 +220,7 @@ class WorkplaceTaskEventRepository(HrScopedRepository):
     def _personal_scope(stmt, model, ctx: TenantContext):
         return WorkplaceTaskEventRepository.apply_tenant_filter(stmt, model, ctx)
 
-    def list_for_task(
-        self, ctx: TenantContext, task_id: UUID
-    ) -> list[HrWorkplaceTaskEvent]:
+    def list_for_task(self, ctx: TenantContext, task_id: UUID) -> list[HrWorkplaceTaskEvent]:
         stmt = (
             select(HrWorkplaceTaskEvent)
             .where(

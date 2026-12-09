@@ -14,7 +14,6 @@ from modules.crm.schemas import (
     BlueprintStateResponse,
     LeadLostRequest,
     OvfResponse,
-    QuoteResponse,
     SalesLeadResponse,
 )
 from modules.crm.service import LeadService, OpportunityBlueprintService, OvfService, QuoteService
@@ -26,7 +25,9 @@ from shared.schemas import APIResponse
 blueprint_router = APIRouter(tags=["CRM - Sales Blueprint"])
 
 
-@blueprint_router.get("/leads/{lead_id}/blueprint", response_model=APIResponse[BlueprintStateResponse])
+@blueprint_router.get(
+    "/leads/{lead_id}/blueprint", response_model=APIResponse[BlueprintStateResponse]
+)
 def get_lead_blueprint(
     lead_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.blueprint:read"))],
@@ -64,16 +65,22 @@ def mark_lead_lost(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.lead:close"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeadService(db).mark_lost(ctx, lead_id, reason=body.reason))
+    return APIResponse(
+        message="OK", data=LeadService(db).mark_lost(ctx, lead_id, reason=body.reason)
+    )
 
 
-@blueprint_router.get("/opportunities/{opportunity_id}/blueprint", response_model=APIResponse[BlueprintStateResponse])
+@blueprint_router.get(
+    "/opportunities/{opportunity_id}/blueprint", response_model=APIResponse[BlueprintStateResponse]
+)
 def get_opportunity_blueprint(
     opportunity_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.blueprint:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OpportunityBlueprintService(db).state(ctx, opportunity_id))
+    return APIResponse(
+        message="OK", data=OpportunityBlueprintService(db).state(ctx, opportunity_id)
+    )
 
 
 @blueprint_router.get(
@@ -89,7 +96,9 @@ def get_next_deal_reg_number(
     return APIResponse(message="OK", data={"deal_reg_number": number})
 
 
-@blueprint_router.post("/opportunities/{opportunity_id}/actions/{action}", response_model=APIResponse[dict])
+@blueprint_router.post(
+    "/opportunities/{opportunity_id}/actions/{action}", response_model=APIResponse[dict]
+)
 def perform_opportunity_action(
     opportunity_id: UUID,
     action: str,
@@ -97,7 +106,9 @@ def perform_opportunity_action(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.blueprint:act"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    opp = OpportunityBlueprintService(db).perform_action(ctx, opportunity_id, action, body.to_payload())
+    opp = OpportunityBlueprintService(db).perform_action(
+        ctx, opportunity_id, action, body.to_payload()
+    )
     return APIResponse(
         message="OK",
         data={
@@ -109,7 +120,9 @@ def perform_opportunity_action(
     )
 
 
-@blueprint_router.get("/quotes/{quote_id}/blueprint", response_model=APIResponse[BlueprintStateResponse])
+@blueprint_router.get(
+    "/quotes/{quote_id}/blueprint", response_model=APIResponse[BlueprintStateResponse]
+)
 def get_quote_blueprint(
     quote_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.blueprint:read"))],
@@ -142,7 +155,8 @@ def get_quote_blueprint(
                     and not (action == "send_for_approval" and v1_already_approved)
                     # Edit button owns revise-from-approved; keep Transitions free of Negotiate there.
                     and not (
-                        action == "negotiate" and str(quote.quote_stage or "") == "approved_internal"
+                        action == "negotiate"
+                        and str(quote.quote_stage or "") == "approved_internal"
                     )
                     # Follow-up retired from quote Transitions (Create Quote Vn / Deal Won / Lost).
                     and action != "follow_up"
@@ -167,7 +181,9 @@ def get_ovf_blueprint(
             "state": ovf.blueprint_state,
             "locked": ovf.locked,
             "allowed_actions": (
-                [] if ovf.locked else sales_blueprint_engine.allowed_actions("ovf", ovf.blueprint_state)
+                []
+                if ovf.locked
+                else sales_blueprint_engine.allowed_actions("ovf", ovf.blueprint_state)
             ),
         },
     )
@@ -181,4 +197,7 @@ def perform_ovf_action(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.blueprint:act"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OvfService(db).apply_blueprint_action(ctx, ovf_id, action, body.to_payload()))
+    return APIResponse(
+        message="OK",
+        data=OvfService(db).apply_blueprint_action(ctx, ovf_id, action, body.to_payload()),
+    )

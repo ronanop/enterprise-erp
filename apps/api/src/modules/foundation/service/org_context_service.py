@@ -106,7 +106,9 @@ class OrgContextService:
         )
         return branch.id if branch is not None else None
 
-    def _get_tenant_primary_org(self, tenant_id: UUID) -> tuple[OrgCompany | None, OrgBranch | None]:
+    def _get_tenant_primary_org(
+        self, tenant_id: UUID
+    ) -> tuple[OrgCompany | None, OrgBranch | None]:
         company = self._db.scalar(
             select(OrgCompany)
             .where(OrgCompany.tenant_id == tenant_id, OrgCompany.is_deleted.is_(False))

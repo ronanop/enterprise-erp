@@ -40,9 +40,7 @@ class HrAttendancePunchEvent(Base, *HrTransactionMixin):
         {"schema": "hr"},
     )
 
-    id: Mapped[UUID] = mapped_column(
-        PG_UUID(as_uuid=True), primary_key=True, default=uuid4
-    )
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     employee_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("master.master_employee.id", ondelete="RESTRICT"),
@@ -62,14 +60,8 @@ class HrAttendancePunchEvent(Base, *HrTransactionMixin):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(10, 7), nullable=True)
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(10, 7), nullable=True)
     client_platform: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    client_channel: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="ess_app"
-    )
-    capture_mode: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="none"
-    )
-    face_match_score: Mapped[Decimal | None] = mapped_column(
-        Numeric(6, 4), nullable=True
-    )
+    client_channel: Mapped[str] = mapped_column(String(30), nullable=False, default="ess_app")
+    capture_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="none")
+    face_match_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="mobile")
     user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)

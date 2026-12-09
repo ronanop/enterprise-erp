@@ -1,9 +1,8 @@
 """Recruitment REST routers."""
 
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
-
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -34,7 +33,6 @@ from modules.recruitment.schemas import (
     ApplicationStageResponse,
     ApplicationStageUpdate,
     ApplicationUpdate,
-    PipelineStatsResponse,
     BackgroundVerificationCreate,
     BackgroundVerificationResponse,
     BackgroundVerificationUpdate,
@@ -53,11 +51,11 @@ from modules.recruitment.schemas import (
     InterviewFeedbackUpdate,
     InterviewResponse,
     InterviewUpdate,
+    JobFormLookupOption,
+    JobFormLookupsResponse,
     JobPostingCreate,
     JobPostingResponse,
     JobPostingUpdate,
-    JobFormLookupOption,
-    JobFormLookupsResponse,
     JobRequisitionCreate,
     JobRequisitionResponse,
     JobRequisitionUpdate,
@@ -74,6 +72,7 @@ from modules.recruitment.schemas import (
     OnboardingTaskResponse,
     OnboardingTaskUpdate,
     OnboardingUpdate,
+    PipelineStatsResponse,
     RecruiterCreate,
     RecruiterResponse,
     RecruiterUpdate,
@@ -93,7 +92,6 @@ from modules.recruitment.schemas import (
     TalentPoolResponse,
     TalentPoolUpdate,
 )
-from modules.recruitment.service.public_bg_check_service import PublicBgCheckService
 from modules.recruitment.service import (
     ApplicationService,
     ApplicationStageService,
@@ -116,28 +114,45 @@ from modules.recruitment.service import (
     ResumeService,
     TalentPoolService,
 )
+from modules.recruitment.service.public_bg_check_service import PublicBgCheckService
 from shared.schemas import APIResponse
 
 lookups_router = APIRouter(prefix="/lookups", tags=["Recruitment - Lookups"])
-job_requisitions_router = APIRouter(prefix="/job-requisitions", tags=["Recruitment - JobRequisition"])
+job_requisitions_router = APIRouter(
+    prefix="/job-requisitions", tags=["Recruitment - JobRequisition"]
+)
 job_postings_router = APIRouter(prefix="/job-postings", tags=["Recruitment - JobPosting"])
-recruitment_sources_router = APIRouter(prefix="/recruitment-sources", tags=["Recruitment - RecruitmentSource"])
+recruitment_sources_router = APIRouter(
+    prefix="/recruitment-sources", tags=["Recruitment - RecruitmentSource"]
+)
 recruiters_router = APIRouter(prefix="/recruiters", tags=["Recruitment - Recruiter"])
 candidates_router = APIRouter(prefix="/candidates", tags=["Recruitment - Candidate"])
-candidate_documents_router = APIRouter(prefix="/candidate-documents", tags=["Recruitment - CandidateDocument"])
+candidate_documents_router = APIRouter(
+    prefix="/candidate-documents", tags=["Recruitment - CandidateDocument"]
+)
 resumes_router = APIRouter(prefix="/resumes", tags=["Recruitment - Resume"])
 applications_router = APIRouter(prefix="/applications", tags=["Recruitment - Application"])
-application_stages_router = APIRouter(prefix="/application-stages", tags=["Recruitment - ApplicationStage"])
+application_stages_router = APIRouter(
+    prefix="/application-stages", tags=["Recruitment - ApplicationStage"]
+)
 interviews_router = APIRouter(prefix="/interviews", tags=["Recruitment - Interview"])
-interview_feedback_router = APIRouter(prefix="/interview-feedback", tags=["Recruitment - InterviewFeedback"])
+interview_feedback_router = APIRouter(
+    prefix="/interview-feedback", tags=["Recruitment - InterviewFeedback"]
+)
 offers_router = APIRouter(prefix="/offers", tags=["Recruitment - Offer"])
 offer_approvals_router = APIRouter(prefix="/offer-approvals", tags=["Recruitment - OfferApproval"])
-background_verifications_router = APIRouter(prefix="/background-verifications", tags=["Recruitment - BackgroundVerification"])
-reference_checks_router = APIRouter(prefix="/reference-checks", tags=["Recruitment - ReferenceCheck"])
+background_verifications_router = APIRouter(
+    prefix="/background-verifications", tags=["Recruitment - BackgroundVerification"]
+)
+reference_checks_router = APIRouter(
+    prefix="/reference-checks", tags=["Recruitment - ReferenceCheck"]
+)
 talent_pools_router = APIRouter(prefix="/talent-pools", tags=["Recruitment - TalentPool"])
 candidate_notes_router = APIRouter(prefix="/candidate-notes", tags=["Recruitment - CandidateNote"])
 onboarding_router = APIRouter(prefix="/onboarding", tags=["Recruitment - Onboarding"])
-onboarding_tasks_router = APIRouter(prefix="/onboarding-tasks", tags=["Recruitment - OnboardingTask"])
+onboarding_tasks_router = APIRouter(
+    prefix="/onboarding-tasks", tags=["Recruitment - OnboardingTask"]
+)
 reports_router = APIRouter(prefix="/reports", tags=["Recruitment - RecruitmentReport"])
 
 
@@ -187,7 +202,10 @@ def list_job_requisitions(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(JobRequisitionService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(JobRequisitionService(db).list(ctx, company_id), pagination)
+    )
+
 
 @job_requisitions_router.post("", response_model=APIResponse[JobRequisitionResponse])
 def create_job_requisitions(
@@ -195,7 +213,10 @@ def create_job_requisitions(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.requisition:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=JobRequisitionService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=JobRequisitionService(db).create(ctx, **body.model_dump())
+    )
+
 
 @job_requisitions_router.patch("/{row_id}", response_model=APIResponse[JobRequisitionResponse])
 def update_job_requisitions(
@@ -204,9 +225,15 @@ def update_job_requisitions(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.requisition:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=JobRequisitionService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=JobRequisitionService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
-@job_requisitions_router.post("/{row_id}/submit", response_model=APIResponse[JobRequisitionResponse])
+
+@job_requisitions_router.post(
+    "/{row_id}/submit", response_model=APIResponse[JobRequisitionResponse]
+)
 def submit_job_requisitions(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.requisition:submit"))],
@@ -214,13 +241,17 @@ def submit_job_requisitions(
 ):
     return APIResponse(message="Submitted", data=JobRequisitionService(db).submit(ctx, row_id))
 
-@job_requisitions_router.post("/{row_id}/approve", response_model=APIResponse[JobRequisitionResponse])
+
+@job_requisitions_router.post(
+    "/{row_id}/approve", response_model=APIResponse[JobRequisitionResponse]
+)
 def approve_job_requisitions(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.requisition:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approved", data=JobRequisitionService(db).approve(ctx, row_id))
+
 
 @job_requisitions_router.post("/{row_id}/open", response_model=APIResponse[JobRequisitionResponse])
 def open_job_requisitions(
@@ -229,6 +260,7 @@ def open_job_requisitions(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Opened", data=JobRequisitionService(db).open(ctx, row_id))
+
 
 @job_requisitions_router.post(
     "/{row_id}/approval-evidence",
@@ -254,6 +286,7 @@ async def upload_job_requisition_approval_evidence(
         ),
     )
 
+
 @job_postings_router.get("", response_model=APIResponse[list[JobPostingResponse]])
 def list_job_postings(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.posting:read"))],
@@ -261,7 +294,10 @@ def list_job_postings(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(JobPostingService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(JobPostingService(db).list(ctx, company_id), pagination)
+    )
+
 
 @job_postings_router.post("", response_model=APIResponse[JobPostingResponse])
 def create_job_postings(
@@ -269,7 +305,10 @@ def create_job_postings(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.posting:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=JobPostingService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=JobPostingService(db).create(ctx, **body.model_dump())
+    )
+
 
 @job_postings_router.patch("/{row_id}", response_model=APIResponse[JobPostingResponse])
 def update_job_postings(
@@ -278,7 +317,11 @@ def update_job_postings(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.posting:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=JobPostingService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=JobPostingService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @job_postings_router.post("/{row_id}/publish", response_model=APIResponse[JobPostingResponse])
 def publish_job_postings(
@@ -288,6 +331,7 @@ def publish_job_postings(
 ):
     return APIResponse(message="Published", data=JobPostingService(db).publish(ctx, row_id))
 
+
 @recruitment_sources_router.get("", response_model=APIResponse[list[RecruitmentSourceResponse]])
 def list_recruitment_sources(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.source:read"))],
@@ -295,7 +339,10 @@ def list_recruitment_sources(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(RecruitmentSourceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(RecruitmentSourceService(db).list(ctx, company_id), pagination)
+    )
+
 
 @recruitment_sources_router.post("", response_model=APIResponse[RecruitmentSourceResponse])
 def create_recruitment_sources(
@@ -303,16 +350,25 @@ def create_recruitment_sources(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.source:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=RecruitmentSourceService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=RecruitmentSourceService(db).create(ctx, **body.model_dump())
+    )
 
-@recruitment_sources_router.patch("/{row_id}", response_model=APIResponse[RecruitmentSourceResponse])
+
+@recruitment_sources_router.patch(
+    "/{row_id}", response_model=APIResponse[RecruitmentSourceResponse]
+)
 def update_recruitment_sources(
     row_id: UUID,
     body: RecruitmentSourceUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.source:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=RecruitmentSourceService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=RecruitmentSourceService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @recruiters_router.get("", response_model=APIResponse[list[RecruiterResponse]])
 def list_recruiters(
@@ -321,7 +377,10 @@ def list_recruiters(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(RecruiterService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(RecruiterService(db).list(ctx, company_id), pagination)
+    )
+
 
 @recruiters_router.post("", response_model=APIResponse[RecruiterResponse])
 def create_recruiters(
@@ -329,7 +388,10 @@ def create_recruiters(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.recruiter:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=RecruiterService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=RecruiterService(db).create(ctx, **body.model_dump())
+    )
+
 
 @recruiters_router.patch("/{row_id}", response_model=APIResponse[RecruiterResponse])
 def update_recruiters(
@@ -338,11 +400,13 @@ def update_recruiters(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.recruiter:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=RecruiterService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=RecruiterService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
-def _primary_resume_profile_map(
-    db: Session, candidate_ids: list[UUID]
-) -> dict[UUID, dict]:
+
+def _primary_resume_profile_map(db: Session, candidate_ids: list[UUID]) -> dict[UUID, dict]:
     """Map candidate_id → primary resume parsed profile (careers apply fields)."""
     if not candidate_ids:
         return {}
@@ -443,7 +507,10 @@ def _candidate_responses_with_source(db: Session, rows: list) -> list[CandidateR
                 updates["current_employer"] = str(profile["current_company"])[:255]
             if not (payload.current_title or "").strip() and profile.get("current_designation"):
                 updates["current_title"] = str(profile["current_designation"])[:255]
-            if payload.total_experience_years is None and profile.get("experience_years") is not None:
+            if (
+                payload.total_experience_years is None
+                and profile.get("experience_years") is not None
+            ):
                 try:
                     updates["total_experience_years"] = profile["experience_years"]
                 except (TypeError, ValueError):
@@ -464,6 +531,7 @@ def list_candidates(
 ):
     rows = paginate(CandidateService(db).list(ctx, company_id), pagination)
     return APIResponse(message="OK", data=_candidate_responses_with_source(db, rows))
+
 
 @candidates_router.get("/{row_id}/resume-file")
 def download_candidate_resume_file(
@@ -514,8 +582,10 @@ def download_candidate_resume_file(
     suffix = path.suffix.lower()
     media = "application/pdf" if suffix == ".pdf" else "application/octet-stream"
     if suffix in {".doc", ".docx"}:
-        media = "application/msword" if suffix == ".doc" else (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        media = (
+            "application/msword"
+            if suffix == ".doc"
+            else ("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         )
     return FileResponse(
         path,
@@ -530,7 +600,10 @@ def create_candidates(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=CandidateService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=CandidateService(db).create(ctx, **body.model_dump())
+    )
+
 
 @candidates_router.patch("/{row_id}", response_model=APIResponse[CandidateResponse])
 def update_candidates(
@@ -539,7 +612,11 @@ def update_candidates(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=CandidateService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=CandidateService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @candidates_router.delete("/{row_id}", response_model=APIResponse[None])
 def delete_candidates(
@@ -550,6 +627,7 @@ def delete_candidates(
     message = CandidateService(db).delete(ctx, row_id)
     return APIResponse(message=message, data=None)
 
+
 @candidate_documents_router.get("", response_model=APIResponse[list[CandidateDocumentResponse]])
 def list_candidate_documents(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:read"))],
@@ -557,7 +635,10 @@ def list_candidate_documents(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CandidateDocumentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CandidateDocumentService(db).list(ctx, company_id), pagination)
+    )
+
 
 @candidate_documents_router.post("", response_model=APIResponse[CandidateDocumentResponse])
 def create_candidate_documents(
@@ -565,16 +646,25 @@ def create_candidate_documents(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=CandidateDocumentService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=CandidateDocumentService(db).create(ctx, **body.model_dump())
+    )
 
-@candidate_documents_router.patch("/{row_id}", response_model=APIResponse[CandidateDocumentResponse])
+
+@candidate_documents_router.patch(
+    "/{row_id}", response_model=APIResponse[CandidateDocumentResponse]
+)
 def update_candidate_documents(
     row_id: UUID,
     body: CandidateDocumentUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=CandidateDocumentService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=CandidateDocumentService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @resumes_router.get("", response_model=APIResponse[list[ResumeResponse]])
 def list_resumes(
@@ -583,7 +673,10 @@ def list_resumes(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ResumeService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ResumeService(db).list(ctx, company_id), pagination)
+    )
+
 
 @resumes_router.post("", response_model=APIResponse[ResumeResponse])
 def create_resumes(
@@ -593,6 +686,7 @@ def create_resumes(
 ):
     return APIResponse(message="Created", data=ResumeService(db).create(ctx, **body.model_dump()))
 
+
 @resumes_router.patch("/{row_id}", response_model=APIResponse[ResumeResponse])
 def update_resumes(
     row_id: UUID,
@@ -600,7 +694,10 @@ def update_resumes(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.candidate:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ResumeService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=ResumeService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @applications_router.get("", response_model=APIResponse[list[ApplicationResponse]])
 def list_applications(
@@ -609,7 +706,10 @@ def list_applications(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ApplicationService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ApplicationService(db).list(ctx, company_id), pagination)
+    )
+
 
 @applications_router.post("", response_model=APIResponse[ApplicationResponse])
 def create_applications(
@@ -628,6 +728,7 @@ def create_applications(
         data["current_stage_code"] = "sourced"
     return APIResponse(message="Created", data=ApplicationService(db).create(ctx, **data))
 
+
 @applications_router.get("/stats/pipeline", response_model=APIResponse[PipelineStatsResponse])
 def pipeline_stats(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:read"))],
@@ -639,6 +740,7 @@ def pipeline_stats(
         data=ApplicationService(db).pipeline_stats(ctx, company_id),
     )
 
+
 @applications_router.patch("/{row_id}", response_model=APIResponse[ApplicationResponse])
 def update_applications(
     row_id: UUID,
@@ -646,7 +748,11 @@ def update_applications(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ApplicationService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ApplicationService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @applications_router.post("/{row_id}/advance", response_model=APIResponse[ApplicationResponse])
 def advance_applications(
@@ -655,7 +761,10 @@ def advance_applications(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:advance"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Advanced", data=ApplicationService(db).advance(ctx, row_id, stage=body.stage))
+    return APIResponse(
+        message="Advanced", data=ApplicationService(db).advance(ctx, row_id, stage=body.stage)
+    )
+
 
 @applications_router.post("/{row_id}/reject", response_model=APIResponse[ApplicationResponse])
 def reject_applications(
@@ -664,7 +773,10 @@ def reject_applications(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:advance"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Rejected", data=ApplicationService(db).reject(ctx, row_id, reason=body.reason))
+    return APIResponse(
+        message="Rejected", data=ApplicationService(db).reject(ctx, row_id, reason=body.reason)
+    )
+
 
 @applications_router.post("/{row_id}/mark-hired", response_model=APIResponse[ApplicationResponse])
 def mark_hired_applications(
@@ -674,7 +786,10 @@ def mark_hired_applications(
 ):
     return APIResponse(message="Hired", data=ApplicationService(db).mark_hired(ctx, row_id))
 
-@applications_router.post("/{row_id}/mark-backed-out", response_model=APIResponse[ApplicationResponse])
+
+@applications_router.post(
+    "/{row_id}/mark-backed-out", response_model=APIResponse[ApplicationResponse]
+)
 def mark_backed_out_applications(
     row_id: UUID,
     body: ApplicationBackOutRequest,
@@ -771,9 +886,7 @@ def review_bg_portal(
     decision: str = "verified",
 ):
     """HR marks BG document portal as verified (cleared) or rejected (failed)."""
-    data = PublicBgCheckService(db).review_portal_for_application(
-        ctx, row_id, decision=decision
-    )
+    data = PublicBgCheckService(db).review_portal_for_application(ctx, row_id, decision=decision)
     return APIResponse(message="BG review saved", data=data)
 
 
@@ -784,7 +897,10 @@ def list_application_stages(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ApplicationStageService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ApplicationStageService(db).list(ctx, company_id), pagination)
+    )
+
 
 @application_stages_router.post("", response_model=APIResponse[ApplicationStageResponse])
 def create_application_stages(
@@ -792,7 +908,10 @@ def create_application_stages(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ApplicationStageService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=ApplicationStageService(db).create(ctx, **body.model_dump())
+    )
+
 
 @application_stages_router.patch("/{row_id}", response_model=APIResponse[ApplicationStageResponse])
 def update_application_stages(
@@ -801,7 +920,11 @@ def update_application_stages(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.application:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ApplicationStageService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ApplicationStageService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @interviews_router.get("", response_model=APIResponse[list[InterviewResponse]])
 def list_interviews(
@@ -810,7 +933,10 @@ def list_interviews(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(InterviewService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(InterviewService(db).list(ctx, company_id), pagination)
+    )
+
 
 @interviews_router.post("", response_model=APIResponse[InterviewResponse])
 def create_interviews(
@@ -818,7 +944,10 @@ def create_interviews(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.interview:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=InterviewService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=InterviewService(db).create(ctx, **body.model_dump())
+    )
+
 
 @interviews_router.patch("/{row_id}", response_model=APIResponse[InterviewResponse])
 def update_interviews(
@@ -827,7 +956,11 @@ def update_interviews(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.interview:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=InterviewService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=InterviewService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @interview_feedback_router.get("", response_model=APIResponse[list[InterviewFeedbackResponse]])
 def list_interview_feedback(
@@ -836,7 +969,10 @@ def list_interview_feedback(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(InterviewFeedbackService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(InterviewFeedbackService(db).list(ctx, company_id), pagination)
+    )
+
 
 @interview_feedback_router.post("", response_model=APIResponse[InterviewFeedbackResponse])
 def create_interview_feedback(
@@ -844,7 +980,10 @@ def create_interview_feedback(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.interview:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=InterviewFeedbackService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=InterviewFeedbackService(db).create(ctx, **body.model_dump())
+    )
+
 
 @interview_feedback_router.patch("/{row_id}", response_model=APIResponse[InterviewFeedbackResponse])
 def update_interview_feedback(
@@ -853,7 +992,11 @@ def update_interview_feedback(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.interview:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=InterviewFeedbackService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=InterviewFeedbackService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @offers_router.get("", response_model=APIResponse[list[OfferResponse]])
 def list_offers(
@@ -862,7 +1005,10 @@ def list_offers(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OfferService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OfferService(db).list(ctx, company_id), pagination)
+    )
+
 
 @offers_router.post("", response_model=APIResponse[OfferResponse])
 def create_offers(
@@ -872,6 +1018,7 @@ def create_offers(
 ):
     return APIResponse(message="Created", data=OfferService(db).create(ctx, **body.model_dump()))
 
+
 @offers_router.patch("/{row_id}", response_model=APIResponse[OfferResponse])
 def update_offers(
     row_id: UUID,
@@ -879,7 +1026,10 @@ def update_offers(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.offer:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=OfferService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=OfferService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @offers_router.post("/{row_id}/submit", response_model=APIResponse[OfferResponse])
 def submit_offers(
@@ -889,6 +1039,7 @@ def submit_offers(
 ):
     return APIResponse(message="Submitted", data=OfferService(db).submit(ctx, row_id))
 
+
 @offers_router.post("/{row_id}/approve", response_model=APIResponse[OfferResponse])
 def approve_offers(
     row_id: UUID,
@@ -896,6 +1047,7 @@ def approve_offers(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approved", data=OfferService(db).approve(ctx, row_id))
+
 
 @offers_router.post("/{row_id}/send", response_model=APIResponse[OfferResponse])
 def send_offers(
@@ -905,6 +1057,7 @@ def send_offers(
 ):
     return APIResponse(message="Sent", data=OfferService(db).send(ctx, row_id))
 
+
 @offers_router.post("/{row_id}/accept", response_model=APIResponse[OfferResponse])
 def accept_offers(
     row_id: UUID,
@@ -912,6 +1065,7 @@ def accept_offers(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Accepted", data=OfferService(db).accept(ctx, row_id))
+
 
 @offers_router.post("/{row_id}/reject", response_model=APIResponse[OfferResponse])
 def reject_offers(
@@ -921,6 +1075,7 @@ def reject_offers(
 ):
     return APIResponse(message="Rejected", data=OfferService(db).reject(ctx, row_id))
 
+
 @offer_approvals_router.get("", response_model=APIResponse[list[OfferApprovalResponse]])
 def list_offer_approvals(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.offer:read"))],
@@ -928,7 +1083,10 @@ def list_offer_approvals(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OfferApprovalService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OfferApprovalService(db).list(ctx, company_id), pagination)
+    )
+
 
 @offer_approvals_router.post("", response_model=APIResponse[OfferApprovalResponse])
 def create_offer_approvals(
@@ -936,7 +1094,10 @@ def create_offer_approvals(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.offer:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=OfferApprovalService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=OfferApprovalService(db).create(ctx, **body.model_dump())
+    )
+
 
 @offer_approvals_router.patch("/{row_id}", response_model=APIResponse[OfferApprovalResponse])
 def update_offer_approvals(
@@ -945,49 +1106,80 @@ def update_offer_approvals(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.offer:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=OfferApprovalService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=OfferApprovalService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
-@background_verifications_router.get("", response_model=APIResponse[list[BackgroundVerificationResponse]])
+
+@background_verifications_router.get(
+    "", response_model=APIResponse[list[BackgroundVerificationResponse]]
+)
 def list_background_verifications(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:read"))],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(BackgroundVerificationService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=paginate(BackgroundVerificationService(db).list(ctx, company_id), pagination),
+    )
 
-@background_verifications_router.post("", response_model=APIResponse[BackgroundVerificationResponse])
+
+@background_verifications_router.post(
+    "", response_model=APIResponse[BackgroundVerificationResponse]
+)
 def create_background_verifications(
     body: BackgroundVerificationCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=BackgroundVerificationService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=BackgroundVerificationService(db).create(ctx, **body.model_dump())
+    )
 
-@background_verifications_router.patch("/{row_id}", response_model=APIResponse[BackgroundVerificationResponse])
+
+@background_verifications_router.patch(
+    "/{row_id}", response_model=APIResponse[BackgroundVerificationResponse]
+)
 def update_background_verifications(
     row_id: UUID,
     body: BackgroundVerificationUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=BackgroundVerificationService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=BackgroundVerificationService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
-@background_verifications_router.post("/{row_id}/submit", response_model=APIResponse[BackgroundVerificationResponse])
+
+@background_verifications_router.post(
+    "/{row_id}/submit", response_model=APIResponse[BackgroundVerificationResponse]
+)
 def submit_background_verifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:submit"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Submitted", data=BackgroundVerificationService(db).submit(ctx, row_id))
+    return APIResponse(
+        message="Submitted", data=BackgroundVerificationService(db).submit(ctx, row_id)
+    )
 
-@background_verifications_router.post("/{row_id}/approve", response_model=APIResponse[BackgroundVerificationResponse])
+
+@background_verifications_router.post(
+    "/{row_id}/approve", response_model=APIResponse[BackgroundVerificationResponse]
+)
 def approve_background_verifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Approved", data=BackgroundVerificationService(db).approve(ctx, row_id))
+    return APIResponse(
+        message="Approved", data=BackgroundVerificationService(db).approve(ctx, row_id)
+    )
+
 
 @reference_checks_router.get("", response_model=APIResponse[list[ReferenceCheckResponse]])
 def list_reference_checks(
@@ -996,7 +1188,10 @@ def list_reference_checks(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ReferenceCheckService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ReferenceCheckService(db).list(ctx, company_id), pagination)
+    )
+
 
 @reference_checks_router.post("", response_model=APIResponse[ReferenceCheckResponse])
 def create_reference_checks(
@@ -1004,7 +1199,10 @@ def create_reference_checks(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ReferenceCheckService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=ReferenceCheckService(db).create(ctx, **body.model_dump())
+    )
+
 
 @reference_checks_router.patch("/{row_id}", response_model=APIResponse[ReferenceCheckResponse])
 def update_reference_checks(
@@ -1013,7 +1211,11 @@ def update_reference_checks(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.verification:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ReferenceCheckService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ReferenceCheckService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @talent_pools_router.get("", response_model=APIResponse[list[TalentPoolResponse]])
 def list_talent_pools(
@@ -1022,7 +1224,10 @@ def list_talent_pools(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TalentPoolService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TalentPoolService(db).list(ctx, company_id), pagination)
+    )
+
 
 @talent_pools_router.post("", response_model=APIResponse[TalentPoolResponse])
 def create_talent_pools(
@@ -1030,7 +1235,10 @@ def create_talent_pools(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.talent_pool:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TalentPoolService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=TalentPoolService(db).create(ctx, **body.model_dump())
+    )
+
 
 @talent_pools_router.patch("/{row_id}", response_model=APIResponse[TalentPoolResponse])
 def update_talent_pools(
@@ -1039,7 +1247,11 @@ def update_talent_pools(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.talent_pool:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TalentPoolService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=TalentPoolService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @candidate_notes_router.get("", response_model=APIResponse[list[CandidateNoteResponse]])
 def list_candidate_notes(
@@ -1048,7 +1260,10 @@ def list_candidate_notes(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CandidateNoteService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CandidateNoteService(db).list(ctx, company_id), pagination)
+    )
+
 
 @candidate_notes_router.post("", response_model=APIResponse[CandidateNoteResponse])
 def create_candidate_notes(
@@ -1056,7 +1271,10 @@ def create_candidate_notes(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.note:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=CandidateNoteService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=CandidateNoteService(db).create(ctx, **body.model_dump())
+    )
+
 
 @candidate_notes_router.patch("/{row_id}", response_model=APIResponse[CandidateNoteResponse])
 def update_candidate_notes(
@@ -1065,7 +1283,11 @@ def update_candidate_notes(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.note:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=CandidateNoteService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=CandidateNoteService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @onboarding_router.get("", response_model=APIResponse[list[OnboardingResponse]])
 def list_onboarding(
@@ -1074,7 +1296,10 @@ def list_onboarding(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OnboardingService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OnboardingService(db).list(ctx, company_id), pagination)
+    )
+
 
 @onboarding_router.post("", response_model=APIResponse[OnboardingResponse])
 def create_onboarding(
@@ -1082,7 +1307,10 @@ def create_onboarding(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.onboarding:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=OnboardingService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=OnboardingService(db).create(ctx, **body.model_dump())
+    )
+
 
 @onboarding_router.patch("/{row_id}", response_model=APIResponse[OnboardingResponse])
 def update_onboarding(
@@ -1091,7 +1319,11 @@ def update_onboarding(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.onboarding:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=OnboardingService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=OnboardingService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @onboarding_router.post("/{row_id}/submit", response_model=APIResponse[OnboardingResponse])
 def submit_onboarding(
@@ -1101,6 +1333,7 @@ def submit_onboarding(
 ):
     return APIResponse(message="Submitted", data=OnboardingService(db).submit(ctx, row_id))
 
+
 @onboarding_router.post("/{row_id}/approve", response_model=APIResponse[OnboardingResponse])
 def approve_onboarding(
     row_id: UUID,
@@ -1108,6 +1341,7 @@ def approve_onboarding(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approved", data=OnboardingService(db).approve(ctx, row_id))
+
 
 @onboarding_router.post("/{row_id}/complete", response_model=APIResponse[OnboardingResponse])
 def complete_onboarding(
@@ -1126,6 +1360,7 @@ def complete_onboarding(
         ),
     )
 
+
 @onboarding_tasks_router.get("", response_model=APIResponse[list[OnboardingTaskResponse]])
 def list_onboarding_tasks(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.onboarding:read"))],
@@ -1133,7 +1368,10 @@ def list_onboarding_tasks(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OnboardingTaskService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OnboardingTaskService(db).list(ctx, company_id), pagination)
+    )
+
 
 @onboarding_tasks_router.post("", response_model=APIResponse[OnboardingTaskResponse])
 def create_onboarding_tasks(
@@ -1141,7 +1379,10 @@ def create_onboarding_tasks(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.onboarding:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=OnboardingTaskService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=OnboardingTaskService(db).create(ctx, **body.model_dump())
+    )
+
 
 @onboarding_tasks_router.patch("/{row_id}", response_model=APIResponse[OnboardingTaskResponse])
 def update_onboarding_tasks(
@@ -1150,7 +1391,11 @@ def update_onboarding_tasks(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.onboarding:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=OnboardingTaskService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=OnboardingTaskService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @reports_router.get("", response_model=APIResponse[list[RecruitmentReportResponse]])
 def list_reports(
@@ -1159,7 +1404,10 @@ def list_reports(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(RecruitmentReportService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(RecruitmentReportService(db).list(ctx, company_id), pagination)
+    )
+
 
 @reports_router.post("", response_model=APIResponse[RecruitmentReportResponse])
 def create_reports(
@@ -1167,7 +1415,10 @@ def create_reports(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.report:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=RecruitmentReportService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="Created", data=RecruitmentReportService(db).create(ctx, **body.model_dump())
+    )
+
 
 @reports_router.patch("/{row_id}", response_model=APIResponse[RecruitmentReportResponse])
 def update_reports(
@@ -1176,4 +1427,7 @@ def update_reports(
     ctx: Annotated[TenantContext, Depends(require_permission("recruitment.report:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=RecruitmentReportService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=RecruitmentReportService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )

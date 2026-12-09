@@ -36,7 +36,6 @@ class BiUsageAudit(Base, *BiRowMixin):
         index=True,
     )
 
-
     actor_employee_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("master.master_employee.id", ondelete="RESTRICT"),
@@ -49,5 +48,7 @@ class BiUsageAudit(Base, *BiRowMixin):
     resource_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     action: Mapped[str] = mapped_column(String(30), nullable=False)
     payload_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    occurred_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="recorded", index=True)

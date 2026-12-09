@@ -9,7 +9,6 @@ from modules.asset.service.asset_service import AssetService
 from modules.asset.service.assignment_service import AssignmentService
 from modules.asset.service.checklist_service import ChecklistService
 from modules.asset.service.component_service import (
-    AssetComponentService,
     ComponentService,
 )
 from modules.asset.service.depreciation_service import DepreciationService

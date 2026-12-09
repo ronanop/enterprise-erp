@@ -16,7 +16,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import ConflictException, ForbiddenException, NotFoundException, ValidationException
+from core.exceptions import (
+    ConflictException,
+    ForbiddenException,
+    NotFoundException,
+    ValidationException,
+)
 from modules.crm.models import CrmLead, CrmOpportunity, CrmOvf
 from modules.crm.models.sales_target import CrmSalesTarget
 from modules.crm.repository.sales_target_repository import SalesTargetRepository
@@ -82,11 +87,7 @@ class SalesTargetService:
 
     def _require_sales_employee(self, ctx: TenantContext, employee_id: UUID) -> MasterEmployee:
         emp = self._db.get(MasterEmployee, employee_id)
-        if (
-            emp is None
-            or emp.tenant_id != ctx.tenant_id
-            or emp.is_deleted
-        ):
+        if emp is None or emp.tenant_id != ctx.tenant_id or emp.is_deleted:
             raise NotFoundException("Employee not found")
         # Soft ISR exclusion: people_role / designation containing ISR.
         role_bits = " ".join(
@@ -244,7 +245,9 @@ class SalesTargetService:
                 ).all()
             )
             for ovf in ovfs:
-                shared_at = getattr(ovf, "shared_to_scm_at", None) or getattr(ovf, "updated_at", None)
+                shared_at = getattr(ovf, "shared_to_scm_at", None) or getattr(
+                    ovf, "updated_at", None
+                )
                 if shared_at is not None:
                     if shared_at.tzinfo is None:
                         shared_at = shared_at.replace(tzinfo=timezone.utc)
@@ -256,7 +259,9 @@ class SalesTargetService:
                     continue
                 if (opp.status or "").lower() == "lost":
                     continue
-                amount = getattr(ovf, "deal_won_amount", None) or getattr(ovf, "total_margin_amount", None)
+                amount = getattr(ovf, "deal_won_amount", None) or getattr(
+                    ovf, "total_margin_amount", None
+                )
                 achieved += Decimal(str(amount or 0))
 
             # Subtract lost deals that were previously counted: if opp lost in window,
@@ -272,7 +277,9 @@ class SalesTargetService:
                         lost_at = lost_at.replace(tzinfo=timezone.utc)
                     if lost_at < start or lost_at > end:
                         continue
-                amount = getattr(opp, "deal_won_amount", None) or getattr(opp, "expected_revenue", None)
+                amount = getattr(opp, "deal_won_amount", None) or getattr(
+                    opp, "expected_revenue", None
+                )
                 achieved -= Decimal(str(amount or 0))
 
             if achieved < 0:
@@ -292,9 +299,10 @@ class SalesTargetService:
             for lead in leads:
                 committed += Decimal(str(getattr(lead, "committed_amount", None) or 0))
 
-            name = " ".join(
-                part for part in [emp.first_name, emp.last_name] if part
-            ).strip() or emp.employee_code
+            name = (
+                " ".join(part for part in [emp.first_name, emp.last_name] if part).strip()
+                or emp.employee_code
+            )
 
             rows.append(
                 {
@@ -317,9 +325,10 @@ class SalesTargetService:
         name = None
         code = None
         if emp is not None:
-            name = " ".join(
-                part for part in [emp.first_name, emp.last_name] if part
-            ).strip() or emp.employee_code
+            name = (
+                " ".join(part for part in [emp.first_name, emp.last_name] if part).strip()
+                or emp.employee_code
+            )
             code = emp.employee_code
         return {
             "id": row.id,

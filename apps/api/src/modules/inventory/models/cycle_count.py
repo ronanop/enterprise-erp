@@ -28,9 +28,7 @@ class InvCycleCountHeader(Base, *InvTransactionMixin):
             name="ck_inv_cch_type",
         ),
         CheckConstraint(
-            "status IN ("
-            "'draft','in_progress','submitted','approved','posted','cancelled')"
-            ,
+            "status IN (" "'draft','in_progress','submitted','approved','posted','cancelled')",
             name="ck_inv_cch_status",
         ),
         {"schema": "inventory"},

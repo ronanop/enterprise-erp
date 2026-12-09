@@ -64,7 +64,9 @@ class BiReportExecution(Base, *BiRowMixin):
         nullable=True,
         index=True,
     )
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)

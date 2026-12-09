@@ -77,7 +77,9 @@ def test_reopen_clears_workflow_fields() -> None:
                 assert kwargs["workflow_instance_id"] is None
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False
+)
 def test_reject_disabled_when_governance_off(_flag) -> None:
     svc = AssignmentService(MagicMock())
     ctx = _ctx()

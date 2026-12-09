@@ -228,9 +228,7 @@ def stamp_live_probe(
         return 0
     if not challenge_id or not session_token:
         return 0
-    data = _load_challenge(
-        tenant_id=tenant_id, employee_id=employee_id, challenge_id=challenge_id
-    )
+    data = _load_challenge(tenant_id=tenant_id, employee_id=employee_id, challenge_id=challenge_id)
     if data.get("used"):
         raise ForbiddenException("Face capture challenge already used")
     if not secrets.compare_digest(str(data.get("session_token") or ""), session_token):
@@ -341,9 +339,7 @@ def assert_fingerprint_not_replayed(
             "Face capture temporarily unavailable (replay store unreachable)"
         ) from exc
     if not created:
-        raise ForbiddenException(
-            "This selfie was already used. Capture a fresh live photo."
-        )
+        raise ForbiddenException("This selfie was already used. Capture a fresh live photo.")
 
 
 def remember_fingerprint(

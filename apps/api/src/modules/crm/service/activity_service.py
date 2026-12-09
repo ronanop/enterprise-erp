@@ -77,6 +77,7 @@ def _resolve_employee_fk(
         f"{field_label} must be a valid employee. Re-select the team member and try again."
     )
 
+
 class InteractionService:
     def __init__(self, db: Session) -> None:
         self._repo = InteractionRepository(db)
@@ -96,10 +97,14 @@ class InteractionService:
         self._visibility.ensure_created_access(ctx, row, label="interaction")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
-        code = self._numbers.generate(CrmEntityType.INTERACTION, cid, CrmInteraction, "interaction_code")
+        code = self._numbers.generate(
+            CrmEntityType.INTERACTION, cid, CrmInteraction, "interaction_code"
+        )
         row = self._repo.create(
             ctx, company_id=cid, branch_id=branch_id, interaction_code=code, **fields
         )
@@ -135,7 +140,9 @@ class TaskService:
         self._visibility.ensure_created_access(ctx, row, label="task")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         fields["owner_employee_id"] = _resolve_employee_fk(
             self._db,
@@ -200,7 +207,9 @@ class FollowupService:
         self._visibility.ensure_created_access(ctx, row, label="follow-up")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         fields["owner_employee_id"] = _resolve_employee_fk(
             self._db,
@@ -209,7 +218,9 @@ class FollowupService:
             field_label="Internal team member",
         )
         code = self._numbers.generate(CrmEntityType.FOLLOWUP, cid, CrmFollowup, "followup_code")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, followup_code=code, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, followup_code=code, **fields
+        )
 
     def complete(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)
@@ -249,7 +260,9 @@ class MeetingService:
         self._visibility.ensure_created_access(ctx, row, label="meeting")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         if fields.get("all_day"):
             fields["start_time"] = None
@@ -269,7 +282,9 @@ class MeetingService:
                 field_label="Tagged team member",
             )
         code = self._numbers.generate(CrmEntityType.MEETING, cid, CrmMeeting, "meeting_code")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, meeting_code=code, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, meeting_code=code, **fields
+        )
 
     def complete(self, ctx: TenantContext, row_id: UUID, *, outcome: str | None = None):
         row = self.get(ctx, row_id)
@@ -286,7 +301,9 @@ class CallLogService:
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
         return self._repo.list_logs(ctx, self._scope.resolve_list_company_id(ctx, company_id))
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, **fields)
         self._engine.validate(row)
@@ -302,7 +319,9 @@ class EmailLogService:
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
         return self._repo.list_logs(ctx, self._scope.resolve_list_company_id(ctx, company_id))
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, **fields)
         self._engine.validate(row)
@@ -318,7 +337,9 @@ class VisitLogService:
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
         return self._repo.list_logs(ctx, self._scope.resolve_list_company_id(ctx, company_id))
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, **fields)
         self._engine.validate(row)

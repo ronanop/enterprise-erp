@@ -210,7 +210,9 @@ class ChecklistValidator:
         if not isinstance(items, list):
             raise ChecklistValidationError("items_json.items must be an array")
         if completion and not items:
-            raise ChecklistValidationError("At least one checklist item is required before complete")
+            raise ChecklistValidationError(
+                "At least one checklist item is required before complete"
+            )
 
         for idx, item in enumerate(items):
             if not isinstance(item, dict):

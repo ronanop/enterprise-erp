@@ -40,16 +40,20 @@ def _enable_governance():
 def _silence_side_channels():
     return (
         patch(
-            "modules.asset.service.governance_service.AuditService.log_entity_change", return_value=None
+            "modules.asset.service.governance_service.AuditService.log_entity_change",
+            return_value=None,
         ),
         patch(
-            "modules.asset.service.revaluation_service.AuditService.log_entity_change", return_value=None
+            "modules.asset.service.revaluation_service.AuditService.log_entity_change",
+            return_value=None,
         ),
         patch(
-            "modules.foundation.service.workflow_service.AuditService.log_entity_change", return_value=None
+            "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+            return_value=None,
         ),
         patch(
-            "modules.asset.service.governance_service.NotificationService.list_templates", return_value=[]
+            "modules.asset.service.governance_service.NotificationService.list_templates",
+            return_value=[],
         ),
     )
 
@@ -91,7 +95,10 @@ def test_int_rev_submit_creates_wf_instance(wf_db, tenant_ids) -> None:
     with (
         patch.object(svc._numbers, "generate", return_value="AREV-TEST-000002"),
         _enable_governance(),
-        patches[0], patches[1], patches[2], patches[3],
+        patches[0],
+        patches[1],
+        patches[2],
+        patches[3],
     ):
         row = _create(svc, _ctx(tenant_ids), asset)
         submitted = svc.submit(_ctx(tenant_ids), row.id)
@@ -201,11 +208,22 @@ def test_int_rev_open_disposal_blocks_create(wf_db, tenant_ids) -> None:
     now = datetime.now(timezone.utc)
     wf_db.add(
         AstAssetDisposal(
-            id=uuid4(), tenant_id=tenant_ids["tenant_id"], company_id=tenant_ids["company_id"],
-            branch_id=tenant_ids["branch_id"], document_number="ADISP-TEST-000001", asset_id=asset.id,
-            disposal_type="scrap", disposal_date=date.today(), book_value_at_disposal=Decimal("500"),
-            status="draft", is_deleted=False, version=1, created_at=now, updated_at=now,
-            created_by=tenant_ids["creator_id"], updated_by=tenant_ids["creator_id"],
+            id=uuid4(),
+            tenant_id=tenant_ids["tenant_id"],
+            company_id=tenant_ids["company_id"],
+            branch_id=tenant_ids["branch_id"],
+            document_number="ADISP-TEST-000001",
+            asset_id=asset.id,
+            disposal_type="scrap",
+            disposal_date=date.today(),
+            book_value_at_disposal=Decimal("500"),
+            status="draft",
+            is_deleted=False,
+            version=1,
+            created_at=now,
+            updated_at=now,
+            created_by=tenant_ids["creator_id"],
+            updated_by=tenant_ids["creator_id"],
         )
     )
     wf_db.flush()
@@ -228,7 +246,10 @@ def test_int_rev_cancel_reopen_resubmit(wf_db, tenant_ids) -> None:
     with (
         patch.object(svc._numbers, "generate", return_value="AREV-TEST-000006"),
         _enable_governance(),
-        patches[0], patches[1], patches[2], patches[3],
+        patches[0],
+        patches[1],
+        patches[2],
+        patches[3],
     ):
         row = _create(svc, _ctx(tenant_ids), asset)
         submitted = svc.submit(_ctx(tenant_ids), row.id)

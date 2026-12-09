@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from modules.asset.domain.workflow_codes import NOTIFICATION_TEMPLATE_CODES, WORKFLOW_CODES
 from modules.foundation.domain.enums import WorkflowStatus
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.platform.helpers.workflow_gate import resolve_workflow_definition_id
-from modules.platform.compat.notify_facade import PlatformNotifyFacade
 from modules.foundation.service.workflow_service import WorkflowService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+from modules.platform.compat.notify_facade import PlatformNotifyFacade
+from modules.platform.helpers.workflow_gate import resolve_workflow_definition_id
 
 
 class AssetGovernanceService:
@@ -149,11 +149,7 @@ class AssetGovernanceService:
             return
         templates = self._notifications.list_templates(ctx.tenant_id)
         template = next(
-            (
-                t
-                for t in templates
-                if t.template_code == template_code and t.is_active
-            ),
+            (t for t in templates if t.template_code == template_code and t.is_active),
             None,
         )
         if template is None:

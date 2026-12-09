@@ -3,7 +3,8 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, ForeignKey, String, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -39,7 +40,9 @@ class MktM365File(Base, *MktTransactionMixin):
         nullable=True,
         index=True,
     )
-    owner_user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    owner_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     file_name: Mapped[str] = mapped_column(String(500), nullable=False)
     folder_path: Mapped[str] = mapped_column(String(500), nullable=False, default="/Content")
     storage_tier: Mapped[str] = mapped_column(String(20), nullable=False, default="onedrive")

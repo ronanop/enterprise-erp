@@ -42,7 +42,9 @@ class EcommerceIntegrationService:
     def sales_order_ref(self, ctx: TenantContext, sales_order_id: UUID | None) -> UUID | None:
         return self._sales.resolve_sales_order_ref(ctx, sales_order_id)
 
-    def inventory_item_ref(self, ctx: TenantContext, inventory_item_ref_id: UUID | None) -> UUID | None:
+    def inventory_item_ref(
+        self, ctx: TenantContext, inventory_item_ref_id: UUID | None
+    ) -> UUID | None:
         return self._inventory.resolve_inventory_item_ref(ctx, inventory_item_ref_id)
 
     def hub_connector_ref(self, ctx: TenantContext, int_connector_id: UUID | None) -> UUID | None:

@@ -14,7 +14,9 @@ from modules.ecommerce.models.mixins import EcRowMixin
 class EcMarketplaceConnector(Base, *EcRowMixin):
     __tablename__ = "ec_marketplace_connector"
     __table_args__ = (
-        UniqueConstraint("company_id", "connector_binding_number", name="uk_ec_marketplace_connector_number"),
+        UniqueConstraint(
+            "company_id", "connector_binding_number", name="uk_ec_marketplace_connector_number"
+        ),
         CheckConstraint(
             "marketplace_code IN ('amazon','flipkart','myntra','ebay','etsy','shopify','custom')",
             name="ck_ec_marketplace_connector_code",
@@ -53,7 +55,9 @@ class EcMarketplaceConnector(Base, *EcRowMixin):
     )
     marketplace_code: Mapped[str] = mapped_column(String(40), nullable=False)
 
-    int_external_system_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    int_external_system_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
 
     int_connector_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 

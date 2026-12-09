@@ -15,7 +15,9 @@ class DocumentVersionRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentVersion | None:
-        stmt = select(DocDocumentVersion).where(DocDocumentVersion.id == row_id, DocDocumentVersion.is_deleted.is_(False))
+        stmt = select(DocDocumentVersion).where(
+            DocDocumentVersion.id == row_id, DocDocumentVersion.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentVersion, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

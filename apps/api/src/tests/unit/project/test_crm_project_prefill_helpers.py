@@ -16,10 +16,7 @@ def test_circle_city_falls_back_to_shipping_then_billing():
         _circle_city(None, SimpleNamespace(shipping_city="Jaipur", billing_city="Delhi"))
         == "Jaipur"
     )
-    assert (
-        _circle_city(None, SimpleNamespace(shipping_city=None, billing_city="Delhi"))
-        == "Delhi"
-    )
+    assert _circle_city(None, SimpleNamespace(shipping_city=None, billing_city="Delhi")) == "Delhi"
     assert _circle_city(SimpleNamespace(city="  "), None) is None
     assert _circle_city(None, None) is None
 

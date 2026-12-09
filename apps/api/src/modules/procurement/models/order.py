@@ -16,7 +16,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
@@ -132,7 +133,9 @@ class ProcOrderHeader(Base, *ProcTransactionMixin):
         DateTime(timezone=True), nullable=True
     )
     # Sequential GRN docs per PO: PO/CDT/002/001, /002, …
-    grn_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grn_sequence: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     current_grn_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # Finance / sales approver for POs created outside CRM OVF (shown on PO lists & PDF).
     approved_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -154,11 +157,15 @@ class ProcOrderHeader(Base, *ProcTransactionMixin):
     negotiation_submitted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    negotiation_submitted_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    negotiation_submitted_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     negotiation_decided_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    negotiation_decided_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    negotiation_decided_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     negotiation_decided_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Delivery notification bookkeeping. ``expected_delivery_date`` is the ETD;
     # these record what the customer and the distributor have already been told.
@@ -264,9 +271,7 @@ class ProcOrderLine(Base, *ProcTransactionMixin):
     # Qty recorded in the most recent receipt save for this line (GRN PDF uses this).
     last_receipt_qty: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     last_receipt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_receipt_batch_id: Mapped[UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True), nullable=True
-    )
+    last_receipt_batch_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     # One entry per unit in last_receipt_qty (use "NA" when not tracked).
     last_receipt_serial_numbers: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Whether the last receipt for this line is flagged for vendor invoice billing.

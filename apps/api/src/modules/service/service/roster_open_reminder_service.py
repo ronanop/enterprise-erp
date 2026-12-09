@@ -55,9 +55,7 @@ class RosterOpenReminderService:
         if row.opened_at is not None or (row.status or "").lower() in TERMINAL_STATUSES:
             return 0
 
-        on_duty = self._hr.list_on_duty_employee_ids_for_reminders(
-            ctx, company_id=row.company_id
-        )
+        on_duty = self._hr.list_on_duty_employee_ids_for_reminders(ctx, company_id=row.company_id)
         if not on_duty:
             return 0
 

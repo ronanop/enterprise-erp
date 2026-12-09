@@ -138,7 +138,9 @@ def test_submit_auto_activates_when_governance_off(_gov) -> None:
         patch.object(svc._engine, "approve", side_effect=_engine_approve),
         patch.object(svc._engine, "activate", side_effect=_engine_activate),
         patch.object(svc._repo, "update", return_value=active),
-        patch.object(svc._master, "create_or_link_master_asset", return_value=MagicMock(id=uuid4())),
+        patch.object(
+            svc._master, "create_or_link_master_asset", return_value=MagicMock(id=uuid4())
+        ),
         patch.object(svc._operational, "initialize_ready_to_move", return_value="READY_TO_MOVE"),
         patch.object(svc._audit, "log_entity_change"),
     ):

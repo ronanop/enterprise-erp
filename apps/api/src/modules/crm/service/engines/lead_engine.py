@@ -11,7 +11,11 @@ class LeadEngine:
             raise InvalidLeadState("Converted or lost leads cannot be assigned")
 
     def validate_convertible(self, lead: CrmLead) -> None:
-        if lead.status not in {LeadStatus.QUALIFIED.value, LeadStatus.CONTACTED.value, LeadStatus.ASSIGNED.value}:
+        if lead.status not in {
+            LeadStatus.QUALIFIED.value,
+            LeadStatus.CONTACTED.value,
+            LeadStatus.ASSIGNED.value,
+        }:
             raise InvalidLeadState("Lead must be contactable/qualified to convert")
         if not lead.mobile:
             raise InvalidLeadState("Mobile is required for conversion")

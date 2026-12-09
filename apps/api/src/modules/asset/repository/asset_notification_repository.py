@@ -6,7 +6,7 @@ Search joins ``ast_asset`` only when ``q`` is supplied.
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -63,23 +63,23 @@ class AssetNotificationRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetNotification], int]:
         stmt = select(AstAssetNotification).where(
-            (AstAssetNotification.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetNotification.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetNotification.is_deleted.is_(False),
         )
         if filters.asset_id is not None:
             stmt = stmt.where(AstAssetNotification.asset_id == filters.asset_id)
         if filters.notification_type is not None:
-            stmt = stmt.where(
-                AstAssetNotification.notification_type == filters.notification_type
-            )
+            stmt = stmt.where(AstAssetNotification.notification_type == filters.notification_type)
         if filters.delivery_status is not None:
             stmt = stmt.where(AstAssetNotification.delivery_status == filters.delivery_status)
         if filters.status is not None:
             stmt = stmt.where(AstAssetNotification.status == filters.status)
         if filters.recipient_user_id is not None:
-            stmt = stmt.where(
-                AstAssetNotification.recipient_user_id == filters.recipient_user_id
-            )
+            stmt = stmt.where(AstAssetNotification.recipient_user_id == filters.recipient_user_id)
         if filters.branch_id is not None:
             stmt = stmt.where(AstAssetNotification.branch_id == filters.branch_id)
         if filters.search:

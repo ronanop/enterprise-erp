@@ -106,7 +106,9 @@ class CompanyService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._numbers.generate(CrmEntityType.COMPANY, cid, CrmCompany, "account_number")
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields) -> CrmCompany:
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ) -> CrmCompany:
         from modules.crm.service.crm_settings_service import CrmSettingsService
 
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -119,7 +121,9 @@ class CompanyService:
                 effective, "company", fields.get("custom_fields")
             )
         fields = self._assert_safe_fields(fields)
-        row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, account_number=code, **fields)
+        row = self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, account_number=code, **fields
+        )
         from modules.crm.service.company_access_service import CompanyAccessService
 
         CompanyAccessService(self._db).ensure_creator_grant(ctx, row)
@@ -169,7 +173,9 @@ class CompanyService:
             current = getattr(row, key, None)
             if not isinstance(current, str) or not contains_unsafe_markup(current):
                 continue
-            fallback = (row.account_number or "[invalid]") if key == "customer_name" else "[invalid]"
+            fallback = (
+                (row.account_number or "[invalid]") if key == "customer_name" else "[invalid]"
+            )
             setattr(row, key, scrub_unsafe_markup(current, fallback=fallback))
             patched = True
         if patched:
@@ -191,7 +197,9 @@ class CompanyService:
             performed_by=ctx.user_id,
         )
 
-    def create_lead(self, ctx: TenantContext, company_account_id: UUID, *, branch_id: UUID, **lead_fields):
+    def create_lead(
+        self, ctx: TenantContext, company_account_id: UUID, *, branch_id: UUID, **lead_fields
+    ):
         """The ONLY supported path to create a sales-process lead (rule #1)."""
         account = self.get(ctx, company_account_id)
         if account.status != "active":
@@ -212,12 +220,17 @@ class CompanyService:
                 return None
             return text if len(text) <= limit else text[:limit]
 
-        lead_fields["first_name"] = _clip(
-            lead_fields.get("first_name") or account.first_name or account.customer_name,
-            100,
-        ) or "Unknown"
+        lead_fields["first_name"] = (
+            _clip(
+                lead_fields.get("first_name") or account.first_name or account.customer_name,
+                100,
+            )
+            or "Unknown"
+        )
         lead_fields["last_name"] = _clip(lead_fields.get("last_name") or account.last_name, 100)
-        lead_fields["designation"] = _clip(lead_fields.get("designation") or account.role, 100) or "Other"
+        lead_fields["designation"] = (
+            _clip(lead_fields.get("designation") or account.role, 100) or "Other"
+        )
         lead_fields["company_name"] = _clip(account.customer_name, 255)
         lead_fields["email"] = _clip(lead_fields.get("email") or account.customer_email, 255)
         lead_fields["mobile"] = _clip(lead_fields.get("mobile") or account.phone, 50) or ""
@@ -343,7 +356,12 @@ class CompanyService:
                 emp = employees.get_by_id(ctx, owner_id)
                 owner_name = (
                     " ".join(
-                        part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+                        part
+                        for part in [
+                            getattr(emp, "first_name", None),
+                            getattr(emp, "last_name", None),
+                        ]
+                        if part
                     ).strip()
                     if emp is not None
                     else str(owner_id)
@@ -395,7 +413,11 @@ class CompanyService:
                 }
             )
 
-        key = sort_by if sort_by in {"owner_name", "company_count", "lead_count", "opportunity_count"} else "owner_name"
+        key = (
+            sort_by
+            if sort_by in {"owner_name", "company_count", "lead_count", "opportunity_count"}
+            else "owner_name"
+        )
         reverse = (sort_dir or "asc").lower() == "desc"
         owner_rows.sort(
             key=lambda r: (r[key] is None, r[key] if isinstance(r[key], str) else r[key] or 0),
@@ -407,7 +429,9 @@ class CompanyService:
             if unassigned_only:
                 drill_companies = [c for c in all_companies if c.account_owner_id is None]
             else:
-                drill_companies = [c for c in all_companies if c.account_owner_id == owner_employee_id]
+                drill_companies = [
+                    c for c in all_companies if c.account_owner_id == owner_employee_id
+                ]
 
             for company in drill_companies:
                 emp = (
@@ -417,20 +441,33 @@ class CompanyService:
                 )
                 owner_name = (
                     " ".join(
-                        part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+                        part
+                        for part in [
+                            getattr(emp, "first_name", None),
+                            getattr(emp, "last_name", None),
+                        ]
+                        if part
                     ).strip()
                     if emp is not None
-                    else ("Unassigned" if company.account_owner_id is None else str(company.account_owner_id))
+                    else (
+                        "Unassigned"
+                        if company.account_owner_id is None
+                        else str(company.account_owner_id)
+                    )
                 )
                 company_rows.append(
                     {
                         "id": str(company.id),
                         "account_number": company.account_number,
                         "customer_name": company.customer_name,
-                        "account_owner_id": str(company.account_owner_id) if company.account_owner_id else None,
+                        "account_owner_id": str(company.account_owner_id)
+                        if company.account_owner_id
+                        else None,
                         "owner_name": owner_name or "Unassigned",
                         "status": company.status,
-                        "created_at": company.created_at.isoformat() if company.created_at else None,
+                        "created_at": company.created_at.isoformat()
+                        if company.created_at
+                        else None,
                         "industry": company.industry,
                     }
                 )

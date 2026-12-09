@@ -34,7 +34,6 @@ class DocumentReportService:
         return row
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
-
         cid = self._scope.resolve_company_id(ctx, company_id)
         doc = self._numbers.generate(DocEntityType.REPORT, cid, DocReport, "report_code")
         return self._repo.create(ctx, company_id=cid, report_code=doc, **fields)
@@ -50,4 +49,3 @@ class DocumentReportService:
         row = self.get(ctx, row_id)
         self._engine.finalize(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

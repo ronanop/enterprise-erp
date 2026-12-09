@@ -141,9 +141,7 @@ class TicketAccessService:
             "submitted",
             "approved",
         )
-        is_worker = self._rbac.has_permission(
-            ctx.user_id, ctx.tenant_id, "service.request:update"
-        )
+        is_worker = self._rbac.has_permission(ctx.user_id, ctx.tenant_id, "service.request:update")
 
         roster_gate = self._hr.roster_visibility_enabled
         is_on_duty = (
@@ -153,7 +151,9 @@ class TicketAccessService:
         )
         # Off-shift engineers cannot browse others' tickets; owners/co-owners/managers still can.
         # When HRMS roster is not connected, gate is off → every engineer can see/open.
-        roster_blocks = roster_gate and not is_manager and not is_owner and not is_co_owner and not is_on_duty
+        roster_blocks = (
+            roster_gate and not is_manager and not is_owner and not is_co_owner and not is_on_duty
+        )
 
         if is_owner or is_co_owner:
             level = TicketAccessLevel.FULL
@@ -189,19 +189,17 @@ class TicketAccessService:
             and row.status in openable_statuses
             and employee_id is not None
             and (not roster_gate or is_on_duty)
-            and (
-                is_owner
-                or is_co_owner
-                or (unassigned and is_worker and not is_stakeholder)
-            )
+            and (is_owner or is_co_owner or (unassigned and is_worker and not is_stakeholder))
         )
         # Owners/co-owners keep can_work even off-shift so they can finish/close their ticket.
         can_work = (is_owner or is_co_owner) and not closed and is_opened
         can_manage_collaborators = is_owner and not locked and is_opened
         # Matches request_reopen(): owner or co-owner may request reopen after Close.
         can_reopen = (is_owner or is_co_owner) and closed
-        can_resume = (is_manager or is_owner or is_co_owner) and not closed and (
-            awaiting or row.status in ("pending_customer", "pending_oem", "assigned")
+        can_resume = (
+            (is_manager or is_owner or is_co_owner)
+            and not closed
+            and (awaiting or row.status in ("pending_customer", "pending_oem", "assigned"))
         )
         sla_active = bool(getattr(row, "sla_started_at", None)) and row.status not in (
             "resolved",
@@ -209,7 +207,9 @@ class TicketAccessService:
             "cancelled",
         )
         currently_paused = getattr(row, "sla_paused_at", None) is not None
-        can_pause_sla = (is_owner or is_co_owner) and sla_active and is_opened and not currently_paused
+        can_pause_sla = (
+            (is_owner or is_co_owner) and sla_active and is_opened and not currently_paused
+        )
         can_resume_sla = (is_owner or is_co_owner) and currently_paused and not closed
 
         return TicketAccess(

@@ -29,9 +29,7 @@ def list_sales_targets(
     fiscal_year: int | None = None,
     quarter: str | None = None,
 ):
-    rows = SalesTargetService(db).list(
-        ctx, company_id, fiscal_year=fiscal_year, quarter=quarter
-    )
+    rows = SalesTargetService(db).list(ctx, company_id, fiscal_year=fiscal_year, quarter=quarter)
     return APIResponse(message="OK", data=rows)
 
 

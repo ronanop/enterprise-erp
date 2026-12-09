@@ -224,8 +224,6 @@ def test_search_pagination_sorting(db: Session, ids: dict[str, object]) -> None:
                 component_code=code,
                 component_name=code,
             )
-    items, total = svc.search(
-        ctx, asset_id=asset.id, sort="component_code", offset=0, limit=2
-    )
+    items, total = svc.search(ctx, asset_id=asset.id, sort="component_code", offset=0, limit=2)
     assert total == 3
     assert len(items) == 2

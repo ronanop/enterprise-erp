@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmAttachment
@@ -15,7 +15,9 @@ class AttachmentRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmAttachment | None:
-        stmt = select(CrmAttachment).where(CrmAttachment.id == row_id, CrmAttachment.is_deleted.is_(False))
+        stmt = select(CrmAttachment).where(
+            CrmAttachment.id == row_id, CrmAttachment.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmAttachment, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

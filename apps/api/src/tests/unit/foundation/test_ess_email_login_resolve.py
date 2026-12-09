@@ -178,9 +178,7 @@ def test_login_ess_mismatch_company_unique_email_succeeds():
     svc._users = MagicMock()
     svc._users.get_active_by_email.return_value = None
     svc._resolve_ess_employee_by_unique_email = MagicMock(return_value=emp)
-    svc._issue_tokens = MagicMock(
-        return_value={"access_token": "ok", "must_change_password": True}
-    )
+    svc._issue_tokens = MagicMock(return_value={"access_token": "ok", "must_change_password": True})
 
     with (
         patch(

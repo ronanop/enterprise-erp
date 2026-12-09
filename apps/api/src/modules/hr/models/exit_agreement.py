@@ -30,9 +30,7 @@ class HrExitAgreement(Base, *HrTransactionMixin):
 
     __tablename__ = "hr_exit_agreement"
     __table_args__ = (
-        UniqueConstraint(
-            "separation_id", "agreement_type", name="uk_hr_exit_agreement_sep_type"
-        ),
+        UniqueConstraint("separation_id", "agreement_type", name="uk_hr_exit_agreement_sep_type"),
         CheckConstraint(
             "agreement_type IN ('noc','nda','non_solicit')",
             name="ck_hr_exit_agreement_type",

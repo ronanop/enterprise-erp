@@ -35,7 +35,9 @@ class KycRecordService:
             raise NotFoundException("KYC record not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         code = self._numbers.generate(CrmEntityType.KYC, cid, CrmKycRecord, "kyc_code")
         return self._repo.create(ctx, company_id=cid, branch_id=branch_id, kyc_code=code, **fields)

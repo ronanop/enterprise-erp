@@ -8,4 +8,3 @@ from modules.recruitment.domain.enums import (
 class RecruiterEngine:
     def deactivate(self, row) -> None:
         row.status = ActiveInactive.INACTIVE.value
-

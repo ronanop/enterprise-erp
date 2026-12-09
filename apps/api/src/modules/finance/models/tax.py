@@ -23,7 +23,9 @@ from modules.finance.models.mixins import FinancePostedLedgerMixin
 class FinTaxRegister(Base, *FinancePostedLedgerMixin):
     __tablename__ = "fin_tax_register"
     __table_args__ = (
-        UniqueConstraint("company_id", "register_number", name="uk_fin_tax_register_company_number"),
+        UniqueConstraint(
+            "company_id", "register_number", name="uk_fin_tax_register_company_number"
+        ),
         CheckConstraint(
             "tax_type IN ('gst','vat','sales_tax','withholding')",
             name="ck_fin_tax_register_tax_type",

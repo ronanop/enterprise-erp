@@ -30,9 +30,7 @@ class PoQueueHandoffRepository(PrjScopedRepository):
             self.apply_prj_filter(stmt, PrjPoQueueHandoff, ctx, branch_scoped=True)
         )
 
-    def get_by_order_id(
-        self, ctx: TenantContext, proc_order_id: UUID
-    ) -> PrjPoQueueHandoff | None:
+    def get_by_order_id(self, ctx: TenantContext, proc_order_id: UUID) -> PrjPoQueueHandoff | None:
         stmt = select(PrjPoQueueHandoff).where(
             PrjPoQueueHandoff.proc_order_id == proc_order_id,
             PrjPoQueueHandoff.is_deleted.is_(False),

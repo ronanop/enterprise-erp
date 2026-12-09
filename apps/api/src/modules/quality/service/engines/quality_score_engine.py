@@ -26,9 +26,21 @@ class QualityScoreEngine:
         supplier_scores = Decimal(str(counts.get("supplier_scores", 0)))
         supplier_count = Decimal(str(counts.get("supplier_count", 1)))
 
-        fpy = (passed / inspected * 100).quantize(Decimal("0.0001")) if inspected > 0 else Decimal("0")
-        defect_rate = (defects / inspected * 100).quantize(Decimal("0.0001")) if inspected > 0 else Decimal("0")
-        rework_rate = (rework / inspected * 100).quantize(Decimal("0.0001")) if inspected > 0 else Decimal("0")
+        fpy = (
+            (passed / inspected * 100).quantize(Decimal("0.0001"))
+            if inspected > 0
+            else Decimal("0")
+        )
+        defect_rate = (
+            (defects / inspected * 100).quantize(Decimal("0.0001"))
+            if inspected > 0
+            else Decimal("0")
+        )
+        rework_rate = (
+            (rework / inspected * 100).quantize(Decimal("0.0001"))
+            if inspected > 0
+            else Decimal("0")
+        )
         complaint_rate = complaints.quantize(Decimal("0.0001"))
         supplier_quality = (
             (supplier_scores / supplier_count).quantize(Decimal("0.0001"))

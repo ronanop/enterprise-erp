@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 from modules.foundation.domain.erp_modules import (
     ADMIN_USER_TYPES,
     ASSET_IT_MODULE_KEY,
-    ASSET_MODULE_KEY as ASSET_MODULE_KEY,
     ASSET_NON_IT_MODULE_KEY,
     ASSET_SUBMODULE_KEYS,
+)
+from modules.foundation.domain.erp_modules import (
+    ASSET_MODULE_KEY as ASSET_MODULE_KEY,
 )
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.user_module_repository import UserModuleRepository
@@ -34,16 +36,12 @@ class AssetModuleAdminService:
         # Parent assets admin only counts when not narrowed to a single submodule.
         has_it = (
             ASSET_IT_MODULE_KEY in admin_keys
-            or self._modules.get_assignment(
-                ctx.tenant_id, ctx.user_id, ASSET_IT_MODULE_KEY
-            )
+            or self._modules.get_assignment(ctx.tenant_id, ctx.user_id, ASSET_IT_MODULE_KEY)
             is not None
         )
         has_non_it = (
             ASSET_NON_IT_MODULE_KEY in admin_keys
-            or self._modules.get_assignment(
-                ctx.tenant_id, ctx.user_id, ASSET_NON_IT_MODULE_KEY
-            )
+            or self._modules.get_assignment(ctx.tenant_id, ctx.user_id, ASSET_NON_IT_MODULE_KEY)
             is not None
         )
         # Explicit single-submodule assignment → never full module admin.
@@ -57,9 +55,7 @@ class AssetModuleAdminService:
             if has_it or has_non_it:
                 return has_it and has_non_it
             return True
-        it_admin = self._modules.is_module_admin(
-            ctx.tenant_id, ctx.user_id, ASSET_IT_MODULE_KEY
-        )
+        it_admin = self._modules.is_module_admin(ctx.tenant_id, ctx.user_id, ASSET_IT_MODULE_KEY)
         non_it_admin = self._modules.is_module_admin(
             ctx.tenant_id, ctx.user_id, ASSET_NON_IT_MODULE_KEY
         )

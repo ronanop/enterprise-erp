@@ -15,7 +15,9 @@ class ProjectMilestoneRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjProjectMilestone | None:
-        stmt = select(PrjProjectMilestone).where(PrjProjectMilestone.id == row_id, PrjProjectMilestone.is_deleted.is_(False))
+        stmt = select(PrjProjectMilestone).where(
+            PrjProjectMilestone.id == row_id, PrjProjectMilestone.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjProjectMilestone, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

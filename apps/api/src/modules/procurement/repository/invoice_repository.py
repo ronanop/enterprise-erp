@@ -18,9 +18,7 @@ class InvoiceRepository(ProcScopedRepository):
         stmt = select(ProcInvoiceHeader).where(ProcInvoiceHeader.is_deleted.is_(False))
         stmt = self.apply_optional_company_filter(stmt, ProcInvoiceHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcInvoiceHeader, ctx, branch_scoped=True)
-        return list(
-            self.db.scalars(stmt.order_by(ProcInvoiceHeader.document_date.desc())).all()
-        )
+        return list(self.db.scalars(stmt.order_by(ProcInvoiceHeader.document_date.desc())).all())
 
     def get_invoice(self, ctx: TenantContext, invoice_id: UUID) -> ProcInvoiceHeader | None:
         stmt = (

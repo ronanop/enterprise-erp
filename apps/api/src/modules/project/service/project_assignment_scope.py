@@ -94,9 +94,7 @@ class ProjectAssignmentScope:
         ids.update(site_rows)
         return ids
 
-    def filter_projects(
-        self, ctx: TenantContext, rows: list[PrjProject]
-    ) -> list[PrjProject]:
+    def filter_projects(self, ctx: TenantContext, rows: list[PrjProject]) -> list[PrjProject]:
         if self.can_view_all_projects(ctx) or not rows:
             return rows
         by_company: dict[UUID, list[PrjProject]] = {}
@@ -122,9 +120,7 @@ class ProjectAssignmentScope:
             filtered.extend(row for row in group if row.project_id in allowed)
         return filtered
 
-    def ensure_project_access(
-        self, ctx: TenantContext, project_id: UUID, company_id: UUID
-    ) -> None:
+    def ensure_project_access(self, ctx: TenantContext, project_id: UUID, company_id: UUID) -> None:
         if self.can_view_all_projects(ctx):
             return
         if project_id not in self.assigned_project_ids(ctx, company_id):

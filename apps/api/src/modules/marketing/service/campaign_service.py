@@ -13,7 +13,6 @@ from modules.foundation.domain.erp_modules import MODULE_ROLE_MEMBER
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
 from modules.foundation.repository.user_module_repository import UserModuleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.marketing.adapters.crm_port import CrmCampaignPort
 from modules.marketing.domain.enums import CampaignStatus
 from modules.marketing.domain.exceptions import NotFoundException, ValidationException
@@ -21,6 +20,8 @@ from modules.marketing.models import MktCampaign, MktTask
 from modules.marketing.repository.base import MktScopedRepository
 from modules.marketing.service.number_service import MarketingNumberService
 from modules.marketing.service.ops_service import M365Service, TaskService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+
 
 def _slug_deliverable_type(value: str) -> str:
     cleaned = re.sub(r"[^a-z0-9]+", "_", value.strip().lower()).strip("_")
@@ -150,7 +151,11 @@ class CampaignService:
         )
         return sorted(
             rows,
-            key=lambda r: (r.due_at is None, r.due_at or datetime.min.replace(tzinfo=timezone.utc), r.title),
+            key=lambda r: (
+                r.due_at is None,
+                r.due_at or datetime.min.replace(tzinfo=timezone.utc),
+                r.title,
+            ),
         )
 
     def create_deliverable(
@@ -203,7 +208,9 @@ class CampaignService:
         metadata = {
             "is_deliverable": True,
             "deliverable_type": dtype,
-            "content_provider_user_id": str(content_provider["user_id"]) if content_provider else None,
+            "content_provider_user_id": str(content_provider["user_id"])
+            if content_provider
+            else None,
             "content_provider_name": content_provider["display_name"] if content_provider else None,
             "approval_head_user_id": str(primary_head["user_id"]) if primary_head else None,
             "approval_head_name": primary_head["display_name"] if primary_head else None,
@@ -263,12 +270,15 @@ class CampaignService:
         ensure_can_create_campaign(self.db, ctx)
         channel_key = _slug_deliverable_type(channel)
         if channel_key not in {"linkedin", "whatsapp", "newcomer", "instagram", "other"}:
-            raise ValidationException("Channel must be linkedin, whatsapp, newcomer, instagram, or other")
+            raise ValidationException(
+                "Channel must be linkedin, whatsapp, newcomer, instagram, or other"
+            )
         day_count = max(1, min(int(days or 7), 90))
         campaign = self.create(
             ctx,
             company_id=company_id,
-            campaign_name=(name or "").strip() or f"{channel_key.title()} channel · {start_date.isoformat()}",
+            campaign_name=(name or "").strip()
+            or f"{channel_key.title()} channel · {start_date.isoformat()}",
             campaign_type="channel",
             objective=f"Recurring {channel_key} deliverables ({day_count} days)",
             status=CampaignStatus.ACTIVE.value,
@@ -360,7 +370,8 @@ class CampaignService:
             "due_date": due,
             "status": row.status,
             "notes": row.description,
-            "content_provider_user_id": _uuid_from_meta(meta, "content_provider_user_id") or row.owner_user_id,
+            "content_provider_user_id": _uuid_from_meta(meta, "content_provider_user_id")
+            or row.owner_user_id,
             "content_provider_name": meta.get("content_provider_name"),
             "approval_head_user_id": primary,
             "approval_head_name": meta.get("approval_head_name"),

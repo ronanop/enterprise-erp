@@ -15,7 +15,9 @@ class DeductionTypeRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayDeductionType | None:
-        stmt = select(PayDeductionType).where(PayDeductionType.id == row_id, PayDeductionType.is_deleted.is_(False))
+        stmt = select(PayDeductionType).where(
+            PayDeductionType.id == row_id, PayDeductionType.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayDeductionType, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

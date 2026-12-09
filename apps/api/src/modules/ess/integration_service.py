@@ -50,9 +50,7 @@ class EssIntegrationService:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def resolve_tenant_id(
-        self, api_key: str | None, *, tenant_hint: UUID | None = None
-    ) -> UUID:
+    def resolve_tenant_id(self, api_key: str | None, *, tenant_hint: UUID | None = None) -> UUID:
         key = (api_key or "").strip()
         if not key:
             raise UnauthorizedException("Missing X-ESS-Integration-Key")

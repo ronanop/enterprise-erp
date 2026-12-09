@@ -16,4 +16,3 @@ class ProjectCommentEngine:
 
     def soft_delete(self, row) -> None:
         row.status = ProjectCommentStatus.DELETED_SOFT.value
-

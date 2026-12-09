@@ -71,7 +71,9 @@ def _detail(row) -> SheetTrackerDetailResponse:
     )
 
 
-@sheet_tracker_router.get("/sheet-trackers", response_model=APIResponse[list[SheetTrackerSummaryResponse]])
+@sheet_tracker_router.get(
+    "/sheet-trackers", response_model=APIResponse[list[SheetTrackerSummaryResponse]]
+)
 def list_sheet_trackers(
     ctx: Annotated[TenantContext, Depends(_READ)],
     db: Annotated[Session, Depends(get_db)],
@@ -80,7 +82,9 @@ def list_sheet_trackers(
     return APIResponse(message="OK", data=[_summary(r) for r in rows])
 
 
-@sheet_tracker_router.get("/sheet-trackers/{tracker_id}", response_model=APIResponse[SheetTrackerDetailResponse])
+@sheet_tracker_router.get(
+    "/sheet-trackers/{tracker_id}", response_model=APIResponse[SheetTrackerDetailResponse]
+)
 def get_sheet_tracker(
     tracker_id: UUID,
     ctx: Annotated[TenantContext, Depends(_READ)],
@@ -90,7 +94,9 @@ def get_sheet_tracker(
     return APIResponse(message="OK", data=_detail(row))
 
 
-@sheet_tracker_router.post("/sheet-trackers", response_model=APIResponse[SheetTrackerDetailResponse])
+@sheet_tracker_router.post(
+    "/sheet-trackers", response_model=APIResponse[SheetTrackerDetailResponse]
+)
 def upload_sheet_tracker(
     body: SheetTrackerUploadRequest,
     ctx: Annotated[TenantContext, Depends(_WRITE)],

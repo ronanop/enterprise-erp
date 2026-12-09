@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -98,7 +98,11 @@ class AssetReportRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetReport], int]:
         stmt = select(AstAssetReport).where(
-            (AstAssetReport.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetReport.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetReport.is_deleted.is_(False),
         )
         if filters.report_type is not None:
@@ -169,7 +173,11 @@ class AssetReportRepository(AstScopedRepository):
 
     def _asset_base(self, ctx: TenantContext, filters: LiveReportFilters):
         stmt = select(AstAsset).where(
-            (AstAsset.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAsset.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAsset.is_deleted.is_(False),
         )
         if filters.branch_id is not None:
@@ -185,12 +193,13 @@ class AssetReportRepository(AstScopedRepository):
     def count_assets_by_status(
         self, ctx: TenantContext, filters: LiveReportFilters
     ) -> dict[str, int]:
-        stmt = (
-            select(AstAsset.status, func.count())
-            .where(
-                (AstAsset.company_id == filters.company_id if filters.company_id is not None else true()),
-                AstAsset.is_deleted.is_(False),
-            )
+        stmt = select(AstAsset.status, func.count()).where(
+            (
+                AstAsset.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
+            AstAsset.is_deleted.is_(False),
         )
         if filters.branch_id is not None:
             stmt = stmt.where(AstAsset.branch_id == filters.branch_id)
@@ -223,7 +232,11 @@ class AssetReportRepository(AstScopedRepository):
             )
             .outerjoin(AstAssetCategory, AstAssetCategory.id == AstAsset.asset_category_id)
             .where(
-                (AstAsset.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAsset.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAsset.is_deleted.is_(False),
             )
             .group_by(
@@ -249,7 +262,11 @@ class AssetReportRepository(AstScopedRepository):
         stmt = (
             select(AstAsset.department_id, func.count())
             .where(
-                (AstAsset.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAsset.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAsset.is_deleted.is_(False),
             )
             .group_by(AstAsset.department_id)
@@ -261,7 +278,11 @@ class AssetReportRepository(AstScopedRepository):
         ]
 
     def count_expiring_warranties(
-        self, ctx: TenantContext, company_id: UUID | None, *, horizon_days: int = DEFAULT_HORIZON_DAYS
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        horizon_days: int = DEFAULT_HORIZON_DAYS,
     ) -> int:
         today = date.today()
         end = today + timedelta(days=horizon_days)
@@ -276,7 +297,11 @@ class AssetReportRepository(AstScopedRepository):
         return int(self.db.scalar(stmt) or 0)
 
     def count_expiring_insurance(
-        self, ctx: TenantContext, company_id: UUID | None, *, horizon_days: int = DEFAULT_HORIZON_DAYS
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        horizon_days: int = DEFAULT_HORIZON_DAYS,
     ) -> int:
         today = date.today()
         end = today + timedelta(days=horizon_days)
@@ -307,7 +332,11 @@ class AssetReportRepository(AstScopedRepository):
         stmt = (
             select(AstAssetDepreciation.status, func.count())
             .where(
-                (AstAssetDepreciation.company_id == company_id if company_id is not None else true()),
+                (
+                    AstAssetDepreciation.company_id == company_id
+                    if company_id is not None
+                    else true()
+                ),
                 AstAssetDepreciation.is_deleted.is_(False),
             )
             .group_by(AstAssetDepreciation.status)
@@ -388,9 +417,7 @@ class AssetReportRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstAssetComponent, ctx, branch_scoped=False)
         return {str(status): int(cnt) for status, cnt in self.db.execute(stmt).all()}
 
-    def count_assignment_usage(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> dict[str, int]:
+    def count_assignment_usage(self, ctx: TenantContext, company_id: UUID | None) -> dict[str, int]:
         active_stmt = select(func.count()).where(
             (AstAssetAssignment.company_id == company_id if company_id is not None else true()),
             AstAssetAssignment.is_deleted.is_(False),
@@ -407,9 +434,7 @@ class AssetReportRepository(AstScopedRepository):
         closed_stmt = self.apply_ast_filter(
             closed_stmt, AstAssetAssignment, ctx, branch_scoped=False
         )
-        unique_stmt = select(
-            func.count(func.distinct(AstAssetAssignment.asset_id))
-        ).where(
+        unique_stmt = select(func.count(func.distinct(AstAssetAssignment.asset_id))).where(
             (AstAssetAssignment.company_id == company_id if company_id is not None else true()),
             AstAssetAssignment.is_deleted.is_(False),
             AstAssetAssignment.status == "active",
@@ -470,13 +495,14 @@ class AssetReportRepository(AstScopedRepository):
     def count_assets_by_operational_status(
         self, ctx: TenantContext, filters: LiveReportFilters
     ) -> dict[str, int]:
-        stmt = (
-            select(AstAsset.operational_status, func.count())
-            .where(
-                (AstAsset.company_id == filters.company_id if filters.company_id is not None else true()),
-                AstAsset.is_deleted.is_(False),
-                AstAsset.operational_status.is_not(None),
-            )
+        stmt = select(AstAsset.operational_status, func.count()).where(
+            (
+                AstAsset.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
+            AstAsset.is_deleted.is_(False),
+            AstAsset.operational_status.is_not(None),
         )
         if filters.branch_id is not None:
             stmt = stmt.where(AstAsset.branch_id == filters.branch_id)
@@ -486,11 +512,7 @@ class AssetReportRepository(AstScopedRepository):
             stmt = stmt.where(AstAsset.department_id == filters.department_id)
         stmt = self.apply_ast_filter(stmt, AstAsset, ctx, branch_scoped=False)
         stmt = stmt.group_by(AstAsset.operational_status)
-        return {
-            str(status): int(cnt)
-            for status, cnt in self.db.execute(stmt).all()
-            if status
-        }
+        return {str(status): int(cnt) for status, cnt in self.db.execute(stmt).all() if status}
 
     def recent_transfers(
         self, ctx: TenantContext, company_id: UUID | None, *, limit: int = 10
@@ -522,7 +544,11 @@ class AssetReportRepository(AstScopedRepository):
         stmt = (
             select(AstAssetNotification)
             .where(
-                (AstAssetNotification.company_id == company_id if company_id is not None else true()),
+                (
+                    AstAssetNotification.company_id == company_id
+                    if company_id is not None
+                    else true()
+                ),
                 AstAssetNotification.is_deleted.is_(False),
             )
             .order_by(AstAssetNotification.created_at.desc())
@@ -598,14 +624,18 @@ class AssetReportRepository(AstScopedRepository):
         status_stmt = (
             select(model.status, func.count())
             .where(
-                (model.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    model.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 model.is_deleted.is_(False),
             )
             .group_by(model.status)
         )
         status_stmt = self.apply_ast_filter(status_stmt, model, ctx, branch_scoped=False)
         totals = {str(s): int(c) for s, c in self.db.execute(status_stmt).all()}
-        order_col = getattr(model, "created_at", None) or getattr(model, "id")
+        order_col = getattr(model, "created_at", None) or model.id
         rows = list(
             self.db.scalars(stmt.order_by(order_col.desc()).offset(offset).limit(limit)).all()
         )
@@ -695,7 +725,11 @@ class AssetReportRepository(AstScopedRepository):
         return self._dispatch_run(ctx, report_key, filters, offset=offset, limit=limit)
 
     def build_dashboard_raw(
-        self, ctx: TenantContext, filters: LiveReportFilters, *, horizon_days: int = DEFAULT_HORIZON_DAYS
+        self,
+        ctx: TenantContext,
+        filters: LiveReportFilters,
+        *,
+        horizon_days: int = DEFAULT_HORIZON_DAYS,
     ) -> dict[str, Any]:
         by_status = self.count_assets_by_status(ctx, filters)
         by_operational = self.count_assets_by_operational_status(ctx, filters)
@@ -730,20 +764,14 @@ class AssetReportRepository(AstScopedRepository):
 
         usage = self.count_assignment_usage(ctx, filters.company_id)
         assets_assigned = usage["assets_currently_assigned"]
-        utilization_pct = (
-            round((assets_assigned / total_assets) * 100, 1) if total_assets else 0.0
-        )
+        utilization_pct = round((assets_assigned / total_assets) * 100, 1) if total_assets else 0.0
         depreciating = self.count_assets_with_depreciation(ctx, filters.company_id)
         open_disposals = self.count_disposals_open(ctx, filters.company_id)
-        registrations = self.group_asset_registrations_by_month(
-            ctx, filters.company_id, months=6
-        )
+        registrations = self.group_asset_registrations_by_month(ctx, filters.company_id, months=6)
 
         by_status_list = [
             {"status": status, "count": count}
-            for status, count in sorted(
-                by_status.items(), key=lambda item: item[1], reverse=True
-            )
+            for status, count in sorted(by_status.items(), key=lambda item: item[1], reverse=True)
         ]
         by_operational_list = [
             {"status": status, "count": count}

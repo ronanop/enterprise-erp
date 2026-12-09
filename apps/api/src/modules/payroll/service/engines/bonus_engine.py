@@ -23,4 +23,3 @@ class BonusEngine:
         if row.status != BonusStatus.APPROVED.value:
             raise InvalidBonusState("Only approved bonus can be paid")
         row.status = BonusStatus.PAID.value
-

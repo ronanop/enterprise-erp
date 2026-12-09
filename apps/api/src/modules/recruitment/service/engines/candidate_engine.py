@@ -35,4 +35,3 @@ class CandidateEngine:
 
     def blacklist(self, row) -> None:
         row.status = CandidateStatus.BLACKLISTED.value
-

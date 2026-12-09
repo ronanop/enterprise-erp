@@ -6,12 +6,15 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
-from modules.asset.domain.enums import AssetMaintenanceStatus, AssetServiceHistoryStatus, AssetStatus
+from modules.asset.domain.enums import (
+    AssetMaintenanceStatus,
+    AssetServiceHistoryStatus,
+    AssetStatus,
+)
 from modules.asset.domain.exceptions import ServiceHistoryValidationError
 from modules.asset.repository.asset_maintenance_repository import AssetMaintenanceRepository
 from modules.asset.repository.asset_repository import AssetRepository
 from modules.foundation.domain.value_objects import TenantContext
-
 
 _MANUAL_CREATE_BLOCKED_ASSET_STATUSES = frozenset(
     {
@@ -59,7 +62,9 @@ class ServiceHistoryValidator:
                 "maintenance_id must reference a completed maintenance work order"
             )
         if maintenance.asset_id != asset_id:
-            raise ServiceHistoryValidationError("asset_id must match the selected maintenance work order")
+            raise ServiceHistoryValidationError(
+                "asset_id must match the selected maintenance work order"
+            )
 
         asset = self._assets.get(ctx, asset_id)
         if asset is None:
@@ -77,5 +82,5 @@ class ServiceHistoryValidator:
             raise ServiceHistoryValidationError("cost_amount cannot be negative")
 
         parts = fields.get("parts_replaced_json")
-        if parts is not None and not isinstance(parts, (dict, list)):
+        if parts is not None and not isinstance(parts, dict | list):
             raise ServiceHistoryValidationError("parts_replaced_json must be an object or array")

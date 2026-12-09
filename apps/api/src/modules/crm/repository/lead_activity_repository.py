@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLeadActivity
@@ -15,7 +15,9 @@ class LeadActivityRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmLeadActivity | None:
-        stmt = select(CrmLeadActivity).where(CrmLeadActivity.id == row_id, CrmLeadActivity.is_deleted.is_(False))
+        stmt = select(CrmLeadActivity).where(
+            CrmLeadActivity.id == row_id, CrmLeadActivity.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmLeadActivity, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

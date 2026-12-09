@@ -10,13 +10,16 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.exceptions import InvalidAttendanceState
 from modules.hr.repository.attendance_repository import AttendanceRepository
-from modules.hr.repository.on_duty_ot_repository import OnDutyRequestRepository, OtAllotmentRepository
+from modules.hr.repository.on_duty_ot_repository import (
+    OnDutyRequestRepository,
+    OtAllotmentRepository,
+)
 from modules.hr.service.attendance_service import AttendanceService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _PORTIONS = {"first_half", "second_half", "full_day"}
 _OT_TYPES = {"overtime", "overday"}

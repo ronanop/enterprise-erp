@@ -15,7 +15,9 @@ class ServiceTaskRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceTask | None:
-        stmt = select(SvcServiceTask).where(SvcServiceTask.id == row_id, SvcServiceTask.is_deleted.is_(False))
+        stmt = select(SvcServiceTask).where(
+            SvcServiceTask.id == row_id, SvcServiceTask.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceTask, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

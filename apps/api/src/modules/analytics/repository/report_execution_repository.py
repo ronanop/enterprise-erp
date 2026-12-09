@@ -15,7 +15,9 @@ class ReportExecutionRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiReportExecution | None:
-        stmt = select(BiReportExecution).where(BiReportExecution.id == row_id, BiReportExecution.is_deleted.is_(False))
+        stmt = select(BiReportExecution).where(
+            BiReportExecution.id == row_id, BiReportExecution.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiReportExecution, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

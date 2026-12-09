@@ -51,4 +51,3 @@ class DocDocumentCheckout(Base, *DocTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.manufacturing.domain.enums import MfgEntityType, RoutingStatus
 from modules.manufacturing.models.routing import MfgRouting
 from modules.manufacturing.repository.routing_repository import RoutingRepository
 from modules.manufacturing.service.document_number_service import DocumentNumberService
 from modules.manufacturing.service.engines import RoutingEngine
 from modules.manufacturing.service.mfg_scope_validator import MfgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class RoutingService:

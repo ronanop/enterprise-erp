@@ -54,7 +54,9 @@ def create_company_gst(
     return APIResponse(message="GST registration added", data=row)
 
 
-@customer_ledgers_router.patch("/company-gst/{gst_id}", response_model=APIResponse[CompanyGstResponse])
+@customer_ledgers_router.patch(
+    "/company-gst/{gst_id}", response_model=APIResponse[CompanyGstResponse]
+)
 def update_company_gst(
     gst_id: UUID,
     body: CompanyGstUpdate,
@@ -86,7 +88,9 @@ def extract_customer_po(
     db: Annotated[Session, Depends(get_db)],
 ):
     """Auto-fetch PO number/date, GSTINs, bill-to/ship-to and lead time from the PO file."""
-    data = CustomerPoExtractService(db).extract(ctx, opportunity_id=opportunity_id, **body.model_dump())
+    data = CustomerPoExtractService(db).extract(
+        ctx, opportunity_id=opportunity_id, **body.model_dump()
+    )
     return APIResponse(message="PO details read - review before saving", data=data)
 
 
@@ -125,7 +129,9 @@ def opportunity_customer_expense_summary(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=CustomerExpenseService(db).summary_for_opportunity(ctx, opportunity_id))
+    return APIResponse(
+        message="OK", data=CustomerExpenseService(db).summary_for_opportunity(ctx, opportunity_id)
+    )
 
 
 @customer_ledgers_router.post(
@@ -138,7 +144,9 @@ def adjust_customer_expense(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = CustomerExpenseService(db).mark_adjusted(ctx, expense_id, ovf_id=body.ovf_id, remark=body.remark)
+    row = CustomerExpenseService(db).mark_adjusted(
+        ctx, expense_id, ovf_id=body.ovf_id, remark=body.remark
+    )
     return APIResponse(message="Expense adjusted against OVF", data=row)
 
 

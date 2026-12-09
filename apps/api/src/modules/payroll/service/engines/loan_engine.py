@@ -28,4 +28,3 @@ class LoanEngine:
         if row.status != LoanStatus.ACTIVE.value:
             raise InvalidLoanState("Only active loans can close")
         row.status = LoanStatus.CLOSED.value
-

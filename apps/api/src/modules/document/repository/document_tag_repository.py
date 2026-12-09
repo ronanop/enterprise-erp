@@ -15,7 +15,9 @@ class DocumentTagRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentTag | None:
-        stmt = select(DocDocumentTag).where(DocDocumentTag.id == row_id, DocDocumentTag.is_deleted.is_(False))
+        stmt = select(DocDocumentTag).where(
+            DocDocumentTag.id == row_id, DocDocumentTag.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentTag, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

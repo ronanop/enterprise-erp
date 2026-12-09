@@ -15,7 +15,9 @@ class DocumentShareRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentShare | None:
-        stmt = select(DocDocumentShare).where(DocDocumentShare.id == row_id, DocDocumentShare.is_deleted.is_(False))
+        stmt = select(DocDocumentShare).where(
+            DocDocumentShare.id == row_id, DocDocumentShare.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentShare, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

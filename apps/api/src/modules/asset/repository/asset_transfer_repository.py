@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -29,7 +29,9 @@ class AssetTransferRepository(AstScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> AstAssetTransfer | None:
-        stmt = select(AstAssetTransfer).where(AstAssetTransfer.id == row_id, AstAssetTransfer.is_deleted.is_(False))
+        stmt = select(AstAssetTransfer).where(
+            AstAssetTransfer.id == row_id, AstAssetTransfer.is_deleted.is_(False)
+        )
         stmt = self.apply_ast_filter(stmt, AstAssetTransfer, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
@@ -54,7 +56,11 @@ class AssetTransferRepository(AstScopedRepository):
             select(AstAssetTransfer)
             .join(AstAsset, AstAsset.id == AstAssetTransfer.asset_id)
             .where(
-                (AstAssetTransfer.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAssetTransfer.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAssetTransfer.is_deleted.is_(False),
                 AstAsset.is_deleted.is_(False),
             )

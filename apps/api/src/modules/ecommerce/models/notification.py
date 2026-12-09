@@ -44,7 +44,6 @@ class EcNotification(Base, *EcRowMixin):
         index=True,
     )
 
-
     sales_channel_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(

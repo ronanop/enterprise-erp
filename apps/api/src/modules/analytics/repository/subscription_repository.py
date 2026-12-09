@@ -15,7 +15,9 @@ class SubscriptionRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiSubscription | None:
-        stmt = select(BiSubscription).where(BiSubscription.id == row_id, BiSubscription.is_deleted.is_(False))
+        stmt = select(BiSubscription).where(
+            BiSubscription.id == row_id, BiSubscription.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiSubscription, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

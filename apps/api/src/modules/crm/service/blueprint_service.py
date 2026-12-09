@@ -112,9 +112,7 @@ def _notify_admins_opportunity_stage(
         should_notify_opportunity_stage,
     )
 
-    if not should_notify_opportunity_stage(
-        from_state=from_state, to_state=to_state, action=action
-    ):
+    if not should_notify_opportunity_stage(from_state=from_state, to_state=to_state, action=action):
         return
 
     opp = db.get(CrmOpportunity, opportunity_id)
@@ -254,7 +252,9 @@ class OpportunityBlueprintService:
             from modules.crm.models import CrmLead
 
             lead = self._db.get(CrmLead, opp.lead_id)
-            lead_dr = (getattr(lead, "dr_number", None) or getattr(lead, "lead_code", None) or "").strip()
+            lead_dr = (
+                getattr(lead, "dr_number", None) or getattr(lead, "lead_code", None) or ""
+            ).strip()
             if is_deal_reg_number(lead_dr):
                 return lead_dr
             entity_name = getattr(lead, "entity_name", None) if lead is not None else None
@@ -304,7 +304,8 @@ class OpportunityBlueprintService:
                 for action in sales_blueprint_engine.allowed_actions(
                     "opportunity", current, overlay_transitions=overlay_transitions
                 )
-                if action not in _GATED_OPPORTUNITY_ACTIONS or action in {"create_quote", "create_ovf"}
+                if action not in _GATED_OPPORTUNITY_ACTIONS
+                or action in {"create_quote", "create_ovf"}
             ]
             # Keep create_quote / create_ovf for UI CTAs; drop quote_accepted / deal_won
             # which must never be invoked via the generic opportunity endpoint.
@@ -348,9 +349,7 @@ class OpportunityBlueprintService:
             "po_validation": self._po_validation(opp, current),
         }
 
-    def _reconcile_post_lead_docs(
-        self, ctx: TenantContext, opp: CrmOpportunity
-    ) -> CrmOpportunity:
+    def _reconcile_post_lead_docs(self, ctx: TenantContext, opp: CrmOpportunity) -> CrmOpportunity:
         """Advance opportunities after lead BOQ/SOW — skip Deal Reg when DR already exists.
 
         Attached lead docs are sent to Default task owners for BOQ/SOW approval
@@ -371,7 +370,9 @@ class OpportunityBlueprintService:
             return opp
 
         boq_needs = bool(opp.boq_attached) and not bool(opp.boq_approved)
-        sow_needs = bool(opp.sow_attached) and not bool(opp.sow_approved) and not bool(opp.sow_skipped)
+        sow_needs = (
+            bool(opp.sow_attached) and not bool(opp.sow_approved) and not bool(opp.sow_skipped)
+        )
         if not boq_needs and not sow_needs:
             if current == "open" and (opp.boq_approved or opp.sow_approved):
                 row = self._repo.update(
@@ -387,14 +388,10 @@ class OpportunityBlueprintService:
         # SOW on Services deals routes only to the opportunity owner.
         if boq_needs:
             self._auto_raise_doc_approval(ctx, opp, doc="boq")
-            row = self._repo.update(
-                ctx, opp.id, blueprint_state="boq_approval", locked=True
-            )
+            row = self._repo.update(ctx, opp.id, blueprint_state="boq_approval", locked=True)
             return row or opp
         self._auto_raise_doc_approval(ctx, opp, doc="sow")
-        row = self._repo.update(
-            ctx, opp.id, blueprint_state="sow_approval", locked=True
-        )
+        row = self._repo.update(ctx, opp.id, blueprint_state="sow_approval", locked=True)
         return row or opp
 
     @staticmethod
@@ -437,9 +434,7 @@ class OpportunityBlueprintService:
         from modules.crm.repository.quote_repository import QuoteRepository
 
         actions = list(allowed)
-        quotes = QuoteRepository(self._db).list_quotes(
-            ctx, opp.company_id, opportunity_id=opp.id
-        )
+        quotes = QuoteRepository(self._db).list_quotes(ctx, opp.company_id, opportunity_id=opp.id)
         if "create_quote" in actions and quotes:
             actions = [action for action in actions if action != "create_quote"]
         if "create_ovf" in actions:
@@ -479,9 +474,7 @@ class OpportunityBlueprintService:
 
         # Deal Registration only when docs are ready AND no DR yet (DR now comes from lead create).
         has_dr = is_deal_reg_number(opp.deal_reg_number or opp.opportunity_code)
-        if not opp.boq_approved and not opp.sow_approved:
-            actions = [action for action in actions if action != "deal_reg"]
-        elif has_dr:
+        if not opp.boq_approved and not opp.sow_approved or has_dr:
             actions = [action for action in actions if action != "deal_reg"]
 
         return actions
@@ -545,7 +538,9 @@ class OpportunityBlueprintService:
                 "the AWS migration quotation."
             )
         if action == "deal_reg" and is_cloud_opportunity(opp):
-            raise ConflictException("Deal registration is not used for cloud consumption opportunities")
+            raise ConflictException(
+                "Deal registration is not used for cloud consumption opportunities"
+            )
 
         next_state = sales_blueprint_engine.transition(
             "opportunity",
@@ -709,16 +704,18 @@ class OpportunityBlueprintService:
             updates["sow_skipped"] = True
         elif action == "deal_reg":
             if not opp.boq_approved and not opp.sow_approved:
-                raise ConflictException(
-                    "Attach a BOQ or SOW before Deal Registration"
-                )
-            reg_no = (payload.get("deal_reg_number") or "").strip() or (opp.deal_reg_number or "").strip()
+                raise ConflictException("Attach a BOQ or SOW before Deal Registration")
+            reg_no = (payload.get("deal_reg_number") or "").strip() or (
+                opp.deal_reg_number or ""
+            ).strip()
             entity_name = None
             if not reg_no and opp.lead_id is not None:
                 from modules.crm.models import CrmLead
 
                 lead = self._db.get(CrmLead, opp.lead_id)
-                lead_dr = (getattr(lead, "dr_number", None) or getattr(lead, "lead_code", None) or "").strip()
+                lead_dr = (
+                    getattr(lead, "dr_number", None) or getattr(lead, "lead_code", None) or ""
+                ).strip()
                 if is_deal_reg_number(lead_dr):
                     reg_no = lead_dr
                 entity_name = getattr(lead, "entity_name", None) if lead is not None else None
@@ -742,13 +739,17 @@ class OpportunityBlueprintService:
                 next_state = "cloud_onboarding"
         elif action == "skip_map_oem_quote":
             if current != "map_oem_pending":
-                raise ConflictException("skip_map_oem_quote is only available during MAP OEM quote step")
+                raise ConflictException(
+                    "skip_map_oem_quote is only available during MAP OEM quote step"
+                )
             next_state = "cloud_onboarding"
         elif action == "mark_onboarding_done":
             raw_date = payload.get("onboarding_date")
             if not raw_date:
                 raise ConflictException("onboarding_date is required")
-            onboarding_date = raw_date if isinstance(raw_date, date) else date.fromisoformat(str(raw_date)[:10])
+            onboarding_date = (
+                raw_date if isinstance(raw_date, date) else date.fromisoformat(str(raw_date)[:10])
+            )
             updates["onboarding_date"] = onboarding_date
             updates["onboarding_done"] = True
             updates["status"] = "won"
@@ -1062,7 +1063,10 @@ class OpportunityBlueprintService:
         if not content:
             return
         for row in self._attachments.list_for_entity(ctx, "opportunity", opp.id):
-            if row.category == "other" and (row.file_name or "") == self._ACCEPTED_QUOTE_PRINT_FILENAME:
+            if (
+                row.category == "other"
+                and (row.file_name or "") == self._ACCEPTED_QUOTE_PRINT_FILENAME
+            ):
                 self._attachments.delete(ctx, row.id)
         self._attachments.create(
             ctx,
@@ -1090,7 +1094,8 @@ class OpportunityBlueprintService:
         rows = [
             row
             for row in self._attachments.list_for_entity(ctx, entity_type, entity_id)
-            if row.category == category and (file_name is None or (row.file_name or "") == file_name)
+            if row.category == category
+            and (file_name is None or (row.file_name or "") == file_name)
         ]
         if not rows:
             return None
@@ -1122,7 +1127,9 @@ class OpportunityBlueprintService:
 
         quote_b64 = str(payload.get("quotation_pdf_base64") or "").strip()
         if quote_b64:
-            filename = str(payload.get("quotation_pdf_filename") or "").strip() or "Accepted_Quote.pdf"
+            filename = (
+                str(payload.get("quotation_pdf_filename") or "").strip() or "Accepted_Quote.pdf"
+            )
             if not filename.lower().endswith(".pdf"):
                 filename = f"{filename}.pdf"
             attachments.append(
@@ -1171,7 +1178,7 @@ class OpportunityBlueprintService:
         """Confirm PO terms and start Finance → Legal → Management My Jobs chain."""
         if payload.get("terms_accepted") is not True:
             raise ConflictException(
-                "Confirm \"I have checked and verified all terms & conditions of the customer PO\" "
+                'Confirm "I have checked and verified all terms & conditions of the customer PO" '
                 "before sending it to Finance"
             )
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
@@ -1272,9 +1279,7 @@ class OpportunityBlueprintService:
         from modules.crm.domain.tax_codes import is_service_code
         from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 
-        quotes = QuoteRepository(self._db).list_quotes(
-            ctx, opp.company_id, opportunity_id=opp.id
-        )
+        quotes = QuoteRepository(self._db).list_quotes(ctx, opp.company_id, opportunity_id=opp.id)
         accepted = next((q for q in quotes if q.quote_stage == "accepted"), None)
         if accepted is None:
             return None
@@ -1298,7 +1303,9 @@ class OpportunityBlueprintService:
     def _notify_deal_lost_emails(self, ctx: TenantContext, opp: CrmOpportunity) -> None:
         try:
             from modules.crm.models.company import CrmCompany
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
             from modules.crm.service.crm_notification_service import resolve_employee_user_id
             from modules.foundation.models.security import SecUser
 
@@ -1326,9 +1333,7 @@ class OpportunityBlueprintService:
         except Exception:  # noqa: BLE001
             pass
 
-    def _notify_operations_of_service_scope(
-        self, ctx: TenantContext, opp: CrmOpportunity
-    ) -> None:
+    def _notify_operations_of_service_scope(self, ctx: TenantContext, opp: CrmOpportunity) -> None:
         """Hand the services/installation scope to Operations at PO approval.
 
         Services do not wait for the hardware: site survey and other onsite work
@@ -1366,9 +1371,7 @@ class OpportunityBlueprintService:
             remarks=remarks,
         )
 
-    def _spawn_service_po_from_opportunity(
-        self, ctx: TenantContext, opp: CrmOpportunity
-    ) -> None:
+    def _spawn_service_po_from_opportunity(self, ctx: TenantContext, opp: CrmOpportunity) -> None:
         """Create Vendor/Internal Service PO from lead Service Sourcing Channel."""
         # Late import: procurement → crm models; avoid import cycle at module load.
         from modules.procurement.service.service_po_service import ServicePoService

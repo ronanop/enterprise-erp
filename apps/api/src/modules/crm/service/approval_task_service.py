@@ -247,7 +247,9 @@ class ApprovalTaskService:
             raise ConflictException(f"Unknown approval team role '{team_role}'")
         from modules.crm.service.boq_sow_sla_service import sla_deadlines
 
-        code = self._numbers.generate(CrmEntityType.APPROVAL_TASK, company_id, CrmApprovalTask, "task_code")
+        code = self._numbers.generate(
+            CrmEntityType.APPROVAL_TASK, company_id, CrmApprovalTask, "task_code"
+        )
         task = self._repo.create(
             ctx,
             **sla_deadlines(action),
@@ -391,7 +393,9 @@ class ApprovalTaskService:
         task.notification_sent = True
         self._db.flush()
         try:
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
 
             title = (task.title or "").strip()
             is_admin_copy = title.endswith("(Admin)") or (task.assigned_role or "") == "admin_copy"
@@ -445,7 +449,9 @@ class ApprovalTaskService:
                 raise ConflictException("Add at least one supporting item to complete this task")
         if decision == "approved" and task.action == "price_supporting_items":
             if not supporting_items:
-                raise ConflictException("Enter unit prices for supporting items to complete this task")
+                raise ConflictException(
+                    "Enter unit prices for supporting items to complete this task"
+                )
         if decision == "approved" and task.action == "provide_service_visits":
             if service_plan is None:
                 raise ConflictException("A service plan is required to complete this task")
@@ -645,8 +651,8 @@ class ApprovalTaskService:
         if task.action == "provide_freight":
             if decision != "approved":
                 return
-            from modules.crm.service.ovf_service import OvfService
             from modules.crm.service.crm_notification_service import notify_ovf_freight_provided
+            from modules.crm.service.ovf_service import OvfService
 
             ovf = OvfService(self._db).apply_freight_from_scm(
                 ctx,
@@ -673,8 +679,8 @@ class ApprovalTaskService:
         if task.action == "provide_supporting_items":
             if decision != "approved":
                 return
-            from modules.crm.service.ovf_service import OvfService
             from modules.crm.service.crm_notification_service import notify_crm_user
+            from modules.crm.service.ovf_service import OvfService
 
             items_payload: list[dict] = []
             for raw in supporting_items or []:
@@ -683,9 +689,7 @@ class ApprovalTaskService:
                 elif isinstance(raw, dict):
                     items_payload.append(raw)
             ovf_svc = OvfService(self._db)
-            ovf = ovf_svc.apply_supporting_items_from_ops(
-                ctx, task.entity_id, items_payload
-            )
+            ovf = ovf_svc.apply_supporting_items_from_ops(ctx, task.entity_id, items_payload)
             # Ops list is complete — automatically raise SCM pricing My Jobs.
             try:
                 ovf_svc.request_supporting_item_prices_from_scm(
@@ -721,8 +725,8 @@ class ApprovalTaskService:
         if task.action == "price_supporting_items":
             if decision != "approved":
                 return
-            from modules.crm.service.ovf_service import OvfService
             from modules.crm.service.crm_notification_service import notify_crm_user
+            from modules.crm.service.ovf_service import OvfService
 
             items_payload: list[dict] = []
             for raw in supporting_items or []:
@@ -755,8 +759,8 @@ class ApprovalTaskService:
         if task.action == "provide_service_visits":
             if decision != "approved":
                 return
-            from modules.crm.service.ovf_service import OvfService
             from modules.crm.service.crm_notification_service import notify_crm_user
+            from modules.crm.service.ovf_service import OvfService
 
             plan_payload: dict = {}
             if hasattr(service_plan, "model_dump"):
@@ -793,7 +797,11 @@ class ApprovalTaskService:
             )
             return
 
-        action = task.action if decision == "approved" else _REJECT_ACTION_MAP.get(task.action or "", None)
+        action = (
+            task.action
+            if decision == "approved"
+            else _REJECT_ACTION_MAP.get(task.action or "", None)
+        )
         if not action:
             return
 
@@ -816,7 +824,9 @@ class ApprovalTaskService:
         if task.entity_type == "opportunity":
             from modules.crm.service.blueprint_service import OpportunityBlueprintService
 
-            OpportunityBlueprintService(self._db).perform_action(ctx, task.entity_id, action, payload)
+            OpportunityBlueprintService(self._db).perform_action(
+                ctx, task.entity_id, action, payload
+            )
         elif task.entity_type == "lead":
             from modules.crm.service.lead_service import LeadService
 

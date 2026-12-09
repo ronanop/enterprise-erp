@@ -15,7 +15,9 @@ class PromotionRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcPromotion | None:
-        stmt = select(EcPromotion).where(EcPromotion.id == row_id, EcPromotion.is_deleted.is_(False))
+        stmt = select(EcPromotion).where(
+            EcPromotion.id == row_id, EcPromotion.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcPromotion, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

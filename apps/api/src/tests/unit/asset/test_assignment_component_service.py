@@ -38,9 +38,7 @@ def test_install_rejects_charger_without_serial() -> None:
     validator = ComponentValidator(MagicMock())
     ctx = _ctx()
     asset_id = uuid4()
-    asset = SimpleNamespace(
-        id=asset_id, company_id=ctx.company_id, status="active", branch_id=None
-    )
+    asset = SimpleNamespace(id=asset_id, company_id=ctx.company_id, status="active", branch_id=None)
     with patch.object(validator._assets, "get", return_value=asset):
         with patch.object(validator._components, "find_active_by_code", return_value=None):
             with pytest.raises(ComponentValidationError, match="serial_number is required"):
@@ -60,9 +58,7 @@ def test_install_accepts_typed_mouse_without_serial() -> None:
     validator = ComponentValidator(MagicMock())
     ctx = _ctx()
     asset_id = uuid4()
-    asset = SimpleNamespace(
-        id=asset_id, company_id=ctx.company_id, status="active", branch_id=None
-    )
+    asset = SimpleNamespace(id=asset_id, company_id=ctx.company_id, status="active", branch_id=None)
     with patch.object(validator._assets, "get", return_value=asset):
         with patch.object(validator._components, "find_active_by_code", return_value=None):
             fields = {
@@ -132,7 +128,9 @@ def test_set_components_rejects_wrong_asset() -> None:
         component_code="MOU-1",
     )
     with patch.object(svc._components, "lock_for_update", return_value=component):
-        with pytest.raises(AssignmentValidationError, match="does not belong to the selected asset"):
+        with pytest.raises(
+            AssignmentValidationError, match="does not belong to the selected asset"
+        ):
             svc.set_components(ctx, assignment, [component_id])
 
 

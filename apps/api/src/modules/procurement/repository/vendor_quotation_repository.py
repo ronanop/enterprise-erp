@@ -27,9 +27,7 @@ class VendorQuotationRepository(ProcScopedRepository):
         stmt = self.apply_optional_company_filter(stmt, ProcVendorQuotationHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcVendorQuotationHeader, ctx, branch_scoped=True)
         return list(
-            self.db.scalars(
-                stmt.order_by(ProcVendorQuotationHeader.document_date.desc())
-            ).all()
+            self.db.scalars(stmt.order_by(ProcVendorQuotationHeader.document_date.desc())).all()
         )
 
     def get_quotation(

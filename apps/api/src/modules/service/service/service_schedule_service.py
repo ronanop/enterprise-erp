@@ -33,12 +33,17 @@ class ServiceScheduleService:
             raise NotFoundException("ServiceScheduleService not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
-
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
-        doc = self._numbers.generate(SvcEntityType.SCHEDULE, cid, SvcServiceSchedule, "document_number")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        doc = self._numbers.generate(
+            SvcEntityType.SCHEDULE, cid, SvcServiceSchedule, "document_number"
+        )
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self.get(ctx, row_id)
@@ -51,4 +56,3 @@ class ServiceScheduleService:
         row = self.get(ctx, row_id)
         self._engine.complete(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

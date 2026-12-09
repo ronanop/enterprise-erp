@@ -154,6 +154,4 @@ class DcChallanValidator:
             DcChallanStatus.CANCELLED.value: frozenset(),
         }
         if target not in allowed.get(current, frozenset()):
-            raise InvalidDcChallanState(
-                f"Cannot change DC challan from {current} to {target}"
-            )
+            raise InvalidDcChallanState(f"Cannot change DC challan from {current} to {target}")

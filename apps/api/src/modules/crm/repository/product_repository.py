@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmProduct

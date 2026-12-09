@@ -11,4 +11,3 @@ class ServiceSlaEngine:
 
     def deactivate(self, row) -> None:
         row.status = ServiceSlaStatus.INACTIVE.value
-

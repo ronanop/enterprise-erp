@@ -145,7 +145,9 @@ class AssignmentService:
                 new_value={"reason": "orphan_draft_replaced"},
             )
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         component_ids = fields.pop("component_ids", None)
         fields.pop("expected_return_at", None)
 
@@ -511,9 +513,7 @@ class AssignmentService:
                 **{k: str(v) if v is not None else None for k, v in master_payload.items()},
                 "return_condition": return_condition,
                 "return_remarks": normalized_remarks,
-                "component_returns": _json_safe_component_returns_for_audit(
-                    component_returns
-                ),
+                "component_returns": _json_safe_component_returns_for_audit(component_returns),
                 **({"sent_to_disposal": True} if send_to_disposal else {}),
             },
         )
@@ -553,9 +553,7 @@ class AssignmentService:
     ) -> None:
         from modules.asset.service.dc_challan_service import DcChallanService
 
-        DcChallanService(self._db).auto_cancel_for_assignment(
-            ctx, assignment.id, remark=remark
-        )
+        DcChallanService(self._db).auto_cancel_for_assignment(ctx, assignment.id, remark=remark)
 
     def _legacy_approve(self, ctx: TenantContext, row_id: UUID, row: AstAssetAssignment):
         """Non-production path when ASSET_WORKFLOW_GOVERNANCE_ENABLED=false."""
@@ -664,12 +662,8 @@ class AssignmentService:
             performed_by=ctx.user_id,
             new_value={
                 **{k: str(v) for k, v in asset_updates.items()},
-                "delivery_reference_number": getattr(
-                    assignment, "delivery_reference_number", None
-                ),
-                "delivery_reference_status": getattr(
-                    assignment, "delivery_reference_status", None
-                ),
+                "delivery_reference_number": getattr(assignment, "delivery_reference_number", None),
+                "delivery_reference_status": getattr(assignment, "delivery_reference_status", None),
                 "delivery_challan_signature_status": getattr(
                     assignment, "delivery_challan_signature_status", None
                 ),
@@ -687,7 +681,5 @@ class AssignmentService:
         comps = self._assignment_components.list_for_assignment(ctx, row)
         payload.component_ids = [c["component_id"] for c in comps]
         if include_components:
-            payload.components = [
-                AssignmentComponentResponse.model_validate(c) for c in comps
-            ]
+            payload.components = [AssignmentComponentResponse.model_validate(c) for c in comps]
         return payload

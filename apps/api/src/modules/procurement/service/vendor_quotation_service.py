@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.service.vendor_service import VendorService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.procurement.domain.enums import ProcEntityType, VendorQuotationStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState
 from modules.procurement.models.vendor_quotation import ProcVendorQuotationHeader
@@ -33,9 +33,7 @@ class VendorQuotationService:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_quotations(ctx, cid)
 
-    def get_quotation(
-        self, ctx: TenantContext, quotation_id: UUID
-    ) -> ProcVendorQuotationHeader:
+    def get_quotation(self, ctx: TenantContext, quotation_id: UUID) -> ProcVendorQuotationHeader:
         row = self._repo.get_quotation(ctx, quotation_id)
         if row is None:
             raise NotFoundException("Vendor quotation not found")

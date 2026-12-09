@@ -1,15 +1,14 @@
 """Asset API route handlers."""
 
-from typing import Annotated
 from datetime import date, datetime
+from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
-from urllib.parse import quote
 
-from modules.asset.models import AstAssetMaintenance
 from modules.asset.dependencies import (
     PaginationParams,
     extract_update_fields,
@@ -18,6 +17,7 @@ from modules.asset.dependencies import (
     paginate,
     require_permission,
 )
+from modules.asset.models import AstAssetMaintenance
 from modules.asset.schemas import (
     AssetAssignmentCreate,
     AssetAssignmentListResult,
@@ -36,8 +36,8 @@ from modules.asset.schemas import (
     AssetChecklistListResult,
     AssetChecklistResponse,
     AssetChecklistUpdate,
-    AssetComponentCreate,
     AssetComponentAttachableAsset,
+    AssetComponentCreate,
     AssetComponentHistoryResult,
     AssetComponentListResult,
     AssetComponentReplace,
@@ -45,20 +45,15 @@ from modules.asset.schemas import (
     AssetComponentResponse,
     AssetComponentTreeResult,
     AssetComponentUpdate,
-    AssignmentComponentListResult,
-    AssignmentComponentResponse,
-    AssignmentComponentSetRequest,
     AssetCreate,
+    AssetDashboardSummaryResponse,
     AssetDepreciationCreate,
     AssetDepreciationListResult,
     AssetDepreciationResponse,
     AssetDepreciationUpdate,
-    DepreciationCalculateRequest,
-    DepreciationGenerateRunRequest,
-    DepreciationGenerateRunResult,
+    AssetDisposalApproveRequest,
     AssetDisposalCreate,
     AssetDisposalListResult,
-    AssetDisposalApproveRequest,
     AssetDisposalRejectRequest,
     AssetDisposalResponse,
     AssetDisposalUpdate,
@@ -67,40 +62,16 @@ from modules.asset.schemas import (
     AssetDocumentResponse,
     AssetDocumentUpdate,
     AssetDocumentUploadLimits,
+    AssetExcelImportRequest,
+    AssetExcelImportSummaryResponse,
     AssetInformationPortalResponse,
-    AssetLifecycleTimelineResult,
-    DiscoveryApplyRequest,
-    DiscoveryApplyResult,
-    DiscoveryCommandResponse,
-    DiscoveryParseRequest,
-    DiscoveryParseResult,
-    GrnPrefillResponse,
-    IncomingAssetArriveRequest,
-    IncomingAssetLineResponse,
-    IncomingAssetListResult,
-    IncomingAssetSummaryResponse,
-    IncomingAssetQcDispositionRequest,
-    IncomingAssetQcLineResponse,
-    IncomingAssetQcListResult,
-    IncomingRegistrationPrefillResponse,
-    RegistrationExcelConfirmRequest,
-    RegistrationExcelConfirmResult,
-    RegistrationExcelConfirmItem,
-    RegistrationExcelValidateRequest,
-    RegistrationExcelValidateResult,
-    RegistrationExcelRowResult,
-    RegistrationQueueItemResponse,
-    RegistrationQueueListResult,
-    RegistrationQueueSummaryResponse,
     AssetInsuranceCreate,
     AssetInsuranceListResult,
     AssetInsuranceRenew,
     AssetInsuranceResponse,
     AssetInsuranceUpdate,
+    AssetLifecycleTimelineResult,
     AssetListResult,
-    AssetDashboardSummaryResponse,
-    AssetExcelImportRequest,
-    AssetExcelImportSummaryResponse,
     AssetLocationCreate,
     AssetLocationListResult,
     AssetLocationResponse,
@@ -116,8 +87,8 @@ from modules.asset.schemas import (
     AssetNotificationListResult,
     AssetNotificationResponse,
     AssetNotificationUpdate,
-    AssetReportCreate,
     AssetReportCatalogItem,
+    AssetReportCreate,
     AssetReportDashboardResponse,
     AssetReportExportResult,
     AssetReportGenerate,
@@ -134,19 +105,33 @@ from modules.asset.schemas import (
     AssetTransferListResult,
     AssetTransferResponse,
     AssetTransferUpdate,
-    UserTransferAssignRequest,
-    UserTransferCompleteResponse,
-    UserTransferContextResponse,
-    UserTransferReturnToStockRequest,
-    UserTransferVerificationRequest,
-    UserTransferVerificationResponse,
     AssetUpdate,
     AssetWarrantyCreate,
     AssetWarrantyExtend,
     AssetWarrantyListResult,
     AssetWarrantyResponse,
     AssetWarrantyUpdate,
+    AssignmentComponentListResult,
+    AssignmentComponentResponse,
+    AssignmentComponentSetRequest,
+    DepreciationCalculateRequest,
+    DepreciationGenerateRunRequest,
+    DepreciationGenerateRunResult,
+    DiscoveryApplyRequest,
+    DiscoveryApplyResult,
+    DiscoveryCommandResponse,
+    DiscoveryParseRequest,
+    DiscoveryParseResult,
     FinancePostRequest,
+    GrnPrefillResponse,
+    IncomingAssetArriveRequest,
+    IncomingAssetLineResponse,
+    IncomingAssetListResult,
+    IncomingAssetQcDispositionRequest,
+    IncomingAssetQcLineResponse,
+    IncomingAssetQcListResult,
+    IncomingAssetSummaryResponse,
+    IncomingRegistrationPrefillResponse,
     MaintenancePlanCreate,
     MaintenancePlanListResult,
     MaintenancePlanResponse,
@@ -157,20 +142,36 @@ from modules.asset.schemas import (
     MeterReadingCreate,
     MeterReadingListResult,
     MeterReadingResponse,
+    RegistrationExcelConfirmItem,
+    RegistrationExcelConfirmRequest,
+    RegistrationExcelConfirmResult,
+    RegistrationExcelRowResult,
+    RegistrationExcelValidateRequest,
+    RegistrationExcelValidateResult,
+    RegistrationQueueItemResponse,
+    RegistrationQueueListResult,
+    RegistrationQueueSummaryResponse,
     ServiceHistoryCreate,
     ServiceHistoryListResult,
     ServiceHistoryResponse,
+    UserTransferAssignRequest,
+    UserTransferCompleteResponse,
+    UserTransferContextResponse,
+    UserTransferReturnToStockRequest,
+    UserTransferVerificationRequest,
+    UserTransferVerificationResponse,
     WorkflowActionRequest,
 )
 from modules.asset.service import (
     AssetAuditService,
     AssetCategoryService,
+    AssetComponentService,
+    AssetDashboardSummaryService,
+    AssetNotificationService,
     AssetReportService,
     AssetService,
-    AssetDashboardSummaryService,
     AssignmentService,
     ChecklistService,
-    AssetComponentService,
     DepreciationService,
     DisposalService,
     DocumentService,
@@ -179,12 +180,12 @@ from modules.asset.service import (
     MaintenancePlanService,
     MaintenanceService,
     MeterReadingService,
-    AssetNotificationService,
     RevaluationService,
     ServiceHistoryService,
     TransferService,
     WarrantyService,
 )
+from modules.asset.service.discovery_service import AssetDiscoveryService
 from modules.asset.service.incoming_asset_service import (
     IncomingAssetService,
     to_incoming_line_response,
@@ -195,11 +196,11 @@ from modules.asset.service.incoming_qc_service import (
 )
 from modules.asset.service.incoming_registration_service import IncomingRegistrationService
 from modules.asset.service.information_portal_service import AssetInformationPortalService
-from modules.asset.service.discovery_service import AssetDiscoveryService
 from modules.foundation.domain.value_objects import TenantContext
 from shared.schemas import APIResponse
 
 asset_categories_router = APIRouter(prefix="/asset-categories", tags=["Asset — AssetCategory"])
+
 
 @asset_categories_router.get("", response_model=APIResponse[AssetCategoryListResult])
 def list_asset_categories(
@@ -224,6 +225,7 @@ def list_asset_categories(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_categories_router.get("/{row_id}", response_model=APIResponse[AssetCategoryResponse])
 def get_asset_categories(
     row_id: UUID,
@@ -232,13 +234,18 @@ def get_asset_categories(
 ):
     return APIResponse(message="OK", data=AssetCategoryService(db).get(ctx, row_id))
 
+
 @asset_categories_router.post("", response_model=APIResponse[AssetCategoryResponse])
 def create_asset_categories(
     body: AssetCategoryCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.category:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=AssetCategoryService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=AssetCategoryService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @asset_categories_router.patch("/{row_id}", response_model=APIResponse[AssetCategoryResponse])
 def update_asset_categories(
@@ -281,6 +288,7 @@ def reactivate_asset_category(
         message="Reactivated",
         data=AssetCategoryService(db).reactivate(ctx, row_id),
     )
+
 
 assets_router = APIRouter(prefix="/assets", tags=["Asset — Asset"])
 
@@ -440,9 +448,7 @@ def import_assets_from_excel(
             issue_date=r.issue_date,
             delivery_reference_number=r.delivery_reference_number,
             delivery_reference_status=r.delivery_reference_status,
-            delivery_challan_signature_status=getattr(
-                r, "delivery_challan_signature_status", None
-            ),
+            delivery_challan_signature_status=getattr(r, "delivery_challan_signature_status", None),
             assignment_remarks=r.assignment_remarks,
             company_id=r.company_id or body.company_id,
             maintenance_reason=r.maintenance_reason,
@@ -637,6 +643,7 @@ def apply_asset_discovery(
         ),
     )
 
+
 @assets_router.post("", response_model=APIResponse[AssetResponse])
 def create_assets(
     body: AssetCreate,
@@ -652,6 +659,7 @@ def create_assets(
         data=_to_asset_response(row, type_names),
     )
 
+
 @assets_router.patch("/{row_id}", response_model=APIResponse[AssetResponse])
 def update_assets(
     row_id: UUID,
@@ -664,6 +672,7 @@ def update_assets(
     row = svc.attach_current_location(ctx, row)
     type_names = _asset_type_name_map(db, ctx, [row])
     return APIResponse(message="Updated", data=_to_asset_response(row, type_names))
+
 
 @assets_router.delete("/{row_id}", response_model=APIResponse[AssetResponse])
 def delete_assets(
@@ -685,6 +694,7 @@ def submit_assets(
 ):
     return APIResponse(message="submit", data=AssetService(db).submit(ctx, row_id))
 
+
 @assets_router.post("/{row_id}/approve", response_model=APIResponse[AssetResponse])
 def approve_assets(
     row_id: UUID,
@@ -693,7 +703,10 @@ def approve_assets(
     body: WorkflowActionRequest | None = None,
 ):
     comments = body.comments if body else None
-    return APIResponse(message="approve", data=AssetService(db).approve(ctx, row_id, comments=comments))
+    return APIResponse(
+        message="approve", data=AssetService(db).approve(ctx, row_id, comments=comments)
+    )
+
 
 @assets_router.post("/{row_id}/reject", response_model=APIResponse[AssetResponse])
 def reject_assets(
@@ -703,7 +716,10 @@ def reject_assets(
     body: WorkflowActionRequest | None = None,
 ):
     comments = body.comments if body else None
-    return APIResponse(message="reject", data=AssetService(db).reject(ctx, row_id, comments=comments))
+    return APIResponse(
+        message="reject", data=AssetService(db).reject(ctx, row_id, comments=comments)
+    )
+
 
 @assets_router.post("/{row_id}/cancel", response_model=APIResponse[AssetResponse])
 def cancel_assets(
@@ -713,6 +729,7 @@ def cancel_assets(
 ):
     return APIResponse(message="cancel", data=AssetService(db).cancel_draft(ctx, row_id))
 
+
 @assets_router.post("/{row_id}/reopen", response_model=APIResponse[AssetResponse])
 def reopen_assets(
     row_id: UUID,
@@ -720,6 +737,7 @@ def reopen_assets(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="reopen", data=AssetService(db).reopen(ctx, row_id))
+
 
 @assets_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetResponse])
 def resubmit_assets(
@@ -765,6 +783,7 @@ def reinstate_assets(
 
 
 asset_components_router = APIRouter(prefix="/asset-components", tags=["Asset — AssetComponent"])
+
 
 @asset_components_router.get("", response_model=APIResponse[AssetComponentListResult])
 def list_asset_components(
@@ -812,6 +831,7 @@ def list_asset_components(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_components_router.get("/tree", response_model=APIResponse[AssetComponentTreeResult])
 def tree_asset_components(
     asset_id: UUID,
@@ -858,6 +878,7 @@ def get_asset_components(
 ):
     return APIResponse(message="OK", data=AssetComponentService(db).get(ctx, row_id))
 
+
 @asset_components_router.get(
     "/{row_id}/history", response_model=APIResponse[AssetComponentHistoryResult]
 )
@@ -867,6 +888,7 @@ def history_asset_components(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=AssetComponentService(db).history(ctx, row_id))
+
 
 @asset_components_router.post("", response_model=APIResponse[AssetComponentResponse])
 def create_asset_components(
@@ -879,6 +901,7 @@ def create_asset_components(
         data=AssetComponentService(db).install(ctx, **body.model_dump(exclude_none=True)),
     )
 
+
 @asset_components_router.patch("/{row_id}", response_model=APIResponse[AssetComponentResponse])
 def update_asset_components(
     row_id: UUID,
@@ -888,10 +911,9 @@ def update_asset_components(
 ):
     return APIResponse(
         message="Updated",
-        data=AssetComponentService(db).update(
-            ctx, row_id, **body.model_dump(exclude_unset=True)
-        ),
+        data=AssetComponentService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
+
 
 @asset_components_router.post(
     "/{row_id}/replace", response_model=APIResponse[AssetComponentReplaceResult]
@@ -902,10 +924,9 @@ def replace_asset_components(
     ctx: Annotated[TenantContext, Depends(require_permission("asset.component:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    result = AssetComponentService(db).replace(
-        ctx, row_id, **body.model_dump(exclude_none=True)
-    )
+    result = AssetComponentService(db).replace(ctx, row_id, **body.model_dump(exclude_none=True))
     return APIResponse(message="replace", data=result)
+
 
 @asset_components_router.post(
     "/{row_id}/dispose", response_model=APIResponse[AssetComponentResponse]
@@ -915,11 +936,11 @@ def dispose_asset_components(
     ctx: Annotated[TenantContext, Depends(require_permission("asset.component:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(
-        message="dispose", data=AssetComponentService(db).dispose(ctx, row_id)
-    )
+    return APIResponse(message="dispose", data=AssetComponentService(db).dispose(ctx, row_id))
+
 
 asset_assignments_router = APIRouter(prefix="/asset-assignments", tags=["Asset — AssetAssignment"])
+
 
 @asset_assignments_router.get("", response_model=APIResponse[AssetAssignmentListResult])
 def list_asset_assignments(
@@ -951,6 +972,7 @@ def list_asset_assignments(
         page_size=pagination.page_size,
     )
     return APIResponse(message="OK", data=payload)
+
 
 @asset_assignments_router.get("/{row_id}", response_model=APIResponse[AssetAssignmentResponse])
 def get_asset_assignments(
@@ -1015,6 +1037,7 @@ def create_asset_assignments(
         ),
     )
 
+
 @asset_assignments_router.patch("/{row_id}", response_model=APIResponse[AssetAssignmentResponse])
 def update_asset_assignments(
     row_id: UUID,
@@ -1027,7 +1050,10 @@ def update_asset_assignments(
         data=AssignmentService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_assignments_router.post("/{row_id}/submit", response_model=APIResponse[AssetAssignmentResponse])
+
+@asset_assignments_router.post(
+    "/{row_id}/submit", response_model=APIResponse[AssetAssignmentResponse]
+)
 def submit_asset_assignments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.assignment:submit"))],
@@ -1035,7 +1061,10 @@ def submit_asset_assignments(
 ):
     return APIResponse(message="submit", data=AssignmentService(db).submit(ctx, row_id))
 
-@asset_assignments_router.post("/{row_id}/approve", response_model=APIResponse[AssetAssignmentResponse])
+
+@asset_assignments_router.post(
+    "/{row_id}/approve", response_model=APIResponse[AssetAssignmentResponse]
+)
 def approve_asset_assignments(
     row_id: UUID,
     body: WorkflowActionRequest,
@@ -1047,7 +1076,10 @@ def approve_asset_assignments(
         data=AssignmentService(db).approve(ctx, row_id, comments=body.comments),
     )
 
-@asset_assignments_router.post("/{row_id}/reject", response_model=APIResponse[AssetAssignmentResponse])
+
+@asset_assignments_router.post(
+    "/{row_id}/reject", response_model=APIResponse[AssetAssignmentResponse]
+)
 def reject_asset_assignments(
     row_id: UUID,
     body: WorkflowActionRequest,
@@ -1060,7 +1092,9 @@ def reject_asset_assignments(
     )
 
 
-@asset_assignments_router.post("/{row_id}/cancel", response_model=APIResponse[AssetAssignmentResponse])
+@asset_assignments_router.post(
+    "/{row_id}/cancel", response_model=APIResponse[AssetAssignmentResponse]
+)
 def cancel_asset_assignments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.assignment:create"))],
@@ -1069,7 +1103,9 @@ def cancel_asset_assignments(
     return APIResponse(message="cancel", data=AssignmentService(db).cancel_draft(ctx, row_id))
 
 
-@asset_assignments_router.post("/{row_id}/reopen", response_model=APIResponse[AssetAssignmentResponse])
+@asset_assignments_router.post(
+    "/{row_id}/reopen", response_model=APIResponse[AssetAssignmentResponse]
+)
 def reopen_asset_assignments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.assignment:create"))],
@@ -1078,7 +1114,9 @@ def reopen_asset_assignments(
     return APIResponse(message="reopen", data=AssignmentService(db).reopen(ctx, row_id))
 
 
-@asset_assignments_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetAssignmentResponse])
+@asset_assignments_router.post(
+    "/{row_id}/resubmit", response_model=APIResponse[AssetAssignmentResponse]
+)
 def resubmit_asset_assignments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.assignment:submit"))],
@@ -1087,7 +1125,9 @@ def resubmit_asset_assignments(
     return APIResponse(message="resubmit", data=AssignmentService(db).resubmit(ctx, row_id))
 
 
-@asset_assignments_router.post("/{row_id}/return", response_model=APIResponse[AssetAssignmentResponse])
+@asset_assignments_router.post(
+    "/{row_id}/return", response_model=APIResponse[AssetAssignmentResponse]
+)
 def return_asset_assignments(
     row_id: UUID,
     body: AssetAssignmentReturnRequest,
@@ -1109,7 +1149,9 @@ def return_asset_assignments(
         ),
     )
 
+
 asset_transfers_router = APIRouter(prefix="/asset-transfers", tags=["Asset — AssetTransfer"])
+
 
 @asset_transfers_router.get("", response_model=APIResponse[AssetTransferListResult])
 def list_asset_transfers(
@@ -1233,6 +1275,7 @@ def get_asset_transfers(
 ):
     return APIResponse(message="OK", data=TransferService(db).get(ctx, row_id))
 
+
 @asset_transfers_router.post("", response_model=APIResponse[AssetTransferResponse])
 def create_asset_transfers(
     body: AssetTransferCreate,
@@ -1248,6 +1291,7 @@ def create_asset_transfers(
         ),
     )
 
+
 @asset_transfers_router.patch("/{row_id}", response_model=APIResponse[AssetTransferResponse])
 def update_asset_transfers(
     row_id: UUID,
@@ -1259,6 +1303,7 @@ def update_asset_transfers(
         message="Updated",
         data=TransferService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
+
 
 @asset_transfers_router.post("/{row_id}/submit", response_model=APIResponse[AssetTransferResponse])
 def submit_asset_transfers(
@@ -1313,7 +1358,9 @@ def reopen_asset_transfers(
     return APIResponse(message="reopen", data=TransferService(db).reopen(ctx, row_id))
 
 
-@asset_transfers_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetTransferResponse])
+@asset_transfers_router.post(
+    "/{row_id}/resubmit", response_model=APIResponse[AssetTransferResponse]
+)
 def resubmit_asset_transfers(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.transfer:submit"))],
@@ -1321,7 +1368,9 @@ def resubmit_asset_transfers(
 ):
     return APIResponse(message="resubmit", data=TransferService(db).resubmit(ctx, row_id))
 
+
 asset_locations_router = APIRouter(prefix="/asset-locations", tags=["Asset — AssetLocation"])
+
 
 @asset_locations_router.get("", response_model=APIResponse[AssetLocationListResult])
 def list_asset_locations(
@@ -1354,6 +1403,7 @@ def list_asset_locations(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_locations_router.get("/{row_id}", response_model=APIResponse[AssetLocationResponse])
 def get_asset_locations(
     row_id: UUID,
@@ -1361,6 +1411,7 @@ def get_asset_locations(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=LocationService(db).get(ctx, row_id))
+
 
 @asset_locations_router.post("", response_model=APIResponse[AssetLocationResponse])
 def create_asset_locations(
@@ -1372,6 +1423,7 @@ def create_asset_locations(
         message="Created",
         data=LocationService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @asset_locations_router.patch("/{row_id}", response_model=APIResponse[AssetLocationResponse])
 def update_asset_locations(
@@ -1385,7 +1437,10 @@ def update_asset_locations(
         data=LocationService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_locations_router.post("/{row_id}/complete", response_model=APIResponse[AssetLocationResponse])
+
+@asset_locations_router.post(
+    "/{row_id}/complete", response_model=APIResponse[AssetLocationResponse]
+)
 def complete_asset_locations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.location:complete"))],
@@ -1393,7 +1448,9 @@ def complete_asset_locations(
 ):
     return APIResponse(message="complete", data=LocationService(db).complete(ctx, row_id))
 
+
 asset_warranties_router = APIRouter(prefix="/asset-warranties", tags=["Asset — AssetWarranty"])
+
 
 @asset_warranties_router.get("", response_model=APIResponse[AssetWarrantyListResult])
 def list_asset_warranties(
@@ -1428,6 +1485,7 @@ def list_asset_warranties(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_warranties_router.get("/{row_id}", response_model=APIResponse[AssetWarrantyResponse])
 def get_asset_warranties(
     row_id: UUID,
@@ -1435,6 +1493,7 @@ def get_asset_warranties(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=WarrantyService(db).get(ctx, row_id))
+
 
 @asset_warranties_router.post("", response_model=APIResponse[AssetWarrantyResponse])
 def create_asset_warranties(
@@ -1446,6 +1505,7 @@ def create_asset_warranties(
         message="Created",
         data=WarrantyService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @asset_warranties_router.patch("/{row_id}", response_model=APIResponse[AssetWarrantyResponse])
 def update_asset_warranties(
@@ -1459,13 +1519,17 @@ def update_asset_warranties(
         data=WarrantyService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_warranties_router.post("/{row_id}/activate", response_model=APIResponse[AssetWarrantyResponse])
+
+@asset_warranties_router.post(
+    "/{row_id}/activate", response_model=APIResponse[AssetWarrantyResponse]
+)
 def activate_asset_warranties(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.warranty:activate"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="activate", data=WarrantyService(db).activate(ctx, row_id))
+
 
 @asset_warranties_router.post("/{row_id}/extend", response_model=APIResponse[AssetWarrantyResponse])
 def extend_asset_warranties(
@@ -1479,6 +1543,7 @@ def extend_asset_warranties(
         data=WarrantyService(db).extend(ctx, row_id, new_end_date=body.new_end_date),
     )
 
+
 @asset_warranties_router.post("/{row_id}/expire", response_model=APIResponse[AssetWarrantyResponse])
 def expire_asset_warranties(
     row_id: UUID,
@@ -1487,7 +1552,9 @@ def expire_asset_warranties(
 ):
     return APIResponse(message="expire", data=WarrantyService(db).expire(ctx, row_id))
 
+
 asset_insurances_router = APIRouter(prefix="/asset-insurances", tags=["Asset — AssetInsurance"])
+
 
 @asset_insurances_router.get("", response_model=APIResponse[AssetInsuranceListResult])
 def list_asset_insurances(
@@ -1520,6 +1587,7 @@ def list_asset_insurances(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_insurances_router.get("/{row_id}", response_model=APIResponse[AssetInsuranceResponse])
 def get_asset_insurances(
     row_id: UUID,
@@ -1527,6 +1595,7 @@ def get_asset_insurances(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=InsuranceService(db).get(ctx, row_id))
+
 
 @asset_insurances_router.post("", response_model=APIResponse[AssetInsuranceResponse])
 def create_asset_insurances(
@@ -1538,6 +1607,7 @@ def create_asset_insurances(
         message="Created",
         data=InsuranceService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @asset_insurances_router.patch("/{row_id}", response_model=APIResponse[AssetInsuranceResponse])
 def update_asset_insurances(
@@ -1551,13 +1621,17 @@ def update_asset_insurances(
         data=InsuranceService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_insurances_router.post("/{row_id}/activate", response_model=APIResponse[AssetInsuranceResponse])
+
+@asset_insurances_router.post(
+    "/{row_id}/activate", response_model=APIResponse[AssetInsuranceResponse]
+)
 def activate_asset_insurances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.insurance:activate"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="activate", data=InsuranceService(db).activate(ctx, row_id))
+
 
 @asset_insurances_router.post("/{row_id}/renew", response_model=APIResponse[AssetInsuranceResponse])
 def renew_asset_insurances(
@@ -1571,13 +1645,17 @@ def renew_asset_insurances(
         data=InsuranceService(db).renew(ctx, row_id, new_end_date=body.new_end_date),
     )
 
-@asset_insurances_router.post("/{row_id}/expire", response_model=APIResponse[AssetInsuranceResponse])
+
+@asset_insurances_router.post(
+    "/{row_id}/expire", response_model=APIResponse[AssetInsuranceResponse]
+)
 def expire_asset_insurances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.insurance:expire"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="expire", data=InsuranceService(db).expire(ctx, row_id))
+
 
 @asset_insurances_router.post("/{row_id}/close", response_model=APIResponse[AssetInsuranceResponse])
 def close_asset_insurances(
@@ -1587,7 +1665,9 @@ def close_asset_insurances(
 ):
     return APIResponse(message="close", data=InsuranceService(db).close(ctx, row_id))
 
+
 maintenance_plans_router = APIRouter(prefix="/maintenance-plans", tags=["Asset — MaintenancePlan"])
+
 
 @maintenance_plans_router.get("", response_model=APIResponse[MaintenancePlanListResult])
 def list_maintenance_plans(
@@ -1622,6 +1702,7 @@ def list_maintenance_plans(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @maintenance_plans_router.get("/{row_id}", response_model=APIResponse[MaintenancePlanResponse])
 def get_maintenance_plans(
     row_id: UUID,
@@ -1629,6 +1710,7 @@ def get_maintenance_plans(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=MaintenancePlanService(db).get(ctx, row_id))
+
 
 @maintenance_plans_router.post("", response_model=APIResponse[MaintenancePlanResponse])
 def create_maintenance_plans(
@@ -1640,6 +1722,7 @@ def create_maintenance_plans(
         message="Created",
         data=MaintenancePlanService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @maintenance_plans_router.patch("/{row_id}", response_model=APIResponse[MaintenancePlanResponse])
 def update_maintenance_plans(
@@ -1653,7 +1736,10 @@ def update_maintenance_plans(
         data=MaintenancePlanService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@maintenance_plans_router.post("/{row_id}/activate", response_model=APIResponse[MaintenancePlanResponse])
+
+@maintenance_plans_router.post(
+    "/{row_id}/activate", response_model=APIResponse[MaintenancePlanResponse]
+)
 def activate_maintenance_plans(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance_plan:activate"))],
@@ -1661,7 +1747,10 @@ def activate_maintenance_plans(
 ):
     return APIResponse(message="activate", data=MaintenancePlanService(db).activate(ctx, row_id))
 
-@maintenance_plans_router.post("/{row_id}/pause", response_model=APIResponse[MaintenancePlanResponse])
+
+@maintenance_plans_router.post(
+    "/{row_id}/pause", response_model=APIResponse[MaintenancePlanResponse]
+)
 def pause_maintenance_plans(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance_plan:pause"))],
@@ -1669,7 +1758,10 @@ def pause_maintenance_plans(
 ):
     return APIResponse(message="pause", data=MaintenancePlanService(db).pause(ctx, row_id))
 
-@maintenance_plans_router.post("/{row_id}/resume", response_model=APIResponse[MaintenancePlanResponse])
+
+@maintenance_plans_router.post(
+    "/{row_id}/resume", response_model=APIResponse[MaintenancePlanResponse]
+)
 def resume_maintenance_plans(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance_plan:resume"))],
@@ -1677,7 +1769,10 @@ def resume_maintenance_plans(
 ):
     return APIResponse(message="resume", data=MaintenancePlanService(db).resume(ctx, row_id))
 
-@maintenance_plans_router.post("/{row_id}/close", response_model=APIResponse[MaintenancePlanResponse])
+
+@maintenance_plans_router.post(
+    "/{row_id}/close", response_model=APIResponse[MaintenancePlanResponse]
+)
 def close_maintenance_plans(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance_plan:close"))],
@@ -1685,7 +1780,10 @@ def close_maintenance_plans(
 ):
     return APIResponse(message="close", data=MaintenancePlanService(db).close(ctx, row_id))
 
-asset_maintenances_router = APIRouter(prefix="/asset-maintenances", tags=["Asset — AssetMaintenance"])
+
+asset_maintenances_router = APIRouter(
+    prefix="/asset-maintenances", tags=["Asset — AssetMaintenance"]
+)
 
 
 def _maintenance_response(
@@ -1730,6 +1828,7 @@ def list_asset_maintenances(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_maintenances_router.post(
     "/quick-draft",
     response_model=APIResponse[AssetMaintenanceResponse],
@@ -1751,6 +1850,7 @@ def quick_draft_asset_maintenances(
             ),
         ),
     )
+
 
 @asset_maintenances_router.post(
     "/start-from-asset",
@@ -1784,6 +1884,7 @@ def start_maintenance_from_asset(
         ),
     )
 
+
 @asset_maintenances_router.get("/{row_id}", response_model=APIResponse[AssetMaintenanceResponse])
 def get_asset_maintenances(
     row_id: UUID,
@@ -1794,6 +1895,7 @@ def get_asset_maintenances(
         message="OK",
         data=_maintenance_response(db, ctx, MaintenanceService(db).get(ctx, row_id)),
     )
+
 
 @asset_maintenances_router.get(
     "/{row_id}/timeline",
@@ -1806,6 +1908,7 @@ def timeline_asset_maintenances(
 ):
     events = MaintenanceService(db).get_timeline(ctx, row_id)
     return APIResponse(message="OK", data=MaintenanceTimelineResult(events=events))
+
 
 @asset_maintenances_router.post("", response_model=APIResponse[AssetMaintenanceResponse])
 def create_asset_maintenances(
@@ -1826,6 +1929,7 @@ def create_asset_maintenances(
         ),
     )
 
+
 @asset_maintenances_router.patch("/{row_id}", response_model=APIResponse[AssetMaintenanceResponse])
 def update_asset_maintenances(
     row_id: UUID,
@@ -1842,7 +1946,10 @@ def update_asset_maintenances(
         ),
     )
 
-@asset_maintenances_router.post("/{row_id}/submit", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/submit", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def submit_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:submit"))],
@@ -1853,7 +1960,10 @@ def submit_asset_maintenances(
         data=_maintenance_response(db, ctx, MaintenanceService(db).submit(ctx, row_id)),
     )
 
-@asset_maintenances_router.post("/{row_id}/approve", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/approve", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def approve_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:approve"))],
@@ -1868,7 +1978,10 @@ def approve_asset_maintenances(
         ),
     )
 
-@asset_maintenances_router.post("/{row_id}/reject", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/reject", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def reject_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:approve"))],
@@ -1883,7 +1996,10 @@ def reject_asset_maintenances(
         ),
     )
 
-@asset_maintenances_router.post("/{row_id}/cancel", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/cancel", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def cancel_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:create"))],
@@ -1894,7 +2010,10 @@ def cancel_asset_maintenances(
         data=_maintenance_response(db, ctx, MaintenanceService(db).cancel_draft(ctx, row_id)),
     )
 
-@asset_maintenances_router.post("/{row_id}/reopen", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/reopen", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def reopen_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:create"))],
@@ -1905,7 +2024,10 @@ def reopen_asset_maintenances(
         data=_maintenance_response(db, ctx, MaintenanceService(db).reopen(ctx, row_id)),
     )
 
-@asset_maintenances_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/resubmit", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def resubmit_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:submit"))],
@@ -1916,7 +2038,10 @@ def resubmit_asset_maintenances(
         data=_maintenance_response(db, ctx, MaintenanceService(db).resubmit(ctx, row_id)),
     )
 
-@asset_maintenances_router.post("/{row_id}/schedule", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/schedule", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def schedule_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:complete"))],
@@ -1933,7 +2058,10 @@ def schedule_asset_maintenances(
         ),
     )
 
-@asset_maintenances_router.post("/{row_id}/start", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/start", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def start_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:complete"))],
@@ -1944,7 +2072,10 @@ def start_asset_maintenances(
         data=_maintenance_response(db, ctx, MaintenanceService(db).start(ctx, row_id)),
     )
 
-@asset_maintenances_router.post("/{row_id}/complete", response_model=APIResponse[AssetMaintenanceResponse])
+
+@asset_maintenances_router.post(
+    "/{row_id}/complete", response_model=APIResponse[AssetMaintenanceResponse]
+)
 def complete_asset_maintenances(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.maintenance:complete"))],
@@ -1954,6 +2085,7 @@ def complete_asset_maintenances(
         message="complete",
         data=_maintenance_response(db, ctx, MaintenanceService(db).complete(ctx, row_id)),
     )
+
 
 @asset_maintenances_router.post(
     "/{row_id}/start-maintenance",
@@ -1987,7 +2119,9 @@ def start_maintenance_asset_maintenances(
         ),
     )
 
+
 service_histories_router = APIRouter(prefix="/service-histories", tags=["Asset — ServiceHistory"])
+
 
 @service_histories_router.get("", response_model=APIResponse[ServiceHistoryListResult])
 def list_service_histories(
@@ -2022,6 +2156,7 @@ def list_service_histories(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @service_histories_router.get("/{row_id}", response_model=APIResponse[ServiceHistoryResponse])
 def get_service_histories(
     row_id: UUID,
@@ -2029,6 +2164,7 @@ def get_service_histories(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=ServiceHistoryService(db).get(ctx, row_id))
+
 
 @service_histories_router.post("", response_model=APIResponse[ServiceHistoryResponse])
 def create_service_histories(
@@ -2041,7 +2177,11 @@ def create_service_histories(
         data=ServiceHistoryService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
 
-asset_depreciations_router = APIRouter(prefix="/asset-depreciations", tags=["Asset — AssetDepreciation"])
+
+asset_depreciations_router = APIRouter(
+    prefix="/asset-depreciations", tags=["Asset — AssetDepreciation"]
+)
+
 
 @asset_depreciations_router.get("", response_model=APIResponse[AssetDepreciationListResult])
 def list_asset_depreciations(
@@ -2078,6 +2218,7 @@ def list_asset_depreciations(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_depreciations_router.post(
     "/generate-run",
     response_model=APIResponse[DepreciationGenerateRunResult],
@@ -2095,6 +2236,7 @@ def generate_asset_depreciation_run(
     )
     return APIResponse(message="Generated", data=data)
 
+
 @asset_depreciations_router.get("/{row_id}", response_model=APIResponse[AssetDepreciationResponse])
 def get_asset_depreciations(
     row_id: UUID,
@@ -2102,6 +2244,7 @@ def get_asset_depreciations(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=DepreciationService(db).get(ctx, row_id))
+
 
 @asset_depreciations_router.post("", response_model=APIResponse[AssetDepreciationResponse])
 def create_asset_depreciations(
@@ -2114,7 +2257,10 @@ def create_asset_depreciations(
         data=DepreciationService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
 
-@asset_depreciations_router.patch("/{row_id}", response_model=APIResponse[AssetDepreciationResponse])
+
+@asset_depreciations_router.patch(
+    "/{row_id}", response_model=APIResponse[AssetDepreciationResponse]
+)
 def update_asset_depreciations(
     row_id: UUID,
     body: AssetDepreciationUpdate,
@@ -2126,7 +2272,10 @@ def update_asset_depreciations(
         data=DepreciationService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_depreciations_router.post("/{row_id}/calculate", response_model=APIResponse[AssetDepreciationResponse])
+
+@asset_depreciations_router.post(
+    "/{row_id}/calculate", response_model=APIResponse[AssetDepreciationResponse]
+)
 def calculate_asset_depreciations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.depreciation:calculate"))],
@@ -2141,7 +2290,10 @@ def calculate_asset_depreciations(
     )
     return APIResponse(message="calculate", data=data)
 
-@asset_depreciations_router.post("/{row_id}/post", response_model=APIResponse[AssetDepreciationResponse])
+
+@asset_depreciations_router.post(
+    "/{row_id}/post", response_model=APIResponse[AssetDepreciationResponse]
+)
 def post_asset_depreciations(
     row_id: UUID,
     body: FinancePostRequest,
@@ -2157,7 +2309,10 @@ def post_asset_depreciations(
     )
     return APIResponse(message="Posted", data=data)
 
-@asset_depreciations_router.post("/{row_id}/reverse", response_model=APIResponse[AssetDepreciationResponse])
+
+@asset_depreciations_router.post(
+    "/{row_id}/reverse", response_model=APIResponse[AssetDepreciationResponse]
+)
 def reverse_asset_depreciations(
     row_id: UUID,
     body: FinancePostRequest,
@@ -2173,7 +2328,9 @@ def reverse_asset_depreciations(
     )
     return APIResponse(message="Reversed", data=data)
 
+
 asset_disposals_router = APIRouter(prefix="/asset-disposals", tags=["Asset — AssetDisposal"])
+
 
 @asset_disposals_router.get("", response_model=APIResponse[AssetDisposalListResult])
 def list_asset_disposals(
@@ -2225,6 +2382,7 @@ def list_asset_disposals(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_disposals_router.get("/{row_id}", response_model=APIResponse[AssetDisposalResponse])
 def get_asset_disposals(
     row_id: UUID,
@@ -2249,6 +2407,7 @@ def get_asset_disposals(
         )
     return APIResponse(message="OK", data=base)
 
+
 @asset_disposals_router.post("", response_model=APIResponse[AssetDisposalResponse])
 def create_asset_disposals(
     body: AssetDisposalCreate,
@@ -2264,6 +2423,7 @@ def create_asset_disposals(
         ),
     )
 
+
 @asset_disposals_router.patch("/{row_id}", response_model=APIResponse[AssetDisposalResponse])
 def update_asset_disposals(
     row_id: UUID,
@@ -2276,6 +2436,7 @@ def update_asset_disposals(
         data=DisposalService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
+
 @asset_disposals_router.post("/{row_id}/submit", response_model=APIResponse[AssetDisposalResponse])
 def submit_asset_disposals(
     row_id: UUID,
@@ -2283,6 +2444,7 @@ def submit_asset_disposals(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="submit", data=DisposalService(db).submit(ctx, row_id))
+
 
 @asset_disposals_router.post("/{row_id}/approve", response_model=APIResponse[AssetDisposalResponse])
 def approve_asset_disposals(
@@ -2301,6 +2463,7 @@ def approve_asset_disposals(
         ),
     )
 
+
 @asset_disposals_router.post("/{row_id}/reject", response_model=APIResponse[AssetDisposalResponse])
 def reject_asset_disposals(
     row_id: UUID,
@@ -2318,7 +2481,10 @@ def reject_asset_disposals(
         ),
     )
 
-@asset_disposals_router.post("/{row_id}/complete", response_model=APIResponse[AssetDisposalResponse])
+
+@asset_disposals_router.post(
+    "/{row_id}/complete", response_model=APIResponse[AssetDisposalResponse]
+)
 def complete_asset_disposals(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.disposal:post"))],
@@ -2329,6 +2495,7 @@ def complete_asset_disposals(
         data=DisposalService(db).complete(ctx, row_id),
     )
 
+
 @asset_disposals_router.post("/{row_id}/cancel", response_model=APIResponse[AssetDisposalResponse])
 def cancel_asset_disposals(
     row_id: UUID,
@@ -2336,6 +2503,7 @@ def cancel_asset_disposals(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="cancel", data=DisposalService(db).cancel_draft(ctx, row_id))
+
 
 @asset_disposals_router.post("/{row_id}/reopen", response_model=APIResponse[AssetDisposalResponse])
 def reopen_asset_disposals(
@@ -2345,13 +2513,17 @@ def reopen_asset_disposals(
 ):
     return APIResponse(message="reopen", data=DisposalService(db).reopen(ctx, row_id))
 
-@asset_disposals_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetDisposalResponse])
+
+@asset_disposals_router.post(
+    "/{row_id}/resubmit", response_model=APIResponse[AssetDisposalResponse]
+)
 def resubmit_asset_disposals(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.disposal:submit"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="resubmit", data=DisposalService(db).resubmit(ctx, row_id))
+
 
 @asset_disposals_router.post("/{row_id}/post", response_model=APIResponse[AssetDisposalResponse])
 def post_asset_disposals(
@@ -2369,7 +2541,11 @@ def post_asset_disposals(
     )
     return APIResponse(message="Posted", data=data)
 
-asset_revaluations_router = APIRouter(prefix="/asset-revaluations", tags=["Asset — AssetRevaluation"])
+
+asset_revaluations_router = APIRouter(
+    prefix="/asset-revaluations", tags=["Asset — AssetRevaluation"]
+)
+
 
 @asset_revaluations_router.get("", response_model=APIResponse[AssetRevaluationListResult])
 def list_asset_revaluations(
@@ -2400,6 +2576,7 @@ def list_asset_revaluations(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_revaluations_router.get("/{row_id}", response_model=APIResponse[AssetRevaluationResponse])
 def get_asset_revaluations(
     row_id: UUID,
@@ -2407,6 +2584,7 @@ def get_asset_revaluations(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=RevaluationService(db).get(ctx, row_id))
+
 
 @asset_revaluations_router.post("", response_model=APIResponse[AssetRevaluationResponse])
 def create_asset_revaluations(
@@ -2423,6 +2601,7 @@ def create_asset_revaluations(
         ),
     )
 
+
 @asset_revaluations_router.patch("/{row_id}", response_model=APIResponse[AssetRevaluationResponse])
 def update_asset_revaluations(
     row_id: UUID,
@@ -2435,7 +2614,10 @@ def update_asset_revaluations(
         data=RevaluationService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_revaluations_router.post("/{row_id}/submit", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/submit", response_model=APIResponse[AssetRevaluationResponse]
+)
 def submit_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:submit"))],
@@ -2443,7 +2625,10 @@ def submit_asset_revaluations(
 ):
     return APIResponse(message="submit", data=RevaluationService(db).submit(ctx, row_id))
 
-@asset_revaluations_router.post("/{row_id}/approve", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/approve", response_model=APIResponse[AssetRevaluationResponse]
+)
 def approve_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:approve"))],
@@ -2451,9 +2636,14 @@ def approve_asset_revaluations(
     body: WorkflowActionRequest | None = None,
 ):
     comments = body.comments if body else None
-    return APIResponse(message="approve", data=RevaluationService(db).approve(ctx, row_id, comments=comments))
+    return APIResponse(
+        message="approve", data=RevaluationService(db).approve(ctx, row_id, comments=comments)
+    )
 
-@asset_revaluations_router.post("/{row_id}/reject", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/reject", response_model=APIResponse[AssetRevaluationResponse]
+)
 def reject_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:approve"))],
@@ -2461,9 +2651,14 @@ def reject_asset_revaluations(
     body: WorkflowActionRequest | None = None,
 ):
     comments = body.comments if body else None
-    return APIResponse(message="reject", data=RevaluationService(db).reject(ctx, row_id, comments=comments))
+    return APIResponse(
+        message="reject", data=RevaluationService(db).reject(ctx, row_id, comments=comments)
+    )
 
-@asset_revaluations_router.post("/{row_id}/cancel", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/cancel", response_model=APIResponse[AssetRevaluationResponse]
+)
 def cancel_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:create"))],
@@ -2471,7 +2666,10 @@ def cancel_asset_revaluations(
 ):
     return APIResponse(message="cancel", data=RevaluationService(db).cancel_draft(ctx, row_id))
 
-@asset_revaluations_router.post("/{row_id}/reopen", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/reopen", response_model=APIResponse[AssetRevaluationResponse]
+)
 def reopen_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:create"))],
@@ -2479,7 +2677,10 @@ def reopen_asset_revaluations(
 ):
     return APIResponse(message="reopen", data=RevaluationService(db).reopen(ctx, row_id))
 
-@asset_revaluations_router.post("/{row_id}/resubmit", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/resubmit", response_model=APIResponse[AssetRevaluationResponse]
+)
 def resubmit_asset_revaluations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.revaluation:submit"))],
@@ -2487,7 +2688,10 @@ def resubmit_asset_revaluations(
 ):
     return APIResponse(message="resubmit", data=RevaluationService(db).resubmit(ctx, row_id))
 
-@asset_revaluations_router.post("/{row_id}/post", response_model=APIResponse[AssetRevaluationResponse])
+
+@asset_revaluations_router.post(
+    "/{row_id}/post", response_model=APIResponse[AssetRevaluationResponse]
+)
 def post_asset_revaluations(
     row_id: UUID,
     body: FinancePostRequest,
@@ -2503,7 +2707,9 @@ def post_asset_revaluations(
     )
     return APIResponse(message="Posted", data=data)
 
+
 asset_audits_router = APIRouter(prefix="/asset-audits", tags=["Asset — AssetAudit"])
+
 
 @asset_audits_router.get("", response_model=APIResponse[AssetAuditListResult])
 def list_asset_audits(
@@ -2536,6 +2742,7 @@ def list_asset_audits(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_audits_router.get("/{row_id}", response_model=APIResponse[AssetAuditResponse])
 def get_asset_audits(
     row_id: UUID,
@@ -2543,6 +2750,7 @@ def get_asset_audits(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=AssetAuditService(db).get(ctx, row_id))
+
 
 @asset_audits_router.post("", response_model=APIResponse[AssetAuditResponse])
 def create_asset_audits(
@@ -2559,6 +2767,7 @@ def create_asset_audits(
         ),
     )
 
+
 @asset_audits_router.patch("/{row_id}", response_model=APIResponse[AssetAuditResponse])
 def update_asset_audits(
     row_id: UUID,
@@ -2571,6 +2780,7 @@ def update_asset_audits(
         data=AssetAuditService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
+
 @asset_audits_router.post("/{row_id}/start", response_model=APIResponse[AssetAuditResponse])
 def start_asset_audits(
     row_id: UUID,
@@ -2578,6 +2788,7 @@ def start_asset_audits(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="start", data=AssetAuditService(db).start(ctx, row_id))
+
 
 @asset_audits_router.post("/{row_id}/complete", response_model=APIResponse[AssetAuditResponse])
 def complete_asset_audits(
@@ -2587,6 +2798,7 @@ def complete_asset_audits(
 ):
     return APIResponse(message="complete", data=AssetAuditService(db).complete(ctx, row_id))
 
+
 @asset_audits_router.post("/{row_id}/cancel", response_model=APIResponse[AssetAuditResponse])
 def cancel_asset_audits(
     row_id: UUID,
@@ -2594,6 +2806,7 @@ def cancel_asset_audits(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="cancel", data=AssetAuditService(db).cancel(ctx, row_id))
+
 
 asset_documents_router = APIRouter(prefix="/asset-documents", tags=["Asset — AssetDocument"])
 
@@ -2607,8 +2820,8 @@ def _asset_doc_content_disposition(disposition: str, filename: str) -> str:
 
 
 async def _read_asset_document_upload(upload: UploadFile) -> tuple[bytes, str | None, str | None]:
-    from modules.asset.service.document_file import allowed_types_message, max_upload_bytes
     from modules.asset.domain.exceptions import DocumentValidationError
+    from modules.asset.service.document_file import allowed_types_message, max_upload_bytes
 
     limit = max_upload_bytes()
     chunks: list[bytes] = []
@@ -2757,14 +2970,18 @@ def update_asset_documents(
     return APIResponse(message="Updated", data=service.to_response(row))
 
 
-@asset_documents_router.post("/{row_id}/supersede", response_model=APIResponse[AssetDocumentResponse])
+@asset_documents_router.post(
+    "/{row_id}/supersede", response_model=APIResponse[AssetDocumentResponse]
+)
 def supersede_asset_documents(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.document:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
     service = DocumentService(db)
-    return APIResponse(message="supersede", data=service.to_response(service.supersede(ctx, row_id)))
+    return APIResponse(
+        message="supersede", data=service.to_response(service.supersede(ctx, row_id))
+    )
 
 
 @asset_documents_router.post("/{row_id}/archive", response_model=APIResponse[AssetDocumentResponse])
@@ -2776,7 +2993,9 @@ def archive_asset_documents(
     service = DocumentService(db)
     return APIResponse(message="archive", data=service.to_response(service.archive(ctx, row_id)))
 
+
 asset_checklists_router = APIRouter(prefix="/asset-checklists", tags=["Asset — AssetChecklist"])
+
 
 @asset_checklists_router.get("", response_model=APIResponse[AssetChecklistListResult])
 def list_asset_checklists(
@@ -2811,6 +3030,7 @@ def list_asset_checklists(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_checklists_router.get("/{row_id}", response_model=APIResponse[AssetChecklistResponse])
 def get_asset_checklists(
     row_id: UUID,
@@ -2818,6 +3038,7 @@ def get_asset_checklists(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=ChecklistService(db).get(ctx, row_id))
+
 
 @asset_checklists_router.post("", response_model=APIResponse[AssetChecklistResponse])
 def create_asset_checklists(
@@ -2829,6 +3050,7 @@ def create_asset_checklists(
         message="Created",
         data=ChecklistService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @asset_checklists_router.patch("/{row_id}", response_model=APIResponse[AssetChecklistResponse])
 def update_asset_checklists(
@@ -2842,7 +3064,10 @@ def update_asset_checklists(
         data=ChecklistService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
 
-@asset_checklists_router.post("/{row_id}/complete", response_model=APIResponse[AssetChecklistResponse])
+
+@asset_checklists_router.post(
+    "/{row_id}/complete", response_model=APIResponse[AssetChecklistResponse]
+)
 def complete_asset_checklists(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.checklist:update"))],
@@ -2850,7 +3075,10 @@ def complete_asset_checklists(
 ):
     return APIResponse(message="complete", data=ChecklistService(db).complete(ctx, row_id))
 
-@asset_checklists_router.post("/{row_id}/cancel", response_model=APIResponse[AssetChecklistResponse])
+
+@asset_checklists_router.post(
+    "/{row_id}/cancel", response_model=APIResponse[AssetChecklistResponse]
+)
 def cancel_asset_checklists(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.checklist:update"))],
@@ -2858,7 +3086,9 @@ def cancel_asset_checklists(
 ):
     return APIResponse(message="cancel", data=ChecklistService(db).cancel(ctx, row_id))
 
+
 meter_readings_router = APIRouter(prefix="/meter-readings", tags=["Asset — MeterReading"])
+
 
 @meter_readings_router.get("", response_model=APIResponse[MeterReadingListResult])
 def list_meter_readings(
@@ -2895,6 +3125,7 @@ def list_meter_readings(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @meter_readings_router.get("/{row_id}", response_model=APIResponse[MeterReadingResponse])
 def get_meter_readings(
     row_id: UUID,
@@ -2902,6 +3133,7 @@ def get_meter_readings(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=MeterReadingService(db).get(ctx, row_id))
+
 
 @meter_readings_router.post("", response_model=APIResponse[MeterReadingResponse])
 def create_meter_readings(
@@ -2914,6 +3146,7 @@ def create_meter_readings(
         data=MeterReadingService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
 
+
 @meter_readings_router.post("/{row_id}/void", response_model=APIResponse[MeterReadingResponse])
 def void_meter_readings(
     row_id: UUID,
@@ -2922,7 +3155,11 @@ def void_meter_readings(
 ):
     return APIResponse(message="void", data=MeterReadingService(db).void(ctx, row_id))
 
-asset_notifications_router = APIRouter(prefix="/asset-notifications", tags=["Asset — AssetNotification"])
+
+asset_notifications_router = APIRouter(
+    prefix="/asset-notifications", tags=["Asset — AssetNotification"]
+)
+
 
 @asset_notifications_router.get("", response_model=APIResponse[AssetNotificationListResult])
 def list_asset_notifications(
@@ -2961,6 +3198,7 @@ def list_asset_notifications(
     )
     return APIResponse(message="OK", data=payload)
 
+
 @asset_notifications_router.get("/{row_id}", response_model=APIResponse[AssetNotificationResponse])
 def get_asset_notifications(
     row_id: UUID,
@@ -2968,6 +3206,7 @@ def get_asset_notifications(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=AssetNotificationService(db).get(ctx, row_id))
+
 
 @asset_notifications_router.post("", response_model=APIResponse[AssetNotificationResponse])
 def create_asset_notifications(
@@ -2980,7 +3219,10 @@ def create_asset_notifications(
         data=AssetNotificationService(db).create(ctx, **body.model_dump(exclude_none=True)),
     )
 
-@asset_notifications_router.patch("/{row_id}", response_model=APIResponse[AssetNotificationResponse])
+
+@asset_notifications_router.patch(
+    "/{row_id}", response_model=APIResponse[AssetNotificationResponse]
+)
 def update_asset_notifications(
     row_id: UUID,
     body: AssetNotificationUpdate,
@@ -2989,10 +3231,15 @@ def update_asset_notifications(
 ):
     return APIResponse(
         message="Updated",
-        data=AssetNotificationService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
+        data=AssetNotificationService(db).update(
+            ctx, row_id, **body.model_dump(exclude_unset=True)
+        ),
     )
 
-@asset_notifications_router.post("/{row_id}/archive", response_model=APIResponse[AssetNotificationResponse])
+
+@asset_notifications_router.post(
+    "/{row_id}/archive", response_model=APIResponse[AssetNotificationResponse]
+)
 def archive_asset_notifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.notification:update"))],
@@ -3000,31 +3247,48 @@ def archive_asset_notifications(
 ):
     return APIResponse(message="archive", data=AssetNotificationService(db).archive(ctx, row_id))
 
-@asset_notifications_router.post("/{row_id}/mark-read", response_model=APIResponse[AssetNotificationResponse])
+
+@asset_notifications_router.post(
+    "/{row_id}/mark-read", response_model=APIResponse[AssetNotificationResponse]
+)
 def mark_read_asset_notifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.notification:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="mark-read", data=AssetNotificationService(db).mark_read(ctx, row_id))
+    return APIResponse(
+        message="mark-read", data=AssetNotificationService(db).mark_read(ctx, row_id)
+    )
 
-@asset_notifications_router.post("/{row_id}/mark-sent", response_model=APIResponse[AssetNotificationResponse])
+
+@asset_notifications_router.post(
+    "/{row_id}/mark-sent", response_model=APIResponse[AssetNotificationResponse]
+)
 def mark_sent_asset_notifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.notification:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="mark-sent", data=AssetNotificationService(db).mark_sent(ctx, row_id))
+    return APIResponse(
+        message="mark-sent", data=AssetNotificationService(db).mark_sent(ctx, row_id)
+    )
 
-@asset_notifications_router.post("/{row_id}/mark-failed", response_model=APIResponse[AssetNotificationResponse])
+
+@asset_notifications_router.post(
+    "/{row_id}/mark-failed", response_model=APIResponse[AssetNotificationResponse]
+)
 def mark_failed_asset_notifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("asset.notification:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="mark-failed", data=AssetNotificationService(db).mark_failed(ctx, row_id))
+    return APIResponse(
+        message="mark-failed", data=AssetNotificationService(db).mark_failed(ctx, row_id)
+    )
+
 
 reports_router = APIRouter(prefix="/reports", tags=["Asset — AssetReport"])
+
 
 @reports_router.get("/catalog", response_model=APIResponse[list[AssetReportCatalogItem]])
 def catalog_asset_reports(
@@ -3033,6 +3297,7 @@ def catalog_asset_reports(
 ):
     items = AssetReportService(db).catalog()
     return APIResponse(message="OK", data=[AssetReportCatalogItem(**i) for i in items])
+
 
 @reports_router.get("/dashboard", response_model=APIResponse[AssetReportDashboardResponse])
 def dashboard_asset_reports(
@@ -3053,6 +3318,7 @@ def dashboard_asset_reports(
         horizon_days=horizon_days,
     )
     return APIResponse(message="OK", data=data)
+
 
 @reports_router.get("/run/{report_key}", response_model=APIResponse[AssetReportRunResult])
 def run_asset_report(
@@ -3083,6 +3349,7 @@ def run_asset_report(
     )
     return APIResponse(message="OK", data=data)
 
+
 @reports_router.get("/export/{report_key}", response_model=APIResponse[AssetReportExportResult])
 def export_asset_report(
     report_key: str,
@@ -3109,6 +3376,7 @@ def export_asset_report(
     )
     return APIResponse(message="OK", data=data)
 
+
 @reports_router.post("/generate", response_model=APIResponse[AssetReportResponse])
 def generate_asset_report(
     body: AssetReportGenerate,
@@ -3119,6 +3387,7 @@ def generate_asset_report(
         message="Generated",
         data=AssetReportService(db).generate(ctx, **body.model_dump(exclude_none=True)),
     )
+
 
 @reports_router.get("", response_model=APIResponse[AssetReportListResult])
 def list_reports(
@@ -3157,6 +3426,7 @@ def list_reports(
         ),
     )
 
+
 @reports_router.get("/{row_id}", response_model=APIResponse[AssetReportResponse])
 def get_reports(
     row_id: UUID,
@@ -3164,6 +3434,7 @@ def get_reports(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=AssetReportService(db).get(ctx, row_id))
+
 
 @reports_router.post("", response_model=APIResponse[AssetReportResponse])
 def create_reports(
@@ -3176,6 +3447,7 @@ def create_reports(
         data=AssetReportService(db).generate(ctx, **body.model_dump(exclude_none=True)),
     )
 
+
 @reports_router.patch("/{row_id}", response_model=APIResponse[AssetReportResponse])
 def update_reports(
     row_id: UUID,
@@ -3187,6 +3459,7 @@ def update_reports(
         message="Updated",
         data=AssetReportService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True)),
     )
+
 
 @reports_router.post("/{row_id}/finalize", response_model=APIResponse[AssetReportResponse])
 def finalize_reports(
@@ -3403,9 +3676,7 @@ def registration_queue_summary(
     company_id: UUID | None = None,
     branch_id: UUID | None = None,
 ):
-    data = IncomingRegistrationService(db).summary(
-        ctx, company_id=company_id, branch_id=branch_id
-    )
+    data = IncomingRegistrationService(db).summary(ctx, company_id=company_id, branch_id=branch_id)
     return APIResponse(message="OK", data=RegistrationQueueSummaryResponse(**data))
 
 
@@ -3479,9 +3750,7 @@ def download_registration_excel_template(
     return Response(
         content=csv_text,
         media_type="text/csv",
-        headers={
-            "Content-Disposition": 'attachment; filename="pending-registration-template.csv"'
-        },
+        headers={"Content-Disposition": 'attachment; filename="pending-registration-template.csv"'},
     )
 
 

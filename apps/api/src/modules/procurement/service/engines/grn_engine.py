@@ -21,9 +21,7 @@ class GrnEngine:
         if quantity <= 0:
             raise QuantityExceeded("Receipt quantity must be greater than zero")
         if quantity > remaining:
-            raise QuantityExceeded(
-                f"Receipt quantity {quantity} exceeds remaining {remaining}"
-            )
+            raise QuantityExceeded(f"Receipt quantity {quantity} exceeds remaining {remaining}")
 
     def apply_to_order_line(self, order_line: ProcOrderLine, quantity: Decimal) -> None:
         self.validate_receive_qty(order_line, quantity)
@@ -40,9 +38,7 @@ class GrnEngine:
         if order.status == OrderStatus.CANCELLED.value:
             raise InvalidDocumentState("Cannot receive against a cancelled order")
 
-        active_lines = [
-            line for line in grn.lines if not getattr(line, "is_deleted", False)
-        ]
+        active_lines = [line for line in grn.lines if not getattr(line, "is_deleted", False)]
         if not active_lines:
             raise InvalidDocumentState("GRN must have at least one line")
 

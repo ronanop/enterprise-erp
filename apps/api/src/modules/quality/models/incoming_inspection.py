@@ -84,7 +84,9 @@ class QmIncomingInspection(Base, *QmTransactionMixin):
     )
     source_module: Mapped[str | None] = mapped_column(String(50), nullable=True)
     source_document_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    source_document_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    source_document_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     source_line_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     inspector_employee_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

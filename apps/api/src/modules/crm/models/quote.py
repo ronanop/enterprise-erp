@@ -69,10 +69,14 @@ class CrmQuote(Base, *CrmTransactionMixin):
     owner_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     quote_no: Mapped[str] = mapped_column(String(50), nullable=False)
-    quote_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    quote_revision: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     quote_stage: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
     approval_status: Mapped[str] = mapped_column(String(30), nullable=False, default="not_required")
-    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    locked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     custom_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     entity_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

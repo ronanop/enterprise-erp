@@ -11,4 +11,3 @@ class DocumentMetadataEngine:
 
     def deactivate(self, row) -> None:
         row.status = DocumentMetadataStatus.INACTIVE.value
-

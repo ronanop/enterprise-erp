@@ -67,7 +67,5 @@ class InvStockBalance(Base, *InvTransactionMixin):
     on_hand_qty: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     reserved_qty: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     available_qty: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
-    quality_status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="available"
-    )
+    quality_status: Mapped[str] = mapped_column(String(30), nullable=False, default="available")
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)

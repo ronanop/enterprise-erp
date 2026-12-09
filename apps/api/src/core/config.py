@@ -293,8 +293,7 @@ class Settings(BaseSettings):
     )
     ess_android_store_url: str = Field(
         default=(
-            "https://play.google.com/store/apps/details?"
-            "id=com.iconnectplusin.employeeportal"
+            "https://play.google.com/store/apps/details?" "id=com.iconnectplusin.employeeportal"
         ),
         alias="ESS_ANDROID_STORE_URL",
         description="Play Store product page for the employee app.",
@@ -342,13 +341,9 @@ class Settings(BaseSettings):
     api_write_rate_window_seconds: int = Field(default=60, alias="API_WRITE_RATE_WINDOW_SECONDS")
     # Uploads (multipart + upload-path JSON). Stricter than general writes.
     api_upload_rate_limit: int = Field(default=30, alias="API_UPLOAD_RATE_LIMIT")
-    api_upload_rate_window_seconds: int = Field(
-        default=60, alias="API_UPLOAD_RATE_WINDOW_SECONDS"
-    )
+    api_upload_rate_window_seconds: int = Field(default=60, alias="API_UPLOAD_RATE_WINDOW_SECONDS")
     # Max JSON string length for normal entry fields (content_base64 exempt).
-    api_max_entry_string_length: int = Field(
-        default=20_000, alias="API_MAX_ENTRY_STRING_LENGTH"
-    )
+    api_max_entry_string_length: int = Field(default=20_000, alias="API_MAX_ENTRY_STRING_LENGTH")
     # Max Content-Length for multipart / known upload routes (bytes). 0 disables.
     api_max_upload_request_bytes: int = Field(
         default=45 * 1024 * 1024, alias="API_MAX_UPLOAD_REQUEST_BYTES"
@@ -431,9 +426,7 @@ class Settings(BaseSettings):
     mailapi_base_url: str = Field(default="", alias="MAILAPI_BASE_URL")
     mailapi_api_key: str = Field(default="", alias="MAILAPI_API_KEY")
     mailapi_mailbox: str = Field(default="", alias="MAILAPI_MAILBOX")
-    mailapi_poll_interval_seconds: int = Field(
-        default=120, alias="MAILAPI_POLL_INTERVAL_SECONDS"
-    )
+    mailapi_poll_interval_seconds: int = Field(default=120, alias="MAILAPI_POLL_INTERVAL_SECONDS")
 
     # Email → Service Request Ticket automation (IMAP / Graph / MailAPI)
     email_ticket_enabled: bool = Field(default=False, alias="EMAIL_TICKET_ENABLED")
@@ -488,9 +481,7 @@ class Settings(BaseSettings):
     service_roster_open_reminder_seconds: int = Field(
         default=600, alias="SERVICE_ROSTER_OPEN_REMINDER_SECONDS"
     )
-    service_working_day_start_hour: int = Field(
-        default=9, alias="SERVICE_WORKING_DAY_START_HOUR"
-    )
+    service_working_day_start_hour: int = Field(default=9, alias="SERVICE_WORKING_DAY_START_HOUR")
     service_working_day_end_hour: int = Field(default=18, alias="SERVICE_WORKING_DAY_END_HOUR")
     service_business_utc_offset_minutes: int = Field(
         default=330, alias="SERVICE_BUSINESS_UTC_OFFSET_MINUTES"
@@ -506,19 +497,10 @@ class Settings(BaseSettings):
         return (self.azure_client_secret or self.microsoft_client_secret or "").strip()
 
     def resolved_graph_mailbox(self) -> str:
-        return (
-            self.graph_mailbox_email
-            or self.azure_from_email
-            or self.imap_user
-            or ""
-        ).strip()
+        return (self.graph_mailbox_email or self.azure_from_email or self.imap_user or "").strip()
 
     def resolved_support_mailbox(self) -> str:
-        return (
-            self.mailapi_mailbox
-            or self.resolved_graph_mailbox()
-            or ""
-        ).strip()
+        return (self.mailapi_mailbox or self.resolved_graph_mailbox() or "").strip()
 
     @property
     def mailapi_configured(self) -> bool:
@@ -698,17 +680,12 @@ class Settings(BaseSettings):
     def resolved_email_frontend_url(self) -> str:
         """Public web origin for links inside outbound emails only."""
         return (
-            self.email_frontend_url.strip()
-            or self.frontend_url.strip()
-            or "http://localhost:3000"
+            self.email_frontend_url.strip() or self.frontend_url.strip() or "http://localhost:3000"
         ).rstrip("/")
 
     def resolved_procurement_from_address(self) -> str:
         """From address for procurement / SCM mail (SES allows any verified-domain From)."""
-        return (
-            self.smtp_procurement_from_address.strip()
-            or self.smtp_from_address.strip()
-        )
+        return self.smtp_procurement_from_address.strip() or self.smtp_from_address.strip()
 
     def resolve_smtp_from_address(
         self,

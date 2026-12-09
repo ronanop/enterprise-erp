@@ -28,8 +28,8 @@ else:
     from modules.foundation.router import foundation_router
     from modules.helpdesk.router import helpdesk_router
     from modules.hr.router import hr_router
-    from modules.incident_tickets.router import incident_tickets_module_router
     from modules.hr.routers.digital_onboarding import public_onboarding_router
+    from modules.incident_tickets.router import incident_tickets_module_router
     from modules.inventory.router import inventory_router
     from modules.landing.router import landing_router
     from modules.manufacturing.router import manufacturing_router

@@ -15,7 +15,9 @@ class PayrollPeriodRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayPayrollPeriod | None:
-        stmt = select(PayPayrollPeriod).where(PayPayrollPeriod.id == row_id, PayPayrollPeriod.is_deleted.is_(False))
+        stmt = select(PayPayrollPeriod).where(
+            PayPayrollPeriod.id == row_id, PayPayrollPeriod.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayPayrollPeriod, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
@@ -26,7 +28,9 @@ class PayrollPeriodRepository(PayScopedRepository):
         stmt = self.apply_pay_filter(stmt, PayPayrollPeriod, ctx, branch_scoped=False)
         return list(self.db.scalars(stmt.order_by(PayPayrollPeriod.start_date.desc())).all())
 
-    def get_by_period_code(self, ctx: TenantContext, company_id: UUID, period_code: str) -> PayPayrollPeriod | None:
+    def get_by_period_code(
+        self, ctx: TenantContext, company_id: UUID, period_code: str
+    ) -> PayPayrollPeriod | None:
         stmt = select(PayPayrollPeriod).where(
             PayPayrollPeriod.company_id == company_id,
             PayPayrollPeriod.period_code == period_code,

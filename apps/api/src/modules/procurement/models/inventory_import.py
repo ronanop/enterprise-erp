@@ -48,10 +48,18 @@ class ProcInventoryImportLine(Base, *ProcTransactionMixin):
         nullable=True,
         index=True,
     )
-    owner_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    source_ovf_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
-    open_for_sale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    open_for_sale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    owner_assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    source_ovf_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
+    open_for_sale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    open_for_sale_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Legacy column from removed internal-consumption feature (kept for schema compat).
     # No ORM ForeignKey — request model was removed; DB FK may still exist.
     held_for_consumption_id: Mapped[UUID | None] = mapped_column(

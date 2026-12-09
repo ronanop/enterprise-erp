@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-_WEEKS_RE = re.compile(r"(\d{1,3})\s*(?:(?:-|–|to)\s*(\d{1,3}))?\s*(?:weeks?|wks?|w)\b", re.IGNORECASE)
+_WEEKS_RE = re.compile(
+    r"(\d{1,3})\s*(?:(?:-|–|to)\s*(\d{1,3}))?\s*(?:weeks?|wks?|w)\b", re.IGNORECASE
+)
 
 
 def parse_delivery_weeks(text: str | None) -> tuple[int, int] | None:

@@ -16,7 +16,6 @@ class CrmCallLog(Base, *CrmTransactionMixin):
     __table_args__ = (
         CheckConstraint("direction IN ('inbound','outbound')", name="ck_crm_call_dir"),
         CheckConstraint("status IN ('completed','missed','cancelled')", name="ck_crm_call_status"),
-
         {"schema": "crm"},
     )
 

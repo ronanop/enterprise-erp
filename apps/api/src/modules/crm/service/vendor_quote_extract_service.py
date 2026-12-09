@@ -17,7 +17,9 @@ def extract_vendor_quote(file_name: str, content_base64: str) -> dict[str, Any]:
     try:
         raw = base64.b64decode(content_base64, validate=True)
     except (ValueError, binascii.Error) as exc:
-        raise ValidationException("Invalid quote file data. Re-upload the PDF, image or Excel file.") from exc
+        raise ValidationException(
+            "Invalid quote file data. Re-upload the PDF, image or Excel file."
+        ) from exc
     if len(raw) > MAX_QUOTE_BYTES:
         raise ValidationException("Quote file is too large (max 12 MB)")
     text = text_from_bytes(raw, file_name or "quote.pdf", ocr=True)

@@ -5,7 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 
-from modules.service.service.ticket_access_service import TicketAccess, TicketAccessLevel, TicketAccessService
+from modules.service.service.ticket_access_service import (
+    TicketAccess,
+    TicketAccessLevel,
+    TicketAccessService,
+)
 
 
 def test_ticket_access_has_no_can_end_flag():

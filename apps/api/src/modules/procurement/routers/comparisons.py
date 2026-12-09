@@ -24,9 +24,7 @@ comparisons_router = APIRouter(prefix="/comparisons", tags=["Procurement - Compa
     response_model=APIResponse[list[ComparisonResponse]],
 )
 def list_comparisons(
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ) -> APIResponse[list[ComparisonResponse]]:
@@ -62,9 +60,7 @@ def run_comparison(
 )
 def get_comparison(
     rfq_id: UUID,
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.vendor_quotation:read"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ComparisonResponse]:
     row = VendorComparisonService(db).get_by_rfq(ctx, rfq_id)
@@ -86,9 +82,7 @@ def select_quotation(
     ],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ComparisonResponse]:
-    row = VendorComparisonService(db).select_quotation(
-        ctx, rfq_id, body.quotation_id
-    )
+    row = VendorComparisonService(db).select_quotation(ctx, rfq_id, body.quotation_id)
     db.commit()
     return APIResponse(
         message="Vendor quotation selected",

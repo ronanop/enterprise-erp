@@ -30,8 +30,11 @@ class SerialRepository(InvScopedRepository):
 
     def create(self, ctx: TenantContext, **fields) -> InvSerial:
         row = InvSerial(
-            id=uuid4(), tenant_id=ctx.tenant_id,
-            created_by=ctx.user_id, updated_by=ctx.user_id, **fields
+            id=uuid4(),
+            tenant_id=ctx.tenant_id,
+            created_by=ctx.user_id,
+            updated_by=ctx.user_id,
+            **fields,
         )
         self.db.add(row)
         self.db.flush()

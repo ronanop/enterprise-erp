@@ -31,8 +31,7 @@ DC_CHALLAN_OPEN_STATUSES = (
 )
 
 _OPEN_STATUS_SQL = (
-    "is_deleted = false AND status IN "
-    "('PENDING','SENT_TO_SCM','DOCUMENT_RECEIVED','SIGNED')"
+    "is_deleted = false AND status IN " "('PENDING','SENT_TO_SCM','DOCUMENT_RECEIVED','SIGNED')"
 )
 
 

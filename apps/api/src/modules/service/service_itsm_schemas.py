@@ -12,6 +12,7 @@ CALENDAR_TYPES = ("calendar", "working")
 
 # --- Customer + priority SLA policies ---
 
+
 class CustomerPrioritySlaCreate(BaseModel):
     company_id: UUID | None = None
     customer_id: UUID
@@ -70,6 +71,7 @@ class CustomerPrioritySlaResponse(OrmModel):
 
 
 # --- Dashboard analytics ---
+
 
 class DashboardCountItem(BaseModel):
     key: str

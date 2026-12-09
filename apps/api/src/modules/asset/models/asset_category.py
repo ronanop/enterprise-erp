@@ -46,6 +46,8 @@ class AstAssetCategory(Base, *AstMasterMixin):
     default_useful_life_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
     default_depreciation_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
     gl_asset_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    gl_accum_depr_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    gl_accum_depr_account_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     gl_expense_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)

@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmContact
@@ -77,18 +77,14 @@ class ContactRepository(CrmScopedRepository):
             return []
 
         want_email = normalize_email(email)
-        want_phones = {
-            p for p in (normalize_phone(phone), normalize_phone(mobile)) if p
-        }
+        want_phones = {p for p in (normalize_phone(phone), normalize_phone(mobile)) if p}
         want_name = normalize_name(first_name, last_name)
         hits: list[CrmContact] = []
         seen: set[UUID] = set()
 
         for row in candidates:
             row_email = normalize_email(row.email)
-            row_phones = {
-                p for p in (normalize_phone(row.phone), normalize_phone(row.mobile)) if p
-            }
+            row_phones = {p for p in (normalize_phone(row.phone), normalize_phone(row.mobile)) if p}
             exact = False
             if want_email and row_email and want_email == row_email:
                 exact = True
@@ -97,13 +93,15 @@ class ContactRepository(CrmScopedRepository):
             fuzzy = False
             if want_name and want_phones:
                 row_name = normalize_name(row.first_name, row.last_name)
-                if row_name == want_name and (want_phones & row_phones):
-                    fuzzy = True
-                elif (
-                    row_name
-                    and want_name
-                    and (want_name in row_name or row_name in want_name)
+                if (
+                    row_name == want_name
                     and (want_phones & row_phones)
+                    or (
+                        row_name
+                        and want_name
+                        and (want_name in row_name or row_name in want_name)
+                        and (want_phones & row_phones)
+                    )
                 ):
                     fuzzy = True
             if exact or fuzzy:

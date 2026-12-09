@@ -31,9 +31,7 @@ def test_create_requires_asset_id() -> None:
 def test_create_requires_auditor() -> None:
     validator = AssetAuditValidator(MagicMock())
     with pytest.raises(AssetAuditValidationError, match="auditor_employee_id"):
-        validator.validate_create_fields(
-            _ctx(), company_id=uuid4(), fields={"asset_id": uuid4()}
-        )
+        validator.validate_create_fields(_ctx(), company_id=uuid4(), fields={"asset_id": uuid4()})
 
 
 def test_create_blocks_disposed_asset() -> None:

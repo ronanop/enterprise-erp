@@ -34,7 +34,9 @@ class WorkCenterService:
         self._scope.validate_company_access(ctx, company_id)
         return self._repo.create(ctx, **fields)
 
-    def update_work_center(self, ctx: TenantContext, work_center_id: UUID, **fields) -> MfgWorkCenter:
+    def update_work_center(
+        self, ctx: TenantContext, work_center_id: UUID, **fields
+    ) -> MfgWorkCenter:
         self.get_work_center(ctx, work_center_id)
         row = self._repo.update(ctx, work_center_id, **fields)
         assert row is not None

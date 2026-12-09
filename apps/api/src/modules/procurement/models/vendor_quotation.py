@@ -26,9 +26,7 @@ from modules.procurement.models.mixins import ProcTransactionMixin
 class ProcVendorQuotationHeader(Base, *ProcTransactionMixin):
     __tablename__ = "proc_vendor_quotation_header"
     __table_args__ = (
-        UniqueConstraint(
-            "company_id", "document_number", name="uk_proc_vqh_company_number"
-        ),
+        UniqueConstraint("company_id", "document_number", name="uk_proc_vqh_company_number"),
         CheckConstraint(
             "status IN ('draft','submitted','under_review','selected','rejected','expired')",
             name="ck_proc_vqh_status",
@@ -169,6 +167,4 @@ class ProcVendorComparison(Base, *ProcTransactionMixin):
     )
     score_breakdown: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
-    compared_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    compared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

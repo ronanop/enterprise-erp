@@ -9,7 +9,6 @@ from modules.hr.service.engines.biometric_punch_merge import (
 )
 from modules.hr.service.engines.calendar_rules import resolve_status_from_hours
 
-
 DAY = date(2026, 12, 3)
 
 

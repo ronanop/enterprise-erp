@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.asset.domain.enums import (
-    NonItAssignmentMode,
     NonItAssetStatus,
+    NonItAssignmentMode,
     NonItTimelineEventType,
 )
 from modules.asset.nonit.access import ensure_nonit_member_or_permission
@@ -23,9 +23,9 @@ from modules.asset.nonit.repository_timeline import NonItTimelineRepository
 from modules.asset.nonit.repository_type import NonItAssetTypeRepository
 from modules.asset.service.asset_scope_validator import AssetScopeValidator
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.published import EmployeeRead
 from modules.organization.models.branch import OrgBranch
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class NonItAssetService:
@@ -631,9 +631,7 @@ class NonItAssetService:
                     performed_by=ctx.user_id,
                 )
                 created += 1
-            summaries.append(
-                {"asset_type": type_name, "requested": quantity, "created": created}
-            )
+            summaries.append({"asset_type": type_name, "requested": quantity, "created": created})
             total_created += created
 
         return {"lines": summaries, "total_created": total_created}
@@ -830,9 +828,7 @@ class NonItAssetService:
             t = types.get(r.asset_type_id)
             emp = employees.get(r.current_employee_id) if r.current_employee_id else None
             loc = locations.get(r.current_location_id) if r.current_location_id else None
-            emp_name = (
-                f"{emp.first_name} {emp.last_name}".strip() if emp is not None else None
-            )
+            emp_name = f"{emp.first_name} {emp.last_name}".strip() if emp is not None else None
             loc_name = loc.name if loc is not None else None
             assignment = emp_name or loc_name
             prior = (

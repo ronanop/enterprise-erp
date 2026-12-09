@@ -99,9 +99,7 @@ class ServiceItsmDashboardService:
         total = len(rows)
         open_tickets = sum(1 for r in rows if r.status in ACTIVE_STATUSES)
         unassigned = sum(
-            1
-            for r in rows
-            if r.status in ACTIVE_STATUSES and r.owner_employee_id is None
+            1 for r in rows if r.status in ACTIVE_STATUSES and r.owner_employee_id is None
         )
 
         status_counts: dict[str, int] = defaultdict(int)
@@ -128,9 +126,9 @@ class ServiceItsmDashboardService:
                 if r.status in ACTIVE_STATUSES and self._tickets._is_active_breached(r, now=now):
                     tier_bucket["breached_count"] += 1
 
-            ckt = ServiceRequestTicketService._normalize_circuit(r.ckt_id) or ServiceRequestTicketService._normalize_circuit(
-                r.lsi
-            )
+            ckt = ServiceRequestTicketService._normalize_circuit(
+                r.ckt_id
+            ) or ServiceRequestTicketService._normalize_circuit(r.lsi)
             if ckt:
                 bucket = circuit_buckets.setdefault(
                     ckt,
@@ -163,7 +161,9 @@ class ServiceItsmDashboardService:
                 total=b["total"],
                 open=b["open"],
             )
-            for cid_, b in sorted(customer_buckets.items(), key=lambda x: (-x[1]["total"], str(x[0])))
+            for cid_, b in sorted(
+                customer_buckets.items(), key=lambda x: (-x[1]["total"], str(x[0]))
+            )
         ][:25]
 
         engineer_workload = [
@@ -173,7 +173,9 @@ class ServiceItsmDashboardService:
                 open_tickets=counts["open"],
                 breached_tickets=counts["breached"],
             )
-            for eid, counts in sorted(engineer_open.items(), key=lambda x: (-x[1]["open"], str(x[0])))
+            for eid, counts in sorted(
+                engineer_open.items(), key=lambda x: (-x[1]["open"], str(x[0]))
+            )
         ]
 
         repeated_circuits = [
@@ -251,10 +253,14 @@ class ServiceItsmDashboardService:
         )
 
     def _pending_reopen_count(self, ctx: TenantContext, company_id: UUID) -> int:
-        stmt = select(func.count()).select_from(SvcTicketReopenRequest).where(
-            SvcTicketReopenRequest.tenant_id == ctx.tenant_id,
-            SvcTicketReopenRequest.company_id == company_id,
-            SvcTicketReopenRequest.status == "pending",
+        stmt = (
+            select(func.count())
+            .select_from(SvcTicketReopenRequest)
+            .where(
+                SvcTicketReopenRequest.tenant_id == ctx.tenant_id,
+                SvcTicketReopenRequest.company_id == company_id,
+                SvcTicketReopenRequest.status == "pending",
+            )
         )
         return int(self._db.scalar(stmt) or 0)
 
@@ -266,12 +272,16 @@ class ServiceItsmDashboardService:
         date_from: datetime,
         date_to: datetime,
     ) -> list[DashboardCountItem]:
-        stmt = select(SvcTicketReopenRequest.status, func.count()).where(
-            SvcTicketReopenRequest.tenant_id == ctx.tenant_id,
-            SvcTicketReopenRequest.company_id == company_id,
-            SvcTicketReopenRequest.requested_at >= date_from,
-            SvcTicketReopenRequest.requested_at <= date_to,
-        ).group_by(SvcTicketReopenRequest.status)
+        stmt = (
+            select(SvcTicketReopenRequest.status, func.count())
+            .where(
+                SvcTicketReopenRequest.tenant_id == ctx.tenant_id,
+                SvcTicketReopenRequest.company_id == company_id,
+                SvcTicketReopenRequest.requested_at >= date_from,
+                SvcTicketReopenRequest.requested_at <= date_to,
+            )
+            .group_by(SvcTicketReopenRequest.status)
+        )
         counts = {str(status): int(count) for status, count in self._db.execute(stmt).all()}
         labels = {"pending": "Pending", "approved": "Approved", "rejected": "Rejected"}
         # Always return all 3 bars so the reopen chart is consistent.
@@ -288,7 +298,9 @@ class ServiceItsmDashboardService:
         if not ids:
             return {}
         rows = self._db.execute(
-            select(MasterCustomer.id, MasterCustomer.customer_name).where(MasterCustomer.id.in_(set(ids)))
+            select(MasterCustomer.id, MasterCustomer.customer_name).where(
+                MasterCustomer.id.in_(set(ids))
+            )
         ).all()
         return {cid: name for cid, name in rows}
 
@@ -318,7 +330,9 @@ class ServiceItsmDashboardService:
             stmt = self._tickets._apply_mine_filter(stmt, ctx)
         rows = list(self._db.scalars(stmt).all())
 
-        buckets: dict[date, dict[str, int]] = defaultdict(lambda: {"created": 0, "resolved": 0, "closed": 0})
+        buckets: dict[date, dict[str, int]] = defaultdict(
+            lambda: {"created": 0, "resolved": 0, "closed": 0}
+        )
         for r in rows:
             if r.created_at and date_from <= r.created_at <= date_to:
                 buckets[r.created_at.date()]["created"] += 1

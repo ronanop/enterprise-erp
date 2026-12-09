@@ -29,7 +29,5 @@ class PerformanceRepository(ProcScopedRepository):
         if vendor_id is not None:
             stmt = stmt.where(ProcVendorPerformance.vendor_id == vendor_id)
         return list(
-            self.db.scalars(
-                stmt.order_by(ProcVendorPerformance.calculated_at.desc())
-            ).all()
+            self.db.scalars(stmt.order_by(ProcVendorPerformance.calculated_at.desc())).all()
         )

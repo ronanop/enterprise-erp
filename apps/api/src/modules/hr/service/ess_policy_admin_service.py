@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.models.ess_policy import HrEssPolicy
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class EssPolicyAdminService:
@@ -80,11 +80,7 @@ class EssPolicyAdminService:
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         row = self.get(ctx, row_id)
         content = fields.get("content_markdown")
-        bump = (
-            content is not None
-            and content != row.content_markdown
-            and row.status == "published"
-        )
+        bump = content is not None and content != row.content_markdown and row.status == "published"
         for key, val in fields.items():
             if val is not None:
                 setattr(row, key, val)

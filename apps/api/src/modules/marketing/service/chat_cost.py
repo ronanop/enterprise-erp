@@ -30,9 +30,7 @@ def _rates_for_model(model: str | None) -> tuple[float, float]:
 def _is_image_usage(usage: dict[str, Any]) -> bool:
     if "input_tokens_details" in usage or "output_tokens_details" in usage:
         return True
-    if "input_tokens" in usage and "prompt_tokens" not in usage:
-        return True
-    return False
+    return bool("input_tokens" in usage and "prompt_tokens" not in usage)
 
 
 def cost_from_chat_usage(

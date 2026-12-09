@@ -98,7 +98,5 @@ class CategoryValidator:
                     "default_useful_life_months must be an integer"
                 ) from exc
             if life_int < 0:
-                raise CategoryValidationError(
-                    "default_useful_life_months must be zero or greater"
-                )
+                raise CategoryValidationError("default_useful_life_months must be zero or greater")
             fields["default_useful_life_months"] = life_int

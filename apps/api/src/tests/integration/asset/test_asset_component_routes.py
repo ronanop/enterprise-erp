@@ -86,7 +86,9 @@ def _ctx(
     )
 
 
-def _insert_asset(db: Session, ids: dict[str, object], *, company_id=None, status="active") -> AstAsset:
+def _insert_asset(
+    db: Session, ids: dict[str, object], *, company_id=None, status="active"
+) -> AstAsset:
     now = datetime.now(timezone.utc)
     category = AstAssetCategory(
         id=ids["category_id"],
@@ -316,9 +318,7 @@ def test_company_mismatch_on_install_returns_422(
     assert "does not belong to this company" in response.json()["message"]
 
 
-def test_install_blocked_on_disposed_asset(
-    route_db: Session, route_ids: dict[str, object]
-) -> None:
+def test_install_blocked_on_disposed_asset(route_db: Session, route_ids: dict[str, object]) -> None:
     ctx = _ctx(route_ids)
     asset = _insert_asset(route_db, route_ids, status="disposed")
     with _authed_client(route_db, ctx) as client:

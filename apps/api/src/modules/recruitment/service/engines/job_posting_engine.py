@@ -28,4 +28,3 @@ class JobPostingEngine:
         if row.status == JobPostingStatus.CANCELLED.value:
             raise InvalidJobPostingState("Posting already cancelled")
         row.status = JobPostingStatus.CANCELLED.value
-

@@ -71,7 +71,9 @@ class ApplicationService:
             return branch.company_id
         raise ValidationException("Company context required to create application")
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._resolve_create_company_id(ctx, company_id=company_id, branch_id=branch_id)
         self._scope.validate_branch_access(ctx, branch_id)
         doc = self._numbers.generate(
@@ -83,7 +85,9 @@ class ApplicationService:
         )
         fields.setdefault("status", ApplicationStatus.ACTIVE.value)
         fields.setdefault("current_stage_code", "sourced")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self.get(ctx, row_id)
@@ -107,7 +111,9 @@ class ApplicationService:
     def advance(self, ctx: TenantContext, row_id: UUID, *, stage: str):
         row = self.get(ctx, row_id)
         self._engine.advance(row, stage=stage)
-        return self._repo.update(ctx, row_id, status=row.status, current_stage_code=row.current_stage_code)
+        return self._repo.update(
+            ctx, row_id, status=row.status, current_stage_code=row.current_stage_code
+        )
 
     def reject(self, ctx: TenantContext, row_id: UUID, *, reason: str | None = None):
         row = self.get(ctx, row_id)

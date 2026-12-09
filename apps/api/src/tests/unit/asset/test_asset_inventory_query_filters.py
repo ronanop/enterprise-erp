@@ -1,6 +1,5 @@
 """Phase 5F — Asset inventory server-side filter composition tests."""
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 

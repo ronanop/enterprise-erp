@@ -15,11 +15,15 @@ class StateHistoryRepository(CrmScopedRepository):
         super().__init__(db)
 
     def list_for_entity(self, ctx: TenantContext, entity_type: str, entity_id: UUID):
-        stmt = select(CrmStateHistory).where(
-            CrmStateHistory.entity_type == entity_type,
-            CrmStateHistory.entity_id == entity_id,
-            CrmStateHistory.is_deleted.is_(False),
-        ).order_by(CrmStateHistory.performed_at)
+        stmt = (
+            select(CrmStateHistory)
+            .where(
+                CrmStateHistory.entity_type == entity_type,
+                CrmStateHistory.entity_id == entity_id,
+                CrmStateHistory.is_deleted.is_(False),
+            )
+            .order_by(CrmStateHistory.performed_at)
+        )
         stmt = self.apply_crm_filter(stmt, CrmStateHistory, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 

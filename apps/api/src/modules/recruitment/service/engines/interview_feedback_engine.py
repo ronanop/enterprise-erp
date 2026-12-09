@@ -18,4 +18,3 @@ class InterviewFeedbackEngine:
         if row.status != InterviewFeedbackStatus.SUBMITTED.value:
             raise InvalidInterviewFeedbackState("Only submitted feedback can be locked")
         row.status = InterviewFeedbackStatus.LOCKED.value
-

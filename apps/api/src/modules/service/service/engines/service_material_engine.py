@@ -21,4 +21,3 @@ class ServiceMaterialEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceMaterialStatus.CANCELLED.value
-

@@ -19,7 +19,8 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -99,14 +100,22 @@ class CrmOvf(Base, *CrmTransactionMixin):
 
     approval_status: Mapped[str] = mapped_column(String(30), nullable=False, default="not_required")
     custom_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
-    shared_to_scm: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    shared_to_scm_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    scm_on_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    shared_to_scm: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    shared_to_scm_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    scm_on_hold: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     scm_on_hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scm_hold_blocked: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    scm_last_hold_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scm_last_hold_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     scm_last_hold_released_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -121,15 +130,21 @@ class CrmOvf(Base, *CrmTransactionMixin):
     scm_hold_requested_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     # Freight / finance edits wait here until a Freight & finance approver accepts them.
     scm_charge_request_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    scm_charge_request_freight: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    scm_charge_request_freight: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4), nullable=True
+    )
     scm_charge_request_finance_pct: Mapped[Decimal | None] = mapped_column(
         Numeric(6, 3), nullable=True
     )
     scm_charge_requested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    scm_charge_requested_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    deal_won: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    scm_charge_requested_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    deal_won: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     deal_won_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
 
     vendor_payment_days: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
@@ -141,7 +156,9 @@ class CrmOvf(Base, *CrmTransactionMixin):
     total_margin_pct: Mapped[Decimal] = mapped_column(Numeric(22, 10), nullable=False, default=0)
     total_margin_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
 
-    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    locked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     blueprint_state: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
 
     # Savings supply chain negotiated off the OVF vendor price after handoff.
@@ -149,7 +166,9 @@ class CrmOvf(Base, *CrmTransactionMixin):
     scm_savings_amount: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False, default=0, server_default="0"
     )
-    scm_negotiated_vendor_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    scm_negotiated_vendor_total: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4), nullable=True
+    )
 
     # Customer invoicing + AR. HSN lines ship physically with the material;
     # SAC lines are submitted on the customer portal.
@@ -157,7 +176,9 @@ class CrmOvf(Base, *CrmTransactionMixin):
     invoice_submitted_portal: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    invoice_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invoice_submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     invoice_submitted_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     invoice_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     payment_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -175,17 +196,23 @@ class CrmOvf(Base, *CrmTransactionMixin):
     overdue_finance_cost: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), nullable=False, default=0, server_default="0"
     )
-    holding_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0, server_default="0")
+    holding_cost: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=0, server_default="0"
+    )
     early_payment_discount_pct: Mapped[Decimal] = mapped_column(
         Numeric(6, 3), nullable=False, default=0, server_default="0"
     )
     live_margin_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     live_margin_pct: Mapped[Decimal | None] = mapped_column(Numeric(22, 10), nullable=True)
-    live_margin_as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    live_margin_as_of: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     full_payment_received: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    full_payment_marked_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    full_payment_marked_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     delivery_weeks_min: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
@@ -200,7 +227,9 @@ class CrmOvf(Base, *CrmTransactionMixin):
 
     freight_medium: Mapped[str | None] = mapped_column(String(20), nullable=True)
     freight_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
-    freight_insurance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    freight_insurance: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
 
 class CrmOvfPayment(Base, *CrmTransactionMixin):
@@ -239,7 +268,9 @@ class CrmOvfExpense(Base, *CrmTransactionMixin):
             "raised_by_team IN ('scm','operations','sales','presales','finance','other')",
             name="ck_crm_ovf_expense_team",
         ),
-        CheckConstraint("status IN ('pending','approved','rejected')", name="ck_crm_ovf_expense_status"),
+        CheckConstraint(
+            "status IN ('pending','approved','rejected')", name="ck_crm_ovf_expense_status"
+        ),
         {"schema": "crm"},
     )
 
@@ -255,7 +286,9 @@ class CrmOvfExpense(Base, *CrmTransactionMixin):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     incurred_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", server_default="pending")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
     decided_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decision_remark: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -292,4 +325,6 @@ class CrmOvfLine(Base, *CrmTransactionMixin):
     gst_pct: Mapped[Decimal] = mapped_column(Numeric(6, 3), nullable=False, default=Decimal("18"))
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     # Vendor lines broken out of one customer PO line (multi-distributor split).
-    source_line_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    source_line_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )

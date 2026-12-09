@@ -30,7 +30,7 @@ def audit_event_for_action(action: str) -> str:
 
 
 def log_operational_status_change(
-    audit: AuditService,
+    audit: PlatformAuditFacade,
     ctx: TenantContext,
     asset_id: UUID,
     *,

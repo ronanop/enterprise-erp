@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -81,7 +81,11 @@ class AssetInsuranceRepository(AstScopedRepository):
             select(AstAssetInsurance)
             .outerjoin(AstAsset, AstAsset.id == AstAssetInsurance.asset_id)
             .where(
-                (AstAssetInsurance.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAssetInsurance.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAssetInsurance.is_deleted.is_(False),
             )
         )
@@ -108,9 +112,7 @@ class AssetInsuranceRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAssetInsurance.created_at.desc())
-                .offset(offset)
-                .limit(limit)
+                stmt.order_by(AstAssetInsurance.created_at.desc()).offset(offset).limit(limit)
             ).all()
         )
         return rows, total

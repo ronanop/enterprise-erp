@@ -44,4 +44,3 @@ class CouponService:
         if row is None:
             raise NotFoundException("CouponService not found")
         return row
-

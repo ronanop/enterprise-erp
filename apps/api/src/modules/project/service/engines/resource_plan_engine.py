@@ -23,4 +23,3 @@ class ResourcePlanEngine:
         if row.status in {ResourcePlanStatus.CLOSED.value, ResourcePlanStatus.CANCELLED.value}:
             raise InvalidResourcePlanState("Plan already terminal")
         row.status = ResourcePlanStatus.CANCELLED.value
-

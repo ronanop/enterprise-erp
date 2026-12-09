@@ -13,6 +13,7 @@ from modules.crm.dependencies import (
     get_pagination,
     paginate,
 )
+from modules.crm.domain.quote_terms import DEFAULT_GENERAL_TERMS
 from modules.crm.schemas import (
     QuoteActionRequest,
     QuoteCreate,
@@ -30,7 +31,6 @@ from modules.crm.schemas import (
     VendorQuoteExtractRequest,
     VendorQuoteExtractResponse,
 )
-from modules.crm.domain.quote_terms import DEFAULT_GENERAL_TERMS
 from modules.crm.service import QuoteService
 from modules.crm.service.vendor_quote_extract_service import extract_vendor_quote
 from modules.foundation.dependencies import require_permission
@@ -77,7 +77,9 @@ def extract_vendor_quote_lines(
 ):
     """Line items read from a vendor / OEM quote file - review and edit before saving."""
     data = extract_vendor_quote(body.file_name, body.content_base64)
-    return APIResponse(message=f"{len(data['lines'])} line(s) read from the vendor quote", data=data)
+    return APIResponse(
+        message=f"{len(data['lines'])} line(s) read from the vendor quote", data=data
+    )
 
 
 @quotes_router.post("", response_model=APIResponse[QuoteResponse])
@@ -105,7 +107,9 @@ def update_quote(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=QuoteService(db).update(ctx, quote_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=QuoteService(db).update(ctx, quote_id, **extract_update_fields(body))
+    )
 
 
 @quotes_router.delete("/{quote_id}", response_model=APIResponse[dict[str, str]])
@@ -134,7 +138,9 @@ def add_quote_line(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=QuoteService(db).add_line(ctx, quote_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=QuoteService(db).add_line(ctx, quote_id, **body.model_dump())
+    )
 
 
 @quotes_router.patch("/lines/{line_id}", response_model=APIResponse[QuoteLineResponse])
@@ -160,7 +166,9 @@ def delete_quote_line(
     return APIResponse(message="OK", data=None)
 
 
-@quotes_router.get("/{quote_id}/split-balance", response_model=APIResponse[list[QuoteSplitBalanceRow]])
+@quotes_router.get(
+    "/{quote_id}/split-balance", response_model=APIResponse[list[QuoteSplitBalanceRow]]
+)
 def get_quote_split_balance(
     quote_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:read"))],
@@ -240,7 +248,9 @@ def send_quote_for_approval(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:send_approval"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=QuoteService(db).send_for_approval(ctx, quote_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=QuoteService(db).send_for_approval(ctx, quote_id, **body.model_dump())
+    )
 
 
 @quotes_router.post("/{quote_id}/approve-internally", response_model=APIResponse[QuoteResponse])
@@ -250,7 +260,9 @@ def approve_quote_internally(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=QuoteService(db).approve_internally(ctx, quote_id, remark=body.remark))
+    return APIResponse(
+        message="OK", data=QuoteService(db).approve_internally(ctx, quote_id, remark=body.remark)
+    )
 
 
 @quotes_router.post("/{quote_id}/actions/{action}", response_model=APIResponse[QuoteResponse])
@@ -262,4 +274,6 @@ def quote_blueprint_action(
     db: Annotated[Session, Depends(get_db)],
 ):
     payload = body.model_dump(exclude_none=True)
-    return APIResponse(message="OK", data=QuoteService(db).apply_blueprint_action(ctx, quote_id, action, payload))
+    return APIResponse(
+        message="OK", data=QuoteService(db).apply_blueprint_action(ctx, quote_id, action, payload)
+    )

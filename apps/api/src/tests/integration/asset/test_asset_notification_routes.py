@@ -86,7 +86,9 @@ def _ctx(
     )
 
 
-def _insert_asset(db: Session, ids: dict[str, object], *, company_id=None, status="active") -> AstAsset:
+def _insert_asset(
+    db: Session, ids: dict[str, object], *, company_id=None, status="active"
+) -> AstAsset:
     now = datetime.now(timezone.utc)
     category = AstAssetCategory(
         id=ids["category_id"],

@@ -62,9 +62,7 @@ def test_repository_rejects_stale_version() -> None:
     session.flush()
 
     with pytest.raises(ConflictException, match="modified by another user"):
-        AssetLocationRepository(session).update(
-            ctx, row.id, location_label="stale", version=2
-        )
+        AssetLocationRepository(session).update(ctx, row.id, location_label="stale", version=2)
 
     session.close()
     raw.dispose()

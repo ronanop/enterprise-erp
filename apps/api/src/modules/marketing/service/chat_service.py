@@ -134,7 +134,8 @@ class ChatService:
             usage = row.usage_json if isinstance(row.usage_json, dict) else None
             cost = cost_from_chat_usage(
                 usage,
-                model=row.model or (meta.get("model") if isinstance(meta.get("model"), str) else None),
+                model=row.model
+                or (meta.get("model") if isinstance(meta.get("model"), str) else None),
                 size=str(meta.get("size") or "1024x1024"),
                 quality=str(meta.get("quality") or "auto"),
             )
@@ -177,7 +178,9 @@ class ChatService:
                 "created_at": last_created.isoformat() if last_created else None,
                 "usd": float(last_cost.get("usd") or 0) if last_cost else 0.0,
                 "tokens": int(last_cost.get("total_tokens") or 0) if last_cost else 0,
-                "prompt_tokens": int(last_cost.get("prompt_tokens") or last_cost.get("text_input_tokens") or 0)
+                "prompt_tokens": int(
+                    last_cost.get("prompt_tokens") or last_cost.get("text_input_tokens") or 0
+                )
                 if last_cost
                 else 0,
                 "completion_tokens": int(
@@ -186,7 +189,8 @@ class ChatService:
                 if last_cost
                 else 0,
                 "source": (last_cost or {}).get("source"),
-                "model": (last_cost or {}).get("model") or (getattr(last_row, "model", None) if last_row else None),
+                "model": (last_cost or {}).get("model")
+                or (getattr(last_row, "model", None) if last_row else None),
                 "kind": (last_cost or {}).get("kind"),
             },
             "rates": {
@@ -201,7 +205,9 @@ class ChatService:
 
         return get_usd_inr_rate(force_refresh=force_refresh)
 
-    def list_sessions(self, ctx: TenantContext, company_id: UUID | None = None) -> list[MktChatSession]:
+    def list_sessions(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[MktChatSession]:
         company = self._repo.resolve_list_company_id(ctx, company_id)
         stmt = (
             select(MktChatSession)
@@ -431,7 +437,9 @@ class ChatService:
             raise NotFoundException("Attachment not found")
         return row
 
-    def read_attachment_bytes(self, ctx: TenantContext, attachment_id: UUID) -> tuple[bytes, str, str]:
+    def read_attachment_bytes(
+        self, ctx: TenantContext, attachment_id: UUID
+    ) -> tuple[bytes, str, str]:
         row = self.get_attachment(ctx, attachment_id)
         path = _resolve_attachment_path(row.storage_relpath)
         if path is None:
@@ -498,11 +506,7 @@ class ChatService:
 
         if want_image and self._images.configured():
             use_edit = bool(
-                edit_source
-                and (
-                    bool(generate_image)
-                    or bool(_EDIT_INTENT.search(text or ""))
-                )
+                edit_source and (bool(generate_image) or bool(_EDIT_INTENT.search(text or "")))
             )
             if use_edit and edit_source is not None:
                 mode = "image_edit"
@@ -617,7 +621,9 @@ class ChatService:
         session.updated_at = utcnow()
         session.updated_by = ctx.user_id
         if session.title in ("", "New chat") and next_seq == 1:
-            session.title = _title_from_prompt(text or (attachments[0].filename if attachments else "New chat"))
+            session.title = _title_from_prompt(
+                text or (attachments[0].filename if attachments else "New chat")
+            )
         self.db.flush()
 
         self._audit.log_entity_change(
@@ -701,9 +707,7 @@ class ChatService:
         parts = [prompt]
         for att in attachments:
             if att.kind == "document" and att.extracted_text:
-                parts.append(
-                    f"\n\n--- Document: {att.filename} ---\n{att.extracted_text[:8000]}"
-                )
+                parts.append(f"\n\n--- Document: {att.filename} ---\n{att.extracted_text[:8000]}")
         return "\n".join(parts).strip()
 
     def _build_openai_messages(
@@ -747,7 +751,9 @@ class ChatService:
             if row.role not in {"user", "assistant", "system"}:
                 continue
             atts = hist_atts.get(row.id, [])
-            content = self._message_content_parts(row.content, atts, allow_images=not force_text_only)
+            content = self._message_content_parts(
+                row.content, atts, allow_images=not force_text_only
+            )
             if content:
                 messages.append({"role": row.role, "content": content})
 
@@ -889,7 +895,9 @@ def _wants_image_output(text: str, attachments: list[MktChatAttachment]) -> bool
     if not _IMAGE_INTENT.search(clean):
         return False
     # "describe this image" should not generate.
-    if re.search(r"\b(describe|explain|analyze|analyse|caption|what('?s| is)|read|ocr)\b", clean, re.I):
+    if re.search(
+        r"\b(describe|explain|analyze|analyse|caption|what('?s| is)|read|ocr)\b", clean, re.I
+    ):
         if any(a.kind == "image" for a in attachments):
             return False
     return True

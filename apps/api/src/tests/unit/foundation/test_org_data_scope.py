@@ -257,8 +257,6 @@ def test_module_admin_skips_session_branch_pin() -> None:
         branch_id=branch,
     )
     crm_base = select(model)
-    crm_stmt = apply_branch_scope(
-        crm_base, model, member, module_key="crm", branch_scoped=True
-    )
+    crm_stmt = apply_branch_scope(crm_base, model, member, module_key="crm", branch_scoped=True)
     assert crm_stmt is crm_base
     assert crm_stmt.whereclause is None

@@ -8,4 +8,3 @@ from modules.recruitment.domain.enums import (
 class CandidateNoteEngine:
     def archive(self, row) -> None:
         row.status = CandidateNoteStatus.ARCHIVED.value
-

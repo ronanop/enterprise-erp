@@ -15,7 +15,9 @@ class ServiceFeedbackRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceFeedback | None:
-        stmt = select(SvcServiceFeedback).where(SvcServiceFeedback.id == row_id, SvcServiceFeedback.is_deleted.is_(False))
+        stmt = select(SvcServiceFeedback).where(
+            SvcServiceFeedback.id == row_id, SvcServiceFeedback.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceFeedback, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

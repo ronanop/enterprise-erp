@@ -54,9 +54,13 @@ def guard_outbound_url(url: str) -> str:
     )
     if allowed:
         if not any(host == a or host.endswith("." + a) for a in allowed):
-            raise OutboundBlockedError(f"Host {host!r} is not in INTEGRATION_OUTBOUND_ALLOWED_HOSTS")
+            raise OutboundBlockedError(
+                f"Host {host!r} is not in INTEGRATION_OUTBOUND_ALLOWED_HOSTS"
+            )
     elif not settings.is_development:
-        raise OutboundBlockedError("Set INTEGRATION_OUTBOUND_ALLOWED_HOSTS to enable outbound webhooks")
+        raise OutboundBlockedError(
+            "Set INTEGRATION_OUTBOUND_ALLOWED_HOSTS to enable outbound webhooks"
+        )
 
     try:
         literal = ipaddress.ip_address(host.strip("[]"))

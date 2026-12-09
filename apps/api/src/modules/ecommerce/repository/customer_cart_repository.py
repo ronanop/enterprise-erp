@@ -15,7 +15,9 @@ class CustomerCartRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcCustomerCart | None:
-        stmt = select(EcCustomerCart).where(EcCustomerCart.id == row_id, EcCustomerCart.is_deleted.is_(False))
+        stmt = select(EcCustomerCart).where(
+            EcCustomerCart.id == row_id, EcCustomerCart.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcCustomerCart, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

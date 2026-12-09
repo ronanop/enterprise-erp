@@ -49,7 +49,9 @@ class CrmFollowup(Base, *CrmTransactionMixin):
         nullable=False,
         index=True,
     )
-    followup_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    followup_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     followup_type: Mapped[str] = mapped_column(String(30), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     outcome: Mapped[str | None] = mapped_column(String(255), nullable=True)

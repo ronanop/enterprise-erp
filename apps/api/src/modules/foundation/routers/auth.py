@@ -279,9 +279,9 @@ def me(
         "admin_module_keys": admin_module_keys,
         "module_roles": module_roles,
     }
-    from modules.project.service.project_module_admin import ProjectModuleAdminService
-    from modules.hr.service.hr_module_admin import HrModuleAdminService
     from modules.asset.service.asset_module_admin import AssetModuleAdminService
+    from modules.hr.service.hr_module_admin import HrModuleAdminService
+    from modules.project.service.project_module_admin import ProjectModuleAdminService
 
     data["project_module_admin"] = ProjectModuleAdminService(db).is_admin(ctx)
     data["hr_module_admin"] = HrModuleAdminService(db).is_admin(ctx)

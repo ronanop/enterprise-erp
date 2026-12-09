@@ -141,7 +141,9 @@ class CharacteristicService:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_characteristics(ctx, cid, inspection_plan_id)
 
-    def get_characteristic(self, ctx: TenantContext, characteristic_id: UUID) -> QmQualityCharacteristic:
+    def get_characteristic(
+        self, ctx: TenantContext, characteristic_id: UUID
+    ) -> QmQualityCharacteristic:
         row = self._repo.get(ctx, characteristic_id)
         if row is None:
             raise NotFoundException("Characteristic not found")
@@ -153,7 +155,10 @@ class CharacteristicService:
         for key in ("target_value", "min_value", "max_value"):
             if fields.get(key) is not None:
                 fields[key] = Decimal(str(fields[key]))
-        code = fields.pop("characteristic_code", None) or f"CHR-{fields.get('characteristic_name', 'X')[:20]}"
+        code = (
+            fields.pop("characteristic_code", None)
+            or f"CHR-{fields.get('characteristic_name', 'X')[:20]}"
+        )
         return self._repo.create(
             ctx,
             characteristic_code=code,
@@ -192,7 +197,10 @@ class DefectTypeService:
     def create_type(self, ctx: TenantContext, **fields) -> QmDefectType:
         company_id = fields["company_id"]
         self._scope.validate_company_access(ctx, company_id)
-        code = fields.pop("defect_type_code", None) or f"DFT-{fields.get('defect_type_name', 'X')[:20]}"
+        code = (
+            fields.pop("defect_type_code", None)
+            or f"DFT-{fields.get('defect_type_name', 'X')[:20]}"
+        )
         return self._repo.create(
             ctx,
             defect_type_code=code,

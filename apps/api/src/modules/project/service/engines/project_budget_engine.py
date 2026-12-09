@@ -38,4 +38,3 @@ class ProjectBudgetEngine:
         if row.status in {ProjectBudgetStatus.CLOSED.value, ProjectBudgetStatus.CANCELLED.value}:
             raise InvalidProjectBudgetState("Budget already terminal")
         row.status = ProjectBudgetStatus.CANCELLED.value
-

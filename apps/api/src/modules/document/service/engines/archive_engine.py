@@ -26,4 +26,3 @@ class ArchiveEngine:
 
     def dispose(self, row) -> None:
         row.status = ArchiveStatus.DISPOSED.value
-

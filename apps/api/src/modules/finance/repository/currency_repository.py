@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.currency import FinCurrencyRate
@@ -16,7 +16,9 @@ class CurrencyRepository(FinanceScopedRepository):
         super().__init__(db)
 
     def list_rates(self, ctx: TenantContext, company_id: UUID | None) -> list[FinCurrencyRate]:
-        stmt = select(FinCurrencyRate).where((FinCurrencyRate.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinCurrencyRate).where(
+            FinCurrencyRate.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinCurrencyRate, ctx)
         return list(self.db.scalars(stmt).all())
 
@@ -49,7 +51,9 @@ class CurrencyRepository(FinanceScopedRepository):
                 return rate
         return None
 
-    def create_rate(self, ctx: TenantContext, *, company_id: UUID | None, **fields: object) -> FinCurrencyRate:
+    def create_rate(
+        self, ctx: TenantContext, *, company_id: UUID | None, **fields: object
+    ) -> FinCurrencyRate:
         row = FinCurrencyRate(
             id=uuid4(),
             tenant_id=ctx.tenant_id,
@@ -62,7 +66,9 @@ class CurrencyRepository(FinanceScopedRepository):
         self.db.flush()
         return row
 
-    def update_rate(self, ctx: TenantContext, rate_id: UUID, **fields: object) -> FinCurrencyRate | None:
+    def update_rate(
+        self, ctx: TenantContext, rate_id: UUID, **fields: object
+    ) -> FinCurrencyRate | None:
         row = self.get_rate(ctx, rate_id)
         if row is None:
             return None

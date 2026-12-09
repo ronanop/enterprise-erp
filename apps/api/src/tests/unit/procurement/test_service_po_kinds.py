@@ -41,13 +41,7 @@ def test_channel_maps_to_order_kind():
 def test_selling_entity_maps_to_po_prefix():
     from modules.procurement.domain.service_po import map_selling_entity_to_po_code
 
-    assert (
-        map_selling_entity_to_po_code("CACHE DIGITECH PVT LTD (Delhi)", "ENT-000001")
-        == "CDT"
-    )
+    assert map_selling_entity_to_po_code("CACHE DIGITECH PVT LTD (Delhi)", "ENT-000001") == "CDT"
     assert map_selling_entity_to_po_code("CACHE TECHNOLOGIES", "ENT-000003") == "CT"
-    assert (
-        map_selling_entity_to_po_code("CACHE DIGITECH PVT LTD (Mumbai)", "ENT-000002")
-        == "CMT"
-    )
+    assert map_selling_entity_to_po_code("CACHE DIGITECH PVT LTD (Mumbai)", "ENT-000002") == "CMT"
     assert map_selling_entity_to_po_code(None, "CDT") == "CDT"

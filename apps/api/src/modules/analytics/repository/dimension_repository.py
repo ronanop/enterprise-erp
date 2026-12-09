@@ -15,7 +15,9 @@ class DimensionRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDimension | None:
-        stmt = select(BiDimension).where(BiDimension.id == row_id, BiDimension.is_deleted.is_(False))
+        stmt = select(BiDimension).where(
+            BiDimension.id == row_id, BiDimension.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDimension, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -67,7 +67,9 @@ class RecJobRequisition(Base, *RecTransactionMixin):
         index=True,
     )
     # UUID ref - no FK here: rec_recruiter is created after this table (ERD §15 0202→0205)
-    recruiter_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    recruiter_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="medium")
     target_hire_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     min_experience_years: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
@@ -91,4 +93,3 @@ class RecJobRequisition(Base, *RecTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

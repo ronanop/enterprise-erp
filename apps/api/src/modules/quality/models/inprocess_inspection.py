@@ -29,8 +29,12 @@ class QmInprocessInspection(Base, *QmTransactionMixin):
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     document_number: Mapped[str] = mapped_column(String(50), nullable=False)
     document_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    production_order_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
-    production_operation_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    production_order_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    production_operation_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
     operation_seq: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     product_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -50,6 +54,8 @@ class QmInprocessInspection(Base, *QmTransactionMixin):
     )
     result: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
-    source_module: Mapped[str | None] = mapped_column(String(50), nullable=True, default="manufacturing")
+    source_module: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, default="manufacturing"
+    )
     source_document_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     source_document_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)

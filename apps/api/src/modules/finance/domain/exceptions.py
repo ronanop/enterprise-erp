@@ -4,7 +4,9 @@ from core.exceptions import AppException, ConflictException
 
 
 class UnbalancedJournal(AppException):
-    def __init__(self, message: str = "Journal is not balanced: total debit must equal total credit") -> None:
+    def __init__(
+        self, message: str = "Journal is not balanced: total debit must equal total credit"
+    ) -> None:
         super().__init__(message, status_code=409)
 
 

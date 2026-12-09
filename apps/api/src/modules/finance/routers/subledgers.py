@@ -10,16 +10,16 @@ from sqlalchemy.orm import Session
 from database.session import get_db
 from modules.finance.dependencies import PaginationParams, get_pagination, paginate
 from modules.finance.schemas import (
-    ArAllocateRequest,
-    ArAgingReportResponse,
-    ArCustomerLedgerResponse,
-    ArReceiptCreateRequest,
-    ArSummaryResponse,
-    ApAllocateRequest,
     ApAgingReportResponse,
+    ApAllocateRequest,
     ApPaymentCreateRequest,
     ApSummaryResponse,
     ApVendorLedgerResponse,
+    ArAgingReportResponse,
+    ArAllocateRequest,
+    ArCustomerLedgerResponse,
+    ArReceiptCreateRequest,
+    ArSummaryResponse,
     CustomerLedgerCreateRequest,
     CustomerLedgerListResponse,
     CustomerLedgerResponse,
@@ -228,7 +228,9 @@ def ar_submit(
 ) -> APIResponse[CustomerLedgerResponse]:
     CustomerLedgerService(db).submit(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AR entry submitted", data=CustomerLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AR entry submitted", data=CustomerLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ar_router.post("/{entry_id}/approve", response_model=APIResponse[CustomerLedgerResponse])
@@ -239,7 +241,9 @@ def ar_approve(
 ) -> APIResponse[CustomerLedgerResponse]:
     CustomerLedgerService(db).approve(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AR entry approved", data=CustomerLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AR entry approved", data=CustomerLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ar_router.post("/{entry_id}/cancel", response_model=APIResponse[CustomerLedgerResponse])
@@ -250,7 +254,9 @@ def ar_cancel(
 ) -> APIResponse[CustomerLedgerResponse]:
     CustomerLedgerService(db).cancel(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AR entry cancelled", data=CustomerLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AR entry cancelled", data=CustomerLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ar_router.post("/{entry_id}/reverse", response_model=APIResponse[CustomerLedgerResponse])
@@ -261,7 +267,9 @@ def ar_reverse(
 ) -> APIResponse[CustomerLedgerResponse]:
     CustomerLedgerService(db).reverse(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AR entry reversed", data=CustomerLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AR entry reversed", data=CustomerLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ap_router.get("/summary", response_model=APIResponse[ApSummaryResponse])
@@ -456,7 +464,9 @@ def ap_submit(
 ) -> APIResponse[VendorLedgerResponse]:
     VendorLedgerService(db).submit(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AP entry submitted", data=VendorLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AP entry submitted", data=VendorLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ap_router.post("/{entry_id}/approve", response_model=APIResponse[VendorLedgerResponse])
@@ -467,7 +477,9 @@ def ap_approve(
 ) -> APIResponse[VendorLedgerResponse]:
     VendorLedgerService(db).approve(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AP entry approved", data=VendorLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AP entry approved", data=VendorLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ap_router.post("/{entry_id}/cancel", response_model=APIResponse[VendorLedgerResponse])
@@ -478,7 +490,9 @@ def ap_cancel(
 ) -> APIResponse[VendorLedgerResponse]:
     VendorLedgerService(db).cancel(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AP entry cancelled", data=VendorLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AP entry cancelled", data=VendorLedgerService(db).get_entry(ctx, entry_id)
+    )
 
 
 @ap_router.post("/{entry_id}/reverse", response_model=APIResponse[VendorLedgerResponse])
@@ -489,4 +503,6 @@ def ap_reverse(
 ) -> APIResponse[VendorLedgerResponse]:
     VendorLedgerService(db).reverse(ctx, entry_id)
     db.commit()
-    return APIResponse(message="AP entry reversed", data=VendorLedgerService(db).get_entry(ctx, entry_id))
+    return APIResponse(
+        message="AP entry reversed", data=VendorLedgerService(db).get_entry(ctx, entry_id)
+    )

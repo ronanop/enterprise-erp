@@ -13,8 +13,7 @@ logger = logging.getLogger(__name__)
 
 def is_web_push_configured() -> bool:
     return bool(
-        (settings.vapid_private_key or "").strip()
-        and (settings.vapid_public_key or "").strip()
+        (settings.vapid_private_key or "").strip() and (settings.vapid_public_key or "").strip()
     )
 
 
@@ -32,7 +31,9 @@ def is_web_push_subscription(token: str | None) -> bool:
     if not isinstance(data, dict):
         return False
     keys = data.get("keys")
-    return bool(data.get("endpoint") and isinstance(keys, dict) and keys.get("p256dh") and keys.get("auth"))
+    return bool(
+        data.get("endpoint") and isinstance(keys, dict) and keys.get("p256dh") and keys.get("auth")
+    )
 
 
 def send_web_push(

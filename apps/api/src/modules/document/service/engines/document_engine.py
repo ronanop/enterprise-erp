@@ -34,4 +34,3 @@ class DocumentEngine:
 
     def cancel(self, row) -> None:
         row.status = DocumentStatus.CANCELLED.value
-

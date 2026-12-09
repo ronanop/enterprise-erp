@@ -137,9 +137,14 @@ def _system_contexts(db):
     from modules.crm.models import CrmOvf
     from modules.foundation.domain.value_objects import TenantContext
 
-    tenant_ids = list(db.scalars(select(CrmOvf.tenant_id).where(CrmOvf.is_deleted.is_(False)).distinct()).all())
+    tenant_ids = list(
+        db.scalars(select(CrmOvf.tenant_id).where(CrmOvf.is_deleted.is_(False)).distinct()).all()
+    )
     system_user = uuid4()
-    return [TenantContext(tenant_id=tid, user_id=system_user, user_type="super_admin") for tid in tenant_ids]
+    return [
+        TenantContext(tenant_id=tid, user_id=system_user, user_type="super_admin")
+        for tid in tenant_ids
+    ]
 
 
 @celery_app.task(name="crm.ovf_live_margin_refresh")

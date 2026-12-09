@@ -9,8 +9,8 @@ from core.exceptions import NotFoundException
 from modules.finance.repository.fiscal_repository import FiscalRepository
 from modules.foundation.domain.enums import WorkflowStatus
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.inventory.adapters.procurement_adapter import ProcurementIssueAdapter
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.procurement.domain.enums import ProcEntityType, ReturnStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState, SegregationOfDutiesError
 from modules.procurement.models.return_doc import ProcReturnHeader
@@ -145,7 +145,6 @@ class ReturnService:
         instance = self._governance.submit_for_approval(
             ctx, entity_name="proc_return_header", entity_id=return_id
         )
-        instance_id = instance.id
         return self._repo.update_return(
             ctx,
             return_id,
@@ -186,9 +185,7 @@ class ReturnService:
             if line.order_line_id:
                 order_line = self._orders.get_line(ctx, line.order_line_id)
                 if order_line:
-                    self._engine.apply_return_to_order_line(
-                        order_line, Decimal(str(line.quantity))
-                    )
+                    self._engine.apply_return_to_order_line(order_line, Decimal(str(line.quantity)))
         warehouse_id = None
         if header.grn_header_id:
             grn = self._grns.get_grn(ctx, header.grn_header_id)

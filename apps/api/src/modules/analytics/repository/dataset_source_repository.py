@@ -15,7 +15,9 @@ class DatasetSourceRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDatasetSource | None:
-        stmt = select(BiDatasetSource).where(BiDatasetSource.id == row_id, BiDatasetSource.is_deleted.is_(False))
+        stmt = select(BiDatasetSource).where(
+            BiDatasetSource.id == row_id, BiDatasetSource.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDatasetSource, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

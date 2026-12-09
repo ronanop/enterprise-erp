@@ -20,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
     return compiler.visit_JSON(JSON())
 
+
 from modules.asset.domain.workflow_codes import (
     ENTITY_AST_ASSET,
     ENTITY_AST_ASSIGNMENT,
@@ -42,7 +43,6 @@ from modules.asset.models.assignment_component import AstAssignmentComponent
 from modules.asset.models.dc_challan import AstDcChallan
 from modules.foundation.models.workflow import WfAction, WfDefinition, WfInstance, WfStep
 from modules.foundation.service.workflow_service import WorkflowService
-
 
 # Mirror 0266_seed_asset_workflows AST_ASSET_APPROVAL steps
 AST_ASSET_APPROVAL_STEPS: list[tuple[int, str, str, str]] = [

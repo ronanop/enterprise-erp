@@ -38,8 +38,7 @@ class AstAssetComponent(Base, *AstDetailMixin):
             "component_asset_id",
             unique=True,
             postgresql_where=text(
-                "status = 'active' AND is_deleted = false "
-                "AND component_asset_id IS NOT NULL"
+                "status = 'active' AND is_deleted = false " "AND component_asset_id IS NOT NULL"
             ),
         ),
         {"schema": "asset"},

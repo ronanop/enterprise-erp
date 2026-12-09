@@ -194,7 +194,9 @@ def test_update_only_while_draft(checklist_db: Session, ids: dict[str, object]):
             asset_id=asset.id,
             checklist_code="CHK-004",
             checklist_name="Editable",
-            items_json={"items": [{"label": "Inspect housing", "required": True, "result": "pass"}]},
+            items_json={
+                "items": [{"label": "Inspect housing", "required": True, "result": "pass"}]
+            },
         )
         updated = svc.update(
             ctx,
@@ -239,7 +241,9 @@ def test_update_optimistic_lock_conflict(checklist_db: Session, ids: dict[str, o
             svc.update(ctx, row.id, checklist_name="Stale", version=999)
 
 
-def test_create_rejects_asset_company_mismatch_for_admin(checklist_db: Session, ids: dict[str, object]):
+def test_create_rejects_asset_company_mismatch_for_admin(
+    checklist_db: Session, ids: dict[str, object]
+):
     ctx = TenantContext(
         tenant_id=ids["tenant_id"],
         user_id=ids["user_id"],

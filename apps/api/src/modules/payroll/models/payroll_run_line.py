@@ -62,6 +62,10 @@ class PayPayrollRunLine(Base, *PayTransactionMixin):
     gross_earnings: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     total_deductions: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     net_pay: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
-    employer_contribution: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
+    employer_contribution: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=0
+    )
     component_breakdown_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, default="calculated", index=True)
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="calculated", index=True
+    )

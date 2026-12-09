@@ -280,7 +280,9 @@ def update_machine(
 
 @orders_router.get("", response_model=APIResponse[list[ProductionOrderResponse]])
 def list_orders(
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:read"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:read"))
+    ],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
@@ -295,36 +297,48 @@ def list_orders(
 @orders_router.post("", response_model=APIResponse[ProductionOrderResponse])
 def create_order(
     body: ProductionOrderCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     data = body.model_dump()
     data["planned_qty"] = Decimal(str(data["planned_qty"]))
     row = ProductionOrderService(db).create_order(ctx, **data)
     db.commit()
-    return APIResponse(message="Production order created", data=ProductionOrderResponse.model_validate(row))
+    return APIResponse(
+        message="Production order created", data=ProductionOrderResponse.model_validate(row)
+    )
 
 
 @orders_router.get("/{order_id}", response_model=APIResponse[ProductionOrderResponse])
 def get_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:read"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:read"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = ProductionOrderService(db).get_order(ctx, order_id)
-    return APIResponse(message="Production order retrieved", data=ProductionOrderResponse.model_validate(row))
+    return APIResponse(
+        message="Production order retrieved", data=ProductionOrderResponse.model_validate(row)
+    )
 
 
 @orders_router.patch("/{order_id}", response_model=APIResponse[ProductionOrderResponse])
 def update_order(
     order_id: UUID,
     body: ProductionOrderUpdateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:update"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:update"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = ProductionOrderService(db).update_order(ctx, order_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(message="Production order updated", data=ProductionOrderResponse.model_validate(row))
+    return APIResponse(
+        message="Production order updated", data=ProductionOrderResponse.model_validate(row)
+    )
 
 
 def _order_action(db, ctx, order_id, action: str, **kwargs):
@@ -340,7 +354,9 @@ def _order_action(db, ctx, order_id, action: str, **kwargs):
 @orders_router.post("/{order_id}/release", response_model=APIResponse[ProductionOrderResponse])
 def release_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:release"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:release"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return _order_action(db, ctx, order_id, "release")
@@ -349,7 +365,9 @@ def release_order(
 @orders_router.post("/{order_id}/start", response_model=APIResponse[ProductionOrderResponse])
 def start_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:update"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:update"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return _order_action(db, ctx, order_id, "start")
@@ -358,7 +376,9 @@ def start_order(
 @orders_router.post("/{order_id}/complete", response_model=APIResponse[ProductionOrderResponse])
 def complete_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:complete"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:complete"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return _order_action(db, ctx, order_id, "complete")
@@ -368,7 +388,9 @@ def complete_order(
 def close_order(
     order_id: UUID,
     body: CloseOrderRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:close"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:close"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return _order_action(db, ctx, order_id, "close", **body.model_dump())
@@ -377,7 +399,9 @@ def close_order(
 @orders_router.post("/{order_id}/cancel", response_model=APIResponse[ProductionOrderResponse])
 def cancel_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:cancel"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:cancel"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return _order_action(db, ctx, order_id, "cancel")
@@ -391,14 +415,18 @@ def update_operation(
     order_id: UUID,
     operation_id: UUID,
     body: OperationUpdateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_order:update"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_order:update"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = ProductionOrderService(db).update_operation(
         ctx, order_id, operation_id, **extract_update_fields(body)
     )
     db.commit()
-    return APIResponse(message="Operation updated", data=ProductionOrderResponse.model_validate(row))
+    return APIResponse(
+        message="Operation updated", data=ProductionOrderResponse.model_validate(row)
+    )
 
 
 @issues_router.get("", response_model=APIResponse[list[MaterialIssueResponse]])
@@ -418,31 +446,41 @@ def list_issues(
 @issues_router.post("", response_model=APIResponse[MaterialIssueResponse])
 def create_issue(
     body: MaterialIssueCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.material_issue:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.material_issue:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     data = body.model_dump()
     lines = data.pop("lines")
     row = MaterialIssueService(db).create_issue(ctx, lines=lines, **data)
     db.commit()
-    return APIResponse(message="Material issue created", data=MaterialIssueResponse.model_validate(row))
+    return APIResponse(
+        message="Material issue created", data=MaterialIssueResponse.model_validate(row)
+    )
 
 
 @issues_router.post("/{issue_id}/confirm", response_model=APIResponse[MaterialIssueResponse])
 def confirm_issue(
     issue_id: UUID,
     body: MaterialConfirmRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.material_issue:confirm"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.material_issue:confirm"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = MaterialIssueService(db).confirm(ctx, issue_id, **body.model_dump())
     db.commit()
-    return APIResponse(message="Material issue confirmed", data=MaterialIssueResponse.model_validate(row))
+    return APIResponse(
+        message="Material issue confirmed", data=MaterialIssueResponse.model_validate(row)
+    )
 
 
 @returns_router.get("", response_model=APIResponse[list[MaterialReturnResponse]])
 def list_returns(
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.material_return:read"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.material_return:read"))
+    ],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
@@ -457,31 +495,41 @@ def list_returns(
 @returns_router.post("", response_model=APIResponse[MaterialReturnResponse])
 def create_return(
     body: MaterialReturnCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.material_return:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.material_return:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     data = body.model_dump()
     lines = data.pop("lines")
     row = MaterialReturnService(db).create_return(ctx, lines=lines, **data)
     db.commit()
-    return APIResponse(message="Material return created", data=MaterialReturnResponse.model_validate(row))
+    return APIResponse(
+        message="Material return created", data=MaterialReturnResponse.model_validate(row)
+    )
 
 
 @returns_router.post("/{return_id}/confirm", response_model=APIResponse[MaterialReturnResponse])
 def confirm_return(
     return_id: UUID,
     body: MaterialConfirmRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.material_return:confirm"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.material_return:confirm"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = MaterialReturnService(db).confirm(ctx, return_id, **body.model_dump())
     db.commit()
-    return APIResponse(message="Material return confirmed", data=MaterialReturnResponse.model_validate(row))
+    return APIResponse(
+        message="Material return confirmed", data=MaterialReturnResponse.model_validate(row)
+    )
 
 
 @receipts_router.get("", response_model=APIResponse[list[ProductionReceiptResponse]])
 def list_receipts(
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_receipt:read"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_receipt:read"))
+    ],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
@@ -496,7 +544,9 @@ def list_receipts(
 @receipts_router.post("", response_model=APIResponse[ProductionReceiptResponse])
 def create_receipt(
     body: ProductionReceiptCreateRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_receipt:create"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_receipt:create"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     data = body.model_dump()
@@ -509,11 +559,15 @@ def create_receipt(
     )
 
 
-@receipts_router.post("/{receipt_id}/confirm", response_model=APIResponse[ProductionReceiptResponse])
+@receipts_router.post(
+    "/{receipt_id}/confirm", response_model=APIResponse[ProductionReceiptResponse]
+)
 def confirm_receipt(
     receipt_id: UUID,
     body: ReceiptConfirmRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("manufacturing.production_receipt:confirm"))],
+    ctx: Annotated[
+        TenantContext, Depends(require_permission("manufacturing.production_receipt:confirm"))
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     row = ProductionReceiptService(db).confirm(ctx, receipt_id, **body.model_dump())

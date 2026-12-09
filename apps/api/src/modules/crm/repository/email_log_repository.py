@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmEmailLog
@@ -15,7 +15,9 @@ class EmailLogRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmEmailLog | None:
-        stmt = select(CrmEmailLog).where(CrmEmailLog.id == row_id, CrmEmailLog.is_deleted.is_(False))
+        stmt = select(CrmEmailLog).where(
+            CrmEmailLog.id == row_id, CrmEmailLog.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmEmailLog, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

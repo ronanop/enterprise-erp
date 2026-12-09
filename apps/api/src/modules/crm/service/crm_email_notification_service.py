@@ -307,7 +307,9 @@ class CrmEmailNotificationService:
             enriched = dict(payload)
             # Stamp rendered subject so Deliveries UI can show it without re-render.
             if not enriched.get("_subject"):
-                enriched["_subject"] = render_template(tpl.subject_template, enriched) or template_code
+                enriched["_subject"] = (
+                    render_template(tpl.subject_template, enriched) or template_code
+                )
             if not enriched.get("_body"):
                 enriched["_body"] = render_template(tpl.body_template, enriched)
             if attachments:
@@ -569,7 +571,10 @@ class CrmEmailNotificationService:
         jobs_url = _frontend_url("/crm/my-jobs")
         action_key = (action or "").strip().lower()
         # approve_* / approve → action-required; provide_* / other work → assignment.
-        use_approver = action_key.startswith("approve") or action_key in {"approve", "approve_internally"}
+        use_approver = action_key.startswith("approve") or action_key in {
+            "approve",
+            "approve_internally",
+        }
         # Quote/OVF approval mails should include the print PDF for primary approvers.
         mail_attachments = attachments if use_approver else None
 

@@ -8,8 +8,8 @@ Support tier response timings (mapped to ticket priority):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 # Upper-bound commitment per tier (minutes) + calendar mode.
 # Tier N maps 1:1 to priority pN for tickets and dashboard charts.
@@ -234,7 +234,7 @@ CITY_TIER_MAP: dict[str, str] = {
     "visakhapatnam": "tier_3",
     "warangal": "tier_3",
     "west bengal": "tier_1",
-    "west godavari": "tier_3"
+    "west godavari": "tier_3",
 }
 
 

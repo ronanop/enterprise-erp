@@ -8,4 +8,3 @@ from modules.document.domain.enums import (
 class NotificationEngine:
     def archive(self, row) -> None:
         row.status = NotificationStatus.ARCHIVED.value
-

@@ -1984,7 +1984,11 @@ class SalesPerformanceRow(BaseModel):
 
 
 class CompanyGstCreate(BaseModel):
-    gstin: str = Field(min_length=15, max_length=15, pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
+    gstin: str = Field(
+        min_length=15,
+        max_length=15,
+        pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$",
+    )
     location_label: str | None = Field(default=None, max_length=255)
     billing_address: str | None = None
     shipping_address: str | None = None
@@ -2206,7 +2210,9 @@ class AttachmentCreate(BaseModel):
     company_id: UUID | None = None
     file_name: str = Field(min_length=1, max_length=255)
     category: str = Field(default="other", max_length=50)
-    source: str = Field(default="upload", pattern="^(upload|link|google_drive|onedrive|dropbox|box)$")
+    source: str = Field(
+        default="upload", pattern="^(upload|link|google_drive|onedrive|dropbox|box)$"
+    )
     file_path: str | None = Field(default=None, max_length=1000)
     content_base64: str | None = None
     content_type: str | None = Field(default=None, max_length=255)

@@ -96,7 +96,9 @@ def test_open_disposal_exclusivity_allows_exclude_self() -> None:
         book_value_at_disposal=None,
     )
     with patch.object(validator._assets, "get", return_value=asset):
-        with patch.object(validator._disposals, "find_pending_for_asset", return_value=None) as find:
+        with patch.object(
+            validator._disposals, "find_pending_for_asset", return_value=None
+        ) as find:
             with patch.object(validator._maintenances, "find_open_for_asset", return_value=None):
                 with patch.object(
                     validator._assignments,

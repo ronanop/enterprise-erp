@@ -12,4 +12,3 @@ class DocumentVersionEngine:
 
     def soft_delete(self, row) -> None:
         row.status = DocumentVersionStatus.DELETED_SOFT.value
-

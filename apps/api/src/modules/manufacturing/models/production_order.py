@@ -31,8 +31,7 @@ class MfgProductionOrder(Base, *MfgTransactionMixin):
             name="ck_mfg_wo_qty_nonneg",
         ),
         CheckConstraint(
-            "status IN ("
-            "'draft','released','in_progress','completed','closed','cancelled')",
+            "status IN (" "'draft','released','in_progress','completed','closed','cancelled')",
             name="ck_mfg_wo_status",
         ),
         {"schema": "manufacturing"},
@@ -110,9 +109,7 @@ class MfgProductionOrder(Base, *MfgTransactionMixin):
 class MfgProductionOperation(Base, *MfgTxnLineMixin):
     __tablename__ = "mfg_production_operation"
     __table_args__ = (
-        UniqueConstraint(
-            "production_order_id", "operation_seq", name="uk_mfg_prod_op_order_seq"
-        ),
+        UniqueConstraint("production_order_id", "operation_seq", name="uk_mfg_prod_op_order_seq"),
         CheckConstraint(
             "planned_qty >= 0 AND produced_qty >= 0 AND rejected_qty >= 0",
             name="ck_mfg_prod_op_qty",

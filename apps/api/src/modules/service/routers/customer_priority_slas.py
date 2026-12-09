@@ -21,7 +21,9 @@ customer_priority_slas_router = APIRouter(
 )
 
 
-@customer_priority_slas_router.get("", response_model=APIResponse[list[CustomerPrioritySlaResponse]])
+@customer_priority_slas_router.get(
+    "", response_model=APIResponse[list[CustomerPrioritySlaResponse]]
+)
 def list_customer_priority_slas(
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -40,7 +42,9 @@ def list_customer_priority_slas(
     return APIResponse(message="OK", data=items)
 
 
-@customer_priority_slas_router.get("/{row_id}", response_model=APIResponse[CustomerPrioritySlaResponse])
+@customer_priority_slas_router.get(
+    "/{row_id}", response_model=APIResponse[CustomerPrioritySlaResponse]
+)
 def get_customer_priority_sla(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -60,7 +64,9 @@ def create_customer_priority_sla(
     return APIResponse(message="Customer priority SLA created", data=data)
 
 
-@customer_priority_slas_router.patch("/{row_id}", response_model=APIResponse[CustomerPrioritySlaResponse])
+@customer_priority_slas_router.patch(
+    "/{row_id}", response_model=APIResponse[CustomerPrioritySlaResponse]
+)
 def update_customer_priority_sla(
     row_id: UUID,
     body: CustomerPrioritySlaUpdate,

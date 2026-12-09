@@ -15,7 +15,9 @@ class ServiceScheduleRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceSchedule | None:
-        stmt = select(SvcServiceSchedule).where(SvcServiceSchedule.id == row_id, SvcServiceSchedule.is_deleted.is_(False))
+        stmt = select(SvcServiceSchedule).where(
+            SvcServiceSchedule.id == row_id, SvcServiceSchedule.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceSchedule, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

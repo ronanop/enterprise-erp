@@ -65,9 +65,7 @@ def get_order(
     db: Annotated[Session, Depends(get_db)],
     include_commercial: bool = True,
 ) -> APIResponse[OrderResponse]:
-    row = OrderService(db).get_order_response(
-        ctx, order_id, enrich_commercial=include_commercial
-    )
+    row = OrderService(db).get_order_response(ctx, order_id, enrich_commercial=include_commercial)
     return APIResponse(message="Order retrieved", data=row)
 
 

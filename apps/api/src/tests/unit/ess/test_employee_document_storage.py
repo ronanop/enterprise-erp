@@ -7,8 +7,8 @@ import pytest
 from core.exceptions import AppException, NotFoundException
 from modules.ess.employee_document_storage import (
     ESS_DOC_PREFIX,
-    save_employee_document_bytes,
     resolve_document_path,
+    save_employee_document_bytes,
 )
 
 

@@ -1469,6 +1469,7 @@ class ScmLineReceiptUpdateRequest(BaseModel):
             field="serial_numbers",
         )
 
+
 class ScmVendorPoLineResponse(BaseModel):
     id: UUID
     line_number: int

@@ -10,23 +10,28 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.exceptions import ConflictException, ForbiddenException, NotFoundException, ValidationException
+from core.exceptions import (
+    ConflictException,
+    ForbiddenException,
+    NotFoundException,
+    ValidationException,
+)
 from modules.crm.models.saved_report import CrmSavedReport
 from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.crm.repository.lead_repository import LeadRepository
+from modules.crm.service import report_catalog
 from modules.crm.service.activity_service import FollowupService, MeetingService
 from modules.crm.service.attachment_service import AttachmentService
 from modules.crm.service.contact_service import ContactService
+from modules.crm.service.crm_record_visibility import CrmRecordVisibility
 from modules.crm.service.crm_scope_validator import CrmScopeValidator
 from modules.crm.service.kyc_record_service import KycRecordService
 from modules.crm.service.lead_service import LeadService
 from modules.crm.service.oem_service import OemService
 from modules.crm.service.opportunity_service import OpportunityService
-from modules.crm.service.crm_record_visibility import CrmRecordVisibility
 from modules.crm.service.ovf_service import OvfService
 from modules.crm.service.product_service import ProductService
 from modules.crm.service.quote_service import QuoteService
-from modules.crm.service import report_catalog
 from modules.crm.service.selling_entity_service import SellingEntityService
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.user_repository import UserRepository
@@ -51,7 +56,7 @@ def _row_get(row, key: str, default=None):
     if row is None:
         return default
     if isinstance(row, dict):
-        return row[key] if key in row else default
+        return row.get(key, default)
     if isinstance(row, _ReportRow):
         return row.__getattr__(key)
     return getattr(row, key, default)
@@ -73,9 +78,7 @@ class _ReportRow:
     def _present(value) -> bool:
         if value is None:
             return False
-        if isinstance(value, str) and value.strip() == "":
-            return False
-        return True
+        return not (isinstance(value, str) and value.strip() == "")
 
     @staticmethod
     def _source_get(source, key: str):
@@ -123,7 +126,9 @@ class CRMReportService:
             "converted_leads": sum(1 for lead in leads if lead.status == "converted"),
             "open_opportunities": sum(1 for opp in opps if opp.status == "open"),
             "won_opportunities": sum(1 for opp in opps if opp.status == "won"),
-            "pipeline_value": float(sum((opp.forecast_amount or 0) for opp in opps if opp.status == "open")),
+            "pipeline_value": float(
+                sum((opp.forecast_amount or 0) for opp in opps if opp.status == "open")
+            ),
         }
 
     def list_modules(self) -> list[dict]:
@@ -132,7 +137,9 @@ class CRMReportService:
     def list_columns(self, module_key: str) -> list[dict]:
         return report_catalog.list_columns(module_key)
 
-    def list_saved(self, ctx: TenantContext, company_id: UUID | None = None) -> list[CrmSavedReport]:
+    def list_saved(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[CrmSavedReport]:
         """List the current user's saved reports (owner-scoped personal library).
 
         Company filter is optional: when list scope is tenant/multi-company
@@ -220,7 +227,9 @@ class CRMReportService:
             current = dict(row.definition_json or {})
             if columns is not None:
                 valid_cols = report_catalog.validate_columns(row.primary_module, columns)
-                labels = {c["key"]: c["label"] for c in report_catalog.list_columns(row.primary_module)}
+                labels = {
+                    c["key"]: c["label"] for c in report_catalog.list_columns(row.primary_module)
+                }
                 current["columns"] = valid_cols
                 current["column_labels"] = {k: labels[k] for k in valid_cols}
             if filters is not None:
@@ -338,7 +347,13 @@ class CRMReportService:
             return []
         allowed_by_module = {
             "quotes": {"quote_stage", "approval_status", "created_at", "updated_at"},
-            "ovf": {"blueprint_state", "approval_status", "created_at", "updated_at", "shared_to_scm"},
+            "ovf": {
+                "blueprint_state",
+                "approval_status",
+                "created_at",
+                "updated_at",
+                "shared_to_scm",
+            },
         }
         allowed = allowed_by_module.get(primary_module)
         if not allowed:
@@ -399,17 +414,24 @@ class CRMReportService:
                 return left >= right if op == "gte" else left <= right
             if op == "in":
                 values = expected if isinstance(expected, list) else [expected]
-                needle = {str(v).strip().lower() for v in values if v is not None and str(v).strip()}
+                needle = {
+                    str(v).strip().lower() for v in values if v is not None and str(v).strip()
+                }
                 return str(actual or "").strip().lower() in needle
             # eq
             if isinstance(expected, bool) or field in {"shared_to_scm", "deal_won", "locked"}:
-                return bool(actual) is bool(expected if not isinstance(expected, str)
-                                            else expected.strip().lower() in {"1", "true", "yes"})
+                return bool(actual) is bool(
+                    expected
+                    if not isinstance(expected, str)
+                    else expected.strip().lower() in {"1", "true", "yes"}
+                )
             return str(actual or "").strip().lower() == str(expected or "").strip().lower()
 
         return [row for row in rows if all(matches(row, spec) for spec in normalized)]
 
-    def _employee_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
+    def _employee_name_map(
+        self, ctx: TenantContext, rows: list, columns: list[str]
+    ) -> dict[str, str]:
         needed = _EMPLOYEE_NAME_COLUMNS.intersection(columns)
         if not needed:
             return {}
@@ -431,7 +453,9 @@ class CRMReportService:
             if emp is None:
                 continue
             label = " ".join(
-                part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+                part
+                for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)]
+                if part
             ).strip()
             if not label:
                 label = getattr(emp, "employee_code", None) or str(emp_id)
@@ -463,7 +487,9 @@ class CRMReportService:
             emp = self._employees.get_by_user_id(ctx, user_id)
             if emp is not None:
                 label = " ".join(
-                    part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+                    part
+                    for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)]
+                    if part
                 ).strip()
                 if not label:
                     label = getattr(emp, "employee_code", None) or ""
@@ -479,7 +505,9 @@ class CRMReportService:
 
     def _next_report_code(self, company_id: UUID) -> str:
         count = self._db.scalar(
-            select(func.count()).select_from(CrmSavedReport).where(
+            select(func.count())
+            .select_from(CrmSavedReport)
+            .where(
                 CrmSavedReport.company_id == company_id,
             )
         )
@@ -538,9 +566,7 @@ class CRMReportService:
 
         allowed = self._visibility.company_account_ids_for_user(ctx, company_id)
         return list(
-            CompanyRepository(self._db).list_companies(
-                ctx, company_id, account_ids=allowed
-            )
+            CompanyRepository(self._db).list_companies(ctx, company_id, account_ids=allowed)
         )
 
     def _load_module_rows(self, ctx: TenantContext, module_key: str, company_id: UUID) -> list:
@@ -598,7 +624,9 @@ class CRMReportService:
                 _ReportRow(
                     meeting,
                     SimpleNamespace(
-                        company_account_name=_row_get(account, "customer_name") if account else None,
+                        company_account_name=_row_get(account, "customer_name")
+                        if account
+                        else None,
                     ),
                 )
             )
@@ -615,7 +643,9 @@ class CRMReportService:
                 _ReportRow(
                     lead,
                     SimpleNamespace(
-                        company_account_name=_row_get(account, "customer_name") if account else None,
+                        company_account_name=_row_get(account, "customer_name")
+                        if account
+                        else None,
                     ),
                 )
             )
@@ -667,7 +697,9 @@ class CRMReportService:
                     SimpleNamespace(
                         distributor_name=name,
                         distributor_contact=getattr(lead, "distributor_contact", None),
-                        distributor_contact_person=getattr(lead, "distributor_contact_person", None),
+                        distributor_contact_person=getattr(
+                            lead, "distributor_contact_person", None
+                        ),
                         distributor_contact_email=getattr(lead, "distributor_contact_email", None),
                         distributor_department=getattr(lead, "distributor_department", None),
                         lead_code=getattr(lead, "lead_code", None),
@@ -711,7 +743,9 @@ class CRMReportService:
             return value.isoformat()
         return value
 
-    def _row_to_dict(self, row, columns: list[str], *, name_map: dict[str, str] | None = None) -> dict:
+    def _row_to_dict(
+        self, row, columns: list[str], *, name_map: dict[str, str] | None = None
+    ) -> dict:
         resolve_keys = _EMPLOYEE_NAME_COLUMNS | _USER_NAME_COLUMNS
         out: dict = {}
         for key in columns:

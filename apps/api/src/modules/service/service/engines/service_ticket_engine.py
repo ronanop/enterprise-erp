@@ -24,4 +24,3 @@ class ServiceTicketEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceTicketStatus.CANCELLED.value
-

@@ -34,9 +34,7 @@ class RequisitionService:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_requisitions(ctx, cid)
 
-    def get_requisition(
-        self, ctx: TenantContext, requisition_id: UUID
-    ) -> ProcRequisitionHeader:
+    def get_requisition(self, ctx: TenantContext, requisition_id: UUID) -> ProcRequisitionHeader:
         row = self._repo.get_requisition(ctx, requisition_id)
         if row is None:
             raise NotFoundException("Requisition not found")

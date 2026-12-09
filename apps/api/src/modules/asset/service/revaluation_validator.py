@@ -82,10 +82,7 @@ class RevaluationValidator:
         self._validate_operational_gates(ctx, row)
 
     def validate_post_readiness(self, ctx: TenantContext, row: AstAssetRevaluation) -> None:
-        if (
-            row.status == AssetRevaluationStatus.POSTED.value
-            or row.finance_journal_id is not None
-        ):
+        if row.status == AssetRevaluationStatus.POSTED.value or row.finance_journal_id is not None:
             raise RevaluationValidationError("Revaluation already posted")
         if row.status != AssetRevaluationStatus.APPROVED.value:
             raise RevaluationValidationError("Only approved revaluations can be posted")
@@ -132,9 +129,7 @@ class RevaluationValidator:
             except Exception as exc:  # noqa: BLE001
                 raise RevaluationValidationError("old_book_value must be numeric") from exc
             if old_dec == new_dec:
-                raise RevaluationValidationError(
-                    "new_book_value must differ from old_book_value"
-                )
+                raise RevaluationValidationError("new_book_value must differ from old_book_value")
 
     def _validate_open_disposal(self, ctx: TenantContext, asset_id: UUID) -> None:
         pending = self._disposals.find_pending_for_asset(ctx, asset_id, exclude_id=None)
@@ -159,10 +154,6 @@ class RevaluationValidator:
     @staticmethod
     def _validate_asset_eligible(status: str) -> None:
         if status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value}:
-            raise RevaluationValidationError(
-                "Disposed or written-off assets cannot be revalued"
-            )
+            raise RevaluationValidationError("Disposed or written-off assets cannot be revalued")
         if status not in ELIGIBLE_ASSET_STATUSES:
-            raise RevaluationValidationError(
-                "Only active or in_maintenance assets can be revalued"
-            )
+            raise RevaluationValidationError("Only active or in_maintenance assets can be revalued")

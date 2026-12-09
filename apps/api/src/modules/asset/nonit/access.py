@@ -34,9 +34,7 @@ def ensure_nonit_member_or_permission(
         return
     if _has_rbac(ctx, db, permission_code):
         return
-    raise ForbiddenException(
-        f"Non-IT domain membership or permission {permission_code} required"
-    )
+    raise ForbiddenException(f"Non-IT domain membership or permission {permission_code} required")
 
 
 def ensure_nonit_type_admin_or_permission(
@@ -50,9 +48,7 @@ def ensure_nonit_type_admin_or_permission(
         return
     if _has_rbac(ctx, db, permission_code):
         return
-    raise ForbiddenException(
-        f"Non-IT domain admin or permission {permission_code} required"
-    )
+    raise ForbiddenException(f"Non-IT domain admin or permission {permission_code} required")
 
 
 def require_nonit_access(permission_code: str) -> Callable:

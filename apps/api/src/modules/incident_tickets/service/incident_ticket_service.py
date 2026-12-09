@@ -156,9 +156,7 @@ class IncidentTicketService:
     def has_module_access(self, ctx: TenantContext) -> bool:
         if self.is_erp_admin(ctx):
             return True
-        return (
-            self._modules.get_assignment(ctx.tenant_id, ctx.user_id, MODULE_KEY) is not None
-        )
+        return self._modules.get_assignment(ctx.tenant_id, ctx.user_id, MODULE_KEY) is not None
 
     def is_module_admin(self, ctx: TenantContext) -> bool:
         if self.is_erp_admin(ctx):
@@ -173,9 +171,7 @@ class IncidentTicketService:
 
     def require_module_admin(self, ctx: TenantContext) -> None:
         if not self.is_module_admin(ctx):
-            raise ForbiddenException(
-                "Only Incident Tickets module admins can perform this action"
-            )
+            raise ForbiddenException("Only Incident Tickets module admins can perform this action")
 
     def _ensure_module_membership(self, ctx: TenantContext, user: SecUser) -> None:
         """Grant Incident Tickets module membership so assignee can open the sidebar."""
@@ -313,9 +309,7 @@ class IncidentTicketService:
             remote_rows = list(first)
             pages = max(1, (total + page_size - 1) // page_size)
             for page in range(2, pages + 1):
-                rows, _, _ = hrms._fetch_page(
-                    ctx.tenant_id, page=page, updated_since=None
-                )
+                rows, _, _ = hrms._fetch_page(ctx.tenant_id, page=page, updated_since=None)
                 remote_rows.extend(rows)
         except Exception:
             return []
@@ -923,9 +917,7 @@ class IncidentTicketService:
         ticket_url: str | None = None,
     ) -> str:
         _ = assigned_by_name
-        note_block = (
-            f"<p><strong>Note:</strong> {_escape(note)}</p>" if note else ""
-        )
+        note_block = f"<p><strong>Note:</strong> {_escape(note)}</p>" if note else ""
         link_block = (
             f'<p><a href="{_escape(ticket_url)}">Open this ticket in ERP → Incident Tickets</a></p>'
             if ticket_url

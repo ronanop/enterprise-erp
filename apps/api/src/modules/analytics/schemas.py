@@ -1,7 +1,7 @@
 """Analytics Pydantic schemas."""
 
-from decimal import Decimal
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -15,9 +15,11 @@ class DashboardCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DashboardUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DashboardResponse(OrmModel):
     id: UUID
@@ -38,13 +40,16 @@ class DashboardResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DashboardWidgetCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DashboardWidgetUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DashboardWidgetResponse(OrmModel):
     id: UUID
@@ -63,13 +68,16 @@ class DashboardWidgetResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ReportCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ReportUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ReportResponse(OrmModel):
     id: UUID
@@ -89,13 +97,16 @@ class ReportResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ReportScheduleCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ReportScheduleUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ReportScheduleResponse(OrmModel):
     id: UUID
@@ -112,13 +123,16 @@ class ReportScheduleResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ReportExecutionCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ReportExecutionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ReportExecutionResponse(OrmModel):
     id: UUID
@@ -137,13 +151,16 @@ class ReportExecutionResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DatasetCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DatasetUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DatasetResponse(OrmModel):
     id: UUID
@@ -164,13 +181,16 @@ class DatasetResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DatasetSourceCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DatasetSourceUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DatasetSourceResponse(OrmModel):
     id: UUID
@@ -187,13 +207,16 @@ class DatasetSourceResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class MetricCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class MetricUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class MetricResponse(OrmModel):
     id: UUID
@@ -210,13 +233,16 @@ class MetricResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class KpiCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class KpiUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class KpiResponse(OrmModel):
     id: UUID
@@ -239,13 +265,16 @@ class KpiResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DimensionCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DimensionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DimensionResponse(OrmModel):
     id: UUID
@@ -263,13 +292,16 @@ class DimensionResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class FactTableCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class FactTableUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class FactTableResponse(OrmModel):
     id: UUID
@@ -286,13 +318,16 @@ class FactTableResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DataSnapshotCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DataSnapshotUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DataSnapshotResponse(OrmModel):
     id: UUID
@@ -310,13 +345,16 @@ class DataSnapshotResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DataRefreshCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DataRefreshUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DataRefreshResponse(OrmModel):
     id: UUID
@@ -335,13 +373,16 @@ class DataRefreshResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class AlertRuleCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class AlertRuleUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class AlertRuleResponse(OrmModel):
     id: UUID
@@ -363,13 +404,16 @@ class AlertRuleResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class AlertNotificationCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class AlertNotificationUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class AlertNotificationResponse(OrmModel):
     id: UUID
@@ -386,13 +430,16 @@ class AlertNotificationResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class SubscriptionCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class SubscriptionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class SubscriptionResponse(OrmModel):
     id: UUID
@@ -410,13 +457,16 @@ class SubscriptionResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DataExportCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DataExportUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DataExportResponse(OrmModel):
     id: UUID
@@ -435,13 +485,16 @@ class DataExportResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class DataImportCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class DataImportUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class DataImportResponse(OrmModel):
     id: UUID
@@ -458,13 +511,16 @@ class DataImportResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class QueryHistoryCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class QueryHistoryUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class QueryHistoryResponse(OrmModel):
     id: UUID
@@ -482,13 +538,16 @@ class QueryHistoryResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class UsageAuditCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class UsageAuditUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class UsageAuditResponse(OrmModel):
     id: UUID

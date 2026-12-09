@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.models import PaySalaryStructureLine
 from modules.payroll.repository.salary_structure_line_repository import (
     SalaryStructureLineRepository,
 )
 from modules.payroll.service.engines import SalaryStructureLineEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class SalaryStructureLineService:
@@ -35,7 +35,7 @@ class SalaryStructureLineService:
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="pay_salary_structure_line",

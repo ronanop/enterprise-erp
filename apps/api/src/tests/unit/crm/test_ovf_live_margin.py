@@ -35,7 +35,9 @@ def test_overdue_cost_accrues_until_paid():
 def test_overdue_cost_stops_on_the_part_that_is_paid():
     due = date(2026, 1, 1)
     receipts = [(date(2026, 1, 31), Decimal("600000")), (date(2026, 3, 2), Decimal("400000"))]
-    result = margin_engine.compute_overdue_finance_cost(Decimal("1000000"), due, receipts, date(2026, 6, 1))
+    result = margin_engine.compute_overdue_finance_cost(
+        Decimal("1000000"), due, receipts, date(2026, 6, 1)
+    )
     # 1,000,000 x 30d + 400,000 x 30d at 1%/30d.
     assert result.cost == Decimal("14000.0000")
     assert result.outstanding == Decimal("0.0000")
@@ -44,7 +46,9 @@ def test_overdue_cost_stops_on_the_part_that_is_paid():
 
 def test_payment_before_due_date_costs_nothing():
     receipts = [(date(2026, 1, 1), Decimal("500"))]
-    result = margin_engine.compute_overdue_finance_cost(Decimal("500"), date(2026, 2, 1), receipts, date(2026, 5, 1))
+    result = margin_engine.compute_overdue_finance_cost(
+        Decimal("500"), date(2026, 2, 1), receipts, date(2026, 5, 1)
+    )
     assert result.cost == Decimal("0.0000")
     assert result.overdue_days == 0
 

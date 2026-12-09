@@ -10,8 +10,8 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.project.models import PrjTimesheetEntry
 from modules.project.repository.timesheet_entry_repository import TimesheetEntryRepository
 from modules.project.service.engines import TimesheetEntryEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class TimesheetEntryService:
@@ -33,7 +33,14 @@ class TimesheetEntryService:
             raise NotFoundException("TimesheetEntryService not found")
         return row
 
-    def create(self, ctx: TenantContext, company_id: UUID | None = None, *, branch_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        branch_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
         if branch_id is not None:

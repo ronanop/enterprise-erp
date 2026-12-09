@@ -14,4 +14,3 @@ class FolderEngine:
 
     def archive(self, row) -> None:
         row.status = FolderStatus.ARCHIVED.value
-

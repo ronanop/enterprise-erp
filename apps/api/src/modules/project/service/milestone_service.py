@@ -12,8 +12,8 @@ from modules.project.models import PrjProjectMilestone
 from modules.project.repository.project_milestone_repository import ProjectMilestoneRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import ProjectMilestoneEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class MilestoneService:
@@ -43,7 +43,7 @@ class MilestoneService:
                 PrjEntityType.PROJECT_MILESTONE, cid, PrjProjectMilestone, "milestone_code"
             )
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="prj_project_milestone",

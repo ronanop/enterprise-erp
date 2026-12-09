@@ -22,7 +22,11 @@ from core.exceptions import AppException, ConflictException, ForbiddenException,
 from modules.foundation.domain.org_data_scope import apply_company_scope
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
-from modules.procurement.models.service_contract import ProcServicePlan, ProcServiceRateContract, ProcServiceVisit
+from modules.procurement.models.service_contract import (
+    ProcServicePlan,
+    ProcServiceRateContract,
+    ProcServiceVisit,
+)
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
 
 SERVICE_TYPES = ("site_visit", "installation", "survey", "maintenance", "manpower", "other")
@@ -64,7 +68,9 @@ class ServiceContractService:
         return branches[0].id
 
     # -- contracts ------------------------------------------------------------
-    def list_contracts(self, ctx: TenantContext, *, active_only: bool = False) -> list[ProcServiceRateContract]:
+    def list_contracts(
+        self, ctx: TenantContext, *, active_only: bool = False
+    ) -> list[ProcServiceRateContract]:
         cid = self._scope.resolve_list_company_id(ctx, None)
         stmt = select(ProcServiceRateContract).where(
             ProcServiceRateContract.tenant_id == ctx.tenant_id,
@@ -73,10 +79,10 @@ class ServiceContractService:
         if cid is not None:
             stmt = stmt.where(ProcServiceRateContract.company_id == cid)
         else:
-            stmt = apply_company_scope(
-                stmt, ProcServiceRateContract, ctx, module_key="procurement"
-            )
-        rows = list(self._db.scalars(stmt.order_by(ProcServiceRateContract.created_at.desc())).all())
+            stmt = apply_company_scope(stmt, ProcServiceRateContract, ctx, module_key="procurement")
+        rows = list(
+            self._db.scalars(stmt.order_by(ProcServiceRateContract.created_at.desc())).all()
+        )
         if active_only:
             today = date.today()
             rows = [r for r in rows if self._is_valid(r, today)]
@@ -84,7 +90,11 @@ class ServiceContractService:
 
     @staticmethod
     def _is_valid(row: ProcServiceRateContract, on: date) -> bool:
-        return row.status == "active" and row.valid_from <= on and (row.valid_to is None or row.valid_to >= on)
+        return (
+            row.status == "active"
+            and row.valid_from <= on
+            and (row.valid_to is None or row.valid_to >= on)
+        )
 
     def _get_contract(self, ctx: TenantContext, contract_id: UUID) -> ProcServiceRateContract:
         row = self._db.get(ProcServiceRateContract, contract_id)
@@ -149,7 +159,9 @@ class ServiceContractService:
         self._db.flush()
         return row
 
-    def update_contract(self, ctx: TenantContext, contract_id: UUID, **fields: Any) -> ProcServiceRateContract:
+    def update_contract(
+        self, ctx: TenantContext, contract_id: UUID, **fields: Any
+    ) -> ProcServiceRateContract:
         row = self._get_contract(ctx, contract_id)
         if "service_type" in fields and fields["service_type"] not in SERVICE_TYPES:
             raise ConflictException(f"service_type must be one of {', '.join(SERVICE_TYPES)}")
@@ -176,7 +188,10 @@ class ServiceContractService:
             ProcServicePlan.ovf_id == ovf_id,
             ProcServicePlan.is_deleted.is_(False),
         )
-        return [self._plan_dto(ctx, row) for row in self._db.scalars(stmt.order_by(ProcServicePlan.created_at)).all()]
+        return [
+            self._plan_dto(ctx, row)
+            for row in self._db.scalars(stmt.order_by(ProcServicePlan.created_at)).all()
+        ]
 
     def _plan_dto(self, ctx: TenantContext, plan: ProcServicePlan) -> dict[str, Any]:
         contract = self._db.get(ProcServiceRateContract, plan.rate_contract_id)
@@ -196,7 +211,9 @@ class ServiceContractService:
             "rate_per_visit": plan.rate_per_visit,
             "consumables_amount": plan.consumables_amount,
             "planned_total": plan.planned_total,
-            "actual_cost": plan_total(plan.visits_done, plan.rate_per_visit, plan.consumables_amount),
+            "actual_cost": plan_total(
+                plan.visits_done, plan.rate_per_visit, plan.consumables_amount
+            ),
             "added_to_ovf": plan.added_to_ovf,
             "status": plan.status,
         }
@@ -241,7 +258,9 @@ class ServiceContractService:
         self._db.flush()
         if add_to_ovf and not ovf.get("locked"):
             # Tag as [service] so CRM treats these as Additional Charges, not Vendor PO.
-            label = f"{contract.service_type.replace('_', ' ').title()} visits - {contract.vendor_name}"
+            label = (
+                f"{contract.service_type.replace('_', ' ').title()} visits - {contract.vendor_name}"
+            )
             self._crm.add_ovf_vendor_line(
                 ctx,
                 ovf_id,
@@ -358,7 +377,9 @@ class ServiceContractService:
         if visit.status == "cancelled":
             return visit
         if visit.expense_id is not None:
-            raise ConflictException("An expense was raised for this visit - reject it on the OVF instead")
+            raise ConflictException(
+                "An expense was raised for this visit - reject it on the OVF instead"
+            )
         visit.status = "cancelled"
         plan.visits_done = max(plan.visits_done - 1, 0)
         visit.updated_by = ctx.user_id

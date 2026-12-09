@@ -92,7 +92,9 @@ def update_task(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TaskService(db).update(ctx, task_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=TaskService(db).update(ctx, task_id, **extract_update_fields(body))
+    )
 
 
 @tasks_router.post("/{task_id}/execute", response_model=APIResponse[TaskResponse])
@@ -201,7 +203,9 @@ def delegate_task(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TaskService(db).delegate(ctx, task_id, body.assignee_user_id))
+    return APIResponse(
+        message="OK", data=TaskService(db).delegate(ctx, task_id, body.assignee_user_id)
+    )
 
 
 @tasks_router.post("/{task_id}/hybrid", response_model=APIResponse[TaskResponse])
@@ -211,7 +215,9 @@ def hybrid_task(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TaskService(db).hybrid(ctx, task_id, body.assignee_user_id))
+    return APIResponse(
+        message="OK", data=TaskService(db).hybrid(ctx, task_id, body.assignee_user_id)
+    )
 
 
 @tasks_router.post("/{task_id}/time", response_model=APIResponse[TimeEntryResponse])
@@ -221,7 +227,9 @@ def log_task_time(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=TaskService(db).log_time(ctx, task_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=TaskService(db).log_time(ctx, task_id, **body.model_dump())
+    )
 
 
 @approvals_router.get("", response_model=APIResponse[list[ApprovalResponse]])
@@ -231,7 +239,9 @@ def list_approvals(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ApprovalService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ApprovalService(db).list(ctx, company_id), pagination)
+    )
 
 
 @approvals_router.post("", response_model=APIResponse[ApprovalResponse])
@@ -250,7 +260,9 @@ def list_workspaces(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(M365Service(db).list_workspaces(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(M365Service(db).list_workspaces(ctx, company_id), pagination)
+    )
 
 
 @m365_router.get("/files", response_model=APIResponse[list[M365FileResponse]])
@@ -260,7 +272,9 @@ def list_files(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(M365Service(db).list_files(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(M365Service(db).list_files(ctx, company_id), pagination)
+    )
 
 
 @m365_router.post("/files", response_model=APIResponse[M365FileResponse])
@@ -288,7 +302,9 @@ def list_meetings(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(M365Service(db).list_meetings(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(M365Service(db).list_meetings(ctx, company_id), pagination)
+    )
 
 
 @m365_router.post("/meetings", response_model=APIResponse[MeetingResponse])
@@ -297,7 +313,9 @@ def schedule_meeting(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.m365:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=M365Service(db).schedule_meeting(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=M365Service(db).schedule_meeting(ctx, **body.model_dump())
+    )
 
 
 @m365_router.post("/search")
@@ -325,7 +343,9 @@ def list_ops_events(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OpsEventService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OpsEventService(db).list(ctx, company_id), pagination)
+    )
 
 
 @ai_ops_router.post("/improve")

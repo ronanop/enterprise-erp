@@ -63,9 +63,7 @@ def test_repository_rejects_stale_version() -> None:
     session.flush()
 
     with pytest.raises(ConflictException, match="modified by another user"):
-        AssetWarrantyRepository(session).update(
-            ctx, row.id, coverage_notes="stale", version=2
-        )
+        AssetWarrantyRepository(session).update(ctx, row.id, coverage_notes="stale", version=2)
 
     session.close()
     raw.dispose()

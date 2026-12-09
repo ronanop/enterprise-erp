@@ -60,7 +60,5 @@ def download_bg_vendor_document(
     db: Annotated[Session, Depends(get_db)],
     access_token: Annotated[str | None, Header(alias="X-Bg-Vendor-Access")] = None,
 ):
-    data = PublicBgCheckService(db).get_vendor_document(
-        token, doc_id, access_token=access_token
-    )
+    data = PublicBgCheckService(db).get_vendor_document(token, doc_id, access_token=access_token)
     return APIResponse(message="OK", data=data)

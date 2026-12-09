@@ -18,4 +18,3 @@ class PayslipEngine:
         if row.status == PayslipStatus.VOID.value:
             raise InvalidPayslipState("Payslip already void")
         row.status = PayslipStatus.VOID.value
-

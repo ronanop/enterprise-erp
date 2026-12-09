@@ -17,8 +17,8 @@ from modules.asset.domain.excel_import import (
     ExcelImportSummary,
 )
 from modules.asset.repository.asset_category_repository import AssetCategoryRepository
-from modules.asset.service.excel_import_engine import AssetExcelImportEngine
 from modules.asset.service.asset_scope_validator import AssetScopeValidator
+from modules.asset.service.excel_import_engine import AssetExcelImportEngine
 from modules.foundation.domain.value_objects import TenantContext
 
 
@@ -55,9 +55,7 @@ class AssetExcelImportService:
         # Resolve once from request body or login session so every row (and location
         # lookups) has a company_id — Excel never supplies company_id.
         try:
-            resolved_company_id = AssetScopeValidator(self._db).resolve_company_id(
-                ctx, company_id
-            )
+            resolved_company_id = AssetScopeValidator(self._db).resolve_company_id(ctx, company_id)
         except Exception as exc:  # noqa: BLE001 - fail all rows with one clear reason
             reason = AssetExcelImportEngine._row_failure_reason(exc)
             summary.failed = len(rows)

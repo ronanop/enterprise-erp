@@ -15,7 +15,10 @@ from modules.asset.domain.operational_status_exceptions import (
 from modules.asset.service.asset_operational_status_service import AssetOperationalStatusService
 from modules.asset.service.assignment_service import AssignmentService
 from modules.asset.service.disposal_service import DisposalService
-from modules.asset.service.operational_status_audit import audit_event_for_action, log_operational_status_change
+from modules.asset.service.operational_status_audit import (
+    audit_event_for_action,
+    log_operational_status_change,
+)
 from modules.foundation.domain.value_objects import TenantContext
 
 Ready = AssetOperationalStatus.READY_TO_MOVE.value
@@ -125,7 +128,9 @@ def test_initialize_ready_to_move_idempotent() -> None:
         assert service.initialize_ready_to_move(_ctx(), row.id) == Ready
 
 
-@patch("modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False)
+@patch(
+    "modules.asset.service.assignment_service.asset_workflow_governance_enabled", return_value=False
+)
 def test_activate_assignment_calls_operational_assign(_gov) -> None:
     svc = AssignmentService(MagicMock())
     ctx = _ctx()
@@ -159,7 +164,9 @@ def test_activate_assignment_calls_operational_assign(_gov) -> None:
             with patch.object(svc._validator, "validate_activate_readiness", return_value=None):
                 with patch.object(svc._assets, "update", return_value=asset):
                     with patch.object(svc._repo, "update", return_value=assignment):
-                        with patch.object(svc._operational, "apply_action", return_value=Assigned) as ops:
+                        with patch.object(
+                            svc._operational, "apply_action", return_value=Assigned
+                        ) as ops:
                             with patch.object(svc._audit, "log_entity_change"):
                                 svc._activate_assignment(ctx, row_id)
     ops.assert_called_once()
@@ -186,7 +193,9 @@ def test_return_assignment_operational_action(condition: str, action: str) -> No
         allocation_type="employee",
         employee_id=uuid4(),
     )
-    asset = SimpleNamespace(id=asset_id, version=2, custodian_employee_id=row.employee_id, master_asset_id=None)
+    asset = SimpleNamespace(
+        id=asset_id, version=2, custodian_employee_id=row.employee_id, master_asset_id=None
+    )
     with patch.object(svc, "get", return_value=row):
         with patch.object(svc._validator, "validate_return_readiness", return_value=None):
             with patch.object(svc._assets, "lock_for_update", return_value=asset):
@@ -265,14 +274,20 @@ def test_return_assignment_ops_failure_blocks_assignment_return() -> None:
     with patch.object(svc, "get", return_value=row):
         with patch.object(svc._validator, "validate_return_readiness", return_value=None):
             with patch.object(svc._assets, "lock_for_update", return_value=asset):
-                with patch.object(svc._operational, "apply_action", side_effect=InvalidTransition("x")):
+                with patch.object(
+                    svc._operational, "apply_action", side_effect=InvalidTransition("x")
+                ):
                     with patch.object(svc._engine, "return_assignment") as ret:
                         with pytest.raises(InvalidTransition):
-                            svc.return_assignment(ctx=_ctx(), row_id=row.id, return_condition="good")
+                            svc.return_assignment(
+                                ctx=_ctx(), row_id=row.id, return_condition="good"
+                            )
                         ret.assert_not_called()
 
 
-@patch("modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_disposal_post_calls_complete_disposal(_gov) -> None:
     svc = DisposalService(MagicMock())
     ctx = _ctx()
@@ -314,7 +329,12 @@ def test_disposal_post_calls_complete_disposal(_gov) -> None:
                                     svc._operational, "apply_action", return_value=Disposed
                                 ) as ops:
                                     with patch.object(svc._audit, "log_entity_change"):
-                                        svc.post(ctx, row_id, debit_account_id=uuid4(), credit_account_id=uuid4())
+                                        svc.post(
+                                            ctx,
+                                            row_id,
+                                            debit_account_id=uuid4(),
+                                            credit_account_id=uuid4(),
+                                        )
     ops.assert_called_once()
     assert ops.call_args.kwargs["action"] == "complete_disposal"
 

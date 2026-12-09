@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, true, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmCompany
@@ -18,7 +18,9 @@ class CompanyRepository(CrmScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
 
-    def get(self, ctx: TenantContext, row_id: UUID, *, branch_scoped: bool = True) -> CrmCompany | None:
+    def get(
+        self, ctx: TenantContext, row_id: UUID, *, branch_scoped: bool = True
+    ) -> CrmCompany | None:
         stmt = select(CrmCompany).where(CrmCompany.id == row_id, CrmCompany.is_deleted.is_(False))
         stmt = self.apply_crm_filter(stmt, CrmCompany, ctx, branch_scoped=branch_scoped)
         return self.db.scalar(stmt)

@@ -157,7 +157,9 @@ def test_submit_blocks_employee_without_delivery_ref() -> None:
                 with patch.object(
                     v._assignments, "find_pending_or_active_for_asset", return_value=None
                 ):
-                    with pytest.raises(AssignmentValidationError, match="delivery_reference_status"):
+                    with pytest.raises(
+                        AssignmentValidationError, match="delivery_reference_status"
+                    ):
                         v.validate_submit_readiness(_ctx(), row)
 
 
@@ -180,7 +182,9 @@ def test_submit_allows_department_without_delivery_ref() -> None:
         id=row.asset_id, status="active", operational_status="READY_TO_MOVE", is_shared=True
     )
     with patch.object(v._assets, "get", return_value=asset):
-        with patch.object(v._org, "get_department", return_value=SimpleNamespace(company_id=row.company_id)):
+        with patch.object(
+            v._org, "get_department", return_value=SimpleNamespace(company_id=row.company_id)
+        ):
             with patch.object(v._transfers, "find_pending_for_asset", return_value=None):
                 with patch.object(
                     v._assignments, "find_pending_or_active_for_asset", return_value=None
@@ -244,12 +248,16 @@ def test_create_persists_enrichment_and_audits() -> None:
     created = SimpleNamespace(id=uuid4(), document_number="AASN-1")
     with patch.object(svc._scope, "resolve_company_id", return_value=ctx.company_id):
         with patch.object(svc._scope, "validate_branch_access"):
-            with patch.object(svc._validator, "validate_create_fields", return_value={
-                "delivery_reference_number": "CH-1",
-                "delivery_reference_status": "issued",
-                "assignment_remarks": "Bag included",
-                "return_remarks": None,
-            }):
+            with patch.object(
+                svc._validator,
+                "validate_create_fields",
+                return_value={
+                    "delivery_reference_number": "CH-1",
+                    "delivery_reference_status": "issued",
+                    "assignment_remarks": "Bag included",
+                    "return_remarks": None,
+                },
+            ):
                 with patch.object(svc._assets, "get", return_value=asset):
                     with patch.object(svc._numbers, "generate", return_value="AASN-1"):
                         with patch.object(svc._repo, "create", return_value=created) as mock_create:
@@ -283,11 +291,17 @@ def test_return_persists_return_remarks_via_repository() -> None:
     )
     with patch.object(svc, "get", return_value=row):
         with patch.object(svc._validator, "validate_return_readiness"):
-            with patch.object(svc._validator, "validate_return_request", return_value="return_to_ready"):
+            with patch.object(
+                svc._validator, "validate_return_request", return_value="return_to_ready"
+            ):
                 with patch.object(svc._assets, "lock_for_update", return_value=asset):
-                    with patch.object(svc._operational, "apply_action", return_value="READY_TO_MOVE"):
+                    with patch.object(
+                        svc._operational, "apply_action", return_value="READY_TO_MOVE"
+                    ):
                         with patch.object(svc._assets, "get", return_value=asset):
-                            with patch.object(svc._repo, "complete_return", return_value=row) as complete:
+                            with patch.object(
+                                svc._repo, "complete_return", return_value=row
+                            ) as complete:
                                 with patch.object(svc._audit, "log_entity_change"):
                                     svc.return_assignment(
                                         ctx,
@@ -481,9 +495,7 @@ def test_return_audit_includes_condition() -> None:
                                     with patch.object(
                                         svc._repo, "complete_return", return_value=row
                                     ):
-                                        with patch.object(
-                                            svc._audit, "log_entity_change"
-                                        ) as audit:
+                                        with patch.object(svc._audit, "log_entity_change") as audit:
                                             with patch(
                                                 "modules.asset.service.disposal_service.DisposalService"
                                             ) as DisposalSvc:
@@ -545,9 +557,7 @@ def _run_return_with_component_returns(
     )
     with patch.object(svc, "get", return_value=row):
         with patch.object(svc._validator, "validate_return_readiness"):
-            with patch.object(
-                svc._validator, "validate_return_request", return_value=ops_action
-            ):
+            with patch.object(svc._validator, "validate_return_request", return_value=ops_action):
                 with patch.object(
                     svc._assignment_components, "reconcile_return", return_value=[]
                 ) as reconcile:
@@ -559,9 +569,7 @@ def _run_return_with_component_returns(
                         with patch.object(svc._assets, "lock_for_update", return_value=asset):
                             with patch.object(svc._operational, "apply_action"):
                                 with patch.object(svc._assets, "get", return_value=asset):
-                                    with patch.object(
-                                        svc._assets, "update", return_value=asset
-                                    ):
+                                    with patch.object(svc._assets, "update", return_value=asset):
                                         with patch.object(
                                             svc._repo, "complete_return", return_value=row
                                         ):
@@ -654,12 +662,8 @@ def test_return_audit_multiple_components_json_safe() -> None:
     assert [line["component_id"] for line in passed] == cids
 
     payload = audit.call_args.kwargs["new_value"]
-    assert [line["component_id"] for line in payload["component_returns"]] == [
-        str(c) for c in cids
-    ]
-    assert all(
-        isinstance(line["component_id"], str) for line in payload["component_returns"]
-    )
+    assert [line["component_id"] for line in payload["component_returns"]] == [str(c) for c in cids]
+    assert all(isinstance(line["component_id"], str) for line in payload["component_returns"])
     json.dumps(payload)
 
 
@@ -685,12 +689,8 @@ def test_return_without_components_audit_still_works() -> None:
                 with patch.object(svc._assets, "lock_for_update", return_value=asset):
                     with patch.object(svc._operational, "apply_action"):
                         with patch.object(svc._assets, "get", return_value=asset):
-                            with patch.object(
-                                svc._repo, "complete_return", return_value=row
-                            ):
-                                with patch.object(
-                                    svc._audit, "log_entity_change"
-                                ) as audit:
+                            with patch.object(svc._repo, "complete_return", return_value=row):
+                                with patch.object(svc._audit, "log_entity_change") as audit:
                                     svc.return_assignment(
                                         ctx,
                                         row_id,

@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.domain.enums import MasterEntityType
 from modules.master_data.models.product import MasterProduct
 from modules.master_data.repository.product_repository import ProductRepository
@@ -15,6 +14,7 @@ from modules.master_data.service.code_generator_service import CodeGeneratorServ
 from modules.master_data.service.duplicate_checker_service import DuplicateCheckerService
 from modules.master_data.service.governance_service import GovernanceService
 from modules.master_data.service.master_scope_validator import MasterScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ProductService:

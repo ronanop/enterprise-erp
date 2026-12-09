@@ -27,5 +27,7 @@ class CrmSalesTarget(Base, *CrmMasterMixin):
     )
     fiscal_year: Mapped[int] = mapped_column(Integer, nullable=False)
     quarter: Mapped[str] = mapped_column(String(2), nullable=False)
-    target_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=Decimal("0"))
+    target_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=Decimal("0")
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

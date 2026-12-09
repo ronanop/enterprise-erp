@@ -11,7 +11,9 @@ class EcommerceIntegrationHubAdapter:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def resolve_connector_ref(self, ctx: TenantContext, int_connector_id: UUID | None) -> UUID | None:
+    def resolve_connector_ref(
+        self, ctx: TenantContext, int_connector_id: UUID | None
+    ) -> UUID | None:
         _ = (ctx, self._db)
         return int_connector_id
 

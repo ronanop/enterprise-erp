@@ -20,9 +20,7 @@ class RequisitionEngine:
     def validate_submittable(self, requisition: ProcRequisitionHeader) -> None:
         if requisition.status != RequisitionStatus.DRAFT.value:
             raise InvalidDocumentState("Only draft requisitions can be submitted")
-        active = [
-            line for line in requisition.lines if not getattr(line, "is_deleted", False)
-        ]
+        active = [line for line in requisition.lines if not getattr(line, "is_deleted", False)]
         if not active:
             raise InvalidDocumentState("Requisition must have at least one line")
 

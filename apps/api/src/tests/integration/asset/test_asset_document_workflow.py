@@ -74,7 +74,9 @@ def _ctx(ids: dict[str, object]) -> TenantContext:
     )
 
 
-def _insert_asset(doc_db: Session, ids: dict[str, object], *, company_id=None, status="active") -> AstAsset:
+def _insert_asset(
+    doc_db: Session, ids: dict[str, object], *, company_id=None, status="active"
+) -> AstAsset:
     now = datetime.now(timezone.utc)
     resolved_company = company_id or ids["company_id"]
     category = AstAssetCategory(

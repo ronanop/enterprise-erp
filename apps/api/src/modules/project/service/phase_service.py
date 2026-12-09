@@ -43,7 +43,7 @@ class PhaseService:
                 PrjEntityType.PROJECT_PHASE, cid, PrjProjectPhase, "phase_code"
             )
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="prj_project_phase",

@@ -18,4 +18,3 @@ class TaskAssignmentEngine:
         if row.status == TaskAssignmentStatus.REMOVED.value:
             raise InvalidTaskAssignmentState("Assignment already removed")
         row.status = TaskAssignmentStatus.REMOVED.value
-

@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from core.exceptions import UnauthorizedException
 from core.redis import SessionStore
+from modules.foundation.domain.erp_modules import ADMIN_USER_TYPES, resolve_session_user_type
 from modules.foundation.domain.exceptions import (
     AccountLockedException,
     InvalidCredentialsException,
     PasswordResetTokenInvalidException,
 )
-from modules.foundation.domain.erp_modules import ADMIN_USER_TYPES, resolve_session_user_type
 from modules.foundation.models.security import SecRole, SecUser, SecUserRole
 from modules.foundation.repository.session_repository import SessionRepository
 from modules.foundation.repository.user_repository import UserRepository
@@ -141,11 +141,7 @@ class AuthService:
         allow_demo = settings.allow_demo_login
         identifier = _sanitize_login_text(identifier)
         password = _sanitize_login_text(password)
-        if (
-            not allow_demo
-            and identifier.lower() in demo_emails
-            and password == demo_password
-        ):
+        if not allow_demo and identifier.lower() in demo_emails and password == demo_password:
             self._audit.log_security_event(
                 tenant_id=None,
                 event_type="auth.demo_login_blocked",
@@ -182,11 +178,7 @@ class AuthService:
                     self._users.lock_account(user, locked_until)
             raise InvalidCredentialsException()
 
-        if (
-            not allow_demo
-            and password == demo_password
-            and user.email.lower() in demo_emails
-        ):
+        if not allow_demo and password == demo_password and user.email.lower() in demo_emails:
             raise InvalidCredentialsException()
 
         if user.status in BLOCKED_LOGIN_STATUSES:
@@ -206,9 +198,7 @@ class AuthService:
             )
             return {"mfa_required": True, "mfa_challenge_token": challenge}
 
-        return self._issue_tokens(
-            user, ip_address=ip_address, user_agent=user_agent, channel="erp"
-        )
+        return self._issue_tokens(user, ip_address=ip_address, user_agent=user_agent, channel="erp")
 
     def lookup_ess_company(self, *, company_code: str) -> dict:
         """Public company check for the ESS login step-1 screen."""
@@ -626,9 +616,7 @@ class AuthService:
         # Ensure ESS credential row exists (bootstrap from ERP hash if needed).
         ess_creds = EssCredentialService(self._db)
         if ess_creds.get_active(employee.id) is None:
-            user = (
-                self._db.get(SecUser, employee.user_id) if employee.user_id else None
-            )
+            user = self._db.get(SecUser, employee.user_id) if employee.user_id else None
             if user and user.password_hash:
                 ess_creds.upsert(
                     employee=employee,
@@ -661,9 +649,7 @@ class AuthService:
                     created_by=employee.user_id,
                 )
             except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "ESS password OTP email failed for %s: %s", to_address, exc
-                )
+                logger.warning("ESS password OTP email failed for %s: %s", to_address, exc)
         else:
             logger.info(
                 "ESS password OTP requested for %s but SMTP is not configured",
@@ -744,9 +730,7 @@ class AuthService:
             # Revoke sessions so stolen app sessions die after reset.
             user = self._db.get(SecUser, employee.user_id)
             if user:
-                self._sessions.revoke_all_for_user(
-                    user.tenant_id, user.id, revoked_by=user.id
-                )
+                self._sessions.revoke_all_for_user(user.tenant_id, user.id, revoked_by=user.id)
         self._audit.log_security_event(
             tenant_id=employee.tenant_id,
             event_type="auth.ess_password_reset_completed",

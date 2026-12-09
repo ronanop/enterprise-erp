@@ -22,10 +22,10 @@ from core.exceptions import ConflictException, ForbiddenException, NotFoundExcep
 from modules.crm.domain.enums import CrmEntityType
 from modules.crm.domain.quote_terms import DEFAULT_GENERAL_TERMS
 from modules.crm.models import CrmOpportunity, CrmQuote, CrmQuoteLine
+from modules.crm.repository.base import utcnow
 from modules.crm.repository.company_repository import CompanyRepository
 from modules.crm.repository.contact_repository import ContactRepository
 from modules.crm.repository.lead_repository import LeadRepository
-from modules.crm.repository.base import utcnow
 from modules.crm.repository.opportunity_repository import OpportunityRepository
 from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 from modules.crm.repository.quote_revision_repository import QuoteRevisionRepository
@@ -36,9 +36,8 @@ from modules.crm.service.crm_scope_validator import CrmScopeValidator
 from modules.crm.service.document_number_service import DocumentNumberService
 from modules.crm.service.engines import margin_engine, sales_blueprint_engine
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.service.employee_service import EmployeeService
-
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 _MONEY = Decimal("0.0001")
 _MARGIN_PCT = Decimal("0.0000000001")
@@ -102,7 +101,9 @@ class QuoteService:
             CrmEntityType.QUOTE, cid, CrmQuote, "quote_no", deal_number=deal_number, tag="Q"
         )
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None, opportunity_id: UUID | None = None):
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None, opportunity_id: UUID | None = None
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         if opportunity_id is not None:
             opp = self._opportunities.get(ctx, opportunity_id)
@@ -147,6 +148,7 @@ class QuoteService:
         self._visibility.ensure_quote_access(ctx, row)
         self._ensure_display_snapshot(ctx, row)
         return row
+
     def list_lines(self, ctx: TenantContext, quote_id: UUID):
         self.get(ctx, quote_id)
         return self._lines.list_for_quote(ctx, quote_id)
@@ -219,9 +221,11 @@ class QuoteService:
             getattr(lead, "last_name", None) if lead is not None else None,
             getattr(account, "last_name", None) if account is not None else None,
         )
-        preferred_name = " ".join(
-            str(part).strip() for part in (preferred_first, preferred_last) if part
-        ).strip().lower()
+        preferred_name = (
+            " ".join(str(part).strip() for part in (preferred_first, preferred_last) if part)
+            .strip()
+            .lower()
+        )
         if preferred_name and contacts:
             for row in contacts:
                 row_name = f"{(row.first_name or '').strip()} {(row.last_name or '').strip()}".strip().lower()
@@ -283,8 +287,7 @@ class QuoteService:
                 (
                     lead.end_customer_name
                     if lead is not None
-                    and str(getattr(lead, "sale_type", "") or "").strip().lower()
-                    == "sell_through"
+                    and str(getattr(lead, "sale_type", "") or "").strip().lower() == "sell_through"
                     else None
                 ),
                 lead.company_name if lead is not None else None,
@@ -429,7 +432,9 @@ class QuoteService:
         if opp is None:
             return
         lead = self._leads.get(ctx, opp.lead_id) if opp.lead_id else None
-        account = self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
+        account = (
+            self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
+        )
 
         patched = False
         if needs_blank_fill:
@@ -460,7 +465,9 @@ class QuoteService:
             self._db.flush()
 
     # -- create ------------------------------------------------------------
-    def create(self, ctx: TenantContext, *, opportunity_id: UUID, branch_id: UUID, **fields) -> CrmQuote:
+    def create(
+        self, ctx: TenantContext, *, opportunity_id: UUID, branch_id: UUID, **fields
+    ) -> CrmQuote:
         opp = self._get_opportunity(ctx, opportunity_id)
         if opp.blueprint_state is None:
             raise ConflictException(
@@ -477,7 +484,9 @@ class QuoteService:
         sales_blueprint_engine.assert_not_locked(opp)
 
         lead = self._leads.get(ctx, opp.lead_id) if opp.lead_id else None
-        account = self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
+        account = (
+            self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
+        )
         fields.update(
             self._snapshot_fields_from_related(
                 ctx,
@@ -520,12 +529,20 @@ class QuoteService:
 
         if opp.blueprint_state == "quote_ready":
             from_state = opp.blueprint_state
-            next_state = sales_blueprint_engine.transition("opportunity", from_state, "create_quote")
+            next_state = sales_blueprint_engine.transition(
+                "opportunity", from_state, "create_quote"
+            )
             self._opportunities.update(ctx, opportunity_id, blueprint_state=next_state)
             log_state_history(
-                self._db, ctx, company_id=opp.company_id, branch_id=opp.branch_id,
-                entity_type="opportunity", entity_id=opportunity_id,
-                from_state=from_state, to_state=next_state, action="create_quote",
+                self._db,
+                ctx,
+                company_id=opp.company_id,
+                branch_id=opp.branch_id,
+                entity_type="opportunity",
+                entity_id=opportunity_id,
+                from_state=from_state,
+                to_state=next_state,
+                action="create_quote",
                 remark=f"Quote {code} created",
             )
         return row
@@ -546,7 +563,9 @@ class QuoteService:
         existing = self._lines.list_for_quote(ctx, quote_id)
         fields.setdefault("line_no", len(existing) + 1)
         fields = _apply_entered_margin(dict(fields))
-        line = self._lines.create(ctx, company_id=quote.company_id, branch_id=quote.branch_id, quote_id=quote_id, **fields)
+        line = self._lines.create(
+            ctx, company_id=quote.company_id, branch_id=quote.branch_id, quote_id=quote_id, **fields
+        )
         self._recompute(ctx, quote_id)
         return line
 
@@ -556,9 +575,17 @@ class QuoteService:
             raise NotFoundException("Quote line not found")
         self._lock_quote_for_lines(ctx, line.quote_id)
         fields = dict(fields)
-        if "margin_pct" in fields and fields.get("margin_pct") is not None and "unit_cost" not in fields:
+        if (
+            "margin_pct" in fields
+            and fields.get("margin_pct") is not None
+            and "unit_cost" not in fields
+        ):
             fields["unit_cost"] = line.unit_cost
-        if "unit_cost" in fields and fields.get("unit_cost") is not None and "margin_pct" not in fields:
+        if (
+            "unit_cost" in fields
+            and fields.get("unit_cost") is not None
+            and "margin_pct" not in fields
+        ):
             # Cost changed without a new margin — re-apply the stored markup %.
             fields["margin_pct"] = line.margin_pct
         fields = _apply_entered_margin(fields)
@@ -597,13 +624,21 @@ class QuoteService:
         )
         return list(self._db.scalars(stmt).all())
 
-    def _allocated_qty(self, ctx: TenantContext, source_line_id: UUID, *, exclude_line_id: UUID | None = None) -> Decimal:
+    def _allocated_qty(
+        self, ctx: TenantContext, source_line_id: UUID, *, exclude_line_id: UUID | None = None
+    ) -> Decimal:
         return sum(
-            (Decimal(str(ln.qty)) for ln in self._child_lines(ctx, source_line_id) if ln.id != exclude_line_id),
+            (
+                Decimal(str(ln.qty))
+                for ln in self._child_lines(ctx, source_line_id)
+                if ln.id != exclude_line_id
+            ),
             Decimal("0"),
         )
 
-    def _assert_qty_within_balance(self, ctx: TenantContext, line: CrmQuoteLine, new_qty: Decimal) -> None:
+    def _assert_qty_within_balance(
+        self, ctx: TenantContext, line: CrmQuoteLine, new_qty: Decimal
+    ) -> None:
         if line.source_line_id is not None:
             parent = self._lines.get(ctx, line.source_line_id)
             if parent is not None:
@@ -637,7 +672,9 @@ class QuoteService:
             )
         return rows
 
-    def split_quote(self, ctx: TenantContext, quote_id: UUID, *, splits: list[dict[str, Any]]) -> list[CrmQuote]:
+    def split_quote(
+        self, ctx: TenantContext, quote_id: UUID, *, splits: list[dict[str, Any]]
+    ) -> list[CrmQuote]:
         """Break one quote into N customer quotes (entities / locations / GSTINs).
 
         Quantities are drawn down from the source quote so 100 licences can
@@ -647,7 +684,9 @@ class QuoteService:
         if source.quote_stage == "lost":
             raise ConflictException("A lost quote cannot be split")
         if source.parent_quote_id is not None:
-            raise ConflictException("Split the original quote, not a quote that was already split from it")
+            raise ConflictException(
+                "Split the original quote, not a quote that was already split from it"
+            )
         if len(splits) < 2:
             raise ConflictException("Choose at least two quotes to split into")
         opp = self._get_opportunity(ctx, source.opportunity_id)
@@ -687,19 +726,46 @@ class QuoteService:
                 )
 
         copy_fields = (
-            "subject", "project_title", "account_name", "service_type", "owner_name", "valid_until",
-            "entity_name", "entity_email", "entity_address", "entity_gst", "entity_contact",
-            "amc_warranty", "amc_start_date", "amc_end_date",
-            "billing_street", "billing_city", "billing_state", "billing_zip", "billing_country",
-            "shipping_street", "shipping_city", "shipping_state", "shipping_zip", "shipping_country",
-            "terms", "description",
+            "subject",
+            "project_title",
+            "account_name",
+            "service_type",
+            "owner_name",
+            "valid_until",
+            "entity_name",
+            "entity_email",
+            "entity_address",
+            "entity_gst",
+            "entity_contact",
+            "amc_warranty",
+            "amc_start_date",
+            "amc_end_date",
+            "billing_street",
+            "billing_city",
+            "billing_state",
+            "billing_zip",
+            "billing_country",
+            "shipping_street",
+            "shipping_city",
+            "shipping_state",
+            "shipping_zip",
+            "shipping_country",
+            "terms",
+            "description",
         )
         created: list[CrmQuote] = []
         for index, split in enumerate(splits, start=1):
             fields = {key: getattr(source, key) for key in copy_fields}
             fields["contact_id"] = split.get("contact_id") or source.contact_id
-            for key in ("entity_name", "entity_gst", "entity_address", "shipping_street",
-                        "shipping_city", "shipping_state", "shipping_zip"):
+            for key in (
+                "entity_name",
+                "entity_gst",
+                "entity_address",
+                "shipping_street",
+                "shipping_city",
+                "shipping_state",
+                "shipping_zip",
+            ):
                 if split.get(key):
                     fields[key] = split[key]
             code = self._numbers.generate_for_deal(
@@ -714,9 +780,7 @@ class QuoteService:
             # Split children inherit that stage so the opportunity OVF can combine
             # broken quantities without re-walking send/accept.
             child_stage = "accepted" if source.quote_stage == "accepted" else "draft"
-            child_approval = (
-                "approved" if source.quote_stage == "accepted" else "not_required"
-            )
+            child_approval = "approved" if source.quote_stage == "accepted" else "not_required"
             child = self._repo.create(
                 ctx,
                 company_id=source.company_id,
@@ -782,9 +846,9 @@ class QuoteService:
         stored_margins: list[Decimal] = []
         for line in lines:
             result = margin_engine.compute_line_margin(line.qty, line.unit_cost, line.unit_sell)
-            gst_amount = (result.line_total * Decimal(str(line.gst_pct or 0)) / Decimal("100")).quantize(
-                _MONEY
-            )
+            gst_amount = (
+                result.line_total * Decimal(str(line.gst_pct or 0)) / Decimal("100")
+            ).quantize(_MONEY)
             # Keep an explicitly entered margin % (up to 10 d.p.); only backfill
             # from cost/sell when the line has no stored markup yet.
             stored_pct = _quantize_margin_pct(line.margin_pct)
@@ -804,9 +868,9 @@ class QuoteService:
             (line.line_type, line.qty, line.unit_cost, line.unit_sell) for line in computed_lines
         )
         if stored_margins:
-            avg_margin_pct = (sum(stored_margins, Decimal("0")) / Decimal(len(stored_margins))).quantize(
-                _MARGIN_PCT, rounding=ROUND_HALF_UP
-            )
+            avg_margin_pct = (
+                sum(stored_margins, Decimal("0")) / Decimal(len(stored_margins))
+            ).quantize(_MARGIN_PCT, rounding=ROUND_HALF_UP)
         else:
             avg_margin_pct = margin_result.avg_margin_pct
         grand_total = margin_result.total_sell_amount + Decimal(str(quote.freight or 0))
@@ -837,8 +901,14 @@ class QuoteService:
     def _quotation_pdf_filename(self, quote: CrmQuote) -> str:
         code = (quote.quote_no or "Quote").replace("/", "_").replace("\\", "_").strip() or "Quote"
         title = (quote.project_title or quote.subject or "").strip()
-        if title and title.lower() not in {"test", "test1"} and title.lower() != code.lower().replace("_", "/"):
-            safe_title = "".join(ch if ch.isalnum() or ch in {" ", "-", "_"} else " " for ch in title)
+        if (
+            title
+            and title.lower() not in {"test", "test1"}
+            and title.lower() != code.lower().replace("_", "/")
+        ):
+            safe_title = "".join(
+                ch if ch.isalnum() or ch in {" ", "-", "_"} else " " for ch in title
+            )
             safe_title = "_".join(safe_title.split())[:60]
             if safe_title:
                 return f"Quotation_{code}_{safe_title}.pdf"
@@ -893,7 +963,9 @@ class QuoteService:
         quote = self.get(ctx, quote_id)
         # Freeze printable payload for this revision so Versions can re-download it later.
         self._snapshot_revision(ctx, quote, remark=remarks)
-        next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "send_for_approval")
+        next_state = sales_blueprint_engine.transition(
+            "quote", quote.quote_stage, "send_for_approval"
+        )
 
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
         from modules.crm.service.approval_task_service import ApprovalTaskService
@@ -941,11 +1013,15 @@ class QuoteService:
             )
             or None,
         )
-        row = self._repo.update(ctx, quote_id, quote_stage=next_state, approval_status="pending", locked=True)
+        row = self._repo.update(
+            ctx, quote_id, quote_stage=next_state, approval_status="pending", locked=True
+        )
         self._log(ctx, quote, quote.quote_stage, next_state, "send_for_approval", remarks)
         return row
 
-    def approve_internally(self, ctx: TenantContext, quote_id: UUID, *, remark: str | None = None, force: bool = False) -> CrmQuote:
+    def approve_internally(
+        self, ctx: TenantContext, quote_id: UUID, *, remark: str | None = None, force: bool = False
+    ) -> CrmQuote:
         """Approve directly when margin is healthy; otherwise requires ``force``
         (set only by the My Jobs management decision path)."""
         quote = self.get(ctx, quote_id)
@@ -959,12 +1035,18 @@ class QuoteService:
                     f"{summary['required_threshold_pct']}% threshold - send for Management "
                     "approval instead of approving directly."
                 )
-        next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "approve_internally")
-        row = self._repo.update(ctx, quote_id, quote_stage=next_state, approval_status="approved", locked=False)
+        next_state = sales_blueprint_engine.transition(
+            "quote", quote.quote_stage, "approve_internally"
+        )
+        row = self._repo.update(
+            ctx, quote_id, quote_stage=next_state, approval_status="approved", locked=False
+        )
         self._log(ctx, quote, quote.quote_stage, next_state, "approve_internally", remark)
         return row
 
-    def apply_blueprint_action(self, ctx: TenantContext, quote_id: UUID, action: str, payload: dict[str, Any]) -> CrmQuote:
+    def apply_blueprint_action(
+        self, ctx: TenantContext, quote_id: UUID, action: str, payload: dict[str, Any]
+    ) -> CrmQuote:
         """Generic action entry point used by the blueprint router + My Jobs resume."""
         quote = self.get(ctx, quote_id)
         if action == "approve_internally":
@@ -977,7 +1059,9 @@ class QuoteService:
                 raise ConflictException(
                     "Reject is only available for quotes pending Management approval via My Jobs"
                 )
-            next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "reject_internally")
+            next_state = sales_blueprint_engine.transition(
+                "quote", quote.quote_stage, "reject_internally"
+            )
             from modules.crm.service.attachment_service import AttachmentService
 
             AttachmentService(self._db).remove_entity_attachments_by_category(
@@ -986,14 +1070,32 @@ class QuoteService:
                 quote_id,
                 "vendor_quote",
             )
-            row = self._repo.update(ctx, quote_id, quote_stage=next_state, approval_status="rejected", locked=False)
-            self._log(ctx, quote, quote.quote_stage, next_state, "reject_internally", payload.get("remark"))
+            row = self._repo.update(
+                ctx, quote_id, quote_stage=next_state, approval_status="rejected", locked=False
+            )
+            self._log(
+                ctx,
+                quote,
+                quote.quote_stage,
+                next_state,
+                "reject_internally",
+                payload.get("remark"),
+            )
             return row
         if action == "send_to_customer":
             sales_blueprint_engine.assert_not_locked(quote)
-            next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "send_to_customer")
-            row = self._repo.update(ctx, quote_id, quote_stage=next_state, valid_until=payload.get("valid_until") or quote.valid_until)
-            self._log(ctx, quote, quote.quote_stage, next_state, "send_to_customer", payload.get("remark"))
+            next_state = sales_blueprint_engine.transition(
+                "quote", quote.quote_stage, "send_to_customer"
+            )
+            row = self._repo.update(
+                ctx,
+                quote_id,
+                quote_stage=next_state,
+                valid_until=payload.get("valid_until") or quote.valid_until,
+            )
+            self._log(
+                ctx, quote, quote.quote_stage, next_state, "send_to_customer", payload.get("remark")
+            )
             return row
         if action in {"negotiate", "follow_up", "accept", "lost"}:
             return self._customer_action(ctx, quote_id, action, payload)
@@ -1024,7 +1126,9 @@ class QuoteService:
         margins = [_quantize_margin_pct(line.margin_pct) for line in lines]
         if all(margin == 0 for margin in margins):
             margins = [
-                margin_engine.compute_line_margin(line.qty, line.unit_cost, line.unit_sell).margin_pct
+                margin_engine.compute_line_margin(
+                    line.qty, line.unit_cost, line.unit_sell
+                ).margin_pct
                 for line in lines
             ]
         avg_margin_pct = (
@@ -1121,7 +1225,9 @@ class QuoteService:
         quote = self.get(ctx, quote_id)
         current_rev = max(1, int(quote.quote_revision or 1))
         if current_rev <= 1:
-            raise ConflictException("Version V1 cannot be removed — there is no prior approved quote.")
+            raise ConflictException(
+                "Version V1 cannot be removed — there is no prior approved quote."
+            )
 
         stage = str(quote.quote_stage or "")
         approval = str(quote.approval_status or "")
@@ -1132,7 +1238,9 @@ class QuoteService:
             "follow_up",
             "accepted",
         }
-        if stage in approved_stages or (approval == "approved" and stage not in {"draft", "internal_approval"}):
+        if stage in approved_stages or (
+            approval == "approved" and stage not in {"draft", "internal_approval"}
+        ):
             raise ConflictException(
                 f"V{current_rev} is already approved. Create the next version via negotiation before removing a draft."
             )
@@ -1142,15 +1250,25 @@ class QuoteService:
         prior_rev = current_rev - 1
         prior = self._revisions.get_for_revision(ctx, quote_id, prior_rev)
         if prior is None:
-            raise ConflictException(f"Prior approved version V{prior_rev} was not found — cannot restore.")
+            raise ConflictException(
+                f"Prior approved version V{prior_rev} was not found — cannot restore."
+            )
         payload = prior.payload_json if isinstance(prior.payload_json, dict) else None
-        header = payload.get("quote") if payload and isinstance(payload.get("quote"), dict) else None
-        lines_payload = payload.get("lines") if payload and isinstance(payload.get("lines"), list) else None
+        header = (
+            payload.get("quote") if payload and isinstance(payload.get("quote"), dict) else None
+        )
+        lines_payload = (
+            payload.get("lines") if payload and isinstance(payload.get("lines"), list) else None
+        )
         if not header or lines_payload is None:
             raise ConflictException(
                 f"V{prior_rev} has no frozen line detail — cannot restore. Keep editing V{current_rev} or contact support."
             )
-        if any(str(item.get("id") or "").startswith("archive-") for item in lines_payload if isinstance(item, dict)):
+        if any(
+            str(item.get("id") or "").startswith("archive-")
+            for item in lines_payload
+            if isinstance(item, dict)
+        ):
             raise ConflictException(
                 f"V{prior_rev} only has archived totals — cannot restore line items."
             )
@@ -1273,7 +1391,9 @@ class QuoteService:
         )
         return row
 
-    def revision_print_payload(self, ctx: TenantContext, quote_id: UUID, revision_no: int) -> dict[str, Any]:
+    def revision_print_payload(
+        self, ctx: TenantContext, quote_id: UUID, revision_no: int
+    ) -> dict[str, Any]:
         """Return quote + lines for ``revision_no``.
 
         Prefer a frozen ``payload_json`` snapshot when present (including the
@@ -1288,7 +1408,11 @@ class QuoteService:
         snap = self._revisions.get_for_revision(ctx, quote_id, rev)
         if snap is not None:
             payload = snap.payload_json if isinstance(snap.payload_json, dict) else None
-            if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
+            if (
+                payload
+                and isinstance(payload.get("quote"), dict)
+                and isinstance(payload.get("lines"), list)
+            ):
                 header = dict(payload["quote"])
                 header["quote_revision"] = rev
                 # Signature uses company account owner (refreshed on get), not frozen lead owner.
@@ -1340,7 +1464,10 @@ class QuoteService:
                 "revision_no": current_rev,
                 "is_current": True,
                 "quote": self._quote_print_header(quote, revision_no=current_rev),
-                "lines": [self._line_print_dict(line) for line in self._lines.list_for_quote(ctx, quote_id)],
+                "lines": [
+                    self._line_print_dict(line)
+                    for line in self._lines.list_for_quote(ctx, quote_id)
+                ],
             }
 
         raise NotFoundException(f"Quote version V{rev} was not found")
@@ -1351,7 +1478,9 @@ class QuoteService:
             "company_id": str(quote.company_id),
             "branch_id": str(quote.branch_id),
             "opportunity_id": str(quote.opportunity_id),
-            "company_account_id": str(quote.company_account_id) if quote.company_account_id else None,
+            "company_account_id": str(quote.company_account_id)
+            if quote.company_account_id
+            else None,
             "contact_id": str(quote.contact_id) if quote.contact_id else None,
             "subject": quote.subject,
             "project_title": quote.project_title,
@@ -1438,7 +1567,9 @@ class QuoteService:
             payload_json=payload_json,
         )
 
-    def _customer_action(self, ctx: TenantContext, quote_id: UUID, action: str, payload: dict[str, Any]) -> CrmQuote:
+    def _customer_action(
+        self, ctx: TenantContext, quote_id: UUID, action: str, payload: dict[str, Any]
+    ) -> CrmQuote:
         quote = self.get(ctx, quote_id)
         if action != "lost":
             sales_blueprint_engine.assert_not_locked(quote)
@@ -1517,10 +1648,14 @@ class QuoteService:
         )
         self._notify_deal_won_on_quote_accept(ctx, opp, won_amount)
 
-    def _notify_deal_won_on_quote_accept(self, ctx: TenantContext, opp: CrmOpportunity, amount: Decimal) -> None:
+    def _notify_deal_won_on_quote_accept(
+        self, ctx: TenantContext, opp: CrmOpportunity, amount: Decimal
+    ) -> None:
         try:
             from modules.crm.models.company import CrmCompany
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
             from modules.crm.service.crm_notification_service import resolve_employee_user_id
             from modules.foundation.models.security import SecUser
 
@@ -1548,9 +1683,24 @@ class QuoteService:
         except Exception:  # noqa: BLE001
             pass
 
-    def _log(self, ctx: TenantContext, quote: CrmQuote, from_state: str, to_state: str, action: str, remark: str | None) -> None:
+    def _log(
+        self,
+        ctx: TenantContext,
+        quote: CrmQuote,
+        from_state: str,
+        to_state: str,
+        action: str,
+        remark: str | None,
+    ) -> None:
         log_state_history(
-            self._db, ctx, company_id=quote.company_id, branch_id=quote.branch_id,
-            entity_type="quote", entity_id=quote.id,
-            from_state=from_state, to_state=to_state, action=action, remark=remark,
+            self._db,
+            ctx,
+            company_id=quote.company_id,
+            branch_id=quote.branch_id,
+            entity_type="quote",
+            entity_id=quote.id,
+            from_state=from_state,
+            to_state=to_state,
+            action=action,
+            remark=remark,
         )

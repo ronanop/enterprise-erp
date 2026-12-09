@@ -13,18 +13,14 @@ class QmScopeValidator:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def resolve_list_company_id(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> UUID | None:
+    def resolve_list_company_id(self, ctx: TenantContext, company_id: UUID | None) -> UUID | None:
         return QmScopedRepository.resolve_list_company_id(ctx, company_id)
 
     def resolve_company_id(self, ctx: TenantContext, company_id: UUID | None) -> UUID:
         return QmScopedRepository.resolve_company_id(ctx, company_id)
 
     def validate_company_access(self, ctx: TenantContext, company_id: UUID) -> None:
-        QmScopedRepository.ensure_company_access(
-            ctx, company_id, module_key=MODULE_KEY
-        )
+        QmScopedRepository.ensure_company_access(ctx, company_id, module_key=MODULE_KEY)
 
     def validate_branch_access(self, ctx: TenantContext, branch_id: UUID | None) -> None:
         # Session branch must not block cross-entity quality work.

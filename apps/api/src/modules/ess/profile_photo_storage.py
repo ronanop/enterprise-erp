@@ -147,15 +147,11 @@ def load_profile_photo_download(
         if suffix:
             filename = f"profile-photo{suffix}"
             media_type = content_type or guess_media_type(filename)
-        return ProfilePhotoDownload(
-            filename=filename, media_type=media_type, content=content
-        )
+        return ProfilePhotoDownload(filename=filename, media_type=media_type, content=content)
 
     path = resolve_local_path(storage_uri)
     suffix = path.suffix
     if suffix:
         filename = f"profile-photo{suffix}"
         media_type = content_type or guess_media_type(filename)
-    return ProfilePhotoDownload(
-        filename=filename, media_type=media_type, path=str(path)
-    )
+    return ProfilePhotoDownload(filename=filename, media_type=media_type, path=str(path))

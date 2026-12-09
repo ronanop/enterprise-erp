@@ -3,7 +3,15 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, SmallInteger, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -37,7 +45,9 @@ class CrmApprovalTask(Base, *CrmDetailMixin):
     entity_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
     team_role: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
     assigned_role: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    assigned_user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    assigned_user_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     requested_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -46,7 +56,9 @@ class CrmApprovalTask(Base, *CrmDetailMixin):
     decided_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    notification_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    notification_sent: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     action: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     # BOQ/SOW SLA: assignee must say whether they can submit by
@@ -56,4 +68,6 @@ class CrmApprovalTask(Base, *CrmDetailMixin):
     response: Mapped[str | None] = mapped_column(String(20), nullable=True)
     response_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    escalation_level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    escalation_level: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )

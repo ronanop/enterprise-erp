@@ -77,9 +77,7 @@ class ProcurementMasterDataAdapter:
         company_id: UUID | None = None,
         branch_scoped: bool = True,
     ):
-        return self._vendors.list_vendors(
-            ctx, company_id=company_id, branch_scoped=branch_scoped
-        )
+        return self._vendors.list_vendors(ctx, company_id=company_id, branch_scoped=branch_scoped)
 
     @staticmethod
     def score_vendor_label_for_party(label: str, party: str) -> int:
@@ -216,9 +214,7 @@ class ProcurementMasterDataAdapter:
             "No UOM found - create a base UOM in Master Data before creating SCM POs"
         )
 
-    def _find_scm_placeholder(
-        self, ctx: TenantContext, company_id: UUID
-    ) -> MasterProduct | None:
+    def _find_scm_placeholder(self, ctx: TenantContext, company_id: UUID) -> MasterProduct | None:
         stmt = select(MasterProduct).where(
             MasterProduct.tenant_id == ctx.tenant_id,
             MasterProduct.company_id == company_id,

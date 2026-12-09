@@ -35,7 +35,9 @@ class SubscriptionService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(AnalyticsEntityType.SUBSCRIPTION, cid, BiSubscription, "subscription_number")
+        doc = self._numbers.generate(
+            AnalyticsEntityType.SUBSCRIPTION, cid, BiSubscription, "subscription_number"
+        )
         return self._repo.create(ctx, company_id=cid, subscription_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -44,4 +46,3 @@ class SubscriptionService:
         if row is None:
             raise NotFoundException("SubscriptionService not found")
         return row
-

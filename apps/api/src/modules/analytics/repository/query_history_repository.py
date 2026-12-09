@@ -15,7 +15,9 @@ class QueryHistoryRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiQueryHistory | None:
-        stmt = select(BiQueryHistory).where(BiQueryHistory.id == row_id, BiQueryHistory.is_deleted.is_(False))
+        stmt = select(BiQueryHistory).where(
+            BiQueryHistory.id == row_id, BiQueryHistory.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiQueryHistory, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -60,9 +60,7 @@ class AssetReportService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         if branch_id is not None:
             self._scope.validate_branch_access(ctx, branch_id)
-        self._validator.validate_run_filters(
-            period_start=period_start, period_end=period_end
-        )
+        self._validator.validate_run_filters(period_start=period_start, period_end=period_end)
         return LiveReportFilters(
             company_id=cid,
             branch_id=branch_id,

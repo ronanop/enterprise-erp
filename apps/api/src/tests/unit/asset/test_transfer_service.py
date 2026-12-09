@@ -81,7 +81,9 @@ def test_reopen_clears_workflow_fields() -> None:
             assert row.status == "draft"
 
 
-@patch("modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_resubmit_reopens_then_submits(_flag) -> None:
     svc = TransferService(MagicMock())
     ctx = _ctx()
@@ -96,7 +98,9 @@ def test_resubmit_reopens_then_submits(_flag) -> None:
                 mock_submit.assert_called_once()
 
 
-@patch("modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.transfer_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_submit_creates_workflow_instance(_flag) -> None:
     svc = TransferService(MagicMock())
     ctx = _ctx()
@@ -139,7 +143,9 @@ def test_create_repo_receives_validated_asset_id_once() -> None:
                 with patch.object(svc._assets, "get", return_value=asset) as mock_get:
                     with patch.object(svc._locations, "find_current", return_value=[]):
                         with patch.object(svc._numbers, "generate", return_value="ATRF-1"):
-                            with patch.object(svc._repo, "create", return_value=created) as mock_create:
+                            with patch.object(
+                                svc._repo, "create", return_value=created
+                            ) as mock_create:
                                 with patch.object(svc._audit, "log_entity_change"):
                                     svc.create(
                                         ctx,
@@ -192,11 +198,15 @@ def test_create_company_id_in_fields_does_not_duplicate_kwarg() -> None:
 
     with patch.object(svc._scope, "resolve_company_id", return_value=company_id):
         with patch.object(svc._scope, "validate_branch_access"):
-            with patch.object(svc._validator, "validate_create_fields", side_effect=_inject_company_id):
+            with patch.object(
+                svc._validator, "validate_create_fields", side_effect=_inject_company_id
+            ):
                 with patch.object(svc._assets, "get", return_value=asset):
                     with patch.object(svc._locations, "find_current", return_value=[]):
                         with patch.object(svc._numbers, "generate", return_value="ATRF-2"):
-                            with patch.object(svc._repo, "create", return_value=created) as mock_create:
+                            with patch.object(
+                                svc._repo, "create", return_value=created
+                            ) as mock_create:
                                 with patch.object(svc._audit, "log_entity_change"):
                                     svc.create(
                                         ctx,

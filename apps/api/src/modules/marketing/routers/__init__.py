@@ -27,21 +27,21 @@ from modules.marketing.schemas import (
     CalendarEntryResponse,
     CalendarEntryUpdate,
     CalendarWeekSlotsCreate,
-    CampaignHomeResponse,
     CampaignCreate,
     CampaignDeliverableCreate,
     CampaignDeliverableResponse,
+    CampaignHomeResponse,
     CampaignResponse,
     CampaignUpdate,
     ChannelProgramCreate,
     CompetitorCreate,
     CompetitorResponse,
     CompetitorUpdate,
-    ContentReviseBody,
     ContentRequestCreate,
     ContentRequestResponse,
     ContentRequestReviewBody,
     ContentRequestReviewItem,
+    ContentReviseBody,
     ContentVersionResponse,
     GeneratedContentResponse,
     GeneratedContentUpdate,
@@ -56,11 +56,11 @@ from modules.marketing.schemas import (
     PublishJobResponse,
     ResearchCreate,
     ResearchResponse,
-    SocialInboxAssignBody,
-    SocialInboxResponse,
     SocialAccountCreate,
     SocialAccountResponse,
     SocialAccountUpdate,
+    SocialInboxAssignBody,
+    SocialInboxResponse,
     TrendCreate,
     TrendResponse,
 )
@@ -87,7 +87,9 @@ pillars_router = APIRouter(prefix="/pillars", tags=["Marketing - Pillars"])
 brand_voices_router = APIRouter(prefix="/brand-voices", tags=["Marketing - Brand Voice"])
 social_accounts_router = APIRouter(prefix="/social-accounts", tags=["Marketing - Social Accounts"])
 inbox_router = APIRouter(prefix="/inbox", tags=["Marketing - Inbox"])
-content_requests_router = APIRouter(prefix="/content-requests", tags=["Marketing - Content Requests"])
+content_requests_router = APIRouter(
+    prefix="/content-requests", tags=["Marketing - Content Requests"]
+)
 content_router = APIRouter(prefix="/content", tags=["Marketing - Content"])
 research_router = APIRouter(prefix="/research", tags=["Marketing - Research"])
 trends_router = APIRouter(prefix="/trends", tags=["Marketing - Trends"])
@@ -104,7 +106,9 @@ def list_platforms(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(PlatformService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(PlatformService(db).list(ctx, company_id), pagination)
+    )
 
 
 @platforms_router.post("", response_model=APIResponse[PlatformResponse])
@@ -136,7 +140,9 @@ def list_campaigns(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CampaignService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CampaignService(db).list(ctx, company_id), pagination)
+    )
 
 
 @campaigns_router.post("", response_model=APIResponse[CampaignResponse])
@@ -288,7 +294,9 @@ def list_pillars(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(PillarService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(PillarService(db).list(ctx, company_id), pagination)
+    )
 
 
 @pillars_router.post("", response_model=APIResponse[PillarResponse])
@@ -307,7 +315,9 @@ def update_pillar(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.pillar:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=PillarService(db).update(ctx, pillar_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=PillarService(db).update(ctx, pillar_id, **extract_update_fields(body))
+    )
 
 
 @brand_voices_router.get("/kit", response_model=APIResponse[BrandVoiceResponse])
@@ -340,7 +350,9 @@ def list_brand_voices(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(BrandVoiceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(BrandVoiceService(db).list(ctx, company_id), pagination)
+    )
 
 
 @brand_voices_router.post("", response_model=APIResponse[BrandVoiceResponse])
@@ -374,7 +386,9 @@ def activate_brand_voice(
     return APIResponse(message="OK", data=BrandVoiceService(db).activate(ctx, voice_id))
 
 
-@brand_voices_router.get("/{voice_id}/sources", response_model=APIResponse[list[BrandVoiceSourceResponse]])
+@brand_voices_router.get(
+    "/{voice_id}/sources", response_model=APIResponse[list[BrandVoiceSourceResponse]]
+)
 def list_brand_voice_sources(
     voice_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.brand_voice:read"))],
@@ -383,14 +397,18 @@ def list_brand_voice_sources(
     return APIResponse(message="OK", data=BrandVoiceService(db).list_sources(ctx, voice_id))
 
 
-@brand_voices_router.post("/{voice_id}/sources", response_model=APIResponse[BrandVoiceSourceResponse])
+@brand_voices_router.post(
+    "/{voice_id}/sources", response_model=APIResponse[BrandVoiceSourceResponse]
+)
 def add_brand_voice_source(
     voice_id: UUID,
     body: BrandVoiceSourceCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.brand_voice:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=BrandVoiceService(db).add_source(ctx, voice_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=BrandVoiceService(db).add_source(ctx, voice_id, **body.model_dump())
+    )
 
 
 @social_accounts_router.get("", response_model=APIResponse[list[SocialAccountResponse]])
@@ -400,7 +418,9 @@ def list_social_accounts(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(SocialAccountService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(SocialAccountService(db).list(ctx, company_id), pagination)
+    )
 
 
 @social_accounts_router.post("", response_model=APIResponse[SocialAccountResponse])
@@ -432,10 +452,14 @@ def list_content_requests(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ContentService(db).list_requests(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ContentService(db).list_requests(ctx, company_id), pagination)
+    )
 
 
-@content_requests_router.get("/review-queue", response_model=APIResponse[list[ContentRequestReviewItem]])
+@content_requests_router.get(
+    "/review-queue", response_model=APIResponse[list[ContentRequestReviewItem]]
+)
 def list_content_review_queue(
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.content:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -444,7 +468,9 @@ def list_content_review_queue(
     return APIResponse(message="OK", data=ContentService(db).list_review_queue(ctx, company_id))
 
 
-@content_requests_router.post("/{request_id}/review", response_model=APIResponse[ContentRequestReviewItem])
+@content_requests_router.post(
+    "/{request_id}/review", response_model=APIResponse[ContentRequestReviewItem]
+)
 def review_content_request(
     request_id: UUID,
     body: ContentRequestReviewBody,
@@ -484,7 +510,9 @@ def get_content_request(
     return APIResponse(message="OK", data=ContentService(db).get_request(ctx, request_id))
 
 
-@content_requests_router.post("/{request_id}/generate", response_model=APIResponse[ContentRequestResponse])
+@content_requests_router.post(
+    "/{request_id}/generate", response_model=APIResponse[ContentRequestResponse]
+)
 def generate_content_request(
     request_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.content:generate"))],
@@ -503,7 +531,9 @@ def list_content(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ContentService(db).list_content(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ContentService(db).list_content(ctx, company_id), pagination)
+    )
 
 
 @content_router.get("/{content_id}", response_model=APIResponse[GeneratedContentResponse])
@@ -565,7 +595,9 @@ def revise_content(
     return APIResponse(message="OK", data=row)
 
 
-@content_router.get("/{content_id}/versions", response_model=APIResponse[list[ContentVersionResponse]])
+@content_router.get(
+    "/{content_id}/versions", response_model=APIResponse[list[ContentVersionResponse]]
+)
 def list_content_versions(
     content_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("marketing.content:read"))],
@@ -581,7 +613,9 @@ def list_research(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(ResearchService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(ResearchService(db).list(ctx, company_id), pagination)
+    )
 
 
 @research_router.post("", response_model=APIResponse[ResearchResponse])
@@ -600,7 +634,9 @@ def list_trends(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(TrendService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(TrendService(db).list(ctx, company_id), pagination)
+    )
 
 
 @trends_router.post("", response_model=APIResponse[TrendResponse])
@@ -619,7 +655,9 @@ def list_competitors(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CompetitorService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CompetitorService(db).list(ctx, company_id), pagination)
+    )
 
 
 @competitors_router.post("", response_model=APIResponse[CompetitorResponse])
@@ -703,7 +741,9 @@ def list_publish_jobs(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(PublishService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(PublishService(db).list(ctx, company_id), pagination)
+    )
 
 
 @publish_router.post("", response_model=APIResponse[PublishJobResponse])

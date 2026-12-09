@@ -28,9 +28,7 @@ def get_storage() -> StorageBackend:
             )
         return S3Storage()
     if backend != "local":
-        raise RuntimeError(
-            f"Unsupported ASSET_STORAGE_BACKEND={backend!r}; use 'local' or 'minio'"
-        )
+        raise RuntimeError(f"Unsupported ASSET_STORAGE_BACKEND={backend!r}; use 'local' or 'minio'")
     root = Path(settings.asset_storage_path or "./var/asset-storage")
     return LocalDiskStorage(root)
 

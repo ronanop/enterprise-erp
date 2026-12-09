@@ -91,7 +91,9 @@ class ContentWriterAdapter:
             response.raise_for_status()
             raw = response.json()["choices"][0]["message"]["content"]
             parsed = json.loads(raw)
-            return self._normalize(parsed, model=model, topic=kwargs["topic"], tone_keywords=kwargs["tone_keywords"])
+            return self._normalize(
+                parsed, model=model, topic=kwargs["topic"], tone_keywords=kwargs["tone_keywords"]
+            )
         except Exception:
             return None
 
@@ -172,7 +174,9 @@ class ContentWriterAdapter:
                     "body": body.strip(),
                     "cta": "Reply with the one metric you want on the next draft.",
                     "hashtags": [self._tag(topic), self._tag(keyword), code],
-                    "lines_to_change": self._lines(topic, keyword, bool(approved_examples), bool(voice_guidelines)),
+                    "lines_to_change": self._lines(
+                        topic, keyword, bool(approved_examples), bool(voice_guidelines)
+                    ),
                 }
             )
         return self._normalize(
@@ -208,7 +212,9 @@ class ContentWriterAdapter:
                 lines = [str(lines)]
             lines = [str(line).strip() for line in lines if str(line).strip()][:3]
             if len(lines) < 2:
-                lines = self._lines(topic, tone_keywords[0] if tone_keywords else "professional", False, False)
+                lines = self._lines(
+                    topic, tone_keywords[0] if tone_keywords else "professional", False, False
+                )
             tags = item.get("hashtags") or []
             if isinstance(tags, dict):
                 tags = tags.get("tags") or []
@@ -252,15 +258,21 @@ class ContentWriterAdapter:
         hits = sum(1 for word in tone_keywords if word.lower() in blob)
         return min(92, 58 + hits * 8)
 
-    def _lines(self, topic: str, keyword: str, has_example: bool, has_guidelines: bool) -> list[str]:
+    def _lines(
+        self, topic: str, keyword: str, has_example: bool, has_guidelines: bool
+    ) -> list[str]:
         lines = [
             f"Replace the hook with a number from the brief about {topic}.",
             "Cut the CTA to one verb. Delete the second ask.",
         ]
         if not has_example:
-            lines.append("There is no approved post yet - add one line that only this brand would say.")
+            lines.append(
+                "There is no approved post yet - add one line that only this brand would say."
+            )
         elif not has_guidelines:
-            lines.append(f"Match the {keyword} word choice from the last approved post, not a generic closer.")
+            lines.append(
+                f"Match the {keyword} word choice from the last approved post, not a generic closer."
+            )
         else:
             lines.append("Check the last line against the brand guidelines before review.")
         return lines[:3]

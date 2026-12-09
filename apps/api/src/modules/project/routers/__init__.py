@@ -74,11 +74,11 @@ from modules.project.schemas import (
     SiteInstallationFollowUpRequest,
     SiteInstallationFollowUpResponse,
     SiteInstallationNoAnswerNotifyRequest,
+    SiteInstallationResponse,
+    SiteInstallationUpdate,
     SiteStageAttachmentResponse,
     SiteStageAttachmentUpload,
     SiteStageFollowUpItem,
-    SiteInstallationResponse,
-    SiteInstallationUpdate,
     TaskAssignmentCreate,
     TaskAssignmentResponse,
     TaskAssignmentUpdate,
@@ -127,19 +127,13 @@ project_milestones_router = APIRouter(
 
 project_tasks_router = APIRouter(prefix="/project-tasks", tags=["Project - ProjectTask"])
 
-task_dependencies_router = APIRouter(
-    prefix="/task-dependencies", tags=["Project - TaskDependency"]
-)
+task_dependencies_router = APIRouter(prefix="/task-dependencies", tags=["Project - TaskDependency"])
 
-task_assignments_router = APIRouter(
-    prefix="/task-assignments", tags=["Project - TaskAssignment"]
-)
+task_assignments_router = APIRouter(prefix="/task-assignments", tags=["Project - TaskAssignment"])
 
 timesheets_router = APIRouter(prefix="/timesheets", tags=["Project - Timesheet"])
 
-timesheet_entries_router = APIRouter(
-    prefix="/timesheet-entries", tags=["Project - TimesheetEntry"]
-)
+timesheet_entries_router = APIRouter(prefix="/timesheet-entries", tags=["Project - TimesheetEntry"])
 
 resource_plans_router = APIRouter(prefix="/resource-plans", tags=["Project - ResourcePlan"])
 
@@ -161,9 +155,7 @@ project_documents_router = APIRouter(
     prefix="/project-documents", tags=["Project - ProjectDocument"]
 )
 
-project_comments_router = APIRouter(
-    prefix="/project-comments", tags=["Project - ProjectComment"]
-)
+project_comments_router = APIRouter(prefix="/project-comments", tags=["Project - ProjectComment"])
 
 project_status_history_router = APIRouter(
     prefix="/project-status-history", tags=["Project - ProjectStatusHistory"]
@@ -178,6 +170,8 @@ reports_router = APIRouter(prefix="/reports", tags=["Project - ProjectReport"])
 site_installations_router = APIRouter(
     prefix="/site-installations", tags=["Project - SiteInstallation"]
 )
+
+
 @projects_router.get("", response_model=APIResponse[list[ProjectResponse]])
 def list_projects(
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
@@ -190,6 +184,7 @@ def list_projects(
     page = paginate(items, pagination)
     return APIResponse(message="OK", data=service.to_responses(ctx, page))
 
+
 @projects_router.get("/{row_id}", response_model=APIResponse[ProjectResponse])
 def get_projects(
     row_id: UUID,
@@ -198,6 +193,7 @@ def get_projects(
 ):
     service = ProjectService(db)
     return APIResponse(message="OK", data=service.to_response(ctx, service.get(ctx, row_id)))
+
 
 @projects_router.post("", response_model=APIResponse[ProjectResponse])
 def create_projects(
@@ -213,6 +209,7 @@ def create_projects(
     row = service.create(ctx, branch_id=body.branch_id, **payload)
     return APIResponse(message="Created", data=service.to_response(ctx, row))
 
+
 @projects_router.patch("/{row_id}", response_model=APIResponse[ProjectResponse])
 def update_projects(
     row_id: UUID,
@@ -224,6 +221,7 @@ def update_projects(
     row = service.update(ctx, row_id, **extract_update_fields(body))
     return APIResponse(message="Updated", data=service.to_response(ctx, row))
 
+
 @projects_router.post("/{row_id}/submit", response_model=APIResponse[ProjectResponse])
 def submit_projects(
     row_id: UUID,
@@ -233,6 +231,7 @@ def submit_projects(
     service = ProjectService(db)
     return APIResponse(message="Submit", data=service.to_response(ctx, service.submit(ctx, row_id)))
 
+
 @projects_router.post("/{row_id}/approve", response_model=APIResponse[ProjectResponse])
 def approve_projects(
     row_id: UUID,
@@ -240,7 +239,10 @@ def approve_projects(
     db: Annotated[Session, Depends(get_db)],
 ):
     service = ProjectService(db)
-    return APIResponse(message="Approve", data=service.to_response(ctx, service.approve(ctx, row_id)))
+    return APIResponse(
+        message="Approve", data=service.to_response(ctx, service.approve(ctx, row_id))
+    )
+
 
 @projects_router.post("/{row_id}/complete", response_model=APIResponse[ProjectResponse])
 def complete_projects(
@@ -254,6 +256,7 @@ def complete_projects(
         data=service.to_response(ctx, service.complete(ctx, row_id)),
     )
 
+
 @projects_router.post("/{row_id}/close", response_model=APIResponse[ProjectResponse])
 def close_projects(
     row_id: UUID,
@@ -262,6 +265,7 @@ def close_projects(
 ):
     service = ProjectService(db)
     return APIResponse(message="Close", data=service.to_response(ctx, service.close(ctx, row_id)))
+
 
 @project_phases_router.get("", response_model=APIResponse[list[ProjectPhaseResponse]])
 def list_project_phases(
@@ -273,6 +277,7 @@ def list_project_phases(
     items = PhaseService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_phases_router.get("/{row_id}", response_model=APIResponse[ProjectPhaseResponse])
 def get_project_phases(
     row_id: UUID,
@@ -281,13 +286,17 @@ def get_project_phases(
 ):
     return APIResponse(message="OK", data=PhaseService(db).get(ctx, row_id))
 
+
 @project_phases_router.post("", response_model=APIResponse[ProjectPhaseResponse])
 def create_project_phases(
     body: ProjectPhaseCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.phase:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=PhaseService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created", data=PhaseService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
+
 
 @project_phases_router.patch("/{row_id}", response_model=APIResponse[ProjectPhaseResponse])
 def update_project_phases(
@@ -296,7 +305,10 @@ def update_project_phases(
     ctx: Annotated[TenantContext, Depends(require_permission("project.phase:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=PhaseService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=PhaseService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @project_milestones_router.get("", response_model=APIResponse[list[ProjectMilestoneResponse]])
 def list_project_milestones(
@@ -308,6 +320,7 @@ def list_project_milestones(
     items = MilestoneService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_milestones_router.get("/{row_id}", response_model=APIResponse[ProjectMilestoneResponse])
 def get_project_milestones(
     row_id: UUID,
@@ -316,13 +329,18 @@ def get_project_milestones(
 ):
     return APIResponse(message="OK", data=MilestoneService(db).get(ctx, row_id))
 
+
 @project_milestones_router.post("", response_model=APIResponse[ProjectMilestoneResponse])
 def create_project_milestones(
     body: ProjectMilestoneCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.milestone:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=MilestoneService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=MilestoneService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @project_milestones_router.patch("/{row_id}", response_model=APIResponse[ProjectMilestoneResponse])
 def update_project_milestones(
@@ -331,7 +349,11 @@ def update_project_milestones(
     ctx: Annotated[TenantContext, Depends(require_permission("project.milestone:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=MilestoneService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=MilestoneService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @project_tasks_router.get("", response_model=APIResponse[list[ProjectTaskResponse]])
 def list_project_tasks(
@@ -343,6 +365,7 @@ def list_project_tasks(
     items = TaskService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_tasks_router.get("/{row_id}", response_model=APIResponse[ProjectTaskResponse])
 def get_project_tasks(
     row_id: UUID,
@@ -351,13 +374,22 @@ def get_project_tasks(
 ):
     return APIResponse(message="OK", data=TaskService(db).get(ctx, row_id))
 
+
 @project_tasks_router.post("", response_model=APIResponse[ProjectTaskResponse])
 def create_project_tasks(
     body: ProjectTaskCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TaskService(db).create(ctx, branch_id=body.branch_id, **body.model_dump(exclude={'branch_id'}, exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=TaskService(db).create(
+            ctx,
+            branch_id=body.branch_id,
+            **body.model_dump(exclude={"branch_id"}, exclude_none=True),
+        ),
+    )
+
 
 @project_tasks_router.patch("/{row_id}", response_model=APIResponse[ProjectTaskResponse])
 def update_project_tasks(
@@ -366,7 +398,10 @@ def update_project_tasks(
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TaskService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=TaskService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @project_tasks_router.post("/{row_id}/submit", response_model=APIResponse[ProjectTaskResponse])
 def submit_project_tasks(
@@ -376,6 +411,7 @@ def submit_project_tasks(
 ):
     return APIResponse(message="Submit", data=TaskService(db).submit(ctx, row_id))
 
+
 @project_tasks_router.post("/{row_id}/approve", response_model=APIResponse[ProjectTaskResponse])
 def approve_project_tasks(
     row_id: UUID,
@@ -383,6 +419,7 @@ def approve_project_tasks(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approve", data=TaskService(db).approve(ctx, row_id))
+
 
 @task_dependencies_router.get("", response_model=APIResponse[list[TaskDependencyResponse]])
 def list_task_dependencies(
@@ -394,6 +431,7 @@ def list_task_dependencies(
     items = TaskDependencyService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @task_dependencies_router.get("/{row_id}", response_model=APIResponse[TaskDependencyResponse])
 def get_task_dependencies(
     row_id: UUID,
@@ -402,13 +440,18 @@ def get_task_dependencies(
 ):
     return APIResponse(message="OK", data=TaskDependencyService(db).get(ctx, row_id))
 
+
 @task_dependencies_router.post("", response_model=APIResponse[TaskDependencyResponse])
 def create_task_dependencies(
     body: TaskDependencyCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TaskDependencyService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=TaskDependencyService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @task_dependencies_router.patch("/{row_id}", response_model=APIResponse[TaskDependencyResponse])
 def update_task_dependencies(
@@ -417,7 +460,11 @@ def update_task_dependencies(
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TaskDependencyService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=TaskDependencyService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @task_assignments_router.get("", response_model=APIResponse[list[TaskAssignmentResponse]])
 def list_task_assignments(
@@ -429,6 +476,7 @@ def list_task_assignments(
     items = TaskAssignmentService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @task_assignments_router.get("/{row_id}", response_model=APIResponse[TaskAssignmentResponse])
 def get_task_assignments(
     row_id: UUID,
@@ -437,13 +485,18 @@ def get_task_assignments(
 ):
     return APIResponse(message="OK", data=TaskAssignmentService(db).get(ctx, row_id))
 
+
 @task_assignments_router.post("", response_model=APIResponse[TaskAssignmentResponse])
 def create_task_assignments(
     body: TaskAssignmentCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TaskAssignmentService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=TaskAssignmentService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @task_assignments_router.patch("/{row_id}", response_model=APIResponse[TaskAssignmentResponse])
 def update_task_assignments(
@@ -452,7 +505,11 @@ def update_task_assignments(
     ctx: Annotated[TenantContext, Depends(require_permission("project.task:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TaskAssignmentService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=TaskAssignmentService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @timesheets_router.get("", response_model=APIResponse[list[TimesheetResponse]])
 def list_timesheets(
@@ -464,6 +521,7 @@ def list_timesheets(
     items = TimesheetService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @timesheets_router.get("/{row_id}", response_model=APIResponse[TimesheetResponse])
 def get_timesheets(
     row_id: UUID,
@@ -472,13 +530,22 @@ def get_timesheets(
 ):
     return APIResponse(message="OK", data=TimesheetService(db).get(ctx, row_id))
 
+
 @timesheets_router.post("", response_model=APIResponse[TimesheetResponse])
 def create_timesheets(
     body: TimesheetCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.timesheet:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TimesheetService(db).create(ctx, branch_id=body.branch_id, **body.model_dump(exclude={'branch_id'}, exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=TimesheetService(db).create(
+            ctx,
+            branch_id=body.branch_id,
+            **body.model_dump(exclude={"branch_id"}, exclude_none=True),
+        ),
+    )
+
 
 @timesheets_router.patch("/{row_id}", response_model=APIResponse[TimesheetResponse])
 def update_timesheets(
@@ -487,7 +554,11 @@ def update_timesheets(
     ctx: Annotated[TenantContext, Depends(require_permission("project.timesheet:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TimesheetService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=TimesheetService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @timesheets_router.post("/{row_id}/submit", response_model=APIResponse[TimesheetResponse])
 def submit_timesheets(
@@ -497,6 +568,7 @@ def submit_timesheets(
 ):
     return APIResponse(message="Submit", data=TimesheetService(db).submit(ctx, row_id))
 
+
 @timesheets_router.post("/{row_id}/approve", response_model=APIResponse[TimesheetResponse])
 def approve_timesheets(
     row_id: UUID,
@@ -504,6 +576,7 @@ def approve_timesheets(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approve", data=TimesheetService(db).approve(ctx, row_id))
+
 
 @timesheet_entries_router.get("", response_model=APIResponse[list[TimesheetEntryResponse]])
 def list_timesheet_entries(
@@ -515,6 +588,7 @@ def list_timesheet_entries(
     items = TimesheetEntryService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @timesheet_entries_router.get("/{row_id}", response_model=APIResponse[TimesheetEntryResponse])
 def get_timesheet_entries(
     row_id: UUID,
@@ -523,13 +597,22 @@ def get_timesheet_entries(
 ):
     return APIResponse(message="OK", data=TimesheetEntryService(db).get(ctx, row_id))
 
+
 @timesheet_entries_router.post("", response_model=APIResponse[TimesheetEntryResponse])
 def create_timesheet_entries(
     body: TimesheetEntryCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.timesheet:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=TimesheetEntryService(db).create(ctx, branch_id=body.branch_id, **body.model_dump(exclude={'branch_id'}, exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=TimesheetEntryService(db).create(
+            ctx,
+            branch_id=body.branch_id,
+            **body.model_dump(exclude={"branch_id"}, exclude_none=True),
+        ),
+    )
+
 
 @timesheet_entries_router.patch("/{row_id}", response_model=APIResponse[TimesheetEntryResponse])
 def update_timesheet_entries(
@@ -538,7 +621,11 @@ def update_timesheet_entries(
     ctx: Annotated[TenantContext, Depends(require_permission("project.timesheet:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=TimesheetEntryService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=TimesheetEntryService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @resource_plans_router.get("", response_model=APIResponse[list[ResourcePlanResponse]])
 def list_resource_plans(
@@ -550,6 +637,7 @@ def list_resource_plans(
     items = ResourcePlanningService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @resource_plans_router.get("/{row_id}", response_model=APIResponse[ResourcePlanResponse])
 def get_resource_plans(
     row_id: UUID,
@@ -558,13 +646,18 @@ def get_resource_plans(
 ):
     return APIResponse(message="OK", data=ResourcePlanningService(db).get(ctx, row_id))
 
+
 @resource_plans_router.post("", response_model=APIResponse[ResourcePlanResponse])
 def create_resource_plans(
     body: ResourcePlanCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.resource:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ResourcePlanningService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=ResourcePlanningService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @resource_plans_router.patch("/{row_id}", response_model=APIResponse[ResourcePlanResponse])
 def update_resource_plans(
@@ -573,7 +666,11 @@ def update_resource_plans(
     ctx: Annotated[TenantContext, Depends(require_permission("project.resource:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ResourcePlanningService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ResourcePlanningService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @resource_allocations_router.get("", response_model=APIResponse[list[ResourceAllocationResponse]])
 def list_resource_allocations(
@@ -585,7 +682,10 @@ def list_resource_allocations(
     items = ResourceAllocationService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
-@resource_allocations_router.get("/{row_id}", response_model=APIResponse[ResourceAllocationResponse])
+
+@resource_allocations_router.get(
+    "/{row_id}", response_model=APIResponse[ResourceAllocationResponse]
+)
 def get_resource_allocations(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("project.resource:read"))],
@@ -593,22 +693,33 @@ def get_resource_allocations(
 ):
     return APIResponse(message="OK", data=ResourceAllocationService(db).get(ctx, row_id))
 
+
 @resource_allocations_router.post("", response_model=APIResponse[ResourceAllocationResponse])
 def create_resource_allocations(
     body: ResourceAllocationCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.resource:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ResourceAllocationService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=ResourceAllocationService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
 
-@resource_allocations_router.patch("/{row_id}", response_model=APIResponse[ResourceAllocationResponse])
+
+@resource_allocations_router.patch(
+    "/{row_id}", response_model=APIResponse[ResourceAllocationResponse]
+)
 def update_resource_allocations(
     row_id: UUID,
     body: ResourceAllocationUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.resource:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ResourceAllocationService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ResourceAllocationService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @project_budgets_router.get("", response_model=APIResponse[list[ProjectBudgetResponse]])
 def list_project_budgets(
@@ -620,6 +731,7 @@ def list_project_budgets(
     items = BudgetService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_budgets_router.get("/{row_id}", response_model=APIResponse[ProjectBudgetResponse])
 def get_project_budgets(
     row_id: UUID,
@@ -628,13 +740,17 @@ def get_project_budgets(
 ):
     return APIResponse(message="OK", data=BudgetService(db).get(ctx, row_id))
 
+
 @project_budgets_router.post("", response_model=APIResponse[ProjectBudgetResponse])
 def create_project_budgets(
     body: ProjectBudgetCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.budget:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=BudgetService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created", data=BudgetService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
+
 
 @project_budgets_router.patch("/{row_id}", response_model=APIResponse[ProjectBudgetResponse])
 def update_project_budgets(
@@ -643,7 +759,10 @@ def update_project_budgets(
     ctx: Annotated[TenantContext, Depends(require_permission("project.budget:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=BudgetService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=BudgetService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @project_budgets_router.post("/{row_id}/submit", response_model=APIResponse[ProjectBudgetResponse])
 def submit_project_budgets(
@@ -653,6 +772,7 @@ def submit_project_budgets(
 ):
     return APIResponse(message="Submit", data=BudgetService(db).submit(ctx, row_id))
 
+
 @project_budgets_router.post("/{row_id}/approve", response_model=APIResponse[ProjectBudgetResponse])
 def approve_project_budgets(
     row_id: UUID,
@@ -660,6 +780,7 @@ def approve_project_budgets(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approve", data=BudgetService(db).approve(ctx, row_id))
+
 
 @project_costs_router.get("", response_model=APIResponse[list[ProjectCostResponse]])
 def list_project_costs(
@@ -671,6 +792,7 @@ def list_project_costs(
     items = CostService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_costs_router.get("/{row_id}", response_model=APIResponse[ProjectCostResponse])
 def get_project_costs(
     row_id: UUID,
@@ -679,13 +801,22 @@ def get_project_costs(
 ):
     return APIResponse(message="OK", data=CostService(db).get(ctx, row_id))
 
+
 @project_costs_router.post("", response_model=APIResponse[ProjectCostResponse])
 def create_project_costs(
     body: ProjectCostCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.cost:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=CostService(db).create(ctx, branch_id=body.branch_id, **body.model_dump(exclude={'branch_id'}, exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=CostService(db).create(
+            ctx,
+            branch_id=body.branch_id,
+            **body.model_dump(exclude={"branch_id"}, exclude_none=True),
+        ),
+    )
+
 
 @project_costs_router.patch("/{row_id}", response_model=APIResponse[ProjectCostResponse])
 def update_project_costs(
@@ -694,7 +825,10 @@ def update_project_costs(
     ctx: Annotated[TenantContext, Depends(require_permission("project.cost:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=CostService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=CostService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @project_costs_router.post("/{row_id}/post", response_model=APIResponse[ProjectCostResponse])
 def post_project_costs(
@@ -703,9 +837,13 @@ def post_project_costs(
     ctx: Annotated[TenantContext, Depends(require_permission("project.cost:post"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Posted", data=CostService(db).post(
-        ctx, row_id, body.debit_account_id, body.credit_account_id, body.fiscal_year_id
-    ))
+    return APIResponse(
+        message="Posted",
+        data=CostService(db).post(
+            ctx, row_id, body.debit_account_id, body.credit_account_id, body.fiscal_year_id
+        ),
+    )
+
 
 @project_issues_router.get("", response_model=APIResponse[list[ProjectIssueResponse]])
 def list_project_issues(
@@ -717,6 +855,7 @@ def list_project_issues(
     items = IssueService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_issues_router.get("/{row_id}", response_model=APIResponse[ProjectIssueResponse])
 def get_project_issues(
     row_id: UUID,
@@ -725,13 +864,17 @@ def get_project_issues(
 ):
     return APIResponse(message="OK", data=IssueService(db).get(ctx, row_id))
 
+
 @project_issues_router.post("", response_model=APIResponse[ProjectIssueResponse])
 def create_project_issues(
     body: ProjectIssueCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.issue:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=IssueService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created", data=IssueService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
+
 
 @project_issues_router.patch("/{row_id}", response_model=APIResponse[ProjectIssueResponse])
 def update_project_issues(
@@ -740,7 +883,10 @@ def update_project_issues(
     ctx: Annotated[TenantContext, Depends(require_permission("project.issue:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=IssueService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=IssueService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @project_risks_router.get("", response_model=APIResponse[list[ProjectRiskResponse]])
 def list_project_risks(
@@ -752,6 +898,7 @@ def list_project_risks(
     items = RiskService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_risks_router.get("/{row_id}", response_model=APIResponse[ProjectRiskResponse])
 def get_project_risks(
     row_id: UUID,
@@ -760,13 +907,17 @@ def get_project_risks(
 ):
     return APIResponse(message="OK", data=RiskService(db).get(ctx, row_id))
 
+
 @project_risks_router.post("", response_model=APIResponse[ProjectRiskResponse])
 def create_project_risks(
     body: ProjectRiskCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.risk:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=RiskService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created", data=RiskService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
+
 
 @project_risks_router.patch("/{row_id}", response_model=APIResponse[ProjectRiskResponse])
 def update_project_risks(
@@ -775,7 +926,10 @@ def update_project_risks(
     ctx: Annotated[TenantContext, Depends(require_permission("project.risk:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=RiskService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated", data=RiskService(db).update(ctx, row_id, **extract_update_fields(body))
+    )
+
 
 @change_requests_router.get("", response_model=APIResponse[list[ChangeRequestResponse]])
 def list_change_requests(
@@ -787,6 +941,7 @@ def list_change_requests(
     items = ChangeRequestService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @change_requests_router.get("/{row_id}", response_model=APIResponse[ChangeRequestResponse])
 def get_change_requests(
     row_id: UUID,
@@ -795,13 +950,22 @@ def get_change_requests(
 ):
     return APIResponse(message="OK", data=ChangeRequestService(db).get(ctx, row_id))
 
+
 @change_requests_router.post("", response_model=APIResponse[ChangeRequestResponse])
 def create_change_requests(
     body: ChangeRequestCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.change_request:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ChangeRequestService(db).create(ctx, branch_id=body.branch_id, **body.model_dump(exclude={'branch_id'}, exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=ChangeRequestService(db).create(
+            ctx,
+            branch_id=body.branch_id,
+            **body.model_dump(exclude={"branch_id"}, exclude_none=True),
+        ),
+    )
+
 
 @change_requests_router.patch("/{row_id}", response_model=APIResponse[ChangeRequestResponse])
 def update_change_requests(
@@ -810,7 +974,11 @@ def update_change_requests(
     ctx: Annotated[TenantContext, Depends(require_permission("project.change_request:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ChangeRequestService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ChangeRequestService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @change_requests_router.post("/{row_id}/submit", response_model=APIResponse[ChangeRequestResponse])
 def submit_change_requests(
@@ -820,6 +988,7 @@ def submit_change_requests(
 ):
     return APIResponse(message="Submit", data=ChangeRequestService(db).submit(ctx, row_id))
 
+
 @change_requests_router.post("/{row_id}/approve", response_model=APIResponse[ChangeRequestResponse])
 def approve_change_requests(
     row_id: UUID,
@@ -827,6 +996,7 @@ def approve_change_requests(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Approve", data=ChangeRequestService(db).approve(ctx, row_id))
+
 
 @project_documents_router.get("", response_model=APIResponse[list[ProjectDocumentResponse]])
 def list_project_documents(
@@ -838,6 +1008,7 @@ def list_project_documents(
     items = DocumentService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_documents_router.get("/{row_id}", response_model=APIResponse[ProjectDocumentResponse])
 def get_project_documents(
     row_id: UUID,
@@ -846,13 +1017,18 @@ def get_project_documents(
 ):
     return APIResponse(message="OK", data=DocumentService(db).get(ctx, row_id))
 
+
 @project_documents_router.post("", response_model=APIResponse[ProjectDocumentResponse])
 def create_project_documents(
     body: ProjectDocumentCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.document:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=DocumentService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=DocumentService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @project_documents_router.patch("/{row_id}", response_model=APIResponse[ProjectDocumentResponse])
 def update_project_documents(
@@ -861,7 +1037,11 @@ def update_project_documents(
     ctx: Annotated[TenantContext, Depends(require_permission("project.document:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=DocumentService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=DocumentService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @project_comments_router.get("", response_model=APIResponse[list[ProjectCommentResponse]])
 def list_project_comments(
@@ -873,6 +1053,7 @@ def list_project_comments(
     items = CommentService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @project_comments_router.get("/{row_id}", response_model=APIResponse[ProjectCommentResponse])
 def get_project_comments(
     row_id: UUID,
@@ -881,13 +1062,17 @@ def get_project_comments(
 ):
     return APIResponse(message="OK", data=CommentService(db).get(ctx, row_id))
 
+
 @project_comments_router.post("", response_model=APIResponse[ProjectCommentResponse])
 def create_project_comments(
     body: ProjectCommentCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.comment:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=CommentService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created", data=CommentService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
+
 
 @project_comments_router.patch("/{row_id}", response_model=APIResponse[ProjectCommentResponse])
 def update_project_comments(
@@ -896,9 +1081,15 @@ def update_project_comments(
     ctx: Annotated[TenantContext, Depends(require_permission("project.comment:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=CommentService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=CommentService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
-@project_status_history_router.get("", response_model=APIResponse[list[ProjectStatusHistoryResponse]])
+
+@project_status_history_router.get(
+    "", response_model=APIResponse[list[ProjectStatusHistoryResponse]]
+)
 def list_project_status_history(
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -908,7 +1099,10 @@ def list_project_status_history(
     items = StatusHistoryService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
-@project_status_history_router.get("/{row_id}", response_model=APIResponse[ProjectStatusHistoryResponse])
+
+@project_status_history_router.get(
+    "/{row_id}", response_model=APIResponse[ProjectStatusHistoryResponse]
+)
 def get_project_status_history(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
@@ -916,22 +1110,33 @@ def get_project_status_history(
 ):
     return APIResponse(message="OK", data=StatusHistoryService(db).get(ctx, row_id))
 
+
 @project_status_history_router.post("", response_model=APIResponse[ProjectStatusHistoryResponse])
 def create_project_status_history(
     body: ProjectStatusHistoryCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=StatusHistoryService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=StatusHistoryService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
 
-@project_status_history_router.patch("/{row_id}", response_model=APIResponse[ProjectStatusHistoryResponse])
+
+@project_status_history_router.patch(
+    "/{row_id}", response_model=APIResponse[ProjectStatusHistoryResponse]
+)
 def update_project_status_history(
     row_id: UUID,
     body: ProjectStatusHistoryUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=StatusHistoryService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=StatusHistoryService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @project_notifications_router.get("", response_model=APIResponse[list[ProjectNotificationResponse]])
 def list_project_notifications(
@@ -943,7 +1148,10 @@ def list_project_notifications(
     items = NotificationService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
-@project_notifications_router.get("/{row_id}", response_model=APIResponse[ProjectNotificationResponse])
+
+@project_notifications_router.get(
+    "/{row_id}", response_model=APIResponse[ProjectNotificationResponse]
+)
 def get_project_notifications(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
@@ -951,22 +1159,33 @@ def get_project_notifications(
 ):
     return APIResponse(message="OK", data=NotificationService(db).get(ctx, row_id))
 
+
 @project_notifications_router.post("", response_model=APIResponse[ProjectNotificationResponse])
 def create_project_notifications(
     body: ProjectNotificationCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=NotificationService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=NotificationService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
 
-@project_notifications_router.patch("/{row_id}", response_model=APIResponse[ProjectNotificationResponse])
+
+@project_notifications_router.patch(
+    "/{row_id}", response_model=APIResponse[ProjectNotificationResponse]
+)
 def update_project_notifications(
     row_id: UUID,
     body: ProjectNotificationUpdate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.project:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=NotificationService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=NotificationService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
+
 
 @reports_router.get("", response_model=APIResponse[list[ProjectReportResponse]])
 def list_reports(
@@ -978,6 +1197,7 @@ def list_reports(
     items = ProjectReportService(db).list(ctx, company_id=company_id)
     return APIResponse(message="OK", data=paginate(items, pagination))
 
+
 @reports_router.get("/{row_id}", response_model=APIResponse[ProjectReportResponse])
 def get_reports(
     row_id: UUID,
@@ -986,13 +1206,18 @@ def get_reports(
 ):
     return APIResponse(message="OK", data=ProjectReportService(db).get(ctx, row_id))
 
+
 @reports_router.post("", response_model=APIResponse[ProjectReportResponse])
 def create_reports(
     body: ProjectReportCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("project.report:export"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Created", data=ProjectReportService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="Created",
+        data=ProjectReportService(db).create(ctx, **body.model_dump(exclude_none=True)),
+    )
+
 
 @reports_router.patch("/{row_id}", response_model=APIResponse[ProjectReportResponse])
 def update_reports(
@@ -1001,7 +1226,10 @@ def update_reports(
     ctx: Annotated[TenantContext, Depends(require_permission("project.report:export"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="Updated", data=ProjectReportService(db).update(ctx, row_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="Updated",
+        data=ProjectReportService(db).update(ctx, row_id, **extract_update_fields(body)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1122,9 +1350,7 @@ def follow_up_site_installation_stage(
 ):
     return APIResponse(
         message="Follow-up sent",
-        data=SiteInstallationService(db).follow_up_stage(
-            ctx, project_id, body.stage, body.note
-        ),
+        data=SiteInstallationService(db).follow_up_stage(ctx, project_id, body.stage, body.note),
     )
 
 
@@ -1236,9 +1462,7 @@ def create_site_installation(
     payload = body.model_dump(exclude={"project_id"}, exclude_none=True)
     return APIResponse(
         message="Created",
-        data=SiteInstallationService(db).create_for_project(
-            ctx, body.project_id, **payload
-        ),
+        data=SiteInstallationService(db).create_for_project(ctx, body.project_id, **payload),
     )
 
 
@@ -1251,9 +1475,7 @@ def get_site_installation(
     return APIResponse(message="OK", data=SiteInstallationService(db).get(ctx, row_id))
 
 
-@site_installations_router.patch(
-    "/{row_id}", response_model=APIResponse[SiteInstallationResponse]
-)
+@site_installations_router.patch("/{row_id}", response_model=APIResponse[SiteInstallationResponse])
 def update_site_installation(
     row_id: UUID,
     body: SiteInstallationUpdate,

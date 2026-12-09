@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -69,7 +68,9 @@ class ReportValidator:
             raise ReportValidationError(f"Export limited to {MAX_EXPORT_ROWS} rows")
 
     def validate_generate_fields(self, fields: dict) -> str:
-        report_key = self.validate_report_key(fields.get("report_key") or fields.get("report_type", ""))
+        report_key = self.validate_report_key(
+            fields.get("report_key") or fields.get("report_type", "")
+        )
         period_start = fields.get("period_start")
         period_end = fields.get("period_end")
         self.validate_run_filters(period_start=period_start, period_end=period_end)

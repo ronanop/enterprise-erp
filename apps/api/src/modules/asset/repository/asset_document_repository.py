@@ -7,7 +7,7 @@ consider a future PostgreSQL ``pg_trgm`` index on document_name / asset code.
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -57,7 +57,11 @@ class AssetDocumentRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetDocument], int]:
         stmt = select(AstAssetDocument).where(
-            (AstAssetDocument.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetDocument.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetDocument.is_deleted.is_(False),
         )
         if filters.asset_id is not None:
@@ -83,9 +87,7 @@ class AssetDocumentRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAssetDocument.created_at.desc())
-                .offset(offset)
-                .limit(limit)
+                stmt.order_by(AstAssetDocument.created_at.desc()).offset(offset).limit(limit)
             ).all()
         )
         return rows, total

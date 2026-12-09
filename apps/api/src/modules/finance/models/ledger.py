@@ -113,7 +113,9 @@ class FinCustomerLedger(Base, *FinanceTransactionMixin):
             "status IN ('open','partial','paid','written_off','cancelled')",
             name="ck_fin_customer_ledger_status",
         ),
-        Index("ix_fin_customer_ledger_company_customer_due", "company_id", "customer_id", "due_date"),
+        Index(
+            "ix_fin_customer_ledger_company_customer_due", "company_id", "customer_id", "due_date"
+        ),
         {"schema": "finance"},
     )
 

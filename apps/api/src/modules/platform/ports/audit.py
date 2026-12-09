@@ -9,8 +9,7 @@ from modules.platform.dto import AuditIntent
 
 
 class IAudit(Protocol):
-    def log_entity_change(self, intent: AuditIntent) -> Any:
-        ...
+    def log_entity_change(self, intent: AuditIntent) -> Any: ...
 
     def log_security_event(
         self,
@@ -21,5 +20,4 @@ class IAudit(Protocol):
         severity: str = "info",
         details: dict | None = None,
         ip_address: str | None = None,
-    ) -> None:
-        ...
+    ) -> None: ...

@@ -46,8 +46,12 @@ class CrmCustomerExpense(Base, *CrmTransactionMixin):
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     approved_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     approval_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
-    adjust_in_future: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", server_default="open")
+    adjust_in_future: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="open", server_default="open"
+    )
     adjusted_ovf_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("crm.crm_ovf.id", ondelete="RESTRICT"),

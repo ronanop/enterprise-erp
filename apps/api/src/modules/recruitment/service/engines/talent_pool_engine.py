@@ -11,4 +11,3 @@ class TalentPoolEngine:
 
     def mark_hired_out(self, row) -> None:
         row.status = TalentPoolStatus.HIRED_OUT.value
-

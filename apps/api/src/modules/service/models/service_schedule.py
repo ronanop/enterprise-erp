@@ -41,8 +41,12 @@ class SvcServiceSchedule(Base, *SvcTransactionMixin):
         nullable=False,
         index=True,
     )
-    planned_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    planned_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    planned_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    planned_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     actual_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     actual_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)

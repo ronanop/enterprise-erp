@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.models import AstAsset, AstAssetType
@@ -92,10 +92,14 @@ class AssetTypeRepository(AstScopedRepository):
         company_id: UUID | None,
         asset_type_id: UUID,
     ) -> int:
-        stmt = select(func.count()).select_from(AstAsset).where(
-            (AstAsset.company_id == company_id if company_id is not None else true()),
-            AstAsset.asset_type_id == asset_type_id,
-            AstAsset.is_deleted.is_(False),
+        stmt = (
+            select(func.count())
+            .select_from(AstAsset)
+            .where(
+                (AstAsset.company_id == company_id if company_id is not None else true()),
+                AstAsset.asset_type_id == asset_type_id,
+                AstAsset.is_deleted.is_(False),
+            )
         )
         stmt = self.apply_ast_filter(stmt, AstAsset, ctx, branch_scoped=False)
         return int(self.db.scalar(stmt) or 0)

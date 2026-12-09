@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.domain.enums import ShiftAssignmentStatus
 from modules.hr.domain.management_group_features import (
     DEFAULT_GROUP_SPECS,
@@ -26,6 +25,7 @@ from modules.hr.repository.shift_assignment_repository import ShiftAssignmentRep
 from modules.hr.repository.shift_repository import ShiftRepository
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.hr.service.shift_service import ShiftAssignmentService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ManagementGroupService:
@@ -133,8 +133,16 @@ class ManagementGroupService:
                     entity_id=row.id,
                     operation="update",
                     performed_by=ctx.user_id,
-                    old_value={"feature_toggle": key, "value": prev_toggles.get(key), "group_code": row.group_code},
-                    new_value={"feature_toggle": key, "value": new_toggles.get(key), "group_code": row.group_code},
+                    old_value={
+                        "feature_toggle": key,
+                        "value": prev_toggles.get(key),
+                        "group_code": row.group_code,
+                    },
+                    new_value={
+                        "feature_toggle": key,
+                        "value": new_toggles.get(key),
+                        "group_code": row.group_code,
+                    },
                 )
         return row
 
@@ -155,7 +163,9 @@ class ManagementGroupService:
             performed_by=ctx.user_id,
         )
 
-    def effective_toggles_for_employee(self, ctx: TenantContext, employee_id: UUID) -> dict[str, bool]:
+    def effective_toggles_for_employee(
+        self, ctx: TenantContext, employee_id: UUID
+    ) -> dict[str, bool]:
         cid = self._scope.resolve_company_id(ctx, None)
         rows = [
             r
@@ -185,7 +195,9 @@ class ManagementGroupService:
         toggles = normalize_toggles(group.feature_toggles_json)
         auto_mark = group.group_code == "MG-ATT-AUTO" or bool(toggles.get("attendance.auto_mark"))
         if auto_mark:
-            from modules.hr.service.auto_attendance_backfill_service import AutoAttendanceBackfillService
+            from modules.hr.service.auto_attendance_backfill_service import (
+                AutoAttendanceBackfillService,
+            )
 
             AutoAttendanceBackfillService(self._db).backfill_employment(ctx, employment)
 
@@ -198,7 +210,8 @@ class ManagementGroupService:
         active = [
             a
             for a in self._shift_assignments.list_for_employee(ctx, employment.employee_id)
-            if a.status in {ShiftAssignmentStatus.ACTIVE.value, ShiftAssignmentStatus.APPROVED.value}
+            if a.status
+            in {ShiftAssignmentStatus.ACTIVE.value, ShiftAssignmentStatus.APPROVED.value}
         ]
         for row in active:
             if row.shift_id == shift_id:

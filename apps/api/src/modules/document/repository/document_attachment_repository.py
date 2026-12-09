@@ -15,7 +15,9 @@ class DocumentAttachmentRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentAttachment | None:
-        stmt = select(DocDocumentAttachment).where(DocDocumentAttachment.id == row_id, DocDocumentAttachment.is_deleted.is_(False))
+        stmt = select(DocDocumentAttachment).where(
+            DocDocumentAttachment.id == row_id, DocDocumentAttachment.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentAttachment, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

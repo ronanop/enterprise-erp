@@ -38,4 +38,3 @@ class ProjectTaskEngine:
         if row.status in {ProjectTaskStatus.COMPLETED.value, ProjectTaskStatus.CANCELLED.value}:
             raise InvalidProjectTaskState("Task already terminal")
         row.status = ProjectTaskStatus.CANCELLED.value
-

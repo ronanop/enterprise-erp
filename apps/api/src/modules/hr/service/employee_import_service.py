@@ -616,7 +616,9 @@ class EmployeeImportService:
         key = (company_id, _norm(name))
         if key in cache:
             return cache[key]
-        existing = self._departments.list_departments(ctx, company_id=company_id, branch_id=branch_id)
+        existing = self._departments.list_departments(
+            ctx, company_id=company_id, branch_id=branch_id
+        )
         for d in existing:
             if _norm(d.department_name) == key[1]:
                 cache[key] = d.id
@@ -709,9 +711,10 @@ class EmployeeImportService:
 
         locs = self._locations.list_locations(ctx, company_id=company_id)
         for loc in locs:
-            if _norm(loc.location_name) == key[1] or _norm(
-                getattr(loc, "branch_name", "") or ""
-            ) == key[1]:
+            if (
+                _norm(loc.location_name) == key[1]
+                or _norm(getattr(loc, "branch_name", "") or "") == key[1]
+            ):
                 if getattr(loc, "status", None) == "draft":
                     try:
                         self._locations.update_location(ctx, loc.id, status="active")

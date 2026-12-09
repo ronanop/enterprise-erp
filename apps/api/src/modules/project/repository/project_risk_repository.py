@@ -15,7 +15,9 @@ class ProjectRiskRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjProjectRisk | None:
-        stmt = select(PrjProjectRisk).where(PrjProjectRisk.id == row_id, PrjProjectRisk.is_deleted.is_(False))
+        stmt = select(PrjProjectRisk).where(
+            PrjProjectRisk.id == row_id, PrjProjectRisk.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjProjectRisk, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

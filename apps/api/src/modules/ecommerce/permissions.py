@@ -82,12 +82,10 @@ ECOMMERCE_PERMISSIONS: list[tuple[str, str, str, str]] = [
 _ALL = [p[0] for p in ECOMMERCE_PERMISSIONS]
 
 ECOMMERCE_ADMIN_PERMISSIONS = list(_ALL)
-ECOMMERCE_MANAGER_PERMISSIONS = [
-    p for p in _ALL
-    if ":approve" not in p and ":reject" not in p
-]
+ECOMMERCE_MANAGER_PERMISSIONS = [p for p in _ALL if ":approve" not in p and ":reject" not in p]
 MARKETPLACE_MANAGER_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if any(
         x in p
         for x in (
@@ -101,7 +99,8 @@ MARKETPLACE_MANAGER_PERMISSIONS = [
     )
 ]
 STORE_OPERATOR_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if any(
         x in p
         for x in (

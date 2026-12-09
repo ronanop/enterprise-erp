@@ -145,9 +145,7 @@ class AssetInformationPortalService:
             operational_status=getattr(asset, "operational_status", None),
             assignment=self._active_assignment(ctx, company_id=asset.company_id, asset_id=asset.id),
             warranty=self._warranty_summary(ctx, company_id=asset.company_id, asset_id=asset.id),
-            insurance=self._insurance_summary(
-                ctx, company_id=asset.company_id, asset_id=asset.id
-            ),
+            insurance=self._insurance_summary(ctx, company_id=asset.company_id, asset_id=asset.id),
             self_service_path=f"/assets/information-portal/{asset.id}?from=qr",
             discovery_profile_json=getattr(asset, "discovery_profile_json", None),
             version=int(asset.version or 1),
@@ -441,9 +439,9 @@ class AssetInformationPortalService:
             if status == AssetMaintenanceStatus.DRAFT.value:
                 continue
             if status == AssetMaintenanceStatus.CANCELLED.value:
-                cancelled_at = _as_utc_datetime(getattr(row, "updated_at", None)) or _as_utc_datetime(
-                    getattr(row, "created_at", None)
-                )
+                cancelled_at = _as_utc_datetime(
+                    getattr(row, "updated_at", None)
+                ) or _as_utc_datetime(getattr(row, "created_at", None))
                 out.append(
                     AssetLifecycleTimelineEvent(
                         id=f"maint-cancel-{row.id}",
@@ -580,9 +578,7 @@ class AssetInformationPortalService:
     def _warranty_summary(
         self, ctx: TenantContext, *, company_id: UUID, asset_id: UUID
     ) -> AssetPortalWarrantySummary | None:
-        row = self._warranties.find_open_for_asset(
-            ctx, company_id=company_id, asset_id=asset_id
-        )
+        row = self._warranties.find_open_for_asset(ctx, company_id=company_id, asset_id=asset_id)
         if row is None:
             return None
         return AssetPortalWarrantySummary(
@@ -595,9 +591,7 @@ class AssetInformationPortalService:
     def _insurance_summary(
         self, ctx: TenantContext, *, company_id: UUID, asset_id: UUID
     ) -> AssetPortalInsuranceSummary | None:
-        row = self._insurances.find_open_for_asset(
-            ctx, company_id=company_id, asset_id=asset_id
-        )
+        row = self._insurances.find_open_for_asset(ctx, company_id=company_id, asset_id=asset_id)
         if row is None:
             return None
         return AssetPortalInsuranceSummary(

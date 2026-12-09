@@ -22,6 +22,8 @@ from modules.foundation.domain.value_objects import TenantContext
 from tests.integration.asset.conftest import insert_active_asset, seed_ast_maintenance_approval
 from tests.integration.asset.test_asset_maintenance_workflow import (
     _ctx as maintenance_ctx,
+)
+from tests.integration.asset.test_asset_maintenance_workflow import (
     _enable_governance,
     _insert_draft_maintenance,
     _silence_side_channels,
@@ -159,7 +161,9 @@ def _insert_audit_asset(db: Session, ids: dict[str, object]) -> AstAsset:
 
 
 @pytest.mark.integration
-def test_audit_create_planned_regression(audit_regression_db: Session, audit_regression_ids: dict) -> None:
+def test_audit_create_planned_regression(
+    audit_regression_db: Session, audit_regression_ids: dict
+) -> None:
     asset = _insert_audit_asset(audit_regression_db, audit_regression_ids)
     svc = AssetAuditService(audit_regression_db)
     ctx = _audit_ctx(audit_regression_ids)

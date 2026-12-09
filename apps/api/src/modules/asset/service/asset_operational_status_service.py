@@ -34,7 +34,7 @@ class AssetOperationalStatusService:
         *,
         validator: OperationalStatusValidator | None = None,
         engine: AssetOperationalStatusEngine | None = None,
-        audit: AuditService | None = None,
+        audit: PlatformAuditFacade | None = None,
     ) -> None:
         self._db = db
         self._repo = AssetRepository(db)

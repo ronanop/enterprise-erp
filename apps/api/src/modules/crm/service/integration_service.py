@@ -42,7 +42,11 @@ class CRMIntegrationService:
         if existing_customer_id:
             customer = self._master.get_customer(ctx, existing_customer_id)
         else:
-            name = customer_name or lead.company_name or f"{lead.first_name} {lead.last_name or ''}".strip()
+            name = (
+                customer_name
+                or lead.company_name
+                or f"{lead.first_name} {lead.last_name or ''}".strip()
+            )
             customer = self._master.create_customer_from_lead(
                 ctx,
                 company_id=lead.company_id,
@@ -62,7 +66,9 @@ class CRMIntegrationService:
         )
         return customer
 
-    def create_quotation_on_win(self, ctx: TenantContext, opportunity_id: UUID, *, currency_code: str = "USD"):
+    def create_quotation_on_win(
+        self, ctx: TenantContext, opportunity_id: UUID, *, currency_code: str = "USD"
+    ):
         opp = self._opps.get(ctx, opportunity_id)
         if opp is None:
             raise NotFoundException("Opportunity not found")

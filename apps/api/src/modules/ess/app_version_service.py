@@ -62,8 +62,7 @@ class EssAppVersionService:
             ios_store_url=(settings.ess_ios_store_url or "").strip(),
             android_store_url=(settings.ess_android_store_url or "").strip(),
             message=(
-                (settings.ess_update_message or "").strip()
-                or "Please update the app to continue."
+                (settings.ess_update_message or "").strip() or "Please update the app to continue."
             ),
             package_ios="com.iconnectplusin.employeeportal",
             package_android="com.iconnectplusin.employeeportal",

@@ -139,9 +139,7 @@ def ensure_today_attendance() -> dict:
             rules = policy.rules_json if policy else None
             custom = policy.custom_weekdays_json if policy else None
             alt = policy.alternate_saturday_start if policy else None
-            is_off = is_weekly_off_day(
-                today, rules, custom_weekdays=custom, alternate_start=alt
-            )
+            is_off = is_weekly_off_day(today, rules, custom_weekdays=custom, alternate_start=alt)
 
             if is_holiday:
                 status = "holiday"
@@ -290,8 +288,8 @@ def attendance_auto_absent() -> dict:
             FULL_DAY_HOURS_DEFAULT,
             HALF_DAY_HOURS_DEFAULT,
             apply_biometric_timeline,
-            span_total_hours,
             resolve_status_from_span_hours,
+            span_total_hours,
         )
 
         rule_cache: dict = {}
@@ -299,12 +297,14 @@ def attendance_auto_absent() -> dict:
         def _rule_hours(company_id):
             if company_id not in rule_cache:
                 rule = db.scalar(
-                    select(HrAttendanceRule).where(
+                    select(HrAttendanceRule)
+                    .where(
                         HrAttendanceRule.company_id == company_id,
                         HrAttendanceRule.is_deleted.is_(False),
                         HrAttendanceRule.is_default.is_(True),
                         HrAttendanceRule.status == "active",
-                    ).limit(1)
+                    )
+                    .limit(1)
                 )
                 rule_cache[company_id] = (
                     getattr(rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT,
@@ -753,9 +753,7 @@ def probation_reminders() -> dict:
         """Users with hr.employment:confirm, else employees whose designation looks like HR."""
         out: list[tuple] = []
         seen: set = set()
-        user_ids = RBACEngine(db).list_user_ids_with_permission(
-            tenant_id, "hr.employment:confirm"
-        )
+        user_ids = RBACEngine(db).list_user_ids_with_permission(tenant_id, "hr.employment:confirm")
         for uid in user_ids:
             user = db.get(SecUser, uid)
             if user is None or getattr(user, "is_deleted", False):
@@ -1211,7 +1209,9 @@ def holiday_reminders() -> dict:
                     except ValueError:
                         hdate = None
                     if hdate == today:
-                        holiday_names.append(str(item.get("name") or item.get("title") or "Holiday"))
+                        holiday_names.append(
+                            str(item.get("name") or item.get("title") or "Holiday")
+                        )
         if not holiday_names:
             return {"status": "ok", "holidays": 0, "notifications_sent": 0}
 

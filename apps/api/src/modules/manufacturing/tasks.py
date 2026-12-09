@@ -67,8 +67,10 @@ def wip_reconcile() -> dict:
         )
         mismatches = 0
         for wip in rows:
-            expected = float(wip.material_cost or 0) + float(wip.labor_cost or 0) + float(
-                wip.overhead_cost or 0
+            expected = (
+                float(wip.material_cost or 0)
+                + float(wip.labor_cost or 0)
+                + float(wip.overhead_cost or 0)
             )
             if abs(expected - float(wip.total_cost or 0)) > 0.0001:
                 mismatches += 1

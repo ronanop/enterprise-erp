@@ -12,7 +12,7 @@ from typing import Literal
 import numpy as np
 
 from core.config import settings
-from modules.ess.face_match import FaceMatchUnavailableError, FaceNotDetectedError, _load_engines
+from modules.ess.face_match import FaceNotDetectedError, _load_engines
 from modules.ess.face_utils import fingerprints_match, image_fingerprint
 
 PoseInstruction = Literal["look_left", "look_right", "look_straight", "look_up"]
@@ -126,9 +126,7 @@ def detect_face_geometry(raw: bytes) -> FaceGeometry:
                 best_area = area
                 best = geo
     if best is None:
-        raise FaceNotDetectedError(
-            "No face detected for liveness. Center your face and retry."
-        )
+        raise FaceNotDetectedError("No face detected for liveness. Center your face and retry.")
     return best
 
 

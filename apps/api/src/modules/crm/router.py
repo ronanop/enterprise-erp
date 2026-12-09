@@ -2,9 +2,6 @@
 
 from fastapi import APIRouter
 
-from modules.crm.routers.members import members_router
-from modules.crm.routers.approval_step_owners import approval_step_owners_router
-from modules.crm.routers.deal_timeline import deal_timeline_router
 from modules.crm.routers import (
     attachments_router,
     blueprint_router,
@@ -25,7 +22,6 @@ from modules.crm.routers import (
     meetings_router,
     my_jobs_router,
     oems_router,
-    selling_entities_router,
     opportunities_router,
     opportunity_stages_router,
     ovf_router,
@@ -34,14 +30,18 @@ from modules.crm.routers import (
     quotes_router,
     reports_router,
     satisfaction_router,
+    selling_entities_router,
     tasks_router,
     visit_logs_router,
 )
-from modules.crm.routers.search import search_router
+from modules.crm.routers.approval_step_owners import approval_step_owners_router
 from modules.crm.routers.customer_ledgers import customer_ledgers_router
+from modules.crm.routers.deal_timeline import deal_timeline_router
 from modules.crm.routers.lookups import lookups_router
-from modules.crm.routers.settings import settings_router
+from modules.crm.routers.members import members_router
 from modules.crm.routers.sales_targets import sales_targets_router
+from modules.crm.routers.search import search_router
+from modules.crm.routers.settings import settings_router
 
 crm_router = APIRouter(prefix="/crm")
 crm_router.include_router(members_router)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
@@ -57,7 +57,9 @@ class EssFeedRepository:
                 HrEssFeedPost.is_deleted.is_(False),
                 HrEssFeedPost.status.in_(("published", "processing")),
             )
-            .order_by(HrEssFeedPost.published_at.desc().nullslast(), HrEssFeedPost.created_at.desc())
+            .order_by(
+                HrEssFeedPost.published_at.desc().nullslast(), HrEssFeedPost.created_at.desc()
+            )
             .limit(min(max(limit, 1), 50))
         )
         if author_employee_id is not None:

@@ -74,9 +74,7 @@ class GlobalSearchService:
             creator_id = self._visibility.current_user_id(ctx)
 
         # One company scan → both company hits and account-code hits.
-        companies, codes = self._search_companies_and_codes(
-            ctx, cid, pattern, limit, creator_id
-        )
+        companies, codes = self._search_companies_and_codes(ctx, cid, pattern, limit, creator_id)
         company_ids = {UUID(str(c["id"])) for c in companies}
 
         # Remaining entity searches run in parallel on dedicated sessions.
@@ -105,9 +103,7 @@ class GlobalSearchService:
                         ctx, cid, pattern, limit, creator_id, company_ids
                     )
                 if kind == "ovfs":
-                    return kind, svc._search_ovfs(
-                        ctx, cid, pattern, limit, creator_id, company_ids
-                    )
+                    return kind, svc._search_ovfs(ctx, cid, pattern, limit, creator_id, company_ids)
                 if kind == "contacts":
                     return kind, svc._search_contacts(
                         ctx, cid, pattern, limit, creator_id, company_ids
@@ -208,17 +204,21 @@ class GlobalSearchService:
         """Single company ILIKE scan; derive both company hits and code hits."""
         stmt = self._base(CrmCompany, ctx, company_id)
         stmt = self._maybe_creator(stmt, CrmCompany, creator_id)
-        stmt = stmt.where(
-            or_(
-                CrmCompany.customer_name.ilike(_like(pattern), escape="\\"),
-                CrmCompany.account_number.ilike(_like(pattern), escape="\\"),
-                CrmCompany.customer_id_ext.ilike(_like(pattern), escape="\\"),
-                CrmCompany.customer_email.ilike(_like(pattern), escape="\\"),
-                CrmCompany.phone.ilike(_like(pattern), escape="\\"),
-                CrmCompany.billing_city.ilike(_like(pattern), escape="\\"),
-                CrmCompany.industry.ilike(_like(pattern), escape="\\"),
+        stmt = (
+            stmt.where(
+                or_(
+                    CrmCompany.customer_name.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.account_number.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.customer_id_ext.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.customer_email.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.phone.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.billing_city.ilike(_like(pattern), escape="\\"),
+                    CrmCompany.industry.ilike(_like(pattern), escape="\\"),
+                )
             )
-        ).order_by(CrmCompany.customer_name.asc()).limit(limit)
+            .order_by(CrmCompany.customer_name.asc())
+            .limit(limit)
+        )
         rows = list(self._db.scalars(stmt).all())
         owner_names = self._employee_names(
             ctx, {r.account_owner_id for r in rows if r.account_owner_id}
@@ -235,9 +235,7 @@ class GlobalSearchService:
                     return None
                 return t
 
-            location = ", ".join(
-                p for p in [_place(r.billing_city), _place(r.billing_state)] if p
-            )
+            location = ", ".join(p for p in [_place(r.billing_city), _place(r.billing_state)] if p)
             subtitle_bits = [
                 r.account_number,
                 f"Owner: {owner}" if owner else None,
@@ -256,9 +254,7 @@ class GlobalSearchService:
                         "account_number": r.account_number,
                         "customer_id_ext": r.customer_id_ext,
                         "status": r.status,
-                        "account_owner_id": str(r.account_owner_id)
-                        if r.account_owner_id
-                        else None,
+                        "account_owner_id": str(r.account_owner_id) if r.account_owner_id else None,
                         "account_owner": owner,
                         "industry": r.industry,
                         "billing_city": r.billing_city,
@@ -340,27 +336,26 @@ class GlobalSearchService:
             CrmCompany.customer_name.ilike(_like(pattern), escape="\\"),
         )
         if matched_company_ids:
-            stmt = stmt.where(
-                or_(text_match, CrmLead.company_account_id.in_(matched_company_ids))
-            )
+            stmt = stmt.where(or_(text_match, CrmLead.company_account_id.in_(matched_company_ids)))
         else:
             stmt = stmt.where(text_match)
         stmt = stmt.order_by(CrmLead.created_at.desc()).limit(limit)
         rows = self._db.execute(stmt).all()
         out: list[dict] = []
         for lead, account_name in rows:
-            title = " ".join(
-                p for p in [lead.first_name, lead.last_name] if p and str(p).strip()
-            ).strip() or lead.lead_code
+            title = (
+                " ".join(
+                    p for p in [lead.first_name, lead.last_name] if p and str(p).strip()
+                ).strip()
+                or lead.lead_code
+            )
             account = account_name or lead.company_name
             out.append(
                 {
                     "id": str(lead.id),
                     "kind": "lead",
                     "title": title,
-                    "subtitle": " · ".join(
-                        p for p in [lead.lead_code, account, lead.status] if p
-                    ),
+                    "subtitle": " · ".join(p for p in [lead.lead_code, account, lead.status] if p),
                     "href": f"/crm/leads/{lead.id}",
                     "meta": {
                         "status": lead.status,
@@ -453,9 +448,7 @@ class GlobalSearchService:
             CrmQuote.entity_name.ilike(_like(pattern), escape="\\"),
         )
         if matched_company_ids and hasattr(CrmQuote, "company_account_id"):
-            stmt = stmt.where(
-                or_(text_match, CrmQuote.company_account_id.in_(matched_company_ids))
-            )
+            stmt = stmt.where(or_(text_match, CrmQuote.company_account_id.in_(matched_company_ids)))
         else:
             stmt = stmt.where(text_match)
         stmt = stmt.order_by(CrmQuote.created_at.desc()).limit(limit)
@@ -465,9 +458,7 @@ class GlobalSearchService:
                 "id": str(r.id),
                 "kind": "quote",
                 "title": r.quote_no,
-                "subtitle": " · ".join(
-                    p for p in [r.subject, r.account_name, r.quote_stage] if p
-                )
+                "subtitle": " · ".join(p for p in [r.subject, r.account_name, r.quote_stage] if p)
                 or "Quote",
                 "href": f"/crm/quotes/{r.id}",
                 "meta": {"stage": r.quote_stage},
@@ -493,9 +484,7 @@ class GlobalSearchService:
             CrmOvf.quote_name.ilike(_like(pattern), escape="\\"),
         )
         if matched_company_ids and hasattr(CrmOvf, "company_account_id"):
-            stmt = stmt.where(
-                or_(text_match, CrmOvf.company_account_id.in_(matched_company_ids))
-            )
+            stmt = stmt.where(or_(text_match, CrmOvf.company_account_id.in_(matched_company_ids)))
         else:
             stmt = stmt.where(text_match)
         stmt = stmt.order_by(CrmOvf.created_at.desc()).limit(limit)
@@ -555,9 +544,12 @@ class GlobalSearchService:
         rows = self._db.execute(stmt).all()
         out: list[dict] = []
         for contact, account_name in rows:
-            title = " ".join(
-                p for p in [contact.first_name, contact.last_name] if p and str(p).strip()
-            ).strip() or "Contact"
+            title = (
+                " ".join(
+                    p for p in [contact.first_name, contact.last_name] if p and str(p).strip()
+                ).strip()
+                or "Contact"
+            )
             href = (
                 f"/crm/companies/{contact.company_account_id}/contacts"
                 if contact.company_account_id
@@ -586,14 +578,18 @@ class GlobalSearchService:
         limit: int,
     ) -> list[dict]:
         stmt = self._base(CrmProduct, ctx, company_id)
-        stmt = stmt.where(
-            or_(
-                CrmProduct.product_name.ilike(_like(pattern), escape="\\"),
-                CrmProduct.product_code.ilike(_like(pattern), escape="\\"),
-                CrmProduct.product_type.ilike(_like(pattern), escape="\\"),
-                CrmProduct.hsn_sac.ilike(_like(pattern), escape="\\"),
+        stmt = (
+            stmt.where(
+                or_(
+                    CrmProduct.product_name.ilike(_like(pattern), escape="\\"),
+                    CrmProduct.product_code.ilike(_like(pattern), escape="\\"),
+                    CrmProduct.product_type.ilike(_like(pattern), escape="\\"),
+                    CrmProduct.hsn_sac.ilike(_like(pattern), escape="\\"),
+                )
             )
-        ).order_by(CrmProduct.product_name.asc()).limit(limit)
+            .order_by(CrmProduct.product_name.asc())
+            .limit(limit)
+        )
         rows = list(self._db.scalars(stmt).all())
         return [
             {
@@ -618,24 +614,25 @@ class GlobalSearchService:
         limit: int,
     ) -> list[dict]:
         stmt = self._base(CrmOem, ctx, company_id)
-        stmt = stmt.where(
-            or_(
-                CrmOem.oem_name.ilike(_like(pattern), escape="\\"),
-                CrmOem.oem_code.ilike(_like(pattern), escape="\\"),
-                CrmOem.contact_person.ilike(_like(pattern), escape="\\"),
-                CrmOem.contact_email.ilike(_like(pattern), escape="\\"),
+        stmt = (
+            stmt.where(
+                or_(
+                    CrmOem.oem_name.ilike(_like(pattern), escape="\\"),
+                    CrmOem.oem_code.ilike(_like(pattern), escape="\\"),
+                    CrmOem.contact_person.ilike(_like(pattern), escape="\\"),
+                    CrmOem.contact_email.ilike(_like(pattern), escape="\\"),
+                )
             )
-        ).order_by(CrmOem.oem_name.asc()).limit(limit)
+            .order_by(CrmOem.oem_name.asc())
+            .limit(limit)
+        )
         rows = list(self._db.scalars(stmt).all())
         return [
             {
                 "id": str(r.id),
                 "kind": "oem",
                 "title": r.oem_name,
-                "subtitle": " · ".join(
-                    p for p in [r.oem_code, r.contact_person] if p
-                )
-                or "OEM",
+                "subtitle": " · ".join(p for p in [r.oem_code, r.contact_person] if p) or "OEM",
                 "href": "/crm/oem",
                 "meta": {"oem_code": r.oem_code},
             }

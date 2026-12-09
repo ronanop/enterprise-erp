@@ -57,7 +57,11 @@ class EssWorkplaceService:
         for row in rooms:
             if row.status != "active":
                 continue
-            if row.branch_id is not None and emp.branch_id is not None and row.branch_id != emp.branch_id:
+            if (
+                row.branch_id is not None
+                and emp.branch_id is not None
+                and row.branch_id != emp.branch_id
+            ):
                 continue
             out.append(
                 EssMeetingRoomItem(
@@ -65,7 +69,9 @@ class EssWorkplaceService:
                     room_code=row.room_code,
                     room_name=row.room_name,
                     capacity=row.capacity,
-                    equipment_json=row.equipment_json if isinstance(row.equipment_json, list) else None,
+                    equipment_json=row.equipment_json
+                    if isinstance(row.equipment_json, list)
+                    else None,
                     notes=row.notes,
                     status=row.status,
                 )
@@ -90,10 +96,7 @@ class EssWorkplaceService:
         result: list[EssMeetingRoomAvailability] = []
         for room in rooms:
             room_bookings = by_room.get(room.id, [])
-            slots = [
-                self._booking_response(b, room.room_name, names)
-                for b in room_bookings
-            ]
+            slots = [self._booking_response(b, room.room_name, names) for b in room_bookings]
             result.append(
                 EssMeetingRoomAvailability(
                     room=room,
@@ -108,7 +111,9 @@ class EssWorkplaceService:
     ) -> list[EssMeetingBookingResponse]:
         emp = self._ess.resolve_employee(ctx)
         rows = self._hr.list_room_bookings(ctx, company_id=emp.company_id, on_date=on_date)
-        room_names = {r.id: r.room_name for r in TrainingRoomService(self._db).list(ctx, emp.company_id)}
+        room_names = {
+            r.id: r.room_name for r in TrainingRoomService(self._db).list(ctx, emp.company_id)
+        }
         emp_ids = {row.requested_by_employee_id for row in rows}
         names = self._hr.employee_display_names(ctx, emp_ids)
         return [
@@ -184,7 +189,6 @@ class EssWorkplaceService:
         asset = self._assets.get(asset_id)
         if asset is None or asset.company_id != emp.company_id:
             raise NotFoundException("Asset not found")
-        cat_code = "ESS_ASSET"
         subj = subject.strip() or "Asset issue"
         desc = description.strip()
         if problem_category:
@@ -393,7 +397,9 @@ class EssWorkplaceService:
             resolved_at=row.resolved_at,
         )
 
-    def _resolve_ticket_routing(self, ctx: TenantContext, company_id: UUID, kind: str) -> tuple[UUID, UUID]:
+    def _resolve_ticket_routing(
+        self, ctx: TenantContext, company_id: UUID, kind: str
+    ) -> tuple[UUID, UUID]:
         cat_code = {
             "grievance": "ESS_GRIEVANCE",
             "asset": "ESS_ASSET",

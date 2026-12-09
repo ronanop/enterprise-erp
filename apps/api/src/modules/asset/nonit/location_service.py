@@ -79,9 +79,7 @@ class NonItLocationService:
         kind = None
         if location_kind:
             kind = self._normalize_kind(location_kind)
-        rows = self._repo.list_rows(
-            ctx, cid, active=active, search=search, location_kind=kind
-        )
+        rows = self._repo.list_rows(ctx, cid, active=active, search=search, location_kind=kind)
         return [self._to_dict(r) for r in rows]
 
     def create(self, ctx: TenantContext, **fields) -> dict:

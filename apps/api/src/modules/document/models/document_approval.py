@@ -39,7 +39,9 @@ class DocDocumentApproval(Base, *DocTransactionMixin):
         nullable=False,
         index=True,
     )
-    approval_type: Mapped[str] = mapped_column(String(40), nullable=False, default="content_approval")
+    approval_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="content_approval"
+    )
 
     requested_by_employee_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -65,4 +67,3 @@ class DocDocumentApproval(Base, *DocTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

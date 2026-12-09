@@ -8,9 +8,7 @@ from pathlib import Path
 from core.config import get_settings
 from modules.asset.domain.exceptions import DcChallanValidationError
 
-ALLOWED_CONTENT_TYPES: frozenset[str] = frozenset(
-    {"application/pdf", "image/jpeg", "image/png"}
-)
+ALLOWED_CONTENT_TYPES: frozenset[str] = frozenset({"application/pdf", "image/jpeg", "image/png"})
 _PDF_MAGIC = b"%PDF"
 _JPEG_MAGIC = b"\xff\xd8\xff"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -104,8 +102,7 @@ def validate_upload_bytes(
             )
         if declared != sniffed:
             raise DcChallanValidationError(
-                "File contents do not match the declared content type. "
-                + allowed_types_message()
+                "File contents do not match the declared content type. " + allowed_types_message()
             )
 
     filename = sanitise_original_filename(original_filename)

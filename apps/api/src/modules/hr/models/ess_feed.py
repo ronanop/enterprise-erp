@@ -48,7 +48,9 @@ class HrEssFeedPost(Base, *HrTransactionMixin):
     aspect_ratio: Mapped[str] = mapped_column(String(10), nullable=False, default="1:1")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="published", index=True)
     like_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    comment_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    comment_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     published_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, server_default=func.now()
     )
@@ -135,4 +137,6 @@ class HrEssFeedComment(Base, *HrTransactionMixin):
         index=True,
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    is_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    is_edited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )

@@ -648,6 +648,7 @@ class AssetAssignmentListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetTransferCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -663,6 +664,7 @@ class AssetTransferCreate(BaseModel):
     effective_date: date | None = None
     transfer_notes: str | None = None
 
+
 class AssetTransferUpdate(BaseModel):
     to_branch_id: UUID | None = None
     to_department_id: UUID | None = None
@@ -675,6 +677,7 @@ class AssetTransferUpdate(BaseModel):
     effective_date: date | None = None
     transfer_notes: str | None = None
     version: int
+
 
 class AssetTransferResponse(OrmModel):
     id: UUID
@@ -865,6 +868,7 @@ class AssetLocationListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetWarrantyCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -1002,6 +1006,7 @@ class MaintenancePlanListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetMaintenanceCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -1016,9 +1021,11 @@ class AssetMaintenanceCreate(BaseModel):
     technician_employee_id: UUID | None = None
     quality_inspection_id: UUID | None = None
 
+
 class AssetMaintenanceQuickDraftCreate(BaseModel):
     asset_id: UUID
     company_id: UUID | None = None
+
 
 class AssetMaintenanceStartRequest(BaseModel):
     reason: str
@@ -1029,6 +1036,7 @@ class AssetMaintenanceStartRequest(BaseModel):
     cost_amount: Decimal | None = None
     technician_employee_id: UUID | None = None
     version: int | None = None
+
 
 class AssetMaintenanceStartFromAssetRequest(BaseModel):
     """All Assets → Maintenance: collect start fields and start WO in one step."""
@@ -1043,6 +1051,7 @@ class AssetMaintenanceStartFromAssetRequest(BaseModel):
     technician_employee_id: UUID | None = None
     company_id: UUID | None = None
 
+
 class AssetMaintenanceUpdate(BaseModel):
     maintenance_type: str | None = None
     maintenance_plan_id: UUID | None = None
@@ -1054,6 +1063,7 @@ class AssetMaintenanceUpdate(BaseModel):
     technician_employee_id: UUID | None = None
     quality_inspection_id: UUID | None = None
     version: int
+
 
 class AssetMaintenanceResponse(OrmModel):
     id: UUID
@@ -1123,6 +1133,7 @@ class MaintenanceTimelineResult(BaseModel):
 class MaintenanceScheduleRequest(BaseModel):
     scheduled_date: date | None = None
 
+
 class ServiceHistoryCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -1154,6 +1165,7 @@ class ServiceHistoryListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetDepreciationCreate(BaseModel):
     company_id: UUID | None = None
     asset_id: UUID
@@ -1163,12 +1175,14 @@ class AssetDepreciationCreate(BaseModel):
     units_produced: Decimal | None = None
     depreciation_batch_id: UUID | None = None
 
+
 class AssetDepreciationUpdate(BaseModel):
     period_year: int | None = None
     period_month: int | None = None
     method: str | None = None
     units_produced: Decimal | None = None
     version: int
+
 
 class AssetDepreciationResponse(OrmModel):
     id: UUID
@@ -1216,6 +1230,7 @@ class DepreciationCalculateRequest(BaseModel):
     units_produced: Decimal | None = None
     estimated_total_units: Decimal | None = None
 
+
 class AssetDisposalCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -1227,6 +1242,7 @@ class AssetDisposalCreate(BaseModel):
     remarks: str = Field(..., min_length=1, max_length=4000)
     management_approved: bool
 
+
 class AssetDisposalUpdate(BaseModel):
     disposal_type: str | None = None
     disposal_date: date | None = None
@@ -1236,13 +1252,16 @@ class AssetDisposalUpdate(BaseModel):
     management_approved: bool | None = None
     version: int
 
+
 class AssetDisposalApproveRequest(BaseModel):
     ceo_instruction: str = Field(..., min_length=1, max_length=4000)
     comments: str | None = Field(default=None, max_length=4000)
 
+
 class AssetDisposalRejectRequest(BaseModel):
     rejection_reason: str = Field(..., min_length=1, max_length=4000)
     comments: str | None = Field(default=None, max_length=4000)
+
 
 class AssetDisposalResponse(OrmModel):
     id: UUID
@@ -1285,6 +1304,7 @@ class AssetDisposalListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetRevaluationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -1293,11 +1313,13 @@ class AssetRevaluationCreate(BaseModel):
     new_book_value: Decimal
     reason: str
 
+
 class AssetRevaluationUpdate(BaseModel):
     revaluation_date: date | None = None
     new_book_value: Decimal | None = None
     reason: str | None = None
     version: int
+
 
 class AssetRevaluationResponse(OrmModel):
     id: UUID
@@ -1323,6 +1345,7 @@ class AssetRevaluationListResult(BaseModel):
     page: int
     page_size: int
 
+
 class AssetAuditCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -1332,12 +1355,14 @@ class AssetAuditCreate(BaseModel):
     found_status: str | None = None
     notes: str | None = None
 
+
 class AssetAuditUpdate(BaseModel):
     auditor_employee_id: UUID | None = None
     audit_date: date | None = None
     found_status: str | None = None
     notes: str | None = None
     version: int
+
 
 class AssetAuditResponse(OrmModel):
     id: UUID
@@ -1358,6 +1383,7 @@ class AssetAuditListResult(BaseModel):
     total: int
     page: int
     page_size: int
+
 
 class AssetDocumentCreate(BaseModel):
     company_id: UUID | None = None
@@ -1414,6 +1440,7 @@ DocumentResponse = AssetDocumentResponse
 DocumentListResult = AssetDocumentListResult
 DocumentUploadLimits = AssetDocumentUploadLimits
 
+
 class AssetChecklistCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -1453,6 +1480,7 @@ class AssetChecklistListResult(BaseModel):
     page: int
     page_size: int
 
+
 class MeterReadingCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID | None = None
@@ -1481,6 +1509,7 @@ class MeterReadingListResult(BaseModel):
     total: int
     page: int
     page_size: int
+
 
 class AssetNotificationCreate(BaseModel):
     company_id: UUID | None = None
@@ -1520,6 +1549,7 @@ class AssetNotificationListResult(BaseModel):
     total: int
     page: int
     page_size: int
+
 
 class AssetReportCreate(BaseModel):
     company_id: UUID | None = None

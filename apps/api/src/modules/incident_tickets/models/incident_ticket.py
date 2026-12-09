@@ -43,7 +43,9 @@ class IncIncidentTicket(Base, *IncRowMixin):
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="open", index=True)
 
     module_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    reporter_user_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, index=True)
+    reporter_user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
     reporter_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 

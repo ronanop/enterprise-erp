@@ -15,7 +15,9 @@ class ProjectDocumentEngine:
         row.status = ProjectDocumentStatus.SUPERSEDED.value
 
     def archive(self, row) -> None:
-        if row.status not in {ProjectDocumentStatus.ACTIVE.value, ProjectDocumentStatus.SUPERSEDED.value}:
+        if row.status not in {
+            ProjectDocumentStatus.ACTIVE.value,
+            ProjectDocumentStatus.SUPERSEDED.value,
+        }:
             raise InvalidProjectState("Document not archivable")
         row.status = ProjectDocumentStatus.ARCHIVED.value
-

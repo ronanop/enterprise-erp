@@ -12,8 +12,8 @@ from modules.project.models import PrjProjectBudget
 from modules.project.repository.project_budget_repository import ProjectBudgetRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import ProjectBudgetEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class BudgetService:
@@ -38,9 +38,10 @@ class BudgetService:
         return row
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
-
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(PrjEntityType.PROJECT_BUDGET, cid, PrjProjectBudget, "document_number")
+        doc = self._numbers.generate(
+            PrjEntityType.PROJECT_BUDGET, cid, PrjProjectBudget, "document_number"
+        )
         return self._repo.create(ctx, company_id=cid, document_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -59,4 +60,3 @@ class BudgetService:
         row = self.get(ctx, row_id)
         self._engine.approve(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

@@ -78,7 +78,8 @@ ANALYTICS_PERMISSIONS: list[tuple[str, str, str, str]] = [
 _ALL = [p[0] for p in ANALYTICS_PERMISSIONS]
 
 BI_ANALYST_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if any(
         x in p
         for x in (
@@ -99,7 +100,8 @@ BI_ANALYST_PERMISSIONS = [
 ]
 BI_MANAGER_PERMISSIONS = list(_ALL)
 DATA_STEWARD_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if any(
         x in p
         for x in (

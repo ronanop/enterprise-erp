@@ -64,9 +64,7 @@ def _format_address(
 ) -> str | None:
     line1 = (street or "").strip()
     locality = ", ".join(
-        part
-        for part in [(city or "").strip(), (state or "").strip(), (code or "").strip()]
-        if part
+        part for part in [(city or "").strip(), (state or "").strip(), (code or "").strip()] if part
     )
     country_s = (country or "").strip()
     parts = [part for part in [line1, locality, country_s] if part]
@@ -158,9 +156,7 @@ class ProjectCrmAdapter:
             )
         )
 
-    def resolve_ovf_project_context(
-        self, ctx: TenantContext, ovf_id: UUID
-    ) -> dict[str, Any]:
+    def resolve_ovf_project_context(self, ctx: TenantContext, ovf_id: UUID) -> dict[str, Any]:
         """Company name + address from CRM sales account linked to the OVF / opportunity."""
         handoff = self._ovfs.get_handoff(ctx, ovf_id)
         ovf = self._ovf_repo.get(ctx, ovf_id, branch_scoped=False) or self._ovf_repo.get(
@@ -195,9 +191,8 @@ class ProjectCrmAdapter:
 
         if not customer_name:
             customer_name = (
-                (handoff.get("account_name") or handoff.get("customer_name") or "").strip()
-                or None
-            )
+                handoff.get("account_name") or handoff.get("customer_name") or ""
+            ).strip() or None
         if not site_name:
             site_name = _site_address_from_handoff(handoff)
 
@@ -240,9 +235,7 @@ class ProjectCrmAdapter:
         self, ctx: TenantContext, *, company_id: UUID, opportunity_id: UUID
     ) -> str | None:
         """Latest OVF customer PO number for the opportunity, if any."""
-        ovfs = self._ovf_repo.list_ovfs(
-            ctx, company_id, opportunity_id=opportunity_id
-        )
+        ovfs = self._ovf_repo.list_ovfs(ctx, company_id, opportunity_id=opportunity_id)
         for ovf in ovfs:
             po = (getattr(ovf, "po_number", None) or "").strip()
             if po:

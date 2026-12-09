@@ -23,7 +23,9 @@ from modules.procurement.schemas import (
     ScmDeliveryMilestoneResponse,
 )
 from modules.procurement.service.inventory_ownership_service import InventoryOwnershipService
-from modules.procurement.service.scm_delivery_notification_service import ScmDeliveryNotificationService
+from modules.procurement.service.scm_delivery_notification_service import (
+    ScmDeliveryNotificationService,
+)
 from shared.schemas import APIResponse
 
 inventory_ownership_router = APIRouter(prefix="/scm", tags=["Procurement - Inventory ownership"])
@@ -38,7 +40,9 @@ def _is_scm_admin(db: Session, ctx: TenantContext) -> bool:
     return RBACService(db).has_permission(ctx.user_id, ctx.tenant_id, "procurement.order:create")
 
 
-@inventory_ownership_router.get("/inventory/units", response_model=APIResponse[list[InventoryUnitRow]])
+@inventory_ownership_router.get(
+    "/inventory/units", response_model=APIResponse[list[InventoryUnitRow]]
+)
 def list_inventory_units(
     ctx: Annotated[TenantContext, Depends(_INVENTORY_READ)],
     db: Annotated[Session, Depends(get_db)],
@@ -47,16 +51,22 @@ def list_inventory_units(
     return APIResponse(message="OK", data=InventoryOwnershipService(db).list_units(ctx, company_id))
 
 
-@inventory_ownership_router.get("/inventory/aging", response_model=APIResponse[InventoryAgingReport])
+@inventory_ownership_router.get(
+    "/inventory/aging", response_model=APIResponse[InventoryAgingReport]
+)
 def inventory_aging_report(
     ctx: Annotated[TenantContext, Depends(_INVENTORY_READ)],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=InventoryOwnershipService(db).aging_report(ctx, company_id))
+    return APIResponse(
+        message="OK", data=InventoryOwnershipService(db).aging_report(ctx, company_id)
+    )
 
 
-@inventory_ownership_router.get("/inventory/suggest", response_model=APIResponse[list[InventoryUnitRow]])
+@inventory_ownership_router.get(
+    "/inventory/suggest", response_model=APIResponse[list[InventoryUnitRow]]
+)
 def suggest_inventory(
     ctx: Annotated[TenantContext, Depends(_INVENTORY_READ)],
     db: Annotated[Session, Depends(get_db)],
@@ -64,10 +74,14 @@ def suggest_inventory(
     company_id: UUID | None = None,
 ):
     """Matching stock already on hand, at today's value, before a fresh order is placed."""
-    return APIResponse(message="OK", data=InventoryOwnershipService(db).suggest_stock(ctx, q, company_id))
+    return APIResponse(
+        message="OK", data=InventoryOwnershipService(db).suggest_stock(ctx, q, company_id)
+    )
 
 
-@inventory_ownership_router.post("/inventory/assign-owner", response_model=APIResponse[dict[str, int]])
+@inventory_ownership_router.post(
+    "/inventory/assign-owner", response_model=APIResponse[dict[str, int]]
+)
 def assign_inventory_owner(
     body: InventoryAssignOwnerRequest,
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
@@ -78,7 +92,9 @@ def assign_inventory_owner(
     return APIResponse(message="Owner updated", data={"updated": count})
 
 
-@inventory_ownership_router.post("/inventory/open-for-sale", response_model=APIResponse[dict[str, int]])
+@inventory_ownership_router.post(
+    "/inventory/open-for-sale", response_model=APIResponse[dict[str, int]]
+)
 def set_inventory_open_for_sale(
     body: InventoryOpenForSaleRequest,
     ctx: Annotated[TenantContext, Depends(_INVENTORY_READ)],
@@ -100,7 +116,9 @@ def list_inventory_transfers(
     mine: bool = True,
 ):
     mine_only = mine or not _is_scm_admin(db, ctx)
-    return APIResponse(message="OK", data=InventoryOwnershipService(db).list_transfers(ctx, mine_only=mine_only))
+    return APIResponse(
+        message="OK", data=InventoryOwnershipService(db).list_transfers(ctx, mine_only=mine_only)
+    )
 
 
 @inventory_ownership_router.post(
@@ -143,6 +161,10 @@ def update_delivery_milestone(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = ScmDeliveryNotificationService(db).set_delivery_milestone(ctx, order_id, **body.model_dump())
+    row = ScmDeliveryNotificationService(db).set_delivery_milestone(
+        ctx, order_id, **body.model_dump()
+    )
     db.commit()
-    return APIResponse(message="Delivery milestone updated", data=ScmDeliveryMilestoneResponse.model_validate(row))
+    return APIResponse(
+        message="Delivery milestone updated", data=ScmDeliveryMilestoneResponse.model_validate(row)
+    )

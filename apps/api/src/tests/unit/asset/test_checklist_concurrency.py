@@ -62,9 +62,7 @@ def test_repository_rejects_stale_version() -> None:
     session.flush()
 
     with pytest.raises(ConflictException, match="modified by another user"):
-        AssetChecklistRepository(session).update(
-            ctx, row.id, checklist_name="stale", version=2
-        )
+        AssetChecklistRepository(session).update(ctx, row.id, checklist_name="stale", version=2)
 
     session.close()
     raw.dispose()

@@ -73,10 +73,12 @@ class CampaignHomeService:
             if row.campaign_id == campaign_id
         ]
 
-        open_approvals = [
+        [
             row
             for row in approvals
-            if row.action in {"comment", "request_revision"} or row.status == "recorded" and row.action != "approve"
+            if row.action in {"comment", "request_revision"}
+            or row.status == "recorded"
+            and row.action != "approve"
         ]
         in_flight = [row for row in content if row.status in {"draft", "in_review", "rejected"}]
         approved = [row for row in content if row.status == "approved"]

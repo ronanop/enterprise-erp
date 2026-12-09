@@ -32,4 +32,6 @@ class AstNonitLocation(Base, *AstTransactionMixin):
     building: Mapped[str | None] = mapped_column(String(120), nullable=True)
     floor: Mapped[str | None] = mapped_column(String(40), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )

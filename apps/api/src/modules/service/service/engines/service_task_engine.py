@@ -24,4 +24,3 @@ class ServiceTaskEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceTaskStatus.CANCELLED.value
-

@@ -163,7 +163,7 @@ def test_create_normalizes_empty_strings_and_persists_location() -> None:
         assert kwargs.get("configuration") is None
         assert "location_label" not in kwargs
         mock_loc.assert_called_once()
-        assert getattr(row, "current_location_label") == "Lab 1"
+        assert row.current_location_label == "Lab 1"
 
 
 def test_create_skips_location_when_blank() -> None:
@@ -180,9 +180,7 @@ def test_create_skips_location_when_blank() -> None:
         patch.object(svc._numbers, "generate", return_value="AST-DOC-2"),
         patch.object(svc._repo, "create", return_value=created),
         patch.object(svc._audit, "log_entity_change"),
-        patch(
-            "modules.asset.service.location_service.LocationService.create"
-        ) as mock_loc,
+        patch("modules.asset.service.location_service.LocationService.create") as mock_loc,
     ):
         svc.create(
             ctx,

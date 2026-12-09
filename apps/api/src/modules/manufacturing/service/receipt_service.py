@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.manufacturing.adapters.inventory_port import ManufacturingInventoryAdapter
 from modules.manufacturing.domain.enums import MaterialDocStatus, MfgEntityType
 from modules.manufacturing.models.production_receipt import MfgProductionReceipt
@@ -25,6 +24,7 @@ from modules.manufacturing.service.engines import (
 )
 from modules.manufacturing.service.mfg_scope_validator import MfgScopeValidator
 from modules.manufacturing.service.posting_service import ManufacturingPostingService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ProductionReceiptService:
@@ -91,7 +91,9 @@ class ProductionReceiptService:
                 product_id=ln["product_id"],
                 quantity=Decimal(str(ln["quantity"])),
                 uom_id=ln["uom_id"],
-                unit_cost=Decimal(str(ln["unit_cost"])) if ln.get("unit_cost") is not None else None,
+                unit_cost=Decimal(str(ln["unit_cost"]))
+                if ln.get("unit_cost") is not None
+                else None,
                 quality_status=ln.get("quality_status"),
                 quality_reference=ln.get("quality_reference"),
                 status="pending",
@@ -129,7 +131,9 @@ class ProductionReceiptService:
                 unit_cost=unit_cost if unit_cost > 0 else None,
                 quality_status=ln.quality_status or "available",
             )
-            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(result, "id", None)
+            ln.inventory_event_id = getattr(result, "ledger_id", None) or getattr(
+                result, "id", None
+            )
             ln.status = "received"
             qty_total += qty
             cost_total += unit_cost * qty
@@ -146,12 +150,7 @@ class ProductionReceiptService:
             else:
                 relieved = self._wip_engine.relieve_proportional(wip, ratio)
 
-        if (
-            fg_account_id
-            and wip_account_id
-            and relieved > 0
-            and header.period_id is not None
-        ):
+        if fg_account_id and wip_account_id and relieved > 0 and header.period_id is not None:
             self._posting.post_production_receipt(
                 ctx,
                 header,

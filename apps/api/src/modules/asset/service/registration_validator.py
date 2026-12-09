@@ -41,7 +41,9 @@ class RegistrationValidator:
         fields: dict,
     ) -> None:
         if fields.get("asset_code"):
-            raise RegistrationValidationError("asset_code is system-assigned and cannot be provided")
+            raise RegistrationValidationError(
+                "asset_code is system-assigned and cannot be provided"
+            )
         if fields.get("status") and fields["status"] != AssetStatus.DRAFT.value:
             raise RegistrationValidationError("New registrations must start in draft status")
         self._validate_common(ctx, company_id=company_id, fields=fields, exclude_id=None)
@@ -183,9 +185,7 @@ class RegistrationValidator:
             "currency_code": row.currency_code,
             "supplier_vendor_id": row.supplier_vendor_id,
             "department_id": fields.get("department_id", row.department_id),
-            "custodian_employee_id": fields.get(
-                "custodian_employee_id", row.custodian_employee_id
-            ),
+            "custodian_employee_id": fields.get("custodian_employee_id", row.custodian_employee_id),
             "serial_number": fields.get("serial_number", row.serial_number),
             "barcode": fields.get("barcode", row.barcode),
             "purchase_order_id": row.purchase_order_id,
@@ -272,9 +272,7 @@ class RegistrationValidator:
             if asset_type_row is None:
                 raise RegistrationValidationError("Asset type not found")
             if asset_type_row.company_id != company_id:
-                raise RegistrationValidationError(
-                    "Asset type does not belong to this company"
-                )
+                raise RegistrationValidationError("Asset type does not belong to this company")
             if not asset_type_row.active:
                 raise RegistrationValidationError("Asset type is not active")
 

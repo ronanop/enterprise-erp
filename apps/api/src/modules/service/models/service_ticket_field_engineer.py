@@ -11,7 +11,9 @@ from database.base import Base
 from database.mixins import AuditMixin, CompanyMixin, SoftDeleteMixin, TenantMixin, VersionMixin
 
 
-class SvcTicketFieldEngineer(Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin):
+class SvcTicketFieldEngineer(
+    Base, AuditMixin, TenantMixin, CompanyMixin, SoftDeleteMixin, VersionMixin
+):
     __tablename__ = "svc_ticket_field_engineer"
     __table_args__ = (
         CheckConstraint("status IN ('assigned','solved')", name="ck_svc_ticket_fe_status"),

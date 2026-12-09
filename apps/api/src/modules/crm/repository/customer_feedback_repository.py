@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmCustomerFeedback
@@ -15,7 +15,9 @@ class CustomerFeedbackRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmCustomerFeedback | None:
-        stmt = select(CrmCustomerFeedback).where(CrmCustomerFeedback.id == row_id, CrmCustomerFeedback.is_deleted.is_(False))
+        stmt = select(CrmCustomerFeedback).where(
+            CrmCustomerFeedback.id == row_id, CrmCustomerFeedback.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmCustomerFeedback, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

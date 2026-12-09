@@ -41,7 +41,9 @@ class ModuleAccessService:
             raise AppException(f"Unknown module key: {module_key}")
         return key
 
-    def _set_admin(self, ctx: TenantContext, user: UserEntity, module_key: str, *, grant: bool) -> None:
+    def _set_admin(
+        self, ctx: TenantContext, user: UserEntity, module_key: str, *, grant: bool
+    ) -> None:
         keys = set(user.admin_module_keys)
         if grant:
             keys.add(module_key)
@@ -112,9 +114,7 @@ class ModuleAccessService:
 
         if not granted:
             label = "admin" if role == MODULE_ROLE_ADMIN else "user"
-            raise ConflictException(
-                f"User already has {label} access to the selected module(s)"
-            )
+            raise ConflictException(f"User already has {label} access to the selected module(s)")
 
         updated = self._users.get_user(ctx.tenant_id, user_id)
         self._notify_access_emails(
@@ -224,9 +224,7 @@ class ModuleAccessService:
 
         domains = DomainMembershipService(self._db)
         if module_key == ASSET_MODULE_KEY:
-            domains.deactivate_all_for_user(
-                ctx.tenant_id, user_id, actor_id=ctx.user_id
-            )
+            domains.deactivate_all_for_user(ctx.tenant_id, user_id, actor_id=ctx.user_id)
             return
         if asset_domain_for_module_key(module_key) is None:
             return

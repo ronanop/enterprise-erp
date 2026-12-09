@@ -15,7 +15,9 @@ class MarketplaceConnectorRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcMarketplaceConnector | None:
-        stmt = select(EcMarketplaceConnector).where(EcMarketplaceConnector.id == row_id, EcMarketplaceConnector.is_deleted.is_(False))
+        stmt = select(EcMarketplaceConnector).where(
+            EcMarketplaceConnector.id == row_id, EcMarketplaceConnector.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcMarketplaceConnector, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

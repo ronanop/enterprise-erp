@@ -224,7 +224,9 @@ class ScmDeliveryNotificationService:
                     body_template=meta["default_body"],
                     created_by=ctx.user_id,
                 )
-                base = self._ntf_repo.get_template_by_code(ctx.tenant_id, template_code=meta["code"])
+                base = self._ntf_repo.get_template_by_code(
+                    ctx.tenant_id, template_code=meta["code"]
+                )
             elif kind == KIND_ORDER_ACK:
                 base = self._upgrade_order_ack_template(ctx, base, meta)
             out.append(self._template_row(kind, base, scope="default", company_account_id=None))
@@ -486,11 +488,7 @@ class ScmDeliveryNotificationService:
             raise ValidationException(f"Failed to send email: {detail}")
 
     def _order_reference(self, customer: dict[str, Any], order: ProcOrderHeader) -> str:
-        return (
-            customer.get("po_number")
-            or order.company_po_number
-            or order.document_number
-        )
+        return customer.get("po_number") or order.company_po_number or order.document_number
 
     def acknowledge_order(
         self,
@@ -526,9 +524,7 @@ class ScmDeliveryNotificationService:
         order.customer_ack_sent_at = utcnow()
         return True
 
-    def chase_etd(
-        self, ctx: TenantContext, order: ProcOrderHeader, vendor: dict[str, Any]
-    ) -> bool:
+    def chase_etd(self, ctx: TenantContext, order: ProcOrderHeader, vendor: dict[str, Any]) -> bool:
         """Ask the distributor for the expected delivery date."""
         to_address = vendor.get("email")
         if not to_address:
@@ -671,7 +667,9 @@ class ScmDeliveryNotificationService:
         if not to_address:
             return False
         reference = self._order_reference(customer, order)
-        meta = order.customer_delivery_meta if isinstance(order.customer_delivery_meta, dict) else {}
+        meta = (
+            order.customer_delivery_meta if isinstance(order.customer_delivery_meta, dict) else {}
+        )
         promised = order.customer_promised_delivery_date or meta.get("customer_edd")
         promised_label = (
             promised.isoformat()
@@ -734,9 +732,7 @@ class ScmDeliveryNotificationService:
             limit=limit,
         )
 
-    def list_templates_for_order(
-        self, ctx: TenantContext, order_id: UUID
-    ) -> list[dict[str, Any]]:
+    def list_templates_for_order(self, ctx: TenantContext, order_id: UUID) -> list[dict[str, Any]]:
         company_account_id = self.company_account_for_order(ctx, order_id)
         return self.list_templates(ctx, company_account_id=company_account_id)
 
@@ -790,8 +786,7 @@ class ScmDeliveryNotificationService:
             "order_id": order.id,
             "email": email,
             "crm_email": email,
-            "customer_name": customer.get("customer_name")
-            or customer.get("account_name"),
+            "customer_name": customer.get("customer_name") or customer.get("account_name"),
             "customer_ack_sent_at": order.customer_ack_sent_at,
         }
 
@@ -861,11 +856,7 @@ class ScmDeliveryNotificationService:
             "etd": None if etd_label == "to be confirmed" else etd_label,
             "message": (
                 f"Acknowledgement emailed to {to_address} via SMTP"
-                + (
-                    f" (ETD {etd_label})."
-                    if etd_label != "to be confirmed"
-                    else "."
-                )
+                + (f" (ETD {etd_label})." if etd_label != "to be confirmed" else ".")
                 + " Record GRN is now available."
             ),
         }
@@ -934,7 +925,9 @@ class ScmDeliveryNotificationService:
         if current and DELIVERY_MILESTONES.index(milestone) < DELIVERY_MILESTONES.index(current):
             text = (note or "").strip()
             if not text:
-                raise ValidationException("Moving a shipment back to an earlier milestone needs a note")
+                raise ValidationException(
+                    "Moving a shipment back to an earlier milestone needs a note"
+                )
         history = list(order.delivery_milestone_history or [])
         history.append(
             {

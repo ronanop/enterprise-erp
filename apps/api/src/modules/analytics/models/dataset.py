@@ -67,7 +67,9 @@ class BiDataset(Base, *BiRowMixin):
     )
     grain_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     cache_ttl_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    last_refreshed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_refreshed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
 
     workflow_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
@@ -76,4 +78,3 @@ class BiDataset(Base, *BiRowMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

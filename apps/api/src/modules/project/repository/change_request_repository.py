@@ -15,7 +15,9 @@ class ChangeRequestRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjChangeRequest | None:
-        stmt = select(PrjChangeRequest).where(PrjChangeRequest.id == row_id, PrjChangeRequest.is_deleted.is_(False))
+        stmt = select(PrjChangeRequest).where(
+            PrjChangeRequest.id == row_id, PrjChangeRequest.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjChangeRequest, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

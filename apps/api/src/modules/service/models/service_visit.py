@@ -45,7 +45,9 @@ class SvcServiceVisit(Base, *SvcTransactionMixin):
         nullable=False,
         index=True,
     )
-    visit_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    visit_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     visit_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     site_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     geo_lat: Mapped[Decimal | None] = mapped_column(Numeric(10, 7), nullable=True)

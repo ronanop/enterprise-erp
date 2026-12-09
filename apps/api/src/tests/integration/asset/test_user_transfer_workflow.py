@@ -52,9 +52,7 @@ def _ctx(ids: dict) -> TenantContext:
 
 
 def _redis_key(tenant_id: UUID, asset_id: UUID, verification_id: UUID) -> str:
-    return (
-        f"asset:user_transfer_verification:{tenant_id}:{asset_id}:{verification_id}"
-    )
+    return f"asset:user_transfer_verification:{tenant_id}:{asset_id}:{verification_id}"
 
 
 def _insert_active_assignment(
@@ -336,16 +334,12 @@ def test_user_transfer_context_rejects_ready_to_move(wf_db, tenant_ids) -> None:
 
 
 @pytest.mark.integration
-def test_user_transfer_context_accepts_assigned_with_active_assignment(
-    wf_db, tenant_ids
-) -> None:
+def test_user_transfer_context_accepts_assigned_with_active_assignment(wf_db, tenant_ids) -> None:
     employee_id = uuid4()
     asset = insert_active_asset(wf_db, tenant_ids, operational_status="ASSIGNED")
     asset.custodian_employee_id = employee_id
     wf_db.flush()
-    assignment = _insert_active_assignment(
-        wf_db, tenant_ids, asset.id, employee_id=employee_id
-    )
+    assignment = _insert_active_assignment(wf_db, tenant_ids, asset.id, employee_id=employee_id)
     svc = TransferService(wf_db)
     ctx = _ctx(tenant_ids)
     with (
@@ -375,9 +369,7 @@ def test_user_transfer_context_accepts_assigned_with_active_assignment(
 
 
 @pytest.mark.integration
-def test_user_transfer_context_manual_entry_uses_manual_employee_name(
-    wf_db, tenant_ids
-) -> None:
+def test_user_transfer_context_manual_entry_uses_manual_employee_name(wf_db, tenant_ids) -> None:
     asset = insert_active_asset(wf_db, tenant_ids, operational_status="ASSIGNED")
     asset.department_id = None
     asset.custodian_employee_id = None
@@ -441,9 +433,7 @@ def test_user_transfer_return_to_stock_closes_assignment(wf_db, tenant_ids) -> N
     asset = insert_active_asset(wf_db, tenant_ids, operational_status="ASSIGNED")
     asset.custodian_employee_id = employee_id
     wf_db.flush()
-    assignment = _insert_active_assignment(
-        wf_db, tenant_ids, asset.id, employee_id=employee_id
-    )
+    assignment = _insert_active_assignment(wf_db, tenant_ids, asset.id, employee_id=employee_id)
     fake_redis = _FakeRedis()
     transfer_svc = TransferService(wf_db)
     ctx = _ctx(tenant_ids)
@@ -529,9 +519,7 @@ def test_user_transfer_rejects_missing_verification(wf_db, tenant_ids) -> None:
 
 
 @pytest.mark.integration
-def test_user_transfer_rejects_stale_asset_version_on_verification(
-    wf_db, tenant_ids
-) -> None:
+def test_user_transfer_rejects_stale_asset_version_on_verification(wf_db, tenant_ids) -> None:
     asset = insert_active_asset(wf_db, tenant_ids, operational_status="ASSIGNED")
     _insert_active_assignment(wf_db, tenant_ids, asset.id)
     transfer_svc = TransferService(wf_db)
@@ -540,8 +528,12 @@ def test_user_transfer_rejects_stale_asset_version_on_verification(
         patch("modules.asset.service.transfer_service.get_redis", return_value=_FakeRedis()),
         patch.object(transfer_svc._audit, "log_entity_change"),
         patch.object(transfer_svc._master, "get_employee", return_value=MagicMock()),
-        patch.object(transfer_svc._validator._maintenances, "find_open_for_asset", return_value=None),
-        patch.object(transfer_svc._validator._transfers, "find_pending_for_asset", return_value=None),
+        patch.object(
+            transfer_svc._validator._maintenances, "find_open_for_asset", return_value=None
+        ),
+        patch.object(
+            transfer_svc._validator._transfers, "find_pending_for_asset", return_value=None
+        ),
     ):
         with pytest.raises(TransferValidationError, match="updated while verification"):
             transfer_svc.submit_user_transfer_verification(
@@ -799,9 +791,7 @@ def test_user_transfer_assign_duplicate_finalize_rejected(wf_db, tenant_ids) -> 
 
 
 @pytest.mark.integration
-def test_user_transfer_assign_redis_verification_consumed_after_success(
-    wf_db, tenant_ids
-) -> None:
+def test_user_transfer_assign_redis_verification_consumed_after_success(wf_db, tenant_ids) -> None:
     """Successful finalize deletes Redis staging; reuse is rejected."""
     old_employee_id = uuid4()
     new_employee_id = uuid4()

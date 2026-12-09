@@ -23,15 +23,15 @@ from modules.crm.models.lead_assignment import CrmLeadAssignment
 from modules.crm.models.lead_source import CrmLeadSource
 from modules.crm.models.meeting import CrmMeeting
 from modules.crm.models.oem import CrmOem
-from modules.crm.models.selling_entity import CrmSellingEntity
 from modules.crm.models.opportunity import CrmOpportunity
 from modules.crm.models.opportunity_stage import CrmOpportunityStage
 from modules.crm.models.ovf import CrmOvf, CrmOvfExpense, CrmOvfLine, CrmOvfPayment
 from modules.crm.models.pipeline import CrmPipeline
 from modules.crm.models.product import CrmProduct
 from modules.crm.models.quote import CrmQuote, CrmQuoteLine, CrmQuoteRevisionSnapshot
-from modules.crm.models.saved_report import CrmSavedReport
 from modules.crm.models.sales_target import CrmSalesTarget
+from modules.crm.models.saved_report import CrmSavedReport
+from modules.crm.models.selling_entity import CrmSellingEntity
 from modules.crm.models.state_history import CrmStateHistory
 from modules.crm.models.task import CrmTask
 from modules.crm.models.tenant_settings import CrmTenantSettings

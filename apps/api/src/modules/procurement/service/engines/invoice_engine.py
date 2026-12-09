@@ -51,9 +51,7 @@ class InvoiceEngine:
             total_amount=total,
         )
 
-    def apply_header_totals(
-        self, invoice: ProcInvoiceHeader, totals: DocumentTotals
-    ) -> None:
+    def apply_header_totals(self, invoice: ProcInvoiceHeader, totals: DocumentTotals) -> None:
         invoice.subtotal_amount = float(totals.subtotal_amount)
         invoice.discount_amount = float(totals.discount_amount)
         invoice.tax_amount = float(totals.tax_amount)

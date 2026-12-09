@@ -63,7 +63,9 @@ class MasterEmployee(Base, *MasterBranchRecordMixin):
     is_recruiter: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    is_hr: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    is_hr: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     reporting_manager: Mapped["MasterEmployee | None"] = relationship(
         remote_side="MasterEmployee.id",

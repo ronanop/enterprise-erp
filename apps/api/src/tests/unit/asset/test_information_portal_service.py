@@ -177,9 +177,7 @@ def test_lifecycle_timeline_includes_create_assign_and_maintenance() -> None:
 def test_missing_vendor_does_not_fail_portal() -> None:
     svc = AssetInformationPortalService(MagicMock())
     ctx = _ctx()
-    with patch.object(
-        svc._master, "get_vendor", side_effect=NotFoundException("Vendor not found")
-    ):
+    with patch.object(svc._master, "get_vendor", side_effect=NotFoundException("Vendor not found")):
         assert svc._safe_vendor_name(ctx, uuid4()) is None
 
 

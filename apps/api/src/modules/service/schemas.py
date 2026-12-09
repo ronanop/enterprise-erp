@@ -1,7 +1,7 @@
 """Service Pydantic schemas."""
 
-from decimal import Decimal
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -15,9 +15,11 @@ class ServiceCategoryCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceCategoryUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceCategoryResponse(OrmModel):
     id: UUID
@@ -31,14 +33,17 @@ class ServiceCategoryResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceRequestCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceRequestUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceRequestResponse(OrmModel):
     id: UUID
@@ -70,14 +75,17 @@ class ServiceRequestResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceTicketCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceTicketUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceTicketResponse(OrmModel):
     id: UUID
@@ -94,14 +102,17 @@ class ServiceTicketResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceAssignmentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceAssignmentUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceAssignmentResponse(OrmModel):
     id: UUID
@@ -118,14 +129,17 @@ class ServiceAssignmentResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceScheduleCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceScheduleUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceScheduleResponse(OrmModel):
     id: UUID
@@ -142,14 +156,17 @@ class ServiceScheduleResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class WorkOrderCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class WorkOrderUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class WorkOrderResponse(OrmModel):
     id: UUID
@@ -177,13 +194,16 @@ class WorkOrderResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceTaskCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceTaskUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceTaskResponse(OrmModel):
     id: UUID
@@ -199,13 +219,16 @@ class ServiceTaskResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceChecklistCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceChecklistUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceChecklistResponse(OrmModel):
     id: UUID
@@ -222,14 +245,17 @@ class ServiceChecklistResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceVisitCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceVisitUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceVisitResponse(OrmModel):
     id: UUID
@@ -247,13 +273,16 @@ class ServiceVisitResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceMaterialCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceMaterialUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceMaterialResponse(OrmModel):
     id: UUID
@@ -268,13 +297,16 @@ class ServiceMaterialResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceTimeEntryCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceTimeEntryUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceTimeEntryResponse(OrmModel):
     id: UUID
@@ -292,14 +324,17 @@ class ServiceTimeEntryResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceExpenseCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceExpenseUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceExpenseResponse(OrmModel):
     id: UUID
@@ -318,13 +353,16 @@ class ServiceExpenseResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceSlaCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceSlaUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceSlaResponse(OrmModel):
     id: UUID
@@ -340,14 +378,17 @@ class ServiceSlaResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceEscalationCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceEscalationUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceEscalationResponse(OrmModel):
     id: UUID
@@ -367,13 +408,16 @@ class ServiceEscalationResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceFeedbackCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceFeedbackUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceFeedbackResponse(OrmModel):
     id: UUID
@@ -389,14 +433,17 @@ class ServiceFeedbackResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceResolutionCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceResolutionUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceResolutionResponse(OrmModel):
     id: UUID
@@ -416,13 +463,16 @@ class ServiceResolutionResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceDocumentCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceDocumentUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceDocumentResponse(OrmModel):
     id: UUID
@@ -439,13 +489,16 @@ class ServiceDocumentResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceNotificationCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceNotificationUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceNotificationResponse(OrmModel):
     id: UUID
@@ -464,14 +517,17 @@ class ServiceNotificationResponse(OrmModel):
     company_id: UUID
     version: int
 
+
 class ServiceContractCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     status: str | None = None
 
+
 class ServiceContractUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceContractResponse(OrmModel):
     id: UUID
@@ -491,13 +547,16 @@ class ServiceContractResponse(OrmModel):
     branch_id: UUID
     version: int
 
+
 class ServiceReportCreate(BaseModel):
     company_id: UUID | None = None
     status: str | None = None
 
+
 class ServiceReportUpdate(BaseModel):
     status: str | None = None
     version: int | None = None
+
 
 class ServiceReportResponse(OrmModel):
     id: UUID
@@ -514,6 +573,7 @@ class ServiceReportResponse(OrmModel):
     status: str
     company_id: UUID
     version: int
+
 
 class FinancePostRequest(BaseModel):
     debit_account_id: UUID

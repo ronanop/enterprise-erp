@@ -25,8 +25,8 @@ from core.exceptions import (
     ValidationException,
 )
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.published import EmployeeRead
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.project.domain.enums import (
     PrjEntityType,
     ProjectPhaseStatus,
@@ -40,6 +40,9 @@ from modules.project.domain.exceptions import InvalidSiteInstallationState
 from modules.project.models import PrjProject, PrjProjectTask
 from modules.project.models.site_installation import PrjSiteInstallation
 from modules.project.repository.project_milestone_repository import ProjectMilestoneRepository
+from modules.project.repository.project_notification_repository import (
+    ProjectNotificationRepository,
+)
 from modules.project.repository.project_phase_repository import ProjectPhaseRepository
 from modules.project.repository.project_repository import ProjectRepository
 from modules.project.repository.project_task_repository import ProjectTaskRepository
@@ -48,9 +51,6 @@ from modules.project.service.document_number_service import DocumentNumberServic
 from modules.project.service.engines import site_installation_engine as engine
 from modules.project.service.engines.site_installation_template import wbs_for_delivery_type
 from modules.project.service.notification_service import NotificationService
-from modules.project.repository.project_notification_repository import (
-    ProjectNotificationRepository,
-)
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
 from modules.project.service.project_module_admin import ProjectModuleAdminService
 from modules.project.service.project_scope_validator import ProjectScopeValidator
@@ -110,9 +110,7 @@ class SiteInstallationService:
         self._assignment.ensure_project_access(ctx, project_id, project.company_id)
         existing = self._repo.get_by_project(ctx, project_id)
         if existing is not None:
-            return self._heal_incomplete_qty_stages(
-                ctx, self._ensure_cloud_po_lines(ctx, existing)
-            )
+            return self._heal_incomplete_qty_stages(ctx, self._ensure_cloud_po_lines(ctx, existing))
         self._module_admin.ensure_admin(ctx)
         return self._create_for_project(ctx, project, **fields)
 
@@ -132,8 +130,7 @@ class SiteInstallationService:
         """Backfill / refresh cloud PO snapshot from queue handoffs when incomplete."""
         existing_lines = list(getattr(row, "cloud_po_lines", None) or [])
         needs_qty = bool(existing_lines) and any(
-            not isinstance(line, dict)
-            or line.get("quantity") in (None, "", 0, "0")
+            not isinstance(line, dict) or line.get("quantity") in (None, "", 0, "0")
             for line in existing_lines
         )
         if existing_lines and not needs_qty:
@@ -157,9 +154,7 @@ class SiteInstallationService:
             except ValueError:
                 rack = 0
             try:
-                server = int(
-                    str(getattr(sibling, "server_quantity", None) or "0").strip() or "0"
-                )
+                server = int(str(getattr(sibling, "server_quantity", None) or "0").strip() or "0")
             except ValueError:
                 server = 0
             total = max(0, rack) + max(0, server)
@@ -218,8 +213,7 @@ class SiteInstallationService:
                 "circle_name": (sibling.circle_name or "").strip() or None,
                 "site_name": (sibling.site_name or "").strip() or None,
                 "line_type": (
-                    (getattr(sibling, "line_type", None) or sibling.server_type or "")
-                    .strip()
+                    (getattr(sibling, "line_type", None) or sibling.server_type or "").strip()
                     or None
                 ),
                 "quantity": _line_qty(sibling),
@@ -255,9 +249,7 @@ class SiteInstallationService:
         row = self._create_for_project(ctx, project, **fields)
         try:
             engine.assert_advance_gates(row, "complete_intake")
-            new_stage = engine.transition(
-                row.workflow_stage, "complete_intake", row.delivery_type
-            )
+            new_stage = engine.transition(row.workflow_stage, "complete_intake", row.delivery_type)
             updated = self._repo.update(ctx, row.id, workflow_stage=new_stage)
             if updated is not None:
                 self._sync_phase_status(ctx, project.id, new_stage)
@@ -473,9 +465,7 @@ class SiteInstallationService:
             raise InvalidSiteInstallationState("Use advance actions to change workflow stage")
         if "delivery_type" in fields and fields["delivery_type"] != row.delivery_type:
             if row.workflow_stage != SiteWorkflowStage.INTAKE.value:
-                raise InvalidSiteInstallationState(
-                    "Delivery type can only change during Intake"
-                )
+                raise InvalidSiteInstallationState("Delivery type can only change during Intake")
         self._apply_material_line_side_effects(fields)
         self._reject_completed_progress_with_remaining_qty(row, fields)
         self._stamp_assignee_dates(row, fields)
@@ -494,9 +484,7 @@ class SiteInstallationService:
         # (assignment mail was previously dropped when a sibling notify failed).
         self._run_isolated_alert(
             "stage_completion",
-            lambda: self._notify_stage_completion(
-                ctx, project, prior, updated, fields, stage_key
-            ),
+            lambda: self._notify_stage_completion(ctx, project, prior, updated, fields, stage_key),
         )
         self._run_isolated_alert(
             "stage_saved",
@@ -506,9 +494,7 @@ class SiteInstallationService:
         )
         self._run_isolated_alert(
             "stage_assigned",
-            lambda: self._notify_assignees_on_assign(
-                ctx, project, prior, updated, fields
-            ),
+            lambda: self._notify_assignees_on_assign(ctx, project, prior, updated, fields),
         )
         return updated
 
@@ -616,9 +602,7 @@ class SiteInstallationService:
                 if not isinstance(item, dict):
                     continue
                 scm_qty = cls._line_qty_int(item.get("scm_quantity"))
-                onsite_iut_qty = min(
-                    cls._line_qty_int(item.get("onsite_iut_quantity")), scm_qty
-                )
+                onsite_iut_qty = min(cls._line_qty_int(item.get("onsite_iut_quantity")), scm_qty)
                 onsite_qty = min(
                     cls._line_qty_int(item.get("onsite_quantity")),
                     max(0, scm_qty - onsite_iut_qty),
@@ -627,9 +611,7 @@ class SiteInstallationService:
                     cls._line_qty_int(item.get("installed_iut_quantity")),
                     onsite_iut_qty,
                 )
-                installed_qty = min(
-                    cls._line_qty_int(item.get("installed_quantity")), onsite_qty
-                )
+                installed_qty = min(cls._line_qty_int(item.get("installed_quantity")), onsite_qty)
                 if (
                     scm_qty <= 0
                     and onsite_qty <= 0
@@ -643,17 +625,14 @@ class SiteInstallationService:
                     True
                     if mo_raw is True or str(mo_raw).strip().lower() in {"1", "true", "yes"}
                     else False
-                    if mo_raw is False
-                    or str(mo_raw).strip().lower() in {"0", "false", "no"}
+                    if mo_raw is False or str(mo_raw).strip().lower() in {"0", "false", "no"}
                     else None
                 )
                 waves.append(
                     {
                         "wave_no": index + 1,
                         "scm_quantity": scm_qty,
-                        "delivery_date": cls._json_safe_value(
-                            item.get("delivery_date")
-                        ),
+                        "delivery_date": cls._json_safe_value(item.get("delivery_date")),
                         "onsite_quantity": onsite_qty,
                         "onsite_iut_quantity": onsite_iut_qty,
                         "onsite_delivery_date": cls._json_safe_value(
@@ -661,13 +640,9 @@ class SiteInstallationService:
                         ),
                         "installed_quantity": installed_qty,
                         "installed_iut_quantity": installed_iut_qty,
-                        "installed_date": cls._json_safe_value(
-                            item.get("installed_date")
-                        ),
+                        "installed_date": cls._json_safe_value(item.get("installed_date")),
                         "mo_request": mo_request,
-                        "mo_request_date": cls._json_safe_value(
-                            item.get("mo_request_date")
-                        ),
+                        "mo_request_date": cls._json_safe_value(item.get("mo_request_date")),
                     }
                 )
         if not waves and (delivered > 0 or onsite > 0 or installed > 0):
@@ -702,10 +677,7 @@ class SiteInstallationService:
                 item = item.model_dump(mode="json")
             if not isinstance(item, dict):
                 continue
-            line = {
-                key: cls._json_safe_value(value)
-                for key, value in item.items()
-            }
+            line = {key: cls._json_safe_value(value) for key, value in item.items()}
             quantity = cls._line_qty_int(line.get("quantity"))
             delivered = cls._line_qty_int(line.get("delivered_quantity"))
             onsite = cls._line_qty_int(line.get("onsite_delivered_quantity"))
@@ -725,8 +697,7 @@ class SiteInstallationService:
                     for w in waves
                 )
                 installed = sum(
-                    int(w["installed_quantity"])
-                    + int(w.get("installed_iut_quantity") or 0)
+                    int(w["installed_quantity"]) + int(w.get("installed_iut_quantity") or 0)
                     for w in waves
                 )
                 if quantity > 0:
@@ -734,11 +705,7 @@ class SiteInstallationService:
                 onsite = min(onsite, delivered)
                 installed = min(installed, onsite)
                 line["delivery_waves"] = waves
-                line["delivery_date"] = (
-                    waves[-1].get("delivery_date")
-                    if delivered > 0
-                    else None
-                )
+                line["delivery_date"] = waves[-1].get("delivery_date") if delivered > 0 else None
                 line["onsite_delivery_date"] = (
                     next(
                         (
@@ -789,9 +756,7 @@ class SiteInstallationService:
             fields["industrial_socket_lines"] = lines
             fields["industrial_socket"] = bool(lines)
         if "cloud_po_lines" in fields:
-            fields["cloud_po_lines"] = self._normalize_cloud_po_lines(
-                fields["cloud_po_lines"]
-            )
+            fields["cloud_po_lines"] = self._normalize_cloud_po_lines(fields["cloud_po_lines"])
 
     @staticmethod
     def _reject_completed_progress_with_remaining_qty(
@@ -810,9 +775,7 @@ class SiteInstallationService:
 
         from types import SimpleNamespace
 
-        merged = SimpleNamespace(
-            cloud_po_lines=fields.get("cloud_po_lines", row.cloud_po_lines)
-        )
+        merged = SimpleNamespace(cloud_po_lines=fields.get("cloud_po_lines", row.cloud_po_lines))
 
         if scm_status == engine.PROGRESS_COMPLETED_STATUS:
             if not engine.cloud_po_lines_are_fully_delivered(merged):
@@ -853,17 +816,11 @@ class SiteInstallationService:
     @staticmethod
     def _stamp_checkpoint_yes_at(row: PrjSiteInstallation, fields: dict) -> None:
         """Record ISO datetime when a checklist Yes is newly clicked; clear on No/unset."""
-        touched = [
-            name
-            for name in engine.CHECKPOINT_YES_STAMP_FIELDS
-            if name in fields
-        ]
+        touched = [name for name in engine.CHECKPOINT_YES_STAMP_FIELDS if name in fields]
         if not touched:
             return
         existing = getattr(row, "checkpoint_yes_at", None)
-        yes_at: dict[str, str] = (
-            dict(existing) if isinstance(existing, dict) else {}
-        )
+        yes_at: dict[str, str] = dict(existing) if isinstance(existing, dict) else {}
         now_iso = datetime.now(timezone.utc).isoformat()
         changed = False
         for name in touched:
@@ -1017,9 +974,7 @@ class SiteInstallationService:
             if isinstance(raw, str) and raw.strip():
                 remarks = raw.strip()
 
-        message = (
-            f"{stage_label} has been marked {progress_label} on site {site_name}."
-        )
+        message = f"{stage_label} has been marked {progress_label} on site {site_name}."
         payload_base = {
             "kind": "site_stage_completed",
             "stage": stage_key,
@@ -1106,8 +1061,10 @@ class SiteInstallationService:
         for emp_id in employee_ids:
             resolved = self._resolve_employee_recipient(ctx, emp_id)
             email = (
-                (resolved.email if resolved else "") or self._employee_email(ctx, emp_id)
-            ).strip().lower()
+                ((resolved.email if resolved else "") or self._employee_email(ctx, emp_id))
+                .strip()
+                .lower()
+            )
             if not email:
                 continue
             if actor_email and email == actor_email:
@@ -1173,9 +1130,7 @@ class SiteInstallationService:
             if isinstance(raw, str) and raw.strip():
                 remarks = raw.strip()
 
-        yes_labels, no_labels = self._collect_checkpoint_answers(
-            before, after, fields, stage_key
-        )
+        yes_labels, no_labels = self._collect_checkpoint_answers(before, after, fields, stage_key)
         saved_at = after.updated_at or datetime.now(timezone.utc)
         if saved_at.tzinfo is None:
             saved_at = saved_at.replace(tzinfo=timezone.utc)
@@ -1292,10 +1247,7 @@ class SiteInstallationService:
         if employee is None:
             return None
 
-        display = (
-            f"{employee.first_name or ''} {employee.last_name or ''}".strip()
-            or "Assignee"
-        )
+        display = f"{employee.first_name or ''} {employee.last_name or ''}".strip() or "Assignee"
         employee_email = (employee.email or "").strip().lower()
 
         user = None
@@ -1414,9 +1366,7 @@ class SiteInstallationService:
             else f"/projects/projects/{site.project_id}"
         )
         jobs_path = "/projects/my-jobs"
-        message = (
-            f"You have been assigned as {stage_label} owner for site {site_name}."
-        )
+        message = f"You have been assigned as {stage_label} owner for site {site_name}."
         payload = {
             "kind": "site_stage_assigned",
             "stage": stage_key,
@@ -1472,9 +1422,7 @@ class SiteInstallationService:
             new_value={"recipient_employee_id": str(recipient_employee_id)},
         )
 
-    def _maybe_email_stage_assigned(
-        self, ctx: TenantContext, to_email: str, payload: dict
-    ) -> None:
+    def _maybe_email_stage_assigned(self, ctx: TenantContext, to_email: str, payload: dict) -> None:
         from core.config import settings
 
         if not settings.project_stage_email_notifications_enabled:
@@ -1499,9 +1447,7 @@ class SiteInstallationService:
         site_name = str(payload.get("site_name") or payload.get("document_number") or "site")
         project_name = str(payload.get("project_name") or "")
         actor = str(payload.get("actor_name") or "Admin")
-        form_path = str(
-            payload.get("form_path") or payload.get("jobs_path") or "/projects/my-jobs"
-        )
+        form_path = str(payload.get("form_path") or payload.get("jobs_path") or "/projects/my-jobs")
         from shared.email_utils import email_app_url
 
         deep_link = email_app_url(form_path)
@@ -1615,9 +1561,7 @@ class SiteInstallationService:
                 exc,
             )
 
-    def _maybe_email_stage_saved(
-        self, ctx: TenantContext, to_email: str, payload: dict
-    ) -> None:
+    def _maybe_email_stage_saved(self, ctx: TenantContext, to_email: str, payload: dict) -> None:
         from core.config import settings
 
         if not settings.project_stage_email_notifications_enabled:
@@ -1746,9 +1690,7 @@ class SiteInstallationService:
             "stage": str(payload.get("stage") or ""),
             "stage_label": str(payload.get("stage_label") or payload.get("stage") or ""),
             "progress_status": payload.get("progress_status"),
-            "progress_status_label": str(
-                payload.get("progress_status_label") or "Saved"
-            ),
+            "progress_status_label": str(payload.get("progress_status_label") or "Saved"),
             "message": str(payload.get("message") or ""),
             "remarks": payload.get("remarks"),
             "yes_answers": [str(x) for x in yes_answers if str(x).strip()],
@@ -1768,9 +1710,7 @@ class SiteInstallationService:
         row = self.get_or_bootstrap(ctx, project_id)
         return engine.blueprint_state(row)
 
-    def advance(
-        self, ctx: TenantContext, project_id: UUID, action: str
-    ) -> PrjSiteInstallation:
+    def advance(self, ctx: TenantContext, project_id: UUID, action: str) -> PrjSiteInstallation:
         row = self.get_by_project(ctx, project_id)
         project = self._projects.get(ctx, project_id)
         if project is None:
@@ -1880,7 +1820,7 @@ class SiteInstallationService:
             "signatory_name": row.completion_certificate_signatory,
             "attachment_name": row.completion_certificate_attachment_name,
             "declaration": (
-                f"This is to certify that the project \"{project.project_name}\" "
+                f'This is to certify that the project "{project.project_name}" '
                 "has been completed successfully."
             ),
         }
@@ -2083,9 +2023,7 @@ class SiteInstallationService:
             stage_key = SiteWorkflowStage.INSTALLATION.value
         field = engine.STAGE_ASSIGNEE_FIELDS.get(stage_key)
         if not field:
-            raise InvalidSiteInstallationState(
-                f"Follow-up is not available for stage '{stage}'"
-            )
+            raise InvalidSiteInstallationState(f"Follow-up is not available for stage '{stage}'")
         recipient_id = getattr(row, field, None)
         if recipient_id is None:
             raise InvalidSiteInstallationState(
@@ -2174,9 +2112,7 @@ class SiteInstallationService:
 
         site_name = row.site_name or row.document_number
         joined = ", ".join(labels)
-        message = (
-            f"{stage_label} on site {site_name}: assignee marked No for {joined}."
-        )
+        message = f"{stage_label} on site {site_name}: assignee marked No for {joined}."
         notification = NotificationService(self._db).create(
             ctx,
             company_id=row.company_id,
@@ -2227,16 +2163,12 @@ class SiteInstallationService:
         if self._module_admin.is_admin(ctx):
             if ctx.user_id is None:
                 return []
-            rows = repo.list_site_stage_follow_up_rows(
-                ctx, cid, created_by_user_id=ctx.user_id
-            )
+            rows = repo.list_site_stage_follow_up_rows(ctx, cid, created_by_user_id=ctx.user_id)
         else:
             employee_id = self._assignment.resolve_employee_id(ctx)
             if employee_id is None:
                 return []
-            rows = repo.list_site_stage_follow_up_rows(
-                ctx, cid, recipient_employee_id=employee_id
-            )
+            rows = repo.list_site_stage_follow_up_rows(ctx, cid, recipient_employee_id=employee_id)
             allowed = self._assignment.assigned_project_ids(ctx, cid)
             rows = [r for r in rows if r.project_id in allowed]
 
@@ -2457,7 +2389,10 @@ class SiteInstallationService:
                 if assigned_stage == SiteWorkflowStage.ONSITE.value:
                     continue  # prefer split stages for My Jobs
                 assignee_id = getattr(site, field, None)
-                if assignee_id is None and assigned_stage == SiteWorkflowStage.ONSITE_DELIVERY.value:
+                if (
+                    assignee_id is None
+                    and assigned_stage == SiteWorkflowStage.ONSITE_DELIVERY.value
+                ):
                     assignee_id = getattr(site, "onsite_assignee_employee_id", None)
                 if assignee_id != employee_id:
                     continue
@@ -2523,15 +2458,11 @@ class SiteInstallationService:
             "delivery_type": site.delivery_type,
             "form_path": form_path,
             "work_status": work_status,
-            "can_open_form": engine.can_open_stage_form(
-                site, assigned_stage, current_stage
-            ),
+            "can_open_form": engine.can_open_stage_form(site, assigned_stage, current_stage),
             "created_at": getattr(site, "created_at", None) or getattr(project, "created_at", None),
         }
 
-    def _sync_phase_status(
-        self, ctx: TenantContext, project_id: UUID, new_stage: str
-    ) -> None:
+    def _sync_phase_status(self, ctx: TenantContext, project_id: UUID, new_stage: str) -> None:
         from modules.project.service.engines.site_installation_template import (
             SITE_INSTALLATION_WBS,
         )
@@ -2542,28 +2473,20 @@ class SiteInstallationService:
         if project is None:
             return
         phases = [
-            p
-            for p in self._phases.list_rows(ctx, project.company_id)
-            if p.project_id == project_id
+            p for p in self._phases.list_rows(ctx, project.company_id) if p.project_id == project_id
         ]
         for phase in phases:
             if phase.phase_code == target_code:
-                self._phases.update(
-                    ctx, phase.id, status=ProjectPhaseStatus.ACTIVE.value
-                )
+                self._phases.update(ctx, phase.id, status=ProjectPhaseStatus.ACTIVE.value)
             elif (
                 phase.status == ProjectPhaseStatus.ACTIVE.value
                 and phase.phase_code != target_code
                 and new_stage != SiteWorkflowStage.COMPLETED.value
             ):
-                self._phases.update(
-                    ctx, phase.id, status=ProjectPhaseStatus.COMPLETED.value
-                )
+                self._phases.update(ctx, phase.id, status=ProjectPhaseStatus.COMPLETED.value)
             elif new_stage == SiteWorkflowStage.COMPLETED.value:
                 if phase.status != ProjectPhaseStatus.CANCELLED.value:
-                    self._phases.update(
-                        ctx, phase.id, status=ProjectPhaseStatus.COMPLETED.value
-                    )
+                    self._phases.update(ctx, phase.id, status=ProjectPhaseStatus.COMPLETED.value)
                 # mark milestones achieved
                 milestones = [
                     m

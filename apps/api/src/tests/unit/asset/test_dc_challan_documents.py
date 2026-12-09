@@ -93,9 +93,7 @@ def test_sniff_accepts_pdf_jpeg_png() -> None:
 
 
 def test_sniff_rejects_oversized(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "modules.asset.service.dc_challan_file.max_upload_bytes", lambda: 100
-    )
+    monkeypatch.setattr("modules.asset.service.dc_challan_file.max_upload_bytes", lambda: 100)
     with pytest.raises(DcChallanValidationError, match="larger than"):
         validate_upload_bytes(PDF * 20, declared_content_type="application/pdf")
 
@@ -198,9 +196,7 @@ def test_callback_multipart_from_sent_transitions() -> None:
         patch.object(svc._repo, "get_by_id_unscoped", return_value=row),
         patch.object(svc._repo, "update_row", return_value=updated) as update_row,
     ):
-        result = svc.apply_scm_callback(
-            row.id, file_bytes=PDF, original_filename="issued.pdf"
-        )
+        result = svc.apply_scm_callback(row.id, file_bytes=PDF, original_filename="issued.pdf")
     assert result.status == DcChallanStatus.DOCUMENT_RECEIVED.value
     assert update_row.call_args.kwargs["status"] == DcChallanStatus.DOCUMENT_RECEIVED.value
     created = svc._docs.create.call_args.kwargs
@@ -212,9 +208,7 @@ def test_callback_multipart_idempotent_same_checksum() -> None:
     svc = _svc()
     row = _row(status=DcChallanStatus.DOCUMENT_RECEIVED.value, tenant_id=uuid4())
     checksum = __import__("hashlib").sha256(PDF).hexdigest()
-    svc._docs.get_active.return_value = SimpleNamespace(
-        checksum_sha256=checksum, external_url=None
-    )
+    svc._docs.get_active.return_value = SimpleNamespace(checksum_sha256=checksum, external_url=None)
     with patch.object(svc._repo, "get_by_id_unscoped", return_value=row):
         result = svc.apply_scm_callback(row.id, file_bytes=PDF, original_filename="a.pdf")
     assert result is row
@@ -246,9 +240,7 @@ def test_callback_url_download_failure_leaves_status() -> None:
         patch.object(svc._repo, "update_row") as update_row,
     ):
         with pytest.raises(DcChallanValidationError, match="404"):
-            svc.apply_scm_callback(
-                row.id, document_url="https://files.example.com/missing.pdf"
-            )
+            svc.apply_scm_callback(row.id, document_url="https://files.example.com/missing.pdf")
     update_row.assert_not_called()
     assert row.status == DcChallanStatus.SENT_TO_SCM.value
 

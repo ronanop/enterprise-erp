@@ -75,7 +75,10 @@ class InventoryOwnershipService:
     # -- tagging at GRN ---------------------------------------------------
     def owner_for_order(self, ctx: TenantContext, order) -> tuple[UUID | None, UUID | None]:
         """(owner employee, source OVF) for a PO raised from a CRM OVF."""
-        if getattr(order, "source_module", None) != "crm" or getattr(order, "source_document_type", None) != "ovf":
+        if (
+            getattr(order, "source_module", None) != "crm"
+            or getattr(order, "source_document_type", None) != "ovf"
+        ):
             return None, None
         ovf_id = getattr(order, "source_document_id", None)
         if ovf_id is None:
@@ -100,7 +103,9 @@ class InventoryOwnershipService:
         line_ids = list({u.order_line_id for u in units})
         cost_by_line: dict[UUID, Decimal] = {}
         if line_ids:
-            for line in self._db.scalars(select(ProcOrderLine).where(ProcOrderLine.id.in_(line_ids))).all():
+            for line in self._db.scalars(
+                select(ProcOrderLine).where(ProcOrderLine.id.in_(line_ids))
+            ).all():
                 cost_by_line[line.id] = Decimal(str(line.unit_cost or 0))
         rows: list[dict[str, Any]] = []
         for unit in units:
@@ -140,7 +145,9 @@ class InventoryOwnershipService:
             )
         return rows
 
-    def _enrich(self, ctx: TenantContext, rows: list[dict[str, Any]], as_of: date) -> list[dict[str, Any]]:
+    def _enrich(
+        self, ctx: TenantContext, rows: list[dict[str, Any]], as_of: date
+    ) -> list[dict[str, Any]]:
         names = self._master.employee_names(ctx, [r["owner_employee_id"] for r in rows])
         out = []
         for r in rows:
@@ -151,19 +158,25 @@ class InventoryOwnershipService:
             out.append(
                 {
                     **{k: v for k, v in r.items() if k != "row"},
-                    "owner_name": names.get(r["owner_employee_id"]) if r["owner_employee_id"] else None,
+                    "owner_name": names.get(r["owner_employee_id"])
+                    if r["owner_employee_id"]
+                    else None,
                     "age_days": age,
                     "aging_bucket": aging_bucket(age),
                     "holding_cost": holding,
                     "current_value": (r["unit_cost"] + holding).quantize(Decimal("0.0001")),
                     "warranty_expired": bool(warranty and warranty < as_of),
                     "warranty_days_left": (warranty - as_of).days if warranty else None,
-                    "status": "open_for_sale" if r["open_for_sale"] or not r["owner_employee_id"] else "owned",
+                    "status": "open_for_sale"
+                    if r["open_for_sale"] or not r["owner_employee_id"]
+                    else "owned",
                 }
             )
         return out
 
-    def list_units(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict[str, Any]]:
+    def list_units(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[dict[str, Any]]:
         """Organisation-wide stock list with owner, age, warranty and today's value."""
         cid = self._company(ctx, company_id)
         rows = self._enrich(ctx, self._on_hand(ctx, cid), date.today())
@@ -185,7 +198,12 @@ class InventoryOwnershipService:
         over_target = blank()
         warranty_expired = 0
         for r in rows:
-            for bucket in (buckets[r["aging_bucket"]], by_owner[r["owner_employee_id"]], by_product[r["product_name"]], total):
+            for bucket in (
+                buckets[r["aging_bucket"]],
+                by_owner[r["owner_employee_id"]],
+                by_product[r["product_name"]],
+                total,
+            ):
                 bucket["units"] += r["quantity"]
                 bucket["value"] += r["unit_cost"]
                 bucket["holding_cost"] += r["holding_cost"]
@@ -199,7 +217,9 @@ class InventoryOwnershipService:
         names = self._master.employee_names(ctx, [oid for oid in by_owner if oid is not None])
         oldest_by_owner: dict[UUID | None, int] = defaultdict(int)
         for r in rows:
-            oldest_by_owner[r["owner_employee_id"]] = max(oldest_by_owner[r["owner_employee_id"]], r["age_days"])
+            oldest_by_owner[r["owner_employee_id"]] = max(
+                oldest_by_owner[r["owner_employee_id"]], r["age_days"]
+            )
         return {
             "as_of": today,
             "target_max_age_days": TARGET_MAX_AGE_DAYS,
@@ -211,7 +231,9 @@ class InventoryOwnershipService:
                 (
                     {
                         "owner_employee_id": oid,
-                        "owner_name": names.get(oid, "Unassigned / open for sale") if oid else "Unassigned / open for sale",
+                        "owner_name": names.get(oid, "Unassigned / open for sale")
+                        if oid
+                        else "Unassigned / open for sale",
                         "oldest_age_days": oldest_by_owner[oid],
                         **vals,
                     }
@@ -227,14 +249,18 @@ class InventoryOwnershipService:
             )[:50],
         }
 
-    def suggest_stock(self, ctx: TenantContext, query: str, company_id: UUID | None = None) -> list[dict[str, Any]]:
+    def suggest_stock(
+        self, ctx: TenantContext, query: str, company_id: UUID | None = None
+    ) -> list[dict[str, Any]]:
         """Before ordering fresh, show matching units on hand at today's value."""
         text = (query or "").strip().lower()
         if len(text) < 2:
             return []
         tokens = [t for t in text.split() if len(t) > 1]
         rows = self.list_units(ctx, company_id)
-        return [r for r in rows if all(t in (r["product_name"] or "").lower() for t in tokens)][:100]
+        return [r for r in rows if all(t in (r["product_name"] or "").lower() for t in tokens)][
+            :100
+        ]
 
     # -- ownership changes ----------------------------------------------------
     def _load(self, ctx: TenantContext, stock_unit_ids: list[UUID], import_line_ids: list[UUID]):
@@ -264,7 +290,9 @@ class InventoryOwnershipService:
                 ).all()
             )
         if len(units) != len(set(stock_unit_ids)) or len(imports) != len(set(import_line_ids)):
-            raise NotFoundException("Some selected stock is no longer on hand. Refresh inventory and try again.")
+            raise NotFoundException(
+                "Some selected stock is no longer on hand. Refresh inventory and try again."
+            )
         if not units and not imports:
             raise ConflictException("Select at least one stock unit")
         return cid, units + imports
@@ -314,7 +342,9 @@ class InventoryOwnershipService:
         return len(rows)
 
     # -- transfer requests --------------------------------------------------
-    def list_transfers(self, ctx: TenantContext, *, mine_only: bool = True) -> list[ProcInventoryTransferRequest]:
+    def list_transfers(
+        self, ctx: TenantContext, *, mine_only: bool = True
+    ) -> list[ProcInventoryTransferRequest]:
         cid = self._company(ctx, None)
         stmt = select(ProcInventoryTransferRequest).where(
             ProcInventoryTransferRequest.tenant_id == ctx.tenant_id,
@@ -329,7 +359,9 @@ class InventoryOwnershipService:
                 (ProcInventoryTransferRequest.requester_employee_id == me)
                 | (ProcInventoryTransferRequest.owner_employee_id == me)
             )
-        return list(self._db.scalars(stmt.order_by(ProcInventoryTransferRequest.created_at.desc())).all())
+        return list(
+            self._db.scalars(stmt.order_by(ProcInventoryTransferRequest.created_at.desc())).all()
+        )
 
     def request_transfer(
         self,
@@ -341,14 +373,18 @@ class InventoryOwnershipService:
     ) -> ProcInventoryTransferRequest:
         me = self._master.employee_id_for_user(ctx, ctx.user_id)
         if me is None:
-            raise ConflictException("Your login is not linked to an employee - ask an admin to link it")
+            raise ConflictException(
+                "Your login is not linked to an employee - ask an admin to link it"
+            )
         cid, rows = self._load(ctx, stock_unit_ids, import_line_ids)
         owners = {row.owner_employee_id for row in rows}
         if len(owners) != 1:
             raise ConflictException("Request stock from one owner at a time")
         owner = next(iter(owners))
         if owner is None or all(bool(row.open_for_sale) for row in rows):
-            raise ConflictException("This stock is already open for sale - use it directly on your OVF")
+            raise ConflictException(
+                "This stock is already open for sale - use it directly on your OVF"
+            )
         if owner == me:
             raise ConflictException("You already own this stock")
         products = sorted({row.product_name for row in rows})
@@ -356,7 +392,9 @@ class InventoryOwnershipService:
             requester_employee_id=me,
             owner_employee_id=owner,
             product_name=", ".join(products)[:255],
-            quantity=sum((Decimal(str(getattr(row, "quantity", 1) or 1)) for row in rows), Decimal("0")),
+            quantity=sum(
+                (Decimal(str(getattr(row, "quantity", 1) or 1)) for row in rows), Decimal("0")
+            ),
             stock_unit_ids=[str(uid) for uid in stock_unit_ids],
             import_line_ids=[str(uid) for uid in import_line_ids],
             customer_note=(customer_note or "").strip() or None,
@@ -398,7 +436,9 @@ class InventoryOwnershipService:
             raise ConflictException("This request is already decided")
         me = self._master.employee_id_for_user(ctx, ctx.user_id)
         if request.owner_employee_id != me and not is_scm_admin:
-            raise ForbiddenException("Only the current stock owner can accept or reject this request")
+            raise ForbiddenException(
+                "Only the current stock owner can accept or reject this request"
+            )
         now = _utcnow()
         if accept:
             stock_ids = [UUID(v) for v in (request.stock_unit_ids or [])]
@@ -406,7 +446,9 @@ class InventoryOwnershipService:
             _cid, rows = self._load(ctx, stock_ids, import_ids)
             for row in rows:
                 if row.owner_employee_id != request.owner_employee_id:
-                    raise ConflictException("Some of this stock has changed hands - ask for a fresh request")
+                    raise ConflictException(
+                        "Some of this stock has changed hands - ask for a fresh request"
+                    )
                 row.owner_employee_id = request.requester_employee_id
                 row.owner_assigned_at = now
                 row.open_for_sale = False
@@ -432,7 +474,9 @@ class InventoryOwnershipService:
         )
         return request
 
-    def _notify(self, ctx: TenantContext, user_id: UUID | None, *, title: str, body: str, entity_id: UUID) -> None:
+    def _notify(
+        self, ctx: TenantContext, user_id: UUID | None, *, title: str, body: str, entity_id: UUID
+    ) -> None:
         if user_id is None:
             return
         PlatformNotifyFacade(self._db).send(

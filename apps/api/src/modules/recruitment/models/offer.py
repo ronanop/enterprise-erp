@@ -70,4 +70,3 @@ class RecOffer(Base, *RecTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

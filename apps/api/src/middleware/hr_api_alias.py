@@ -22,6 +22,6 @@ class HrToHrmsAliasMiddleware:
                 new_path = HRMS_PREFIX + path[len(HR_PREFIX) :]
                 scope["path"] = new_path
                 raw = scope.get("raw_path")
-                if isinstance(raw, (bytes, bytearray)):
+                if isinstance(raw, bytes | bytearray):
                     scope["raw_path"] = new_path.encode("ascii")
         await self.app(scope, receive, send)

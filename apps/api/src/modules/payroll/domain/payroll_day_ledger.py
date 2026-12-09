@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Iterable
 from uuid import UUID
 
 
@@ -151,9 +151,7 @@ def resolve_lop_on_scheduled_days(
             lop += Decimal("1")
         elif status in half_lop_statuses:
             lop += Decimal("0.5")
-        elif status in paid_attendance_statuses or status in {"holiday", "week_off"}:
-            continue
-        elif status:
+        elif status in paid_attendance_statuses or status in {"holiday", "week_off"} or status:
             continue
         else:
             # Scheduled working day with no punch and no leave = LOP

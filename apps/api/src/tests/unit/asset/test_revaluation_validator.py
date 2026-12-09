@@ -13,8 +13,11 @@ from modules.foundation.domain.value_objects import TenantContext
 
 def _ctx() -> TenantContext:
     return TenantContext(
-        tenant_id=uuid4(), user_id=uuid4(), user_type="employee",
-        company_id=uuid4(), branch_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        user_type="employee",
+        company_id=uuid4(),
+        branch_id=uuid4(),
     )
 
 
@@ -43,7 +46,8 @@ def test_create_blocks_disposed_assets() -> None:
     with patch.object(validator._assets, "get", return_value=asset):
         with pytest.raises(RevaluationValidationError, match="Disposed"):
             validator.validate_create_fields(
-                ctx, company_id=ctx.company_id,
+                ctx,
+                company_id=ctx.company_id,
                 fields={"asset_id": asset.id, "new_book_value": 150, "reason": "market"},
             )
 
@@ -57,7 +61,8 @@ def test_create_blocks_open_disposal() -> None:
         with patch.object(validator._disposals, "find_pending_for_asset", return_value=disposal):
             with pytest.raises(RevaluationValidationError, match="open disposal"):
                 validator.validate_create_fields(
-                    ctx, company_id=ctx.company_id,
+                    ctx,
+                    company_id=ctx.company_id,
                     fields={"asset_id": asset.id, "new_book_value": 150, "reason": "market"},
                 )
 
@@ -69,10 +74,13 @@ def test_create_blocks_open_revaluation_exclusivity() -> None:
     revaluation = SimpleNamespace(document_number="AREV-2026-000001")
     with patch.object(validator._assets, "get", return_value=asset):
         with patch.object(validator._disposals, "find_pending_for_asset", return_value=None):
-            with patch.object(validator._revals, "find_pending_for_asset", return_value=revaluation):
+            with patch.object(
+                validator._revals, "find_pending_for_asset", return_value=revaluation
+            ):
                 with pytest.raises(RevaluationValidationError, match="open revaluation"):
                     validator.validate_create_fields(
-                        ctx, company_id=ctx.company_id,
+                        ctx,
+                        company_id=ctx.company_id,
                         fields={"asset_id": asset.id, "new_book_value": 150, "reason": "market"},
                     )
 

@@ -1,7 +1,6 @@
 """Unit tests for Incoming Registration Queue (Sub-phase 3)."""
 
 from datetime import date
-from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -328,7 +327,9 @@ def test_confirm_requires_valid_rows() -> None:
     svc = IncomingRegistrationService(MagicMock())
     ctx = _ctx()
     with (
-        patch.object(svc, "validate_excel_rows", return_value=[{"status": "error", "errors": ["x"]}]),
+        patch.object(
+            svc, "validate_excel_rows", return_value=[{"status": "error", "errors": ["x"]}]
+        ),
     ):
         with pytest.raises(ConflictException, match="No valid"):
             svc.confirm_excel_rows(ctx, [])

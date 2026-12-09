@@ -265,16 +265,8 @@ class UserActivityService:
                     row.erp_login_count,
                     row.ess_login_count,
                     row.unknown_login_count,
-                    (
-                        row.first_login_in_period.isoformat()
-                        if row.first_login_in_period
-                        else ""
-                    ),
-                    (
-                        row.last_login_in_period.isoformat()
-                        if row.last_login_in_period
-                        else ""
-                    ),
+                    (row.first_login_in_period.isoformat() if row.first_login_in_period else ""),
+                    (row.last_login_in_period.isoformat() if row.last_login_in_period else ""),
                 ]
             )
         buf = BytesIO()
@@ -296,9 +288,7 @@ class UserActivityService:
         )
         by_user: dict[UUID, list[tuple[datetime, str | None, str | None]]] = {}
         for s in sessions:
-            by_user.setdefault(s.user_id, []).append(
-                (s.issued_at, s.user_agent, s.ip_address)
-            )
+            by_user.setdefault(s.user_id, []).append((s.issued_at, s.user_agent, s.ip_address))
         return by_user
 
     @staticmethod

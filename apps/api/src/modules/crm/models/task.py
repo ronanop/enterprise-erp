@@ -3,7 +3,16 @@
 from datetime import date, datetime, time
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, String, Text, Time, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,7 +71,9 @@ class CrmTask(Base, *CrmTransactionMixin):
         nullable=True,
         index=True,
     )
-    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     reminder_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     reminder_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)

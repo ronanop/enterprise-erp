@@ -116,10 +116,7 @@ class DepreciationValidator:
                 )
 
     def validate_post_readiness(self, ctx: TenantContext, row: AstAssetDepreciation) -> None:
-        if (
-            row.status == AssetDepreciationStatus.POSTED.value
-            or row.finance_journal_id is not None
-        ):
+        if row.status == AssetDepreciationStatus.POSTED.value or row.finance_journal_id is not None:
             raise DepreciationValidationError("Depreciation already posted")
         if row.status != AssetDepreciationStatus.CALCULATED.value:
             raise DepreciationValidationError("Only calculated depreciation can be posted")
@@ -172,7 +169,9 @@ class DepreciationValidator:
     @staticmethod
     def _validate_asset_eligible(asset, *, method: str | None = None) -> None:
         if asset.status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value}:
-            raise DepreciationValidationError("Disposed or written-off assets cannot be depreciated")
+            raise DepreciationValidationError(
+                "Disposed or written-off assets cannot be depreciated"
+            )
         if asset.status not in ELIGIBLE_ASSET_STATUSES:
             raise DepreciationValidationError(
                 "Only active or in_maintenance assets can be depreciated"

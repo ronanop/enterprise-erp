@@ -166,8 +166,12 @@ def test_reinstate_blocks_open_disposal() -> None:
         stack.enter_context(
             patch.object(svc._assignment_components, "list_issued_for_asset", return_value=[])
         )
-        stack.enter_context(patch.object(svc._transfers, "find_pending_for_asset", return_value=None))
-        stack.enter_context(patch.object(svc._maintenances, "find_open_for_asset", return_value=None))
+        stack.enter_context(
+            patch.object(svc._transfers, "find_pending_for_asset", return_value=None)
+        )
+        stack.enter_context(
+            patch.object(svc._maintenances, "find_open_for_asset", return_value=None)
+        )
         stack.enter_context(
             patch.object(
                 svc._disposals,

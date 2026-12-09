@@ -10,8 +10,8 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.project.models import PrjProjectNotification
 from modules.project.repository.project_notification_repository import ProjectNotificationRepository
 from modules.project.service.engines import ProjectNotificationEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class NotificationService:
@@ -36,7 +36,7 @@ class NotificationService:
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="prj_project_notification",

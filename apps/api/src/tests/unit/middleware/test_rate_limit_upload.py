@@ -40,9 +40,7 @@ def test_attachment_path_is_upload() -> None:
 
 
 def test_plain_create_is_not_upload() -> None:
-    assert not _is_upload_request(
-        _request("/api/v1/crm/leads", content_type="application/json")
-    )
+    assert not _is_upload_request(_request("/api/v1/crm/leads", content_type="application/json"))
 
 
 def test_json_inventory_import_is_not_upload() -> None:

@@ -72,9 +72,13 @@ class IncidentTicketRepository(IncScopedRepository):
     def next_ticket_number(self, company_id: UUID) -> str:
         today = datetime.now(timezone.utc).strftime("%Y%m%d")
         prefix = f"INC-{today}-"
-        stmt = select(func.count()).select_from(IncIncidentTicket).where(
-            IncIncidentTicket.company_id == company_id,
-            IncIncidentTicket.ticket_number.like(f"{prefix}%"),
+        stmt = (
+            select(func.count())
+            .select_from(IncIncidentTicket)
+            .where(
+                IncIncidentTicket.company_id == company_id,
+                IncIncidentTicket.ticket_number.like(f"{prefix}%"),
+            )
         )
         count = int(self.db.scalar(stmt) or 0)
         return f"{prefix}{count + 1:04d}"

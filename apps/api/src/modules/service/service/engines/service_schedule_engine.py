@@ -15,7 +15,10 @@ class ServiceScheduleEngine:
         row.status = ServiceScheduleStatus.CONFIRMED.value
 
     def start(self, row) -> None:
-        if row.status not in {ServiceScheduleStatus.PLANNED.value, ServiceScheduleStatus.CONFIRMED.value}:
+        if row.status not in {
+            ServiceScheduleStatus.PLANNED.value,
+            ServiceScheduleStatus.CONFIRMED.value,
+        }:
             raise InvalidServiceScheduleState("Schedule not startable")
         row.status = ServiceScheduleStatus.IN_PROGRESS.value
 
@@ -26,4 +29,3 @@ class ServiceScheduleEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceScheduleStatus.CANCELLED.value
-

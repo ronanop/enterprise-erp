@@ -426,7 +426,9 @@ def test_update_requires_update_permission(route_db: Session, route_ids: dict[st
         app.dependency_overrides.clear()
 
 
-def test_complete_requires_update_permission(route_db: Session, route_ids: dict[str, object]) -> None:
+def test_complete_requires_update_permission(
+    route_db: Session, route_ids: dict[str, object]
+) -> None:
     row_id = _create_draft_checklist(route_db, route_ids)
     app = create_app()
     ctx = _ctx(route_ids)

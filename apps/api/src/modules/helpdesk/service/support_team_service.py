@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.helpdesk.models import HdSupportTeam
 from modules.helpdesk.repository.support_team_repository import SupportTeamRepository
 from modules.helpdesk.service.engines import SupportTeamEngine
 from modules.helpdesk.service.helpdesk_scope_validator import HelpdeskScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class SupportTeamService:

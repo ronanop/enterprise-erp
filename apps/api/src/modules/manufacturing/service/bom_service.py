@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.manufacturing.domain.enums import BomStatus, MfgEntityType
 from modules.manufacturing.models.bom import MfgBom
 from modules.manufacturing.repository.bom_repository import BomRepository
 from modules.manufacturing.service.document_number_service import DocumentNumberService
 from modules.manufacturing.service.engines import BomEngine
 from modules.manufacturing.service.mfg_scope_validator import MfgScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class BomService:
@@ -26,7 +26,9 @@ class BomService:
         self._scope = MfgScopeValidator(db)
         self._audit = PlatformAuditFacade(db)
 
-    def list_boms(self, ctx: TenantContext, company_id: UUID | None = None, product_id: UUID | None = None):
+    def list_boms(
+        self, ctx: TenantContext, company_id: UUID | None = None, product_id: UUID | None = None
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_boms(ctx, cid, product_id)
 

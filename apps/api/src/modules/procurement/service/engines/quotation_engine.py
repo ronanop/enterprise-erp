@@ -34,9 +34,7 @@ class QuotationEngine:
     def validate_submittable(self, quotation: ProcVendorQuotationHeader) -> None:
         if quotation.status != VendorQuotationStatus.DRAFT.value:
             raise InvalidDocumentState("Only draft quotations can be submitted")
-        active = [
-            line for line in quotation.lines if not getattr(line, "is_deleted", False)
-        ]
+        active = [line for line in quotation.lines if not getattr(line, "is_deleted", False)]
         if not active:
             raise InvalidDocumentState("Vendor quotation must have at least one line")
 

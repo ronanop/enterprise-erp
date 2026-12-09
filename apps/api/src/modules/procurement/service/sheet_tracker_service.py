@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.repository.branch_repository import BranchRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.procurement.repository.sheet_tracker_repository import SheetTrackerRepository
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
 from modules.procurement.service.sheet_tracker_grid import (
@@ -94,7 +94,9 @@ class SheetTrackerService:
 
         if tracker_id is None:
             branch_id = self._branch(ctx, cid)
-            title = (name or "").strip() or Path(safe_name).stem.replace("_", " ").strip() or "Tracker"
+            title = (
+                (name or "").strip() or Path(safe_name).stem.replace("_", " ").strip() or "Tracker"
+            )
             filtered_rows, filtered_old_po = self._filter_consumed_po_rows(
                 ctx,
                 company_id=cid,
@@ -138,7 +140,9 @@ class SheetTrackerService:
             return row
 
         row = self.get(ctx, tracker_id)
-        merged = merge_tracker_table(list(row.columns_json or []), list(row.rows_json or []), incoming)
+        merged = merge_tracker_table(
+            list(row.columns_json or []), list(row.rows_json or []), incoming
+        )
         filtered_rows, filtered_old_po = self._filter_consumed_po_rows(
             ctx,
             company_id=cid,
@@ -235,7 +239,9 @@ class SheetTrackerService:
             if program is None:
                 # Still enrich if Site exists — leaves Project Code blank unless already set.
                 labels = " ".join(
-                    str(c.get("label") or "") for c in (row.columns_json or []) if isinstance(c, dict)
+                    str(c.get("label") or "")
+                    for c in (row.columns_json or [])
+                    if isinstance(c, dict)
                 ).casefold()
                 if "site" not in labels:
                     continue

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -20,10 +20,10 @@ from modules.hr.models.attendance_correction import HrAttendanceCorrection
 from modules.hr.models.compoff_request import HrCompoffRequest
 from modules.hr.models.ess_feed import HrEssFeedPost
 from modules.hr.models.ess_story import HrEssStory
-from modules.hr.repository.ess_feed_repository import EssFeedRepository
 from modules.hr.models.leave_request import HrLeaveRequest
 from modules.hr.models.on_duty_request import HrOnDutyRequest
 from modules.hr.models.wfh_request import HrWfhRequest
+from modules.hr.repository.ess_feed_repository import EssFeedRepository
 from modules.hr.service.leave_service import LeaveRequestService
 from modules.master_data.models.employee import MasterEmployee
 from modules.platform.encryption import decrypt_field, mask_field
@@ -266,47 +266,59 @@ class EssAdminService:
 
     def dashboard(self, ctx: TenantContext) -> dict[str, Any]:
         today = date.today()
-        punches_today = self._db.scalar(
-            select(func.count())
-            .select_from(HrAttendance)
-            .where(
-                HrAttendance.tenant_id == ctx.tenant_id,
-                HrAttendance.is_deleted.is_(False),
-                HrAttendance.attendance_date == today,
+        punches_today = (
+            self._db.scalar(
+                select(func.count())
+                .select_from(HrAttendance)
+                .where(
+                    HrAttendance.tenant_id == ctx.tenant_id,
+                    HrAttendance.is_deleted.is_(False),
+                    HrAttendance.attendance_date == today,
+                )
             )
-        ) or 0
-        open_leave = self._count_status(HrLeaveRequest, ctx.tenant_id, ("submitted", "manager_approved"))
-        open_wfh = self._count_status(HrWfhRequest, ctx.tenant_id, ("submitted",))
-        open_corrections = self._count_status(
-            HrAttendanceCorrection, ctx.tenant_id, ("submitted",)
+            or 0
         )
-        feed_posts = self._db.scalar(
-            select(func.count())
-            .select_from(HrEssFeedPost)
-            .where(
-                HrEssFeedPost.tenant_id == ctx.tenant_id,
-                HrEssFeedPost.is_deleted.is_(False),
-                HrEssFeedPost.status == "published",
+        open_leave = self._count_status(
+            HrLeaveRequest, ctx.tenant_id, ("submitted", "manager_approved")
+        )
+        open_wfh = self._count_status(HrWfhRequest, ctx.tenant_id, ("submitted",))
+        open_corrections = self._count_status(HrAttendanceCorrection, ctx.tenant_id, ("submitted",))
+        feed_posts = (
+            self._db.scalar(
+                select(func.count())
+                .select_from(HrEssFeedPost)
+                .where(
+                    HrEssFeedPost.tenant_id == ctx.tenant_id,
+                    HrEssFeedPost.is_deleted.is_(False),
+                    HrEssFeedPost.status == "published",
+                )
             )
-        ) or 0
-        active_stories = self._db.scalar(
-            select(func.count())
-            .select_from(HrEssStory)
-            .where(
-                HrEssStory.tenant_id == ctx.tenant_id,
-                HrEssStory.is_deleted.is_(False),
-                HrEssStory.status == "active",
+            or 0
+        )
+        active_stories = (
+            self._db.scalar(
+                select(func.count())
+                .select_from(HrEssStory)
+                .where(
+                    HrEssStory.tenant_id == ctx.tenant_id,
+                    HrEssStory.is_deleted.is_(False),
+                    HrEssStory.status == "active",
+                )
             )
-        ) or 0
-        device_tokens = self._db.scalar(
-            select(func.count())
-            .select_from(NtfDeviceToken)
-            .where(
-                NtfDeviceToken.tenant_id == ctx.tenant_id,
-                NtfDeviceToken.is_deleted.is_(False),
-                NtfDeviceToken.is_active.is_(True),
+            or 0
+        )
+        device_tokens = (
+            self._db.scalar(
+                select(func.count())
+                .select_from(NtfDeviceToken)
+                .where(
+                    NtfDeviceToken.tenant_id == ctx.tenant_id,
+                    NtfDeviceToken.is_deleted.is_(False),
+                    NtfDeviceToken.is_active.is_(True),
+                )
             )
-        ) or 0
+            or 0
+        )
         return {
             "punches_today": int(punches_today),
             "open_leave_requests": int(open_leave),
@@ -343,13 +355,17 @@ class EssAdminService:
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = min(max(1, page_size), 200)
-        stmt = select(HrAttendance, MasterEmployee).join(
-            MasterEmployee,
-            MasterEmployee.id == HrAttendance.employee_id,
-        ).where(
-            HrAttendance.tenant_id == ctx.tenant_id,
-            HrAttendance.is_deleted.is_(False),
-            MasterEmployee.is_deleted.is_(False),
+        stmt = (
+            select(HrAttendance, MasterEmployee)
+            .join(
+                MasterEmployee,
+                MasterEmployee.id == HrAttendance.employee_id,
+            )
+            .where(
+                HrAttendance.tenant_id == ctx.tenant_id,
+                HrAttendance.is_deleted.is_(False),
+                MasterEmployee.is_deleted.is_(False),
+            )
         )
         if from_date:
             stmt = stmt.where(HrAttendance.attendance_date >= from_date)
@@ -400,20 +416,20 @@ class EssAdminService:
         model = model_map.get(kind)
         if model is None:
             raise AppException("Invalid kind")
-        stmt = select(model, MasterEmployee).join(
-            MasterEmployee, MasterEmployee.id == model.employee_id
-        ).where(
-            model.tenant_id == ctx.tenant_id,
-            model.is_deleted.is_(False),
-            MasterEmployee.is_deleted.is_(False),
+        stmt = (
+            select(model, MasterEmployee)
+            .join(MasterEmployee, MasterEmployee.id == model.employee_id)
+            .where(
+                model.tenant_id == ctx.tenant_id,
+                model.is_deleted.is_(False),
+                MasterEmployee.is_deleted.is_(False),
+            )
         )
         if status:
             stmt = stmt.where(model.status == status)
         total = self._db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = self._db.execute(
-            stmt.order_by(model.created_at.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
+            stmt.order_by(model.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
         ).all()
         items = []
         for row, emp in rows:
@@ -460,11 +476,13 @@ class EssAdminService:
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = min(max(1, page_size), 200)
-        stmt = select(HrEssFeedPost, MasterEmployee).outerjoin(
-            MasterEmployee, MasterEmployee.id == HrEssFeedPost.author_employee_id
-        ).where(
-            HrEssFeedPost.tenant_id == ctx.tenant_id,
-            HrEssFeedPost.is_deleted.is_(False),
+        stmt = (
+            select(HrEssFeedPost, MasterEmployee)
+            .outerjoin(MasterEmployee, MasterEmployee.id == HrEssFeedPost.author_employee_id)
+            .where(
+                HrEssFeedPost.tenant_id == ctx.tenant_id,
+                HrEssFeedPost.is_deleted.is_(False),
+            )
         )
         total = self._db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = self._db.execute(
@@ -490,9 +508,7 @@ class EssAdminService:
             )
         return {"items": items, "total": int(total), "page": page, "page_size": page_size}
 
-    def list_feed_post_likes(
-        self, ctx: TenantContext, post_id: UUID
-    ) -> list[dict[str, Any]]:
+    def list_feed_post_likes(self, ctx: TenantContext, post_id: UUID) -> list[dict[str, Any]]:
         post = self._db.scalar(
             select(HrEssFeedPost).where(
                 HrEssFeedPost.id == post_id,
@@ -521,9 +537,7 @@ class EssAdminService:
                     "post_id": str(like.post_id),
                     "employee_id": str(like.employee_id),
                     "employee_name": (
-                        f"{emp.first_name} {emp.last_name or ''}".strip()
-                        if emp
-                        else "Employee"
+                        f"{emp.first_name} {emp.last_name or ''}".strip() if emp else "Employee"
                     ),
                     "employee_code": emp.employee_code if emp else "",
                     "created_at": like.created_at.isoformat() if like.created_at else None,
@@ -552,11 +566,13 @@ class EssAdminService:
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = min(max(1, page_size), 200)
-        stmt = select(HrEssStory, MasterEmployee).outerjoin(
-            MasterEmployee, MasterEmployee.id == HrEssStory.author_employee_id
-        ).where(
-            HrEssStory.tenant_id == ctx.tenant_id,
-            HrEssStory.is_deleted.is_(False),
+        stmt = (
+            select(HrEssStory, MasterEmployee)
+            .outerjoin(MasterEmployee, MasterEmployee.id == HrEssStory.author_employee_id)
+            .where(
+                HrEssStory.tenant_id == ctx.tenant_id,
+                HrEssStory.is_deleted.is_(False),
+            )
         )
         total = self._db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = self._db.execute(
@@ -599,7 +615,10 @@ class EssAdminService:
     def get_feature_flags(self, ctx: TenantContext) -> dict[str, Any]:
         flags = list_flag_map(self._db, tenant_id=ctx.tenant_id)
         return {
-            "flags": [{"key": k, "enabled": v, "label": k.replace("_", " ").title()} for k, v in flags.items()],
+            "flags": [
+                {"key": k, "enabled": v, "label": k.replace("_", " ").title()}
+                for k, v in flags.items()
+            ],
             "defaults": DEFAULT_FLAGS,
         }
 
@@ -636,11 +655,13 @@ class EssAdminService:
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = min(max(1, page_size), 200)
-        stmt = select(NtfDeviceToken, SecUser).outerjoin(
-            SecUser, SecUser.id == NtfDeviceToken.user_id
-        ).where(
-            NtfDeviceToken.tenant_id == ctx.tenant_id,
-            NtfDeviceToken.is_deleted.is_(False),
+        stmt = (
+            select(NtfDeviceToken, SecUser)
+            .outerjoin(SecUser, SecUser.id == NtfDeviceToken.user_id)
+            .where(
+                NtfDeviceToken.tenant_id == ctx.tenant_id,
+                NtfDeviceToken.is_deleted.is_(False),
+            )
         )
         total = self._db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = self._db.execute(
@@ -952,7 +973,9 @@ class EssAdminService:
                 raw = (tok.token or "").strip()
                 if is_web_push_subscription(raw):
                     entry["skipped"] = True
-                    entry["detail"] = "Web Push subscriptions are not used for ESS native test sends."
+                    entry["detail"] = (
+                        "Web Push subscriptions are not used for ESS native test sends."
+                    )
                 elif is_expo_push_token(raw):
                     provider = send_expo_push(
                         token=raw,
@@ -976,7 +999,9 @@ class EssAdminService:
                     entry["provider_response"] = provider
                     sent += 1
                 else:
-                    entry["detail"] = "Token is not Expo format and FCM_SERVER_KEY is not configured."
+                    entry["detail"] = (
+                        "Token is not Expo format and FCM_SERVER_KEY is not configured."
+                    )
             except Exception as exc:  # noqa: BLE001 — surface per-token failures to admin UI
                 entry["detail"] = str(exc)[:400]
             results.append(entry)

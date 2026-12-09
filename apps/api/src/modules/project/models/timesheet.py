@@ -49,4 +49,3 @@ class PrjTimesheet(Base, *PrjTransactionMixin):
         ForeignKey("foundation.wf_instance.id", ondelete="SET NULL"),
         nullable=True,
     )
-

@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.coa import FinChartOfAccount
@@ -46,7 +46,9 @@ class GLRepository(FinanceScopedRepository):
         sort_by: str = "entry_date",
         sort_dir: str = "asc",
     ) -> list[FinGlEntry]:
-        stmt = select(FinGlEntry).where((FinGlEntry.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinGlEntry).where(
+            FinGlEntry.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinGlEntry, ctx, branch_scoped=True)
         if account_id:
             stmt = stmt.where(FinGlEntry.account_id == account_id)
@@ -90,10 +92,14 @@ class GLRepository(FinanceScopedRepository):
         return self.db.scalar(stmt)
 
     def exists_for_journal(self, journal_header_id: UUID) -> bool:
-        stmt = select(FinGlEntry.id).where(FinGlEntry.journal_header_id == journal_header_id).limit(1)
+        stmt = (
+            select(FinGlEntry.id).where(FinGlEntry.journal_header_id == journal_header_id).limit(1)
+        )
         return self.db.scalar(stmt) is not None
 
-    def list_entries_for_journal(self, ctx: TenantContext, journal_header_id: UUID) -> list[FinGlEntry]:
+    def list_entries_for_journal(
+        self, ctx: TenantContext, journal_header_id: UUID
+    ) -> list[FinGlEntry]:
         stmt = select(FinGlEntry).where(
             FinGlEntry.journal_header_id == journal_header_id,
             FinGlEntry.tenant_id == ctx.tenant_id,

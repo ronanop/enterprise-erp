@@ -138,9 +138,7 @@ class CompanyAccessRepository(CrmScopedRepository):
         )
         return list(self.db.scalars(stmt).all())
 
-    def list_request_statuses(
-        self, ctx: TenantContext, request_ids: list[UUID]
-    ) -> dict[UUID, str]:
+    def list_request_statuses(self, ctx: TenantContext, request_ids: list[UUID]) -> dict[UUID, str]:
         if not request_ids:
             return {}
         stmt = select(

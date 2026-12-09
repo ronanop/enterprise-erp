@@ -27,12 +27,18 @@ def _ctx(**overrides) -> TenantContext:
 
 
 def test_compute_arrival_status_partial_and_full() -> None:
-    assert compute_arrival_status(Decimal("10"), Decimal("0")) == IncomingAssetArrivalStatus.EXPECTED.value
+    assert (
+        compute_arrival_status(Decimal("10"), Decimal("0"))
+        == IncomingAssetArrivalStatus.EXPECTED.value
+    )
     assert (
         compute_arrival_status(Decimal("10"), Decimal("4"))
         == IncomingAssetArrivalStatus.PARTIALLY_ARRIVED.value
     )
-    assert compute_arrival_status(Decimal("10"), Decimal("10")) == IncomingAssetArrivalStatus.ARRIVED.value
+    assert (
+        compute_arrival_status(Decimal("10"), Decimal("10"))
+        == IncomingAssetArrivalStatus.ARRIVED.value
+    )
 
 
 def test_search_syncs_then_lists() -> None:

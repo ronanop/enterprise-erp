@@ -21,4 +21,3 @@ class ServiceTimeEntryEngine:
 
     def void(self, row) -> None:
         row.status = ServiceTimeEntryStatus.VOID.value
-

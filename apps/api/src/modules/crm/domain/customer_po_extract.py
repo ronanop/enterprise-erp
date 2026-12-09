@@ -7,22 +7,51 @@ field is best-effort and stays editable in the UI.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date, datetime
-from typing import Any, Iterable
+from typing import Any
 
 from modules.crm.domain.delivery_timeline import parse_delivery_weeks
 
 GSTIN_RE = re.compile(r"\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b")
 
 GST_STATE_CODES: dict[str, str] = {
-    "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
-    "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh",
-    "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur",
-    "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal",
-    "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat",
-    "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka",
-    "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry",
-    "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh",
+    "01": "Jammu and Kashmir",
+    "02": "Himachal Pradesh",
+    "03": "Punjab",
+    "04": "Chandigarh",
+    "05": "Uttarakhand",
+    "06": "Haryana",
+    "07": "Delhi",
+    "08": "Rajasthan",
+    "09": "Uttar Pradesh",
+    "10": "Bihar",
+    "11": "Sikkim",
+    "12": "Arunachal Pradesh",
+    "13": "Nagaland",
+    "14": "Manipur",
+    "15": "Mizoram",
+    "16": "Tripura",
+    "17": "Meghalaya",
+    "18": "Assam",
+    "19": "West Bengal",
+    "20": "Jharkhand",
+    "21": "Odisha",
+    "22": "Chhattisgarh",
+    "23": "Madhya Pradesh",
+    "24": "Gujarat",
+    "26": "Dadra and Nagar Haveli and Daman and Diu",
+    "27": "Maharashtra",
+    "29": "Karnataka",
+    "30": "Goa",
+    "31": "Lakshadweep",
+    "32": "Kerala",
+    "33": "Tamil Nadu",
+    "34": "Puducherry",
+    "35": "Andaman and Nicobar Islands",
+    "36": "Telangana",
+    "37": "Andhra Pradesh",
+    "38": "Ladakh",
 }
 
 _PO_NUMBER_PATTERNS = (
@@ -30,7 +59,9 @@ _PO_NUMBER_PATTERNS = (
     r"\bp\.?\s*o\.?\s*(?:no\.?|number|#)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9/_\-.]{2,49})",
     r"\border\s*(?:no\.?|number|#)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9/_\-.]{2,49})",
 )
-_DATE_TOKEN = r"(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[- ][A-Za-z]{3,9}[- ,]+\d{2,4})"
+_DATE_TOKEN = (
+    r"(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[- ][A-Za-z]{3,9}[- ,]+\d{2,4})"
+)
 _PO_DATE_PATTERNS = (
     rf"purchase\s*order\s*date\s*[:\-]?\s*{_DATE_TOKEN}",
     rf"\bp\.?\s*o\.?\s*date\s*[:\-]?\s*{_DATE_TOKEN}",
@@ -38,8 +69,20 @@ _PO_DATE_PATTERNS = (
     rf"\bdated?\s*[:\-]?\s*{_DATE_TOKEN}",
 )
 _DATE_FORMATS = (
-    "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%d", "%d-%m-%y", "%d/%m/%y", "%d.%m.%y",
-    "%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y", "%d %b, %Y", "%d %B, %Y", "%d-%b-%y",
+    "%d-%m-%Y",
+    "%d/%m/%Y",
+    "%d.%m.%Y",
+    "%Y-%m-%d",
+    "%d-%m-%y",
+    "%d/%m/%y",
+    "%d.%m.%y",
+    "%d-%b-%Y",
+    "%d %b %Y",
+    "%d-%B-%Y",
+    "%d %B %Y",
+    "%d %b, %Y",
+    "%d %B, %Y",
+    "%d-%b-%y",
 )
 _ADDRESS_STOP = re.compile(
     r"^(ship\s*to|deliver\s*to|bill\s*to|invoice\s*to|gstin|gst\s*no|pan|sr\.?\s*no|s\.?\s*no|item|"
@@ -123,12 +166,16 @@ def extract_customer_po_fields(text: str, *, own_gstins: Iterable[str] = ()) -> 
         "po_number": find_po_number(text),
         "po_date": find_po_date(text),
         "billing_address": _address_block(lines, r"(?:bill(?:ing)?\s*to|invoice\s*to|buyer)"),
-        "shipping_address": _address_block(lines, r"(?:ship(?:ping)?\s*to|deliver(?:y)?\s*(?:to|address))"),
+        "shipping_address": _address_block(
+            lines, r"(?:ship(?:ping)?\s*to|deliver(?:y)?\s*(?:to|address))"
+        ),
         "gst_registrations": registrations,
         "delivery_weeks_min": weeks[0] if weeks else None,
         "delivery_weeks_max": weeks[1] if weeks else None,
     }
-    found = [k for k in ("po_number", "po_date", "billing_address", "shipping_address") if fields[k]]
+    found = [
+        k for k in ("po_number", "po_date", "billing_address", "shipping_address") if fields[k]
+    ]
     fields["fields_found"] = found + (["gst_registrations"] if registrations else [])
     fields["text_extracted"] = bool(text.strip())
     return fields

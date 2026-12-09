@@ -20,10 +20,12 @@ class ServiceEscalationEngine:
         row.status = ServiceEscalationStatus.ACKNOWLEDGED.value
 
     def resolve(self, row) -> None:
-        if row.status not in {ServiceEscalationStatus.OPEN.value, ServiceEscalationStatus.ACKNOWLEDGED.value}:
+        if row.status not in {
+            ServiceEscalationStatus.OPEN.value,
+            ServiceEscalationStatus.ACKNOWLEDGED.value,
+        }:
             raise InvalidServiceEscalationState("Escalation not resolvable")
         row.status = ServiceEscalationStatus.RESOLVED.value
 
     def cancel(self, row) -> None:
         row.status = ServiceEscalationStatus.CANCELLED.value
-

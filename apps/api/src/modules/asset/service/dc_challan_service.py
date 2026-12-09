@@ -198,9 +198,7 @@ class DcChallanService:
     def to_responses(self, rows: list[AstDcChallan]) -> list[DcChallanResponse]:
         if not rows:
             return []
-        mapping = self._docs.map_active(
-            [row.id for row in rows], tenant_id=rows[0].tenant_id
-        )
+        mapping = self._docs.map_active([row.id for row in rows], tenant_id=rows[0].tenant_id)
         return [to_dc_challan_response(row, mapping.get(row.id, [])) for row in rows]
 
     def get(self, ctx: TenantContext, row_id: UUID) -> AstDcChallan:
@@ -354,9 +352,17 @@ class DcChallanService:
         payload = {k: v for k, v in fields.items() if k in allowed and v is not None}
         if "purchase_cost" in payload and payload["purchase_cost"] is not None:
             payload["purchase_cost"] = Decimal(str(payload["purchase_cost"]))
-        for key in ("employee_code", "employee_name", "employee_phone", "employee_email", "remarks"):
+        for key in (
+            "employee_code",
+            "employee_name",
+            "employee_phone",
+            "employee_email",
+            "remarks",
+        ):
             if key in payload:
-                payload[key] = _blank(payload[key]) if isinstance(payload[key], str) else payload[key]
+                payload[key] = (
+                    _blank(payload[key]) if isinstance(payload[key], str) else payload[key]
+                )
         if not payload:
             return row
         updated = self._repo.update(ctx, row_id, **payload)
@@ -422,7 +428,12 @@ class DcChallanService:
                 self.send_to_scm(ctx, row_id)
                 results.append(DcChallanBulkSendItem(id=row_id, ok=True, reason=None))
                 sent += 1
-            except (NotFoundException, InvalidDcChallanState, DcChallanValidationError, ConflictException) as exc:
+            except (
+                NotFoundException,
+                InvalidDcChallanState,
+                DcChallanValidationError,
+                ConflictException,
+            ) as exc:
                 reason = getattr(exc, "message", None) or str(exc)
                 results.append(DcChallanBulkSendItem(id=row_id, ok=False, reason=reason))
                 skipped += 1
@@ -431,7 +442,9 @@ class DcChallanService:
                 skipped += 1
         return DcChallanBulkSendResult(results=results, sent_count=sent, skipped_count=skipped)
 
-    def link_assignment(self, ctx: TenantContext, row_id: UUID, assignment_id: UUID) -> AstDcChallan:
+    def link_assignment(
+        self, ctx: TenantContext, row_id: UUID, assignment_id: UUID
+    ) -> AstDcChallan:
         row = self.get(ctx, row_id)
         if row.status in {
             DcChallanStatus.CANCELLED.value,
@@ -657,7 +670,9 @@ class DcChallanService:
     def open_stored_file(self, key: str):
         return self._storage.open(key)
 
-    def cancel(self, ctx: TenantContext, row_id: UUID, *, remark: str | None = None) -> AstDcChallan:
+    def cancel(
+        self, ctx: TenantContext, row_id: UUID, *, remark: str | None = None
+    ) -> AstDcChallan:
         row = self.get(ctx, row_id)
         self._validator.validate_transition(row, DcChallanStatus.CANCELLED.value)
         note = remark or "Cancelled by IT."
@@ -798,7 +813,9 @@ class DcChallanService:
         return updated or row
 
     def _push_scm_status(self, row: AstDcChallan, timestamp) -> None:
-        signed = self._docs.get_active(row.id, DcChallanDocKind.SIGNED.value, tenant_id=row.tenant_id)
+        signed = self._docs.get_active(
+            row.id, DcChallanDocKind.SIGNED.value, tenant_id=row.tenant_id
+        )
         meta = None
         if signed is not None:
             meta = {
@@ -832,7 +849,9 @@ class DcChallanService:
         self._require_documents_mutable(row)
         url = validate_dc_document_url(document_url) if document_url else None
         ref = _blank(scm_reference_number)
-        existing = self._docs.get_active(row.id, DcChallanDocKind.SCM_ISSUED.value, tenant_id=row.tenant_id)
+        existing = self._docs.get_active(
+            row.id, DcChallanDocKind.SCM_ISSUED.value, tenant_id=row.tenant_id
+        )
         already_received = row.status in DOCUMENT_REPLACE_STATUSES
 
         if already_received:
@@ -848,7 +867,9 @@ class DcChallanService:
                 same_url = False
                 if existing is not None and (existing.external_url or "") == url:
                     same_url = True
-                if (row.scm_document_url or "") == url and (row.scm_reference_number or None) == ref:
+                if (row.scm_document_url or "") == url and (
+                    row.scm_reference_number or None
+                ) == ref:
                     same_url = True
                 if same_url:
                     return row
@@ -1062,7 +1083,9 @@ class DcChallanService:
             payload["employee_email"] = _blank(employee_email) or _blank(
                 getattr(assignment, "manual_employee_email", None)
             )
-            payload["deployed_to"] = _blank(getattr(assignment, "manual_employee_deployed_to", None))
+            payload["deployed_to"] = _blank(
+                getattr(assignment, "manual_employee_deployed_to", None)
+            )
             return payload
         payload["deployed_to"] = None
         if employee_id is not None:
@@ -1071,7 +1094,9 @@ class DcChallanService:
                 raise NotFoundException("Employee not found")
             payload["employee_code"] = _blank(employee_code) or employee.employee_code
             payload["employee_name"] = _blank(employee_name) or format_employee_name(employee)
-            payload["employee_phone"] = _blank(employee_phone) or _blank(getattr(employee, "mobile", None))
+            payload["employee_phone"] = _blank(employee_phone) or _blank(
+                getattr(employee, "mobile", None)
+            )
             payload["employee_email"] = _blank(employee_email) or employee.email
         else:
             payload["employee_code"] = _blank(employee_code)
@@ -1080,7 +1105,9 @@ class DcChallanService:
             payload["employee_email"] = _blank(employee_email)
         return payload
 
-    def _sync_assignment_delivery_reference(self, ctx: TenantContext, assignment, dc_number: str) -> None:
+    def _sync_assignment_delivery_reference(
+        self, ctx: TenantContext, assignment, dc_number: str
+    ) -> None:
         status = getattr(assignment, "delivery_reference_status", None)
         fields: dict = {"delivery_reference_number": dc_number}
         if status == AssignmentDeliveryReferenceStatus.NOT_APPLICABLE.value or not status:

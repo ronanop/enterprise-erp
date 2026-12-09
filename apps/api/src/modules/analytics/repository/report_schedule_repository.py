@@ -15,7 +15,9 @@ class ReportScheduleRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiReportSchedule | None:
-        stmt = select(BiReportSchedule).where(BiReportSchedule.id == row_id, BiReportSchedule.is_deleted.is_(False))
+        stmt = select(BiReportSchedule).where(
+            BiReportSchedule.id == row_id, BiReportSchedule.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiReportSchedule, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

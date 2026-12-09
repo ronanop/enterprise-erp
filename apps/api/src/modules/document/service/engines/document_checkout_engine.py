@@ -34,4 +34,3 @@ class DocumentCheckoutEngine:
 
     def cancel(self, row) -> None:
         row.status = DocumentCheckoutStatus.CANCELLED.value
-

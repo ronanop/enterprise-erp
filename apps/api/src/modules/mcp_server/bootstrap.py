@@ -33,7 +33,10 @@ def get_mcp_server() -> FastMCP:
     verifier = mcp_token_verifier()
     auth_settings = None
     if verifier is not None:
-        resource_url = settings.mcp_server_base_url.strip() or f"http://{settings.api_host}:{settings.api_port}/mcp"
+        resource_url = (
+            settings.mcp_server_base_url.strip()
+            or f"http://{settings.api_host}:{settings.api_port}/mcp"
+        )
         auth_settings = AuthSettings(
             issuer_url=resource_url,
             resource_server_url=resource_url,

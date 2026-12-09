@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.ledger import FinCustomerLedger, FinVendorLedger
@@ -36,7 +36,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         sort_by: str = "document_date",
         sort_dir: str = "desc",
     ) -> list[FinCustomerLedger]:
-        stmt = select(FinCustomerLedger).where((FinCustomerLedger.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinCustomerLedger).where(
+            FinCustomerLedger.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinCustomerLedger, ctx, branch_scoped=True)
         if customer_id:
             stmt = stmt.where(FinCustomerLedger.customer_id == customer_id)
@@ -103,7 +105,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_customer_map(self, ctx: TenantContext, customer_ids: list[UUID]) -> dict[UUID, CustomerRead]:
+    def get_customer_map(
+        self, ctx: TenantContext, customer_ids: list[UUID]
+    ) -> dict[UUID, CustomerRead]:
         if not customer_ids:
             return {}
         stmt = select(CustomerRead).where(
@@ -145,14 +149,18 @@ class SubLedgerRepository(FinanceScopedRepository):
         self.db.flush()
         return row
 
-    def list_payments_for_invoice(self, ctx: TenantContext, invoice_id: UUID) -> list[FinCustomerLedger]:
+    def list_payments_for_invoice(
+        self, ctx: TenantContext, invoice_id: UUID
+    ) -> list[FinCustomerLedger]:
         stmt = select(FinCustomerLedger).where(
             FinCustomerLedger.tenant_id == ctx.tenant_id,
             FinCustomerLedger.is_deleted.is_(False),
             FinCustomerLedger.source_document_id == invoice_id,
             FinCustomerLedger.document_type.in_(("payment", "allocation", "receipt")),
         )
-        stmt = stmt.order_by(FinCustomerLedger.document_date.asc(), FinCustomerLedger.created_at.asc())
+        stmt = stmt.order_by(
+            FinCustomerLedger.document_date.asc(), FinCustomerLedger.created_at.asc()
+        )
         return list(self.db.scalars(stmt).all())
 
     def list_vendor_ledger(
@@ -175,7 +183,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         sort_by: str = "document_date",
         sort_dir: str = "desc",
     ) -> list[FinVendorLedger]:
-        stmt = select(FinVendorLedger).where((FinVendorLedger.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinVendorLedger).where(
+            FinVendorLedger.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinVendorLedger, ctx, branch_scoped=True)
         if vendor_id:
             stmt = stmt.where(FinVendorLedger.vendor_id == vendor_id)
@@ -284,7 +294,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         self.db.flush()
         return row
 
-    def list_payments_for_ap_invoice(self, ctx: TenantContext, invoice_id: UUID) -> list[FinVendorLedger]:
+    def list_payments_for_ap_invoice(
+        self, ctx: TenantContext, invoice_id: UUID
+    ) -> list[FinVendorLedger]:
         stmt = select(FinVendorLedger).where(
             FinVendorLedger.tenant_id == ctx.tenant_id,
             FinVendorLedger.is_deleted.is_(False),
@@ -294,7 +306,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         stmt = stmt.order_by(FinVendorLedger.document_date.asc(), FinVendorLedger.created_at.asc())
         return list(self.db.scalars(stmt).all())
 
-    def list_open_ar_for_aging(self, ctx: TenantContext, company_id: UUID | None) -> list[FinCustomerLedger]:
+    def list_open_ar_for_aging(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> list[FinCustomerLedger]:
         stmt = select(FinCustomerLedger).where(
             (FinCustomerLedger.company_id == company_id if company_id is not None else true()),
             FinCustomerLedger.tenant_id == ctx.tenant_id,
@@ -311,7 +325,9 @@ class SubLedgerRepository(FinanceScopedRepository):
         )
         return list(self.db.scalars(stmt).all())
 
-    def list_open_ap_for_aging(self, ctx: TenantContext, company_id: UUID | None) -> list[FinVendorLedger]:
+    def list_open_ap_for_aging(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> list[FinVendorLedger]:
         stmt = select(FinVendorLedger).where(
             (FinVendorLedger.company_id == company_id if company_id is not None else true()),
             FinVendorLedger.tenant_id == ctx.tenant_id,
@@ -338,81 +354,108 @@ class SubLedgerRepository(FinanceScopedRepository):
             FinCustomerLedger.is_deleted.is_(False),
         )
 
-        outstanding = self.db.scalar(
-            select(func.coalesce(func.sum(FinCustomerLedger.balance_amount), 0)).where(
-                base,
-                FinCustomerLedger.status.in_(("open", "partial")),
-                FinCustomerLedger.balance_amount > 0,
-                FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+        outstanding = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinCustomerLedger.balance_amount), 0)).where(
+                    base,
+                    FinCustomerLedger.status.in_(("open", "partial")),
+                    FinCustomerLedger.balance_amount > 0,
+                    FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        collected_today = self.db.scalar(
-            select(func.coalesce(func.sum(FinCustomerLedger.credit_amount), 0)).where(
-                base,
-                FinCustomerLedger.document_type.in_(("payment", "receipt", "allocation")),
-                FinCustomerLedger.document_date == today,
-                FinCustomerLedger.status != "cancelled",
+        collected_today = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinCustomerLedger.credit_amount), 0)).where(
+                    base,
+                    FinCustomerLedger.document_type.in_(("payment", "receipt", "allocation")),
+                    FinCustomerLedger.document_date == today,
+                    FinCustomerLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        month_collections = self.db.scalar(
-            select(func.coalesce(func.sum(FinCustomerLedger.credit_amount), 0)).where(
-                base,
-                FinCustomerLedger.document_type.in_(("payment", "receipt", "allocation")),
-                FinCustomerLedger.document_date >= month_start,
-                FinCustomerLedger.document_date <= today,
-                FinCustomerLedger.status != "cancelled",
+        month_collections = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinCustomerLedger.credit_amount), 0)).where(
+                    base,
+                    FinCustomerLedger.document_type.in_(("payment", "receipt", "allocation")),
+                    FinCustomerLedger.document_date >= month_start,
+                    FinCustomerLedger.document_date <= today,
+                    FinCustomerLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        overdue_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinCustomerLedger.status.in_(("open", "partial")),
-                FinCustomerLedger.due_date < today,
-                FinCustomerLedger.balance_amount > 0,
-                FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+        overdue_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinCustomerLedger.status.in_(("open", "partial")),
+                    FinCustomerLedger.due_date < today,
+                    FinCustomerLedger.balance_amount > 0,
+                    FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        overdue_amount = self.db.scalar(
-            select(func.coalesce(func.sum(FinCustomerLedger.balance_amount), 0)).where(
-                base,
-                FinCustomerLedger.status.in_(("open", "partial")),
-                FinCustomerLedger.due_date < today,
-                FinCustomerLedger.balance_amount > 0,
-                FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+        overdue_amount = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinCustomerLedger.balance_amount), 0)).where(
+                    base,
+                    FinCustomerLedger.status.in_(("open", "partial")),
+                    FinCustomerLedger.due_date < today,
+                    FinCustomerLedger.balance_amount > 0,
+                    FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        customer_count = self.db.scalar(
-            select(func.count(func.distinct(FinCustomerLedger.customer_id))).where(base)
-        ) or 0
-
-        invoice_total = self.db.scalar(
-            select(func.coalesce(func.sum(FinCustomerLedger.debit_amount), 0)).where(
-                base,
-                FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
-                FinCustomerLedger.status != "cancelled",
+        customer_count = (
+            self.db.scalar(
+                select(func.count(func.distinct(FinCustomerLedger.customer_id))).where(base)
             )
-        ) or 0
+            or 0
+        )
 
-        open_invoice_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
-                FinCustomerLedger.status.in_(("open", "partial")),
+        invoice_total = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinCustomerLedger.debit_amount), 0)).where(
+                    base,
+                    FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+                    FinCustomerLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        receipt_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinCustomerLedger.document_type.in_(("payment", "receipt")),
-                FinCustomerLedger.status != "cancelled",
+        open_invoice_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinCustomerLedger.document_type.in_(("invoice", "debit_note")),
+                    FinCustomerLedger.status.in_(("open", "partial")),
+                )
             )
-        ) or 0
+            or 0
+        )
+
+        receipt_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinCustomerLedger.document_type.in_(("payment", "receipt")),
+                    FinCustomerLedger.status != "cancelled",
+                )
+            )
+            or 0
+        )
 
         return {
             "outstanding": float(outstanding),
@@ -436,92 +479,120 @@ class SubLedgerRepository(FinanceScopedRepository):
             FinVendorLedger.is_deleted.is_(False),
         )
 
-        outstanding = self.db.scalar(
-            select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
-                base,
-                FinVendorLedger.status.in_(("open", "partial")),
-                FinVendorLedger.balance_amount > 0,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+        outstanding = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
+                    base,
+                    FinVendorLedger.status.in_(("open", "partial")),
+                    FinVendorLedger.balance_amount > 0,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        due_today_amount = self.db.scalar(
-            select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
-                base,
-                FinVendorLedger.status.in_(("open", "partial")),
-                FinVendorLedger.due_date == today,
-                FinVendorLedger.balance_amount > 0,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+        due_today_amount = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
+                    base,
+                    FinVendorLedger.status.in_(("open", "partial")),
+                    FinVendorLedger.due_date == today,
+                    FinVendorLedger.balance_amount > 0,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        due_today_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinVendorLedger.status.in_(("open", "partial")),
-                FinVendorLedger.due_date == today,
-                FinVendorLedger.balance_amount > 0,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+        due_today_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinVendorLedger.status.in_(("open", "partial")),
+                    FinVendorLedger.due_date == today,
+                    FinVendorLedger.balance_amount > 0,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        month_payments = self.db.scalar(
-            select(func.coalesce(func.sum(FinVendorLedger.debit_amount), 0)).where(
-                base,
-                FinVendorLedger.document_type.in_(("payment", "allocation")),
-                FinVendorLedger.document_date >= month_start,
-                FinVendorLedger.document_date <= today,
-                FinVendorLedger.status != "cancelled",
+        month_payments = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinVendorLedger.debit_amount), 0)).where(
+                    base,
+                    FinVendorLedger.document_type.in_(("payment", "allocation")),
+                    FinVendorLedger.document_date >= month_start,
+                    FinVendorLedger.document_date <= today,
+                    FinVendorLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        overdue_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinVendorLedger.status.in_(("open", "partial")),
-                FinVendorLedger.due_date < today,
-                FinVendorLedger.balance_amount > 0,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+        overdue_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinVendorLedger.status.in_(("open", "partial")),
+                    FinVendorLedger.due_date < today,
+                    FinVendorLedger.balance_amount > 0,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        overdue_amount = self.db.scalar(
-            select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
-                base,
-                FinVendorLedger.status.in_(("open", "partial")),
-                FinVendorLedger.due_date < today,
-                FinVendorLedger.balance_amount > 0,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+        overdue_amount = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinVendorLedger.balance_amount), 0)).where(
+                    base,
+                    FinVendorLedger.status.in_(("open", "partial")),
+                    FinVendorLedger.due_date < today,
+                    FinVendorLedger.balance_amount > 0,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        vendor_count = self.db.scalar(
-            select(func.count(func.distinct(FinVendorLedger.vendor_id))).where(base)
-        ) or 0
+        vendor_count = (
+            self.db.scalar(select(func.count(func.distinct(FinVendorLedger.vendor_id))).where(base))
+            or 0
+        )
 
-        invoice_total = self.db.scalar(
-            select(func.coalesce(func.sum(FinVendorLedger.credit_amount), 0)).where(
-                base,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
-                FinVendorLedger.status != "cancelled",
+        invoice_total = (
+            self.db.scalar(
+                select(func.coalesce(func.sum(FinVendorLedger.credit_amount), 0)).where(
+                    base,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                    FinVendorLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        open_invoice_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinVendorLedger.document_type.in_(("invoice", "credit_note")),
-                FinVendorLedger.status.in_(("open", "partial")),
+        open_invoice_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinVendorLedger.document_type.in_(("invoice", "credit_note")),
+                    FinVendorLedger.status.in_(("open", "partial")),
+                )
             )
-        ) or 0
+            or 0
+        )
 
-        payment_count = self.db.scalar(
-            select(func.count()).where(
-                base,
-                FinVendorLedger.document_type == "payment",
-                FinVendorLedger.status != "cancelled",
+        payment_count = (
+            self.db.scalar(
+                select(func.count()).where(
+                    base,
+                    FinVendorLedger.document_type == "payment",
+                    FinVendorLedger.status != "cancelled",
+                )
             )
-        ) or 0
+            or 0
+        )
 
         return {
             "outstanding": float(outstanding),

@@ -15,7 +15,9 @@ class LoanInstallmentRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayLoanInstallment | None:
-        stmt = select(PayLoanInstallment).where(PayLoanInstallment.id == row_id, PayLoanInstallment.is_deleted.is_(False))
+        stmt = select(PayLoanInstallment).where(
+            PayLoanInstallment.id == row_id, PayLoanInstallment.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayLoanInstallment, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

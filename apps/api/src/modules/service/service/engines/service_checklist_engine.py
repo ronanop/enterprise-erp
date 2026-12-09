@@ -16,4 +16,3 @@ class ServiceChecklistEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceChecklistStatus.CANCELLED.value
-

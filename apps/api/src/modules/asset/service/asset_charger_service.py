@@ -25,12 +25,8 @@ class AssetChargerService:
         self._db = db
         self._components = AssetComponentRepository(db)
 
-    def find_active_charger(
-        self, ctx: TenantContext, asset_id: UUID
-    ) -> AstAssetComponent | None:
-        return self._components.find_active_by_type(
-            ctx, asset_id=asset_id, component_type=_CHARGER
-        )
+    def find_active_charger(self, ctx: TenantContext, asset_id: UUID) -> AstAssetComponent | None:
+        return self._components.find_active_by_type(ctx, asset_id=asset_id, component_type=_CHARGER)
 
     def sync(
         self,
@@ -85,7 +81,7 @@ class AssetChargerService:
             # CHARGER-NNNN while serial_number is the real charger id). Matching
             # either field is a no-op — rewriting serial to the auto code collides
             # company-wide with other assets that share CHARGER-0001 codes.
-            if code == current_code or code == current_serial:
+            if code in (current_code, current_serial):
                 return existing
             return components.update_charger_identity(ctx, existing.id, charger_code=code)
 

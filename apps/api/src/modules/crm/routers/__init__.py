@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-
 from modules.crm.dependencies import (
     PaginationParams,
     extract_update_fields,
@@ -38,7 +37,6 @@ from modules.crm.schemas import (
     LeadSourceResponse,
     LeadSourceUpdate,
     LeadUpdate,
-    SalesLeadUpdate,
     LogResponse,
     MeetingCreate,
     MeetingResponse,
@@ -53,6 +51,7 @@ from modules.crm.schemas import (
     PipelineResponse,
     PipelineUpdate,
     ReportSummaryResponse,
+    SalesLeadUpdate,
     SatisfactionCreate,
     SatisfactionResponse,
     TaskCreate,
@@ -90,7 +89,9 @@ lead_assignments_router = APIRouter(prefix="/lead-assignments", tags=["CRM - Lea
 lead_activities_router = APIRouter(prefix="/lead-activities", tags=["CRM - Lead Activities"])
 pipelines_router = APIRouter(prefix="/pipelines", tags=["CRM - Pipelines"])
 opportunities_router = APIRouter(prefix="/opportunities", tags=["CRM - Opportunities"])
-opportunity_stages_router = APIRouter(prefix="/opportunity-stages", tags=["CRM - Opportunity Stages"])
+opportunity_stages_router = APIRouter(
+    prefix="/opportunity-stages", tags=["CRM - Opportunity Stages"]
+)
 campaigns_router = APIRouter(prefix="/campaigns", tags=["CRM - Campaigns"])
 campaign_members_router = APIRouter(prefix="/campaign-members", tags=["CRM - Campaign Members"])
 interactions_router = APIRouter(prefix="/interactions", tags=["CRM - Interactions"])
@@ -142,7 +143,10 @@ def update_lead_source(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.lead_source:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeadSourceService(db).update(ctx, source_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK",
+        data=LeadSourceService(db).update(ctx, source_id, **extract_update_fields(body)),
+    )
 
 
 @leads_router.get("", response_model=APIResponse[list[LeadResponse]])
@@ -202,7 +206,9 @@ def update_lead(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.lead:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeadService(db).update(ctx, lead_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK", data=LeadService(db).update(ctx, lead_id, **extract_update_fields(body))
+    )
 
 
 @leads_router.patch("/{lead_id}/sales", response_model=APIResponse[LeadResponse])
@@ -245,7 +251,9 @@ def convert_lead(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.lead:convert"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=LeadService(db).convert(ctx, lead_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=LeadService(db).convert(ctx, lead_id, **body.model_dump())
+    )
 
 
 @lead_assignments_router.get("", response_model=APIResponse[list[LeadAssignmentResponse]])
@@ -255,7 +263,9 @@ def list_assignments(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeadAssignmentService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(LeadAssignmentService(db).list(ctx, company_id), pagination)
+    )
 
 
 @lead_activities_router.get("", response_model=APIResponse[list[LeadActivityResponse]])
@@ -265,7 +275,9 @@ def list_activities(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeadActivityService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(LeadActivityService(db).list(ctx, company_id), pagination)
+    )
 
 
 @lead_activities_router.post("", response_model=APIResponse[LeadActivityResponse])
@@ -284,7 +296,9 @@ def list_pipelines(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(PipelineService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(PipelineService(db).list(ctx, company_id), pagination)
+    )
 
 
 @pipelines_router.post("", response_model=APIResponse[PipelineResponse])
@@ -293,7 +307,9 @@ def create_pipeline(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.pipeline:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=PipelineService(db).create(ctx, **body.model_dump(exclude_none=True)))
+    return APIResponse(
+        message="OK", data=PipelineService(db).create(ctx, **body.model_dump(exclude_none=True))
+    )
 
 
 @pipelines_router.patch("/{pipeline_id}", response_model=APIResponse[PipelineResponse])
@@ -303,7 +319,10 @@ def update_pipeline(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.pipeline:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=PipelineService(db).update(ctx, pipeline_id, **extract_update_fields(body)))
+    return APIResponse(
+        message="OK",
+        data=PipelineService(db).update(ctx, pipeline_id, **extract_update_fields(body)),
+    )
 
 
 @opportunities_router.get("", response_model=APIResponse[list[OpportunityResponse]])
@@ -366,7 +385,9 @@ def update_opportunity(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OpportunityService(db).update(ctx, opportunity_id, **extract_update_fields(body)),
+    return APIResponse(
+        message="OK",
+        data=OpportunityService(db).update(ctx, opportunity_id, **extract_update_fields(body)),
     )
 
 
@@ -380,7 +401,9 @@ def delete_opportunity(
     return APIResponse(message="OK", data={"id": str(opportunity_id)})
 
 
-@opportunities_router.post("/{opportunity_id}/close-won", response_model=APIResponse[OpportunityResponse])
+@opportunities_router.post(
+    "/{opportunity_id}/close-won", response_model=APIResponse[OpportunityResponse]
+)
 def close_won(
     opportunity_id: UUID,
     body: OpportunityCloseWonRequest,
@@ -391,14 +414,19 @@ def close_won(
     return APIResponse(message="OK", data=opp)
 
 
-@opportunities_router.post("/{opportunity_id}/close-lost", response_model=APIResponse[OpportunityResponse])
+@opportunities_router.post(
+    "/{opportunity_id}/close-lost", response_model=APIResponse[OpportunityResponse]
+)
 def close_lost(
     opportunity_id: UUID,
     body: OpportunityCloseLostRequest,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:close"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=OpportunityService(db).close_lost(ctx, opportunity_id, **body.model_dump()))
+    return APIResponse(
+        message="OK",
+        data=OpportunityService(db).close_lost(ctx, opportunity_id, **body.model_dump()),
+    )
 
 
 @opportunity_stages_router.get("", response_model=APIResponse[list[OpportunityStageResponse]])
@@ -408,7 +436,9 @@ def list_stages(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(OpportunityStageService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(OpportunityStageService(db).list(ctx, company_id), pagination)
+    )
 
 
 @campaigns_router.get("", response_model=APIResponse[list[CampaignResponse]])
@@ -418,7 +448,9 @@ def list_campaigns(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CampaignService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CampaignService(db).list(ctx, company_id), pagination)
+    )
 
 
 @campaigns_router.post("", response_model=APIResponse[CampaignResponse])
@@ -446,7 +478,9 @@ def add_campaign_member(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.campaign:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=CampaignService(db).add_member(ctx, campaign_id, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=CampaignService(db).add_member(ctx, campaign_id, **body.model_dump())
+    )
 
 
 @campaign_members_router.get("", response_model=APIResponse[list[CampaignMemberResponse]])
@@ -456,7 +490,9 @@ def list_campaign_members(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CampaignService(db).list_members(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CampaignService(db).list_members(ctx, company_id), pagination)
+    )
 
 
 @interactions_router.get("", response_model=APIResponse[list[InteractionResponse]])
@@ -466,7 +502,9 @@ def list_interactions(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(InteractionService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(InteractionService(db).list(ctx, company_id), pagination)
+    )
 
 
 @interactions_router.post("", response_model=APIResponse[InteractionResponse])
@@ -589,7 +627,9 @@ def list_call_logs(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CallLogService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(CallLogService(db).list(ctx, company_id), pagination)
+    )
 
 
 @email_logs_router.post("", response_model=APIResponse[LogResponse])
@@ -608,7 +648,9 @@ def list_email_logs(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(EmailLogService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(EmailLogService(db).list(ctx, company_id), pagination)
+    )
 
 
 @visit_logs_router.post("", response_model=APIResponse[LogResponse])
@@ -627,7 +669,9 @@ def list_visit_logs(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(VisitLogService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(VisitLogService(db).list(ctx, company_id), pagination)
+    )
 
 
 @feedback_router.get("", response_model=APIResponse[list[FeedbackResponse]])
@@ -637,7 +681,9 @@ def list_feedback(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(FeedbackService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK", data=paginate(FeedbackService(db).list(ctx, company_id), pagination)
+    )
 
 
 @feedback_router.post("", response_model=APIResponse[FeedbackResponse])
@@ -665,7 +711,9 @@ def list_satisfaction(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(CustomerSatisfactionService(db).list(ctx, company_id), pagination)
+    return APIResponse(
+        message="OK",
+        data=paginate(CustomerSatisfactionService(db).list(ctx, company_id), pagination),
     )
 
 
@@ -675,7 +723,9 @@ def create_satisfaction(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.satisfaction:create"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=CustomerSatisfactionService(db).create(ctx, **body.model_dump()))
+    return APIResponse(
+        message="OK", data=CustomerSatisfactionService(db).create(ctx, **body.model_dump())
+    )
 
 
 @satisfaction_router.post("/{score_id}/publish", response_model=APIResponse[SatisfactionResponse])
@@ -705,14 +755,14 @@ from modules.crm.routers.attachments import attachments_router  # noqa: E402,F40
 from modules.crm.routers.blueprint import blueprint_router  # noqa: E402,F401
 from modules.crm.routers.companies import companies_router  # noqa: E402,F401
 from modules.crm.routers.contacts import contacts_router  # noqa: E402,F401
+from modules.crm.routers.kyc_records import kyc_records_router  # noqa: E402,F401
 from modules.crm.routers.my_jobs import my_jobs_router  # noqa: E402,F401
 from modules.crm.routers.oems import oems_router  # noqa: E402,F401
-from modules.crm.routers.selling_entities import selling_entities_router  # noqa: E402,F401
 from modules.crm.routers.ovf import ovf_router  # noqa: E402,F401
 from modules.crm.routers.products import products_router  # noqa: E402,F401
 from modules.crm.routers.sales_quotes import quotes_router  # noqa: E402,F401
-from modules.crm.routers.kyc_records import kyc_records_router  # noqa: E402,F401
 from modules.crm.routers.saved_reports import saved_reports_router  # noqa: E402,F401
+from modules.crm.routers.selling_entities import selling_entities_router  # noqa: E402,F401
 
 # Mount custom/saved report routes on the existing /reports prefix (keeps /summary).
 reports_router.include_router(saved_reports_router)

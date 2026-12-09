@@ -108,7 +108,11 @@ class LocationValidator:
         effective_from: datetime | None,
         effective_to: datetime | None,
     ) -> None:
-        if effective_from is not None and effective_to is not None and effective_from > effective_to:
+        if (
+            effective_from is not None
+            and effective_to is not None
+            and effective_from > effective_to
+        ):
             raise LocationValidationError("effective_from must be on or before effective_to")
 
     @staticmethod
@@ -120,6 +124,4 @@ class LocationValidator:
         if status == AssetStatus.CANCELLED.value:
             raise LocationValidationError("Cancelled assets cannot have location records")
         if status not in ELIGIBLE_ASSET_STATUSES:
-            raise LocationValidationError(
-                "Asset status does not allow location records"
-            )
+            raise LocationValidationError("Asset status does not allow location records")

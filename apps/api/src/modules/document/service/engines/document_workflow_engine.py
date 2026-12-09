@@ -11,4 +11,3 @@ class DocumentWorkflowEngine:
 
     def deactivate(self, row) -> None:
         row.status = DocumentWorkflowStatus.INACTIVE.value
-

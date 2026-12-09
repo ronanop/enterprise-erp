@@ -15,7 +15,9 @@ class DocumentCommentRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentComment | None:
-        stmt = select(DocDocumentComment).where(DocDocumentComment.id == row_id, DocDocumentComment.is_deleted.is_(False))
+        stmt = select(DocDocumentComment).where(
+            DocDocumentComment.id == row_id, DocDocumentComment.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentComment, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

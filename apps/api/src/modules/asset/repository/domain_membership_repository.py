@@ -61,7 +61,9 @@ class DomainMembershipRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstDomainMembership, ctx, branch_scoped=False)
         return list(
             self.db.scalars(
-                stmt.order_by(AstDomainMembership.domain.asc(), AstDomainMembership.assigned_at.desc())
+                stmt.order_by(
+                    AstDomainMembership.domain.asc(), AstDomainMembership.assigned_at.desc()
+                )
             ).all()
         )
 

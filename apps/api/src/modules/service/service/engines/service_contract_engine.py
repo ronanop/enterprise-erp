@@ -29,4 +29,3 @@ class ServiceContractEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceContractStatus.CANCELLED.value
-

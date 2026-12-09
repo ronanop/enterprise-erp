@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,11 @@ class DocumentSequenceRepository:
             select(AstDocumentSequence)
             .where(
                 AstDocumentSequence.tenant_id == tenant_id,
-                (AstDocumentSequence.company_id == company_id if company_id is not None else true()),
+                (
+                    AstDocumentSequence.company_id == company_id
+                    if company_id is not None
+                    else true()
+                ),
                 AstDocumentSequence.sequence_key == sequence_key,
             )
             .with_for_update()

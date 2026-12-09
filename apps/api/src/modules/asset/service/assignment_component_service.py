@@ -15,9 +15,9 @@ from modules.asset.domain.enums import (
     AssignmentComponentIssueStatus,
 )
 from modules.asset.domain.exceptions import AssignmentValidationError, ComponentValidationError
-from modules.asset.models import AstAssetAssignment, AstAssignmentComponent, AstAssetComponent
-from modules.asset.repository.assignment_component_repository import AssignmentComponentRepository
+from modules.asset.models import AstAssetAssignment, AstAssetComponent, AstAssignmentComponent
 from modules.asset.repository.asset_component_repository import AssetComponentRepository
+from modules.asset.repository.assignment_component_repository import AssignmentComponentRepository
 from modules.asset.repository.base import utcnow
 from modules.foundation.domain.value_objects import TenantContext
 
@@ -44,9 +44,7 @@ class AssignmentComponentService:
         self._repo = AssignmentComponentRepository(db)
         self._components = AssetComponentRepository(db)
 
-    def list_for_assignment(
-        self, ctx: TenantContext, assignment: AstAssetAssignment
-    ) -> list[dict]:
+    def list_for_assignment(self, ctx: TenantContext, assignment: AstAssetAssignment) -> list[dict]:
         rows = self._repo.list_for_assignment(ctx, assignment.id)
         return [self._enrich(ctx, row) for row in rows]
 
@@ -191,15 +189,11 @@ class AssignmentComponentService:
             if component_id is None:
                 raise AssignmentValidationError("component_id is required for each return line")
             if component_id in seen:
-                raise AssignmentValidationError(
-                    "Duplicate component_id in component_returns"
-                )
+                raise AssignmentValidationError("Duplicate component_id in component_returns")
             seen.add(component_id)
             row = by_component.get(component_id)
             if row is None:
-                raise AssignmentValidationError(
-                    "Component was not issued on this assignment"
-                )
+                raise AssignmentValidationError("Component was not issued on this assignment")
             outcome = str(item.get("issue_status") or "").strip().upper()
             if outcome not in ASSIGNMENT_COMPONENT_RETURN_OUTCOMES:
                 raise AssignmentValidationError(
@@ -228,9 +222,7 @@ class AssignmentComponentService:
 
         missing = set(by_component) - seen
         if missing:
-            raise AssignmentValidationError(
-                "All issued components must be reconciled on return"
-            )
+            raise AssignmentValidationError("All issued components must be reconciled on return")
         return updated
 
     def _validate_and_lock_for_issue(
@@ -250,17 +242,15 @@ class AssignmentComponentService:
             if row.company_id != assignment.company_id:
                 raise AssignmentValidationError("Component does not belong to this company")
             if row.asset_id != assignment.asset_id:
-                raise AssignmentValidationError(
-                    "Component does not belong to the selected asset"
-                )
+                raise AssignmentValidationError("Component does not belong to the selected asset")
             if row.status != AssetComponentStatus.ACTIVE.value:
-                raise AssignmentValidationError(
-                    f"Component {row.component_code} is not active"
-                )
+                raise AssignmentValidationError(f"Component {row.component_code} is not active")
             blocking = self._repo.find_blocking_for_component(
                 ctx,
                 component_id=cid,
-                exclude_assignment_id=assignment.id if exclude_own_issued else (
+                exclude_assignment_id=assignment.id
+                if exclude_own_issued
+                else (
                     assignment.id  # always exclude own when replacing selection
                 ),
             )
@@ -272,8 +262,7 @@ class AssignmentComponentService:
                         f"Component {row.component_code} is already issued"
                     )
                 raise AssignmentValidationError(
-                    f"Component {row.component_code} is unavailable "
-                    f"({blocking.issue_status})"
+                    f"Component {row.component_code} is unavailable " f"({blocking.issue_status})"
                 )
             locked.append(row)
         return locked

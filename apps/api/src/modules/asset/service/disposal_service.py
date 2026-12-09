@@ -57,13 +57,11 @@ class DisposalService:
         if not active:
             return
         labels = ", ".join(
-            f"{c.component_code}"
-            + (f" ({c.serial_number})" if c.serial_number else "")
+            f"{c.component_code}" + (f" ({c.serial_number})" if c.serial_number else "")
             for c in active[:10]
         )
         raise DisposalValidationError(
-            "Remove or dispose of active components before disposing this asset: "
-            + labels
+            "Remove or dispose of active components before disposing this asset: " + labels
         )
 
     def search(
@@ -100,7 +98,9 @@ class DisposalService:
             raise NotFoundException("Asset disposal not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         """Send to Disposal: create posted record + set operational DISPOSED atomically.
 
         Simplified scrap flow — no pending-disposal stage, no approval workflow on create.
@@ -115,9 +115,7 @@ class DisposalService:
             raise NotFoundException("Asset not found")
         self._assert_no_active_components(ctx, asset.id)
         if asset.branch_id != branch_id:
-            raise DisposalValidationError(
-                "Disposal branch must match the asset's current branch"
-            )
+            raise DisposalValidationError("Disposal branch must match the asset's current branch")
 
         remarks = str(fields.get("remarks") or "").strip()
         previous_ops = str(getattr(asset, "operational_status", "") or "").strip().upper() or None
@@ -226,8 +224,7 @@ class DisposalService:
         }
         if ops not in eligible:
             raise DisposalValidationError(
-                "Asset operational status cannot be sent to disposal from "
-                f"{ops or 'unknown'}"
+                "Asset operational status cannot be sent to disposal from " f"{ops or 'unknown'}"
             )
 
         # Lifecycle terminal status (disposed / written_off) — not a physical delete.
@@ -252,9 +249,7 @@ class DisposalService:
         if fresh is None:
             raise NotFoundException("Asset not found")
         if str(getattr(fresh, "operational_status", "") or "").upper() != disposed:
-            raise DisposalValidationError(
-                f"Failed to set asset to disposed (got {final_ops})"
-            )
+            raise DisposalValidationError(f"Failed to set asset to disposed (got {final_ops})")
         return fresh
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -454,7 +449,9 @@ class DisposalService:
         pending = AssetOperationalStatus.PENDING_DISPOSAL.value
         if current != pending:
             return
-        target = str(row.previous_operational_status or AssetOperationalStatus.READY_TO_MOVE.value).upper()
+        target = str(
+            row.previous_operational_status or AssetOperationalStatus.READY_TO_MOVE.value
+        ).upper()
         if target == pending:
             target = AssetOperationalStatus.READY_TO_MOVE.value
         allowed = {
@@ -479,18 +476,14 @@ class DisposalService:
         """IT Admin completes physical disposal after CEO approval (no finance required)."""
         row = self.get(ctx, row_id)
         if row.status != AssetDisposalStatus.APPROVED.value:
-            raise DisposalValidationError(
-                "Only CEO-approved disposals can be completed"
-            )
+            raise DisposalValidationError("Only CEO-approved disposals can be completed")
         self._assert_no_active_components(ctx, row.asset_id)
         asset = self._assets.lock_for_update(ctx, row.asset_id)
         if asset is None:
             raise NotFoundException("Asset not found")
         ops = str(getattr(asset, "operational_status", "") or "").upper()
         if ops != AssetOperationalStatus.PENDING_DISPOSAL.value:
-            raise DisposalValidationError(
-                "Asset must remain in Disposal status until completion"
-            )
+            raise DisposalValidationError("Asset must remain in Disposal status until completion")
 
         disposal_date = row.disposal_date or date.today()
         self._engine.post(row)
@@ -593,9 +586,7 @@ class DisposalService:
         if claimed is None:
             raise NotFoundException("Asset disposal not found")
 
-        amount = Decimal(
-            str(claimed.book_value_at_disposal or claimed.proceeds_amount or 0)
-        )
+        amount = Decimal(str(claimed.book_value_at_disposal or claimed.proceeds_amount or 0))
         journal_id = self._finance.post_disposal(
             ctx,
             claimed,

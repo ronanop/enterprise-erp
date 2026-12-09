@@ -1692,6 +1692,7 @@ class HrEssInboxItemResponse(OrmModel):
     available_actions: list[str]
     api_path: str
 
+
 class EmployeeImportRow(BaseModel):
     """Normalized Excel row for workforce bulk import."""
 
@@ -1853,4 +1854,3 @@ class PeopleRoleResponse(BaseModel):
     has_login: bool = False
     role_codes: list[str] = []
     hr_note: str | None = None
-

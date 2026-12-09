@@ -15,7 +15,9 @@ class ServiceEscalationRepository(SvcScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> SvcServiceEscalation | None:
-        stmt = select(SvcServiceEscalation).where(SvcServiceEscalation.id == row_id, SvcServiceEscalation.is_deleted.is_(False))
+        stmt = select(SvcServiceEscalation).where(
+            SvcServiceEscalation.id == row_id, SvcServiceEscalation.is_deleted.is_(False)
+        )
         stmt = self.apply_svc_filter(stmt, SvcServiceEscalation, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

@@ -84,19 +84,31 @@ class OutboxDispatcher:
                 project_finance_journal_posted(
                     self._db,
                     tenant_id=tenant_id,
-                    payload={**payload, "aggregate_type": aggregate_type, "aggregate_id": str(aggregate_id)},
+                    payload={
+                        **payload,
+                        "aggregate_type": aggregate_type,
+                        "aggregate_id": str(aggregate_id),
+                    },
                 )
             elif event_type.startswith("domain.inventory."):
                 project_inventory_movement(
                     self._db,
                     tenant_id=tenant_id,
-                    payload={**payload, "aggregate_type": aggregate_type, "aggregate_id": str(aggregate_id)},
+                    payload={
+                        **payload,
+                        "aggregate_type": aggregate_type,
+                        "aggregate_id": str(aggregate_id),
+                    },
                 )
             elif event_type.startswith("domain.payroll."):
                 project_payroll_run_posted(
                     self._db,
                     tenant_id=tenant_id,
-                    payload={**payload, "aggregate_type": aggregate_type, "aggregate_id": str(aggregate_id)},
+                    payload={
+                        **payload,
+                        "aggregate_type": aggregate_type,
+                        "aggregate_id": str(aggregate_id),
+                    },
                 )
         except Exception:
             logger.exception("Read-model projection failed for %s", event_type)

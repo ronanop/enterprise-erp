@@ -33,9 +33,7 @@ class JournalEngine:
 
     def validate_cost_center(self, account: FinChartOfAccount, cost_center_id) -> None:
         if account.is_cost_center_enabled and cost_center_id is None:
-            raise UnbalancedJournal(
-                f"Cost center required for account {account.account_code}"
-            )
+            raise UnbalancedJournal(f"Cost center required for account {account.account_code}")
 
     def compute_totals(self, lines: list) -> JournalTotals:
         active_lines = [line for line in lines if not line.is_deleted]
@@ -64,8 +62,6 @@ class JournalEngine:
         journal.total_debit = float(totals.total_debit)
         journal.total_credit = float(totals.total_credit)
 
-    def compute_base_amounts(
-        self, amount: Decimal, exchange_rate: Decimal
-    ) -> tuple[float, float]:
+    def compute_base_amounts(self, amount: Decimal, exchange_rate: Decimal) -> tuple[float, float]:
         base = float((amount * exchange_rate).quantize(Decimal("0.0001")))
         return base, base

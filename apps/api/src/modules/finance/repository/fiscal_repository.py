@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.fiscal import FinFiscalYear, FinPeriod
@@ -43,7 +43,9 @@ class FiscalRepository(FinanceScopedRepository):
         sort_by: str = "start_date",
         sort_dir: str = "desc",
     ) -> list[FinFiscalYear]:
-        stmt = select(FinFiscalYear).where((FinFiscalYear.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinFiscalYear).where(
+            FinFiscalYear.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinFiscalYear, ctx)
         if status:
             stmt = stmt.where(FinFiscalYear.status == status)
@@ -68,7 +70,9 @@ class FiscalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_open_fiscal_year(self, ctx: TenantContext, company_id: UUID | None) -> FinFiscalYear | None:
+    def get_open_fiscal_year(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> FinFiscalYear | None:
         stmt = select(FinFiscalYear).where(
             (FinFiscalYear.company_id == company_id if company_id is not None else true()),
             FinFiscalYear.tenant_id == ctx.tenant_id,
@@ -77,7 +81,9 @@ class FiscalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_default_fiscal_year(self, ctx: TenantContext, company_id: UUID | None) -> FinFiscalYear | None:
+    def get_default_fiscal_year(
+        self, ctx: TenantContext, company_id: UUID | None
+    ) -> FinFiscalYear | None:
         stmt = select(FinFiscalYear).where(
             (FinFiscalYear.company_id == company_id if company_id is not None else true()),
             FinFiscalYear.tenant_id == ctx.tenant_id,
@@ -145,7 +151,9 @@ class FiscalRepository(FinanceScopedRepository):
         self.db.flush()
         return True
 
-    def clear_default_flag(self, ctx: TenantContext, company_id: UUID | None, exclude_id: UUID | None = None) -> None:
+    def clear_default_flag(
+        self, ctx: TenantContext, company_id: UUID | None, exclude_id: UUID | None = None
+    ) -> None:
         stmt = select(FinFiscalYear).where(
             (FinFiscalYear.company_id == company_id if company_id is not None else true()),
             FinFiscalYear.tenant_id == ctx.tenant_id,
@@ -169,7 +177,9 @@ class FiscalRepository(FinanceScopedRepository):
         sort_by: str = "period_number",
         sort_dir: str = "asc",
     ) -> list[FinPeriod]:
-        stmt = select(FinPeriod).where((FinPeriod.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinPeriod).where(
+            FinPeriod.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinPeriod, ctx)
         if fiscal_year_id:
             stmt = stmt.where(FinPeriod.fiscal_year_id == fiscal_year_id)
@@ -214,7 +224,9 @@ class FiscalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def get_current_period(self, ctx: TenantContext, company_id: UUID | None, today: date) -> FinPeriod | None:
+    def get_current_period(
+        self, ctx: TenantContext, company_id: UUID | None, today: date
+    ) -> FinPeriod | None:
         stmt = (
             select(FinPeriod)
             .where(
@@ -229,7 +241,9 @@ class FiscalRepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
-    def create_period(self, ctx: TenantContext, *, company_id: UUID | None, **fields: object) -> FinPeriod:
+    def create_period(
+        self, ctx: TenantContext, *, company_id: UUID | None, **fields: object
+    ) -> FinPeriod:
         row = FinPeriod(
             id=uuid4(),
             tenant_id=ctx.tenant_id,
@@ -242,7 +256,9 @@ class FiscalRepository(FinanceScopedRepository):
         self.db.flush()
         return row
 
-    def update_period(self, ctx: TenantContext, period_id: UUID, **fields: object) -> FinPeriod | None:
+    def update_period(
+        self, ctx: TenantContext, period_id: UUID, **fields: object
+    ) -> FinPeriod | None:
         row = self.get_period(ctx, period_id)
         if row is None:
             return None
@@ -256,17 +272,25 @@ class FiscalRepository(FinanceScopedRepository):
         return row
 
     def count_journals_in_period(self, ctx: TenantContext, period_id: UUID) -> int:
-        stmt = select(func.count()).select_from(FinJournalHeader).where(
-            FinJournalHeader.period_id == period_id,
-            FinJournalHeader.tenant_id == ctx.tenant_id,
-            FinJournalHeader.is_deleted.is_(False),
+        stmt = (
+            select(func.count())
+            .select_from(FinJournalHeader)
+            .where(
+                FinJournalHeader.period_id == period_id,
+                FinJournalHeader.tenant_id == ctx.tenant_id,
+                FinJournalHeader.is_deleted.is_(False),
+            )
         )
         return int(self.db.scalar(stmt) or 0)
 
     def count_journals_for_fiscal_year(self, ctx: TenantContext, fiscal_year_id: UUID) -> int:
-        stmt = select(func.count()).select_from(FinJournalHeader).where(
-            FinJournalHeader.fiscal_year_id == fiscal_year_id,
-            FinJournalHeader.tenant_id == ctx.tenant_id,
-            FinJournalHeader.is_deleted.is_(False),
+        stmt = (
+            select(func.count())
+            .select_from(FinJournalHeader)
+            .where(
+                FinJournalHeader.fiscal_year_id == fiscal_year_id,
+                FinJournalHeader.tenant_id == ctx.tenant_id,
+                FinJournalHeader.is_deleted.is_(False),
+            )
         )
         return int(self.db.scalar(stmt) or 0)

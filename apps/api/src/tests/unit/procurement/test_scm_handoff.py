@@ -9,12 +9,18 @@ import pytest
 from core.exceptions import ConflictException
 from modules.procurement.domain.enums import OrderStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState
-from modules.procurement.service.scm_handoff_service import ScmHandoffService, _grn_badge, _header_grn_badge
+from modules.procurement.service.scm_handoff_service import (
+    ScmHandoffService,
+    _grn_badge,
+    _header_grn_badge,
+)
 
 
 def test_grn_badge_helpers():
     assert _grn_badge(quantity=10, quantity_received=0, line_status="open") == "pending"
-    assert _grn_badge(quantity=10, quantity_received=4, line_status="partially_received") == "partial"
+    assert (
+        _grn_badge(quantity=10, quantity_received=4, line_status="partially_received") == "partial"
+    )
     assert _grn_badge(quantity=10, quantity_received=10, line_status="received") == "delivered"
 
     lines = [
@@ -154,7 +160,9 @@ def test_inventory_stock_lots_dc_not_in_warehouse():
 
 
 def test_inventory_stock_lots_all_billed_empty():
-    bl = SimpleNamespace(quantity=5, billing_quantity=5, delivery_challan_quantity=0, serial_numbers=["S1"])
+    bl = SimpleNamespace(
+        quantity=5, billing_quantity=5, delivery_challan_quantity=0, serial_numbers=["S1"]
+    )
     assert ScmHandoffService._inventory_stock_lots_from_batch_line(bl) == []
 
 
@@ -238,7 +246,4 @@ def test_ovf_vendor_baseline_uses_crm_totals_with_tax_not_negotiated_rates():
     # Full OVF vendor baseline excludes IN STOCK.
     assert svc._ovf_vendor_baseline_amount(handoff) == 1770.0
     # Distributor-scoped baseline for the PO vendor.
-    assert (
-        svc._ovf_vendor_baseline_amount(handoff, distributor_name="Ingram Micro India")
-        == 1180.0
-    )
+    assert svc._ovf_vendor_baseline_amount(handoff, distributor_name="Ingram Micro India") == 1180.0

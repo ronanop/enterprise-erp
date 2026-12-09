@@ -21,4 +21,3 @@ class DocumentApprovalEngine:
 
     def cancel(self, row) -> None:
         row.status = DocumentApprovalStatus.CANCELLED.value
-

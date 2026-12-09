@@ -16,4 +16,3 @@ class ServiceFeedbackEngine:
 
     def archive(self, row) -> None:
         row.status = ServiceFeedbackStatus.ARCHIVED.value
-

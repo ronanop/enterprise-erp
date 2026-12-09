@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmPipeline
@@ -15,7 +15,9 @@ class PipelineRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmPipeline | None:
-        stmt = select(CrmPipeline).where(CrmPipeline.id == row_id, CrmPipeline.is_deleted.is_(False))
+        stmt = select(CrmPipeline).where(
+            CrmPipeline.id == row_id, CrmPipeline.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmPipeline, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

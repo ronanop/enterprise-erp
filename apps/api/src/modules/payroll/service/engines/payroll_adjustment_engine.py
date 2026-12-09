@@ -13,4 +13,3 @@ class PayrollAdjustmentEngine:
         if row.status != AdjustmentStatus.DRAFT.value:
             raise InvalidPayrollAdjustmentState("Only draft adjustments can be applied")
         row.status = AdjustmentStatus.APPLIED.value
-

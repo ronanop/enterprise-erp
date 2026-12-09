@@ -181,6 +181,7 @@ class EcommerceEntityType(str, Enum):
     PROMOTION = "promotion"
     MARKETPLACE_CONNECTOR = "marketplace_connector"
 
+
 CODE_PREFIXES: dict[EcommerceEntityType, tuple[str, int, bool]] = {
     EcommerceEntityType.STORE: ("STO-", 6, True),
     EcommerceEntityType.SALES_CHANNEL: ("CHN-", 6, True),

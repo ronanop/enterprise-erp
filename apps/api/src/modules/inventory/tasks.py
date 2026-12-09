@@ -128,9 +128,7 @@ def recompute_available() -> dict:
         engine = StockEngine()
         fixed = 0
         rows = list(
-            db.scalars(
-                select(InvStockBalance).where(InvStockBalance.is_deleted.is_(False))
-            ).all()
+            db.scalars(select(InvStockBalance).where(InvStockBalance.is_deleted.is_(False))).all()
         )
         for row in rows:
             expected = float(row.on_hand_qty) - float(row.reserved_qty)

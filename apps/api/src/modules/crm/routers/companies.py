@@ -190,9 +190,7 @@ def request_company_access(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.company:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = CompanyAccessService(db).request_access(
-        ctx, company_account_id, note=body.note
-    )
+    row = CompanyAccessService(db).request_access(ctx, company_account_id, note=body.note)
     return APIResponse(message="OK", data=CompanyAccessRequestResponse(**row))
 
 

@@ -222,7 +222,9 @@ class ChartOfAccountService:
         )
         return self.get_account(ctx, account_id)
 
-    def summary(self, ctx: TenantContext, company_id: UUID | None = None) -> ChartOfAccountSummaryResponse:
+    def summary(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> ChartOfAccountSummaryResponse:
         accounts = self.list_accounts(ctx, company_id, include_balance=False)
         by_type = {t: 0 for t in _ACCOUNT_TYPES}
         active = inactive = draft = 0
@@ -266,7 +268,9 @@ class ChartOfAccountService:
             balance=signed,
         )
 
-    def related_journals(self, ctx: TenantContext, account_id: UUID) -> list[AccountRelatedJournalResponse]:
+    def related_journals(
+        self, ctx: TenantContext, account_id: UUID
+    ) -> list[AccountRelatedJournalResponse]:
         self.get_account_entity(ctx, account_id)
         journals = self._repo.related_journals(ctx, account_id)
         return [
@@ -293,9 +297,13 @@ class ChartOfAccountService:
             try:
                 group_id = data.get("account_group_id")
                 if not group_id and data.get("account_group_code"):
-                    group = self._repo.get_account_group_by_code(ctx, cid, data["account_group_code"])
+                    group = self._repo.get_account_group_by_code(
+                        ctx, cid, data["account_group_code"]
+                    )
                     if group is None:
-                        raise AppException(f"Unknown account group code {data['account_group_code']}")
+                        raise AppException(
+                            f"Unknown account group code {data['account_group_code']}"
+                        )
                     group_id = group.id
                 if not group_id:
                     raise AppException("account_group_id or account_group_code required")
@@ -326,7 +334,11 @@ class ChartOfAccountService:
         return ChartOfAccountImportResult(created=created, failed=len(errors), errors=errors)
 
     def merge_accounts(
-        self, ctx: TenantContext, source_account_id: UUID, target_account_id: UUID, comments: str | None = None
+        self,
+        ctx: TenantContext,
+        source_account_id: UUID,
+        target_account_id: UUID,
+        comments: str | None = None,
     ):
         """API-ready stub - ledger remapping not implemented in Phase 2."""
         if source_account_id == target_account_id:

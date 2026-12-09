@@ -116,6 +116,7 @@ def default_module_member_role(module_key: str) -> str:
         return MARKETING_ROLE_SUPPORTING_MEMBER
     return MODULE_ROLE_MEMBER
 
+
 # Permission seed `module` column occasionally differs from UI/module-assignment keys.
 PERMISSION_MODULE_ALIASES: dict[str, str] = {
     "project": "projects",
@@ -152,6 +153,7 @@ def expand_asset_module_keys(keys: set[str], *, for_admin: bool = False) -> set[
     if out & ASSET_SUBMODULE_KEYS:
         out.add(ASSET_MODULE_KEY)
     return out
+
 
 # HRMS sidebar nests Org Setup / Payroll / Hire under the `hr` module assignment.
 # Those APIs use organization.* / payroll.* / recruitment.* / master.* permission codes.
@@ -197,14 +199,10 @@ def assignment_module_keys_for_permission(permission_code: str) -> list[str]:
         # Deduplicate while keeping stable order for tests / debugging.
         keys = list(dict.fromkeys([*keys, "hr"]))
     if key == ASSET_MODULE_KEY:
-        keys = list(
-            dict.fromkeys([*keys, ASSET_IT_MODULE_KEY, ASSET_NON_IT_MODULE_KEY])
-        )
+        keys = list(dict.fromkeys([*keys, ASSET_IT_MODULE_KEY, ASSET_NON_IT_MODULE_KEY]))
     if permission_code.startswith("organization.department:"):
         keys = list(
-            dict.fromkeys(
-                [*keys, ASSET_MODULE_KEY, ASSET_IT_MODULE_KEY, ASSET_NON_IT_MODULE_KEY]
-            )
+            dict.fromkeys([*keys, ASSET_MODULE_KEY, ASSET_IT_MODULE_KEY, ASSET_NON_IT_MODULE_KEY])
         )
     return keys
 

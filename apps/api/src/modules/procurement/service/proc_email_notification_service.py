@@ -209,9 +209,7 @@ class ProcEmailNotificationService:
             logger.info("Vendor PO issued email skip: invalid recipient %r", to_address)
             return False
         try:
-            tpl = self._ensure_template(
-                tenant_id, "proc.email.vendor.po_issued", created_by
-            )
+            tpl = self._ensure_template(tenant_id, "proc.email.vendor.po_issued", created_by)
             payload = {
                 "vendor_name": (vendor_name or "").strip() or "Vendor",
                 "po_number": (po_number or "").strip() or "PO",

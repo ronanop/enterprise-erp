@@ -16,7 +16,9 @@ from modules.asset.domain.operational_status_rules import (
     Ready,
     Retired,
 )
-from modules.asset.service.engines.asset_operational_status_engine import AssetOperationalStatusEngine
+from modules.asset.service.engines.asset_operational_status_engine import (
+    AssetOperationalStatusEngine,
+)
 
 # Named business actions → expected target from allowed source states.
 _ACTION_TARGETS: dict[str, str] = {

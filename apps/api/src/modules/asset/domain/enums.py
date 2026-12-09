@@ -20,9 +20,7 @@ class DomainMembershipRole(str, Enum):
     MEMBER = "member"
 
 
-DOMAIN_MEMBERSHIP_ROLE_VALUES: frozenset[str] = frozenset(
-    s.value for s in DomainMembershipRole
-)
+DOMAIN_MEMBERSHIP_ROLE_VALUES: frozenset[str] = frozenset(s.value for s in DomainMembershipRole)
 
 
 class AssetCategoryStatus(str, Enum):
@@ -54,9 +52,7 @@ class AssetOperationalStatus(str, Enum):
     IN_USE_AS_COMPONENT = "IN_USE_AS_COMPONENT"
 
 
-ASSET_OPERATIONAL_STATUS_VALUES: frozenset[str] = frozenset(
-    s.value for s in AssetOperationalStatus
-)
+ASSET_OPERATIONAL_STATUS_VALUES: frozenset[str] = frozenset(s.value for s in AssetOperationalStatus)
 
 
 class IncomingAssetArrivalStatus(str, Enum):
@@ -91,9 +87,7 @@ class IncomingAssetQcStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
-INCOMING_ASSET_QC_STATUS_VALUES: frozenset[str] = frozenset(
-    s.value for s in IncomingAssetQcStatus
-)
+INCOMING_ASSET_QC_STATUS_VALUES: frozenset[str] = frozenset(s.value for s in IncomingAssetQcStatus)
 
 
 class IncomingAssetUnitQcStatus(str, Enum):

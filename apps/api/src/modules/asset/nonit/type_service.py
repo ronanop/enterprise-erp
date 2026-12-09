@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, ConflictException, NotFoundException
 from modules.asset.domain.enums import (
-    NONIT_ASSIGNMENT_MODE_VALUES,
     NONIT_ASSET_TYPE_CATEGORY_VALUES,
+    NONIT_ASSIGNMENT_MODE_VALUES,
 )
 from modules.asset.nonit.access import (
     ensure_nonit_member_or_permission,
@@ -74,9 +74,7 @@ class NonItAssetTypeService:
                 active=True,
             )
 
-    def _company_for_catalog(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> UUID:
+    def _company_for_catalog(self, ctx: TenantContext, company_id: UUID | None) -> UUID:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         if cid is not None:
             return cid

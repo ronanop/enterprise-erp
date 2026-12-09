@@ -22,9 +22,7 @@ class EssAssetAdapter:
             return None
         return row
 
-    def lookup_by_code(
-        self, ctx: TenantContext, *, company_id: UUID, code: str
-    ) -> AstAsset | None:
+    def lookup_by_code(self, ctx: TenantContext, *, company_id: UUID, code: str) -> AstAsset | None:
         raw = code.strip()
         if not raw:
             return None

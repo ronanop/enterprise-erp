@@ -64,9 +64,7 @@ def list_users(
     response_model=APIResponse[UserActivityReportResponse],
 )
 def user_activity_report(
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("erp_users.activity:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("erp_users.activity:read"))],
     db: Annotated[Session, Depends(get_db)],
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
@@ -129,9 +127,7 @@ def user_activity_report(
 
 @router.get("/activity-report/export.xlsx")
 def user_activity_report_export(
-    ctx: Annotated[
-        TenantContext, Depends(require_permission("erp_users.activity:read"))
-    ],
+    ctx: Annotated[TenantContext, Depends(require_permission("erp_users.activity:read"))],
     db: Annotated[Session, Depends(get_db)],
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
@@ -161,9 +157,7 @@ def user_activity_report_export(
         filename = f"erp-users-activity-{from_date.isoformat()}.xlsx"
     return Response(
         content=payload,
-        media_type=(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ),
+        media_type=("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

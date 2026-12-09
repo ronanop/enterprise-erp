@@ -20,6 +20,7 @@ def _lead_product_types(lead: CrmLead) -> set[str]:
 def is_cloud_lead_product(lead: CrmLead) -> bool:
     return CLOUD_PRODUCT_TYPE in _lead_product_types(lead)
 
+
 VARIANT_BILLING_SHIFT = "billing_shift"
 VARIANT_MIGRATION = "migration"
 VARIANT_POC_ASSESSMENT = "poc_assessment"
@@ -145,8 +146,4 @@ def filter_opportunity_actions(record: Any, allowed: list[str]) -> list[str]:
 def cloud_sub_product_label(lead: CrmLead) -> str | None:
     if (lead.sub_product_category or "").strip().lower() == "others":
         return lead.sub_product_other or lead.sub_product_category
-    return (
-        lead.sub_product_category
-        or lead.sub_product
-        or lead.sub_product_other
-    )
+    return lead.sub_product_category or lead.sub_product or lead.sub_product_other

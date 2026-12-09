@@ -28,4 +28,3 @@ class ProjectIssueEngine:
         if row.status in {ProjectIssueStatus.CLOSED.value, ProjectIssueStatus.CANCELLED.value}:
             raise InvalidProjectIssueState("Issue already terminal")
         row.status = ProjectIssueStatus.CANCELLED.value
-

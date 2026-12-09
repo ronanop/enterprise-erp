@@ -130,7 +130,9 @@ class CustomerTrackerService:
         row, path = self.get_file(ctx, row_id)
         payload = _parse_grid_bytes(path.read_bytes())
         if payload is None:
-            raise ValidationException("This tracker version is a file upload, not an editable table")
+            raise ValidationException(
+                "This tracker version is a file upload, not an editable table"
+            )
         columns = [
             CustomerTrackerColumn(id=str(c["id"]), label=str(c["label"]))
             for c in payload["columns"]
@@ -222,9 +224,10 @@ class CustomerTrackerService:
         if len(raw) > 25 * 1024 * 1024:
             raise ValidationException("Tracker table is too large")
 
-        safe_title = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in sheet_title)[
-            :80
-        ] or "tracker"
+        safe_title = (
+            "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in sheet_title)[:80]
+            or "tracker"
+        )
         safe_name = f"{safe_title}.tracker.json"
         row = self._persist(
             ctx,

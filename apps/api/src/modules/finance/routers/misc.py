@@ -46,7 +46,9 @@ from shared.schemas import APIResponse
 
 tax_register_router = APIRouter(prefix="/tax-register", tags=["Finance - Tax Register"])
 currency_rates_router = APIRouter(prefix="/currency-rates", tags=["Finance - Currency Rates"])
-asset_transactions_router = APIRouter(prefix="/asset-transactions", tags=["Finance - Asset Transactions"])
+asset_transactions_router = APIRouter(
+    prefix="/asset-transactions", tags=["Finance - Asset Transactions"]
+)
 reports_router = APIRouter(prefix="/reports", tags=["Finance - Reports"])
 
 
@@ -85,7 +87,9 @@ def create_currency_rate(
 ) -> APIResponse[CurrencyRateResponse]:
     rate = CurrencyService(db).create_rate(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Currency rate created", data=CurrencyRateResponse.model_validate(rate))
+    return APIResponse(
+        message="Currency rate created", data=CurrencyRateResponse.model_validate(rate)
+    )
 
 
 @asset_transactions_router.get("", response_model=APIResponse[list[AssetTransactionResponse]])
@@ -109,7 +113,9 @@ def create_asset_transaction(
 ) -> APIResponse[AssetTransactionResponse]:
     txn = AssetAccountingService(db).create_transaction(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(message="Asset transaction created", data=AssetTransactionResponse.model_validate(txn))
+    return APIResponse(
+        message="Asset transaction created", data=AssetTransactionResponse.model_validate(txn)
+    )
 
 
 @reports_router.get("/catalog", response_model=APIResponse[list[ReportCatalogItem]])
@@ -225,9 +231,7 @@ def cash_flow(
     return APIResponse(message="Cash flow generated", data=data)
 
 
-@reports_router.get(
-    "/cash-flow-forecast", response_model=APIResponse[CashFlowForecastResponse]
-)
+@reports_router.get("/cash-flow-forecast", response_model=APIResponse[CashFlowForecastResponse])
 def cash_flow_forecast(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.report:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -312,9 +316,7 @@ def _forecast_response(forecast) -> CashFlowForecastResponse:
     )
 
 
-@reports_router.get(
-    "/treasury-suggestions", response_model=APIResponse[TreasuryPlanResponse]
-)
+@reports_router.get("/treasury-suggestions", response_model=APIResponse[TreasuryPlanResponse])
 def treasury_suggestions(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.report:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -328,9 +330,7 @@ def treasury_suggestions(
         company_id=company_id,
         as_of=as_of,
         horizon_weeks=horizon_weeks,
-        operating_buffer=(
-            Decimal(str(operating_buffer)) if operating_buffer is not None else None
-        ),
+        operating_buffer=(Decimal(str(operating_buffer)) if operating_buffer is not None else None),
     )
     return APIResponse(
         message="Treasury suggestions generated",
@@ -341,9 +341,7 @@ def treasury_suggestions(
             operating_buffer=float(plan.operating_buffer),
             lowest_forecast_balance=float(plan.lowest_forecast_balance),
             total_opportunity=float(plan.total_opportunity),
-            suggestions=[
-                TreasurySuggestionResponse(**s.to_json()) for s in plan.suggestions
-            ],
+            suggestions=[TreasurySuggestionResponse(**s.to_json()) for s in plan.suggestions],
             warnings=list(plan.warnings),
         ),
     )

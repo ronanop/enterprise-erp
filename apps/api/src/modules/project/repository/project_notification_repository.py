@@ -16,7 +16,9 @@ class ProjectNotificationRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjProjectNotification | None:
-        stmt = select(PrjProjectNotification).where(PrjProjectNotification.id == row_id, PrjProjectNotification.is_deleted.is_(False))
+        stmt = select(PrjProjectNotification).where(
+            PrjProjectNotification.id == row_id, PrjProjectNotification.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjProjectNotification, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
@@ -45,9 +47,7 @@ class ProjectNotificationRepository(PrjScopedRepository):
         if created_by_user_id is not None:
             stmt = stmt.where(PrjProjectNotification.created_by == created_by_user_id)
         if recipient_employee_id is not None:
-            stmt = stmt.where(
-                PrjProjectNotification.recipient_employee_id == recipient_employee_id
-            )
+            stmt = stmt.where(PrjProjectNotification.recipient_employee_id == recipient_employee_id)
         stmt = self.apply_prj_filter(stmt, PrjProjectNotification, ctx, branch_scoped=False)
         rows = list(self.db.scalars(stmt).all())
         return [
@@ -71,10 +71,8 @@ class ProjectNotificationRepository(PrjScopedRepository):
             PrjProjectNotification.recipient_user_id == recipient_user_id,
         )
         stmt = self.apply_optional_company_filter(stmt, PrjProjectNotification, company_id)
-        stmt = (
-            stmt.order_by(PrjProjectNotification.created_at.desc()).limit(
-                max(1, min(limit, 200))
-            )
+        stmt = stmt.order_by(PrjProjectNotification.created_at.desc()).limit(
+            max(1, min(limit, 200))
         )
         stmt = self.apply_prj_filter(stmt, PrjProjectNotification, ctx, branch_scoped=False)
         rows = list(self.db.scalars(stmt).all())

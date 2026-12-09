@@ -15,7 +15,9 @@ class DocumentWorkflowRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocDocumentWorkflow | None:
-        stmt = select(DocDocumentWorkflow).where(DocDocumentWorkflow.id == row_id, DocDocumentWorkflow.is_deleted.is_(False))
+        stmt = select(DocDocumentWorkflow).where(
+            DocDocumentWorkflow.id == row_id, DocDocumentWorkflow.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocDocumentWorkflow, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -63,7 +63,8 @@ _ALL = [p[0] for p in DOCUMENT_PERMISSIONS]
 
 DOCUMENT_MANAGER_PERMISSIONS = list(_ALL)
 DOCUMENT_EDITOR_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if not any(
         x in p
         for x in (
@@ -80,7 +81,8 @@ DOCUMENT_EDITOR_PERMISSIONS = [
     )
 ]
 DOCUMENT_REVIEWER_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if any(
         x in p
         for x in (

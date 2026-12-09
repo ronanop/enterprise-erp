@@ -14,10 +14,10 @@ re-embedding the enrolled profile photo with AuraFace.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 
@@ -100,9 +100,7 @@ def _load_engines():
         try:
             import cv2
         except ImportError as exc:
-            _FACE_APP_ERROR = (
-                "OpenCV is not installed (pip install -r requirements-face.txt)"
-            )
+            _FACE_APP_ERROR = "OpenCV is not installed (pip install -r requirements-face.txt)"
             raise FaceMatchUnavailableError(_FACE_APP_ERROR) from exc
 
         if not hasattr(cv2, "FaceDetectorYN"):
@@ -114,16 +112,13 @@ def _load_engines():
         rec_path = root / REC_NAME
         if not det_path.is_file() or not rec_path.is_file():
             _FACE_APP_ERROR = (
-                "Face recognition models missing. "
-                "Run: python scripts/bootstrap_face_models.py"
+                "Face recognition models missing. " "Run: python scripts/bootstrap_face_models.py"
             )
             raise FaceMatchUnavailableError(_FACE_APP_ERROR)
 
         try:
             # Score 0.5 suits phone selfies (0.7 often misses glasses / soft focus).
-            detector = cv2.FaceDetectorYN.create(
-                str(det_path), "", (320, 320), 0.5, 0.3, 5000
-            )
+            detector = cv2.FaceDetectorYN.create(str(det_path), "", (320, 320), 0.5, 0.3, 5000)
             recognizer = cv2.dnn.readNetFromONNX(str(rec_path))
         except Exception as exc:  # noqa: BLE001
             _FACE_APP_ERROR = f"Failed to load face models ({exc})"
@@ -157,9 +152,7 @@ def _decode_image_bgr(raw: bytes):
 
         with Image.open(BytesIO(raw)) as pil:
             pil = ImageOps.exif_transpose(pil)
-            if pil.mode not in ("RGB", "L"):
-                pil = pil.convert("RGB")
-            elif pil.mode == "L":
+            if pil.mode not in ("RGB", "L") or pil.mode == "L":
                 pil = pil.convert("RGB")
             rgb = np.asarray(pil)
             if rgb.ndim != 3 or rgb.shape[2] != 3:
@@ -240,9 +233,7 @@ def _align_arcface_112(img_bgr, face) -> np.ndarray:
 
     src = _yunet_landmarks_arcface(face)
     if src is not None:
-        matrix, _ = cv2.estimateAffinePartial2D(
-            src, _ARCFACE_DST, method=cv2.LMEDS
-        )
+        matrix, _ = cv2.estimateAffinePartial2D(src, _ARCFACE_DST, method=cv2.LMEDS)
         if matrix is not None:
             return cv2.warpAffine(
                 img_bgr,
@@ -328,9 +319,7 @@ def _largest_face_feature(raw: bytes) -> list[float]:
 
     if best_face is None or best_img is None:
         h, w = original.shape[:2]
-        logger.info(
-            "Face detect miss image=%sx%s bytes=%s", w, h, len(raw)
-        )
+        logger.info("Face detect miss image=%sx%s bytes=%s", w, h, len(raw))
         raise FaceNotDetectedError(
             "No face detected. Use a clear, centered selfie with good lighting."
         )
@@ -373,7 +362,7 @@ def normalize_embedding_store(
         return len(vec) == expected_dim
 
     if isinstance(raw, list):
-        if raw and isinstance(raw[0], (int, float)):
+        if raw and isinstance(raw[0], int | float):
             vec = [float(x) for x in raw]
             return [vec] if _keep(vec) else []
         out: list[list[float]] = []
@@ -454,9 +443,7 @@ def _face_quality_ok(face, *, img_w: int, img_h: int) -> bool:
         return False
 
     aspect = fw / fh
-    if aspect < 0.55 or aspect > 1.55:
-        return False
-    return True
+    return not (aspect < 0.55 or aspect > 1.55)
 
 
 def face_present(raw: bytes) -> bool:
@@ -519,9 +506,7 @@ def compare_faces(
 ) -> FaceCompareResult:
     """1:1 compare against one or many enrolled templates (best score wins)."""
     thr = face_match_threshold() if threshold is None else threshold
-    enrolled_vecs = normalize_embedding_store(
-        enrolled_embedding, expected_dim=EMBEDDING_DIM
-    )
+    enrolled_vecs = normalize_embedding_store(enrolled_embedding, expected_dim=EMBEDDING_DIM)
     if not enrolled_vecs:
         try:
             enrolled_vecs = [embed_face_bytes(enrolled_bytes)]

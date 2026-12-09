@@ -59,7 +59,18 @@ RECRUITER_PERMISSIONS = list(
         [
             p[0]
             for p in RECRUITMENT_PERMISSIONS
-            if p[2] in {"read", "create", "update", "submit", "schedule", "complete", "advance", "reject", "send"}
+            if p[2]
+            in {
+                "read",
+                "create",
+                "update",
+                "submit",
+                "schedule",
+                "complete",
+                "advance",
+                "reject",
+                "send",
+            }
         ]
     )
 )

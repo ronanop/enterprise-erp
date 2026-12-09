@@ -60,7 +60,11 @@ def _canonical_leave_type_name(code: str, name: str) -> str:
     name_l = (name or "").strip().lower()
     if code_u in {"CL", "CASUAL", "CA", "CVL"} or "casual" in name_l:
         return "Casual Leave"
-    if code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"} or "sick" in name_l or "medical" in name_l:
+    if (
+        code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"}
+        or "sick" in name_l
+        or "medical" in name_l
+    ):
         return "Sick Leave"
     if code_u in {"FL", "FH", "RH", "OH", "FESTIVAL", "OPTIONAL", "RESTRICTED"} or (
         "festival" in name_l or "restricted" in name_l or "optional holiday" in name_l
@@ -78,7 +82,11 @@ def _leave_feature_rank(code: str, name: str) -> int:
     name_l = (name or "").strip().lower()
     if code_u in {"CL", "CASUAL", "CA", "CVL"} or "casual" in name_l:
         return 0
-    if code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"} or "sick" in name_l or "medical" in name_l:
+    if (
+        code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"}
+        or "sick" in name_l
+        or "medical" in name_l
+    ):
         return 1
     if code_u in {"FL", "FH", "RH", "OH", "FESTIVAL", "OPTIONAL", "RESTRICTED"} or (
         "festival" in name_l or "restricted" in name_l or "optional holiday" in name_l
@@ -188,17 +196,23 @@ class HrmsUserProfileService:
     ) -> HrmsUserProfileView:
         user = self._require_user(tenant_id, user_id)
         employee = self._employee_for_user(tenant_id, user)
-        code = (employee.employee_code if employee else None) or self._code_from_cache(tenant_id, user_id)
+        code = (employee.employee_code if employee else None) or self._code_from_cache(
+            tenant_id, user_id
+        )
         if not code:
             raise AppException("This user is not linked to an HRMS employee code")
 
         row = self._get_row(tenant_id, user_id)
         now = datetime.now(timezone.utc)
-        need_full = force_refresh or row is None or self._is_stale(
-            row.profile_fetched_at if row else None, PROFILE_CACHE_TTL, now=now
+        need_full = (
+            force_refresh
+            or row is None
+            or self._is_stale(row.profile_fetched_at if row else None, PROFILE_CACHE_TTL, now=now)
         )
-        need_leave = force_refresh or row is None or self._is_stale(
-            row.leave_fetched_at if row else None, LEAVE_CACHE_TTL, now=now
+        need_leave = (
+            force_refresh
+            or row is None
+            or self._is_stale(row.leave_fetched_at if row else None, LEAVE_CACHE_TTL, now=now)
         )
 
         # Cache hit: serve ERP DB snapshot — no remote HRMS round-trip.

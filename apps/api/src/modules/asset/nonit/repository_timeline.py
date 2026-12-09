@@ -35,9 +35,7 @@ class NonItTimelineRepository:
         self.db.flush()
         return row
 
-    def list_for_asset(
-        self, asset_id: UUID
-    ) -> list[AstNonitAssetTimeline]:
+    def list_for_asset(self, asset_id: UUID) -> list[AstNonitAssetTimeline]:
         from sqlalchemy import select
 
         stmt = (
@@ -47,9 +45,7 @@ class NonItTimelineRepository:
         )
         return list(self.db.scalars(stmt).all())
 
-    def latest_of_type(
-        self, asset_id: UUID, event_type: str
-    ) -> AstNonitAssetTimeline | None:
+    def latest_of_type(self, asset_id: UUID, event_type: str) -> AstNonitAssetTimeline | None:
         from sqlalchemy import select
 
         stmt = (

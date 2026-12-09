@@ -62,28 +62,25 @@ class HrScopeValidator(HrScopedRepository):
         effective_branch = branch_id or ctx.branch_id
         if effective_branch is not None:
             self.validate_branch_access(ctx, effective_branch)
-            return self.resolve_create_company_id(
-                ctx, branch_id=effective_branch, company_id=None
-            )
+            return self.resolve_create_company_id(ctx, branch_id=effective_branch, company_id=None)
         # Prefer session pin, then a single scoped company — never return None.
         if ctx.company_id is not None:
             self.validate_company_access(ctx, ctx.company_id)
             return ctx.company_id
+        from sqlalchemy import select
+
         from modules.foundation.domain.org_data_scope import (
             effective_company_ids,
             has_module_wide_data_access,
         )
         from modules.organization.models.company import OrgCompany
-        from sqlalchemy import select
 
         allowed = effective_company_ids(ctx, module_key=HR_MODULE_KEY)
         if allowed and len(allowed) == 1:
             return allowed[0]
         if allowed and len(allowed) > 1:
             return sorted(allowed)[0]
-        if has_module_wide_data_access(ctx, HR_MODULE_KEY) or getattr(
-            ctx, "all_companies", False
-        ):
+        if has_module_wide_data_access(ctx, HR_MODULE_KEY) or getattr(ctx, "all_companies", False):
             first = self.db.scalar(
                 select(OrgCompany.id)
                 .where(

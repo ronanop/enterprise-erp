@@ -12,8 +12,8 @@ from modules.project.models import PrjTimesheet
 from modules.project.repository.timesheet_repository import TimesheetRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import TimesheetEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class TimesheetService:
@@ -37,12 +37,15 @@ class TimesheetService:
             raise NotFoundException("TimesheetService not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
-
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         doc = self._numbers.generate(PrjEntityType.TIMESHEET, cid, PrjTimesheet, "document_number")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self.get(ctx, row_id)
@@ -60,4 +63,3 @@ class TimesheetService:
         row = self.get(ctx, row_id)
         self._engine.approve(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

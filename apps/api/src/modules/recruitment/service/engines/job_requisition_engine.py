@@ -20,7 +20,10 @@ class JobRequisitionEngine:
         row.status = JobRequisitionStatus.APPROVED.value
 
     def open(self, row) -> None:
-        if row.status not in {JobRequisitionStatus.APPROVED.value, JobRequisitionStatus.ON_HOLD.value}:
+        if row.status not in {
+            JobRequisitionStatus.APPROVED.value,
+            JobRequisitionStatus.ON_HOLD.value,
+        }:
             raise InvalidJobRequisitionState("Requisition not openable")
         row.status = JobRequisitionStatus.OPEN.value
 
@@ -48,4 +51,3 @@ class JobRequisitionEngine:
         if row.status != JobRequisitionStatus.SUBMITTED.value:
             raise InvalidJobRequisitionState("Only submitted requisitions can be rejected")
         row.status = JobRequisitionStatus.REJECTED.value
-

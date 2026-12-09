@@ -28,4 +28,3 @@ class ServiceExpenseEngine:
         if row.status == ServiceExpenseStatus.POSTED.value:
             raise InvalidServiceExpenseState("Posted expenses cannot be cancelled")
         row.status = ServiceExpenseStatus.CANCELLED.value
-

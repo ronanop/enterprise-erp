@@ -47,14 +47,17 @@ def build_ceo_approval_email_payload(
     requested_by_label: str,
     approval_url: str,
 ) -> dict:
-    make_model = " / ".join(
-        part
-        for part in [
-            str(getattr(asset, "make", None) or "").strip() or None,
-            str(getattr(asset, "model", None) or "").strip() or None,
-        ]
-        if part
-    ) or "—"
+    make_model = (
+        " / ".join(
+            part
+            for part in [
+                str(getattr(asset, "make", None) or "").strip() or None,
+                str(getattr(asset, "model", None) or "").strip() or None,
+            ]
+            if part
+        )
+        or "—"
+    )
     return {
         "subject": f"Asset Disposal Approval Required - {asset.asset_code}",
         "title": f"Asset Disposal Approval Required - {asset.asset_code}",

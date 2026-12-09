@@ -15,7 +15,9 @@ class LeaveTypeRepository(HrScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> HrLeaveType | None:
-        stmt = select(HrLeaveType).where(HrLeaveType.id == row_id, HrLeaveType.is_deleted.is_(False))
+        stmt = select(HrLeaveType).where(
+            HrLeaveType.id == row_id, HrLeaveType.is_deleted.is_(False)
+        )
         stmt = self.apply_hr_filter(stmt, HrLeaveType, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

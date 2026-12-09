@@ -11,4 +11,3 @@ class DocumentAttachmentEngine:
 
     def archive(self, row) -> None:
         row.status = DocumentAttachmentStatus.ARCHIVED.value
-

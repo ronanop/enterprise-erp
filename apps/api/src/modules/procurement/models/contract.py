@@ -22,9 +22,7 @@ from modules.procurement.models.mixins import ProcMasterMixin
 class ProcVendorContract(Base, *ProcMasterMixin):
     __tablename__ = "proc_vendor_contract"
     __table_args__ = (
-        UniqueConstraint(
-            "company_id", "document_number", name="uk_proc_vct_company_number"
-        ),
+        UniqueConstraint("company_id", "document_number", name="uk_proc_vct_company_number"),
         CheckConstraint(
             "end_date >= start_date",
             name="ck_proc_vct_dates",

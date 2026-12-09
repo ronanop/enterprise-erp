@@ -115,7 +115,9 @@ def test_create_validates_department_and_employee_targets() -> None:
     with (
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._assignments, "find_pending_or_active_for_asset", return_value=None),
-        patch.object(validator._org, "get_department", side_effect=NotFoundException("Department not found")),
+        patch.object(
+            validator._org, "get_department", side_effect=NotFoundException("Department not found")
+        ),
         pytest.raises(NotFoundException, match="Department"),
     ):
         validator.validate_create_fields(

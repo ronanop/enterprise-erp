@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination, paginate
+from modules.finance.dependencies import (
+    PaginationParams,
+    extract_update_fields,
+    get_pagination,
+    paginate,
+)
 from modules.finance.schemas import (
     AccountGroupCreateRequest,
     AccountGroupResponse,
@@ -39,7 +44,10 @@ def list_account_groups(
     company_id: UUID | None = None,
 ) -> APIResponse[list[AccountGroupResponse]]:
     groups = ChartOfAccountService(db).list_account_groups(ctx, company_id)
-    return APIResponse(message="Account groups retrieved", data=[AccountGroupResponse.model_validate(g) for g in groups])
+    return APIResponse(
+        message="Account groups retrieved",
+        data=[AccountGroupResponse.model_validate(g) for g in groups],
+    )
 
 
 @account_groups_router.post("", response_model=APIResponse[AccountGroupResponse])
@@ -51,7 +59,9 @@ def create_account_group(
 ) -> APIResponse[AccountGroupResponse]:
     group = ChartOfAccountService(db).create_account_group(ctx, company_id, **body.model_dump())
     db.commit()
-    return APIResponse(message="Account group created", data=AccountGroupResponse.model_validate(group))
+    return APIResponse(
+        message="Account group created", data=AccountGroupResponse.model_validate(group)
+    )
 
 
 @chart_of_accounts_router.get("/summary", response_model=APIResponse[ChartOfAccountSummaryResponse])
@@ -166,7 +176,9 @@ def update_account(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.coa:update"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ChartOfAccountResponse]:
-    account = ChartOfAccountService(db).update_account(ctx, account_id, **extract_update_fields(body))
+    account = ChartOfAccountService(db).update_account(
+        ctx, account_id, **extract_update_fields(body)
+    )
     db.commit()
     return APIResponse(message="Account updated", data=account)
 
@@ -218,7 +230,9 @@ def related_journals(
     return APIResponse(message="Related journals retrieved", data=journals)
 
 
-@chart_of_accounts_router.post("/{account_id}/submit", response_model=APIResponse[ChartOfAccountResponse])
+@chart_of_accounts_router.post(
+    "/{account_id}/submit", response_model=APIResponse[ChartOfAccountResponse]
+)
 def submit_account(
     account_id: UUID,
     body: WorkflowActionRequest,
@@ -230,7 +244,9 @@ def submit_account(
     return APIResponse(message="Account submitted", data=account)
 
 
-@chart_of_accounts_router.post("/{account_id}/approve", response_model=APIResponse[ChartOfAccountResponse])
+@chart_of_accounts_router.post(
+    "/{account_id}/approve", response_model=APIResponse[ChartOfAccountResponse]
+)
 def approve_account(
     account_id: UUID,
     body: WorkflowActionRequest,
@@ -242,7 +258,9 @@ def approve_account(
     return APIResponse(message="Account approved", data=account)
 
 
-@chart_of_accounts_router.post("/{account_id}/reject", response_model=APIResponse[ChartOfAccountResponse])
+@chart_of_accounts_router.post(
+    "/{account_id}/reject", response_model=APIResponse[ChartOfAccountResponse]
+)
 def reject_account(
     account_id: UUID,
     body: WorkflowActionRequest,
@@ -254,7 +272,9 @@ def reject_account(
     return APIResponse(message="Account rejected", data=account)
 
 
-@chart_of_accounts_router.post("/{account_id}/activate", response_model=APIResponse[ChartOfAccountResponse])
+@chart_of_accounts_router.post(
+    "/{account_id}/activate", response_model=APIResponse[ChartOfAccountResponse]
+)
 def activate_account(
     account_id: UUID,
     body: WorkflowActionRequest,
@@ -266,7 +286,9 @@ def activate_account(
     return APIResponse(message="Account activated", data=account)
 
 
-@chart_of_accounts_router.post("/{account_id}/deactivate", response_model=APIResponse[ChartOfAccountResponse])
+@chart_of_accounts_router.post(
+    "/{account_id}/deactivate", response_model=APIResponse[ChartOfAccountResponse]
+)
 def deactivate_account(
     account_id: UUID,
     body: WorkflowActionRequest,

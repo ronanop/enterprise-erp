@@ -33,11 +33,11 @@ def ensure_ess_social_tables(db: Session) -> None:
     from sqlalchemy import inspect, text
 
     from database.base import Base
-    from modules.hr.models import ess_feed as feed_models
-    from modules.hr.models import ess_story as story_models
 
     # Keep FK targets importable for create_all.
     from modules.foundation.models.security import SecTenant  # noqa: F401
+    from modules.hr.models import ess_feed as feed_models
+    from modules.hr.models import ess_story as story_models
     from modules.master_data.models.employee import MasterEmployee  # noqa: F401
     from modules.organization.models.company import OrgCompany  # noqa: F401
 

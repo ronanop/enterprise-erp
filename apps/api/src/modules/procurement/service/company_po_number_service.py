@@ -40,7 +40,9 @@ def peek_next_company_po_number(
     code = normalize_entity_code(entity_code)
     prefix = f"PO/{code}/"
     # Numeric suffix after PO/{entity}/ (e.g. 092 from PO/CDT/092).
-    suffix_num = cast(func.nullif(func.split_part(ProcOrderHeader.company_po_number, "/", 3), ""), Integer)
+    suffix_num = cast(
+        func.nullif(func.split_part(ProcOrderHeader.company_po_number, "/", 3), ""), Integer
+    )
     filters = [
         ProcOrderHeader.is_deleted.is_(False),
         ProcOrderHeader.company_po_number.like(f"{prefix}%"),

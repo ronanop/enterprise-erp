@@ -26,11 +26,14 @@ from shared.email_utils import parse_email_address, send_smtp_email, strip_html
 
 def _resolve_system_user_id(db: Session, tenant_id: UUID) -> UUID:
     user = db.scalar(
-        select(SecUser).where(
+        select(SecUser)
+        .where(
             SecUser.tenant_id == tenant_id,
             SecUser.is_deleted.is_(False),
             SecUser.status == "active",
-        ).order_by(SecUser.created_at.asc()).limit(1)
+        )
+        .order_by(SecUser.created_at.asc())
+        .limit(1)
     )
     if user is None:
         raise AppException("No active system user found for email automation", status_code=503)
@@ -41,7 +44,9 @@ class EmailToTicketService:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def process(self, payload: InboundEmailPayload, *, source: str = "webhook") -> EmailToTicketResult:
+    def process(
+        self, payload: InboundEmailPayload, *, source: str = "webhook"
+    ) -> EmailToTicketResult:
         if not settings.email_ticket_enabled:
             raise AppException("Email-to-ticket automation is disabled", status_code=503)
 
@@ -73,7 +78,9 @@ class EmailToTicketService:
             }
             return EmailToTicketResult(
                 status="skipped",
-                message=skip_messages.get(skip_reason, f"Skipped ({skip_reason}) — no ticket created"),
+                message=skip_messages.get(
+                    skip_reason, f"Skipped ({skip_reason}) — no ticket created"
+                ),
             )
 
         body = (payload.body_text or "").strip()
@@ -215,7 +222,9 @@ class EmailToTicketService:
             self._db.flush()
             raise
 
-    def _resolve_customer_and_scope(self, from_email: str) -> tuple[MasterCustomer, UUID, UUID, UUID]:
+    def _resolve_customer_and_scope(
+        self, from_email: str
+    ) -> tuple[MasterCustomer, UUID, UUID, UUID]:
         customer = self._db.scalar(
             select(MasterCustomer).where(
                 MasterCustomer.is_deleted.is_(False),
@@ -252,11 +261,14 @@ class EmailToTicketService:
         if customer.branch_id:
             return customer.branch_id
         branch = self._db.scalar(
-            select(OrgBranch).where(
+            select(OrgBranch)
+            .where(
                 OrgBranch.company_id == customer.company_id,
                 OrgBranch.is_deleted.is_(False),
                 OrgBranch.status == "active",
-            ).order_by(OrgBranch.created_at.asc()).limit(1)
+            )
+            .order_by(OrgBranch.created_at.asc())
+            .limit(1)
         )
         if branch is None:
             raise AppException("No active branch found for ticket creation", status_code=422)
@@ -266,12 +278,15 @@ class EmailToTicketService:
         if settings.email_ticket_default_category_id:
             return UUID(settings.email_ticket_default_category_id)
         category = self._db.scalar(
-            select(SvcServiceCategory).where(
+            select(SvcServiceCategory)
+            .where(
                 SvcServiceCategory.company_id == company_id,
                 SvcServiceCategory.tenant_id == tenant_id,
                 SvcServiceCategory.is_deleted.is_(False),
                 SvcServiceCategory.status == "active",
-            ).order_by(SvcServiceCategory.created_at.asc()).limit(1)
+            )
+            .order_by(SvcServiceCategory.created_at.asc())
+            .limit(1)
         )
         if category is None:
             raise AppException("No active service category found", status_code=422)
@@ -308,7 +323,9 @@ class EmailToTicketService:
             pass  # ticket created; email failure should not roll back
 
     @staticmethod
-    def message_id_from_headers(message_id: str | None, from_addr: str, subject: str, date: str) -> str:
+    def message_id_from_headers(
+        message_id: str | None, from_addr: str, subject: str, date: str
+    ) -> str:
         if message_id and message_id.strip():
             return message_id.strip()[:512]
         raw = f"{from_addr}|{subject}|{date}"

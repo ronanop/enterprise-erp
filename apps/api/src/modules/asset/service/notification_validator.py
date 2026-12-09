@@ -156,7 +156,9 @@ class NotificationValidator:
             AssetNotificationDeliveryStatus.PENDING.value,
             AssetNotificationDeliveryStatus.FAILED.value,
         }:
-            raise NotificationValidationError("Metadata can only be updated while pending or failed")
+            raise NotificationValidationError(
+                "Metadata can only be updated while pending or failed"
+            )
 
         for key in ("asset_id", "notification_type", "company_id"):
             if key in fields and fields[key] is not None and fields[key] != getattr(row, key):
@@ -206,7 +208,9 @@ class NotificationValidator:
     @staticmethod
     def _require_active(row: AstAssetNotification) -> None:
         if row.status != AssetNotificationStatus.ACTIVE.value:
-            raise NotificationValidationError("Archived notifications cannot change delivery status")
+            raise NotificationValidationError(
+                "Archived notifications cannot change delivery status"
+            )
 
     @staticmethod
     def validate_asset_belongs_to_company(asset, company_id: UUID) -> None:
@@ -280,9 +284,7 @@ class NotificationValidator:
         if isinstance(value, dict):
             if not value:
                 return current
-            return max(
-                NotificationValidator._payload_depth(v, current + 1) for v in value.values()
-            )
+            return max(NotificationValidator._payload_depth(v, current + 1) for v in value.values())
         if isinstance(value, list):
             if not value:
                 return current

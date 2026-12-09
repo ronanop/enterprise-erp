@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmCustomerSatisfaction
@@ -15,13 +15,19 @@ class CustomerSatisfactionRepository(CrmScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmCustomerSatisfaction | None:
-        stmt = select(CrmCustomerSatisfaction).where(CrmCustomerSatisfaction.id == row_id, CrmCustomerSatisfaction.is_deleted.is_(False))
+        stmt = select(CrmCustomerSatisfaction).where(
+            CrmCustomerSatisfaction.id == row_id, CrmCustomerSatisfaction.is_deleted.is_(False)
+        )
         stmt = self.apply_crm_filter(stmt, CrmCustomerSatisfaction, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
     def list_scores(self, ctx: TenantContext, company_id: UUID | None):
         stmt = select(CrmCustomerSatisfaction).where(
-            (CrmCustomerSatisfaction.company_id == company_id if company_id is not None else true()),
+            (
+                CrmCustomerSatisfaction.company_id == company_id
+                if company_id is not None
+                else true()
+            ),
             CrmCustomerSatisfaction.is_deleted.is_(False),
         )
         stmt = self.apply_crm_filter(stmt, CrmCustomerSatisfaction, ctx, branch_scoped=False)

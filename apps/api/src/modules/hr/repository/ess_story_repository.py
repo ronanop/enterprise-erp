@@ -38,9 +38,7 @@ class EssStoryRepository:
             )
         )
 
-    def list_active_for_company(
-        self, ctx: TenantContext, *, company_id: UUID
-    ) -> list[HrEssStory]:
+    def list_active_for_company(self, ctx: TenantContext, *, company_id: UUID) -> list[HrEssStory]:
         now = datetime.now(timezone.utc)
         return list(
             self._db.scalars(
@@ -75,9 +73,7 @@ class EssStoryRepository:
             ).all()
         )
 
-    def viewed_story_ids(
-        self, *, viewer_employee_id: UUID, story_ids: list[UUID]
-    ) -> set[UUID]:
+    def viewed_story_ids(self, *, viewer_employee_id: UUID, story_ids: list[UUID]) -> set[UUID]:
         if not story_ids:
             return set()
         rows = self._db.scalars(
@@ -89,9 +85,7 @@ class EssStoryRepository:
         ).all()
         return set(rows)
 
-    def liked_story_ids(
-        self, *, employee_id: UUID, story_ids: list[UUID]
-    ) -> set[UUID]:
+    def liked_story_ids(self, *, employee_id: UUID, story_ids: list[UUID]) -> set[UUID]:
         if not story_ids:
             return set()
         rows = self._db.scalars(
@@ -103,9 +97,7 @@ class EssStoryRepository:
         ).all()
         return set(rows)
 
-    def get_view_any(
-        self, *, story_id: UUID, viewer_employee_id: UUID
-    ) -> HrEssStoryView | None:
+    def get_view_any(self, *, story_id: UUID, viewer_employee_id: UUID) -> HrEssStoryView | None:
         return self._db.scalar(
             select(HrEssStoryView).where(
                 HrEssStoryView.story_id == story_id,
@@ -191,9 +183,9 @@ class EssStoryRepository:
                     or_(
                         MasterEmployee.first_name.ilike(pattern),
                         MasterEmployee.last_name.ilike(pattern),
-                        func.concat(
-                            MasterEmployee.first_name, " ", MasterEmployee.last_name
-                        ).ilike(pattern),
+                        func.concat(MasterEmployee.first_name, " ", MasterEmployee.last_name).ilike(
+                            pattern
+                        ),
                         MasterEmployee.employee_code.ilike(pattern),
                     ),
                 )
@@ -202,9 +194,7 @@ class EssStoryRepository:
             ).all()
         )
 
-    def list_viewers(
-        self, *, story_id: UUID, limit: int = 100
-    ) -> list[HrEssStoryView]:
+    def list_viewers(self, *, story_id: UUID, limit: int = 100) -> list[HrEssStoryView]:
         return list(
             self._db.scalars(
                 select(HrEssStoryView)
@@ -268,9 +258,7 @@ class EssStoryRepository:
         self._db.flush()
         return row
 
-    def get_highlight(
-        self, ctx: TenantContext, highlight_id: UUID
-    ) -> HrEssStoryHighlight | None:
+    def get_highlight(self, ctx: TenantContext, highlight_id: UUID) -> HrEssStoryHighlight | None:
         return self._db.scalar(
             select(HrEssStoryHighlight).where(
                 HrEssStoryHighlight.id == highlight_id,
@@ -298,9 +286,7 @@ class EssStoryRepository:
             ).all()
         )
 
-    def add_highlight_item(
-        self, row: HrEssStoryHighlightItem
-    ) -> HrEssStoryHighlightItem:
+    def add_highlight_item(self, row: HrEssStoryHighlightItem) -> HrEssStoryHighlightItem:
         self._db.add(row)
         self._db.flush()
         return row
@@ -315,9 +301,7 @@ class EssStoryRepository:
             )
         )
 
-    def list_highlight_items(
-        self, *, highlight_id: UUID
-    ) -> list[HrEssStoryHighlightItem]:
+    def list_highlight_items(self, *, highlight_id: UUID) -> list[HrEssStoryHighlightItem]:
         return list(
             self._db.scalars(
                 select(HrEssStoryHighlightItem)
@@ -345,9 +329,7 @@ class EssStoryRepository:
             or 0
         )
 
-    def soft_delete_highlight(
-        self, row: HrEssStoryHighlight, *, deleted_by: UUID | None
-    ) -> None:
+    def soft_delete_highlight(self, row: HrEssStoryHighlight, *, deleted_by: UUID | None) -> None:
         now = datetime.now(timezone.utc)
         row.is_deleted = True
         row.deleted_at = now

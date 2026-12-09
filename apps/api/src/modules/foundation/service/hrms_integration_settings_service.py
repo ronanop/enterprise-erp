@@ -6,15 +6,18 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
-from uuid import UUID
 from urllib.parse import urljoin, urlparse
+from uuid import UUID
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.exceptions import AppException
-from modules.foundation.service.hrms_user_sync_service import HrmsUserSyncResult, HrmsUserSyncService
+from modules.foundation.service.hrms_user_sync_service import (
+    HrmsUserSyncResult,
+    HrmsUserSyncService,
+)
 from modules.foundation.service.setting_service import SettingService
 from modules.master_data.models.employee import MasterEmployee
 from modules.master_data.published import EmployeeCommands
@@ -252,9 +255,7 @@ class HrmsIntegrationSettingsService:
     def get(self, tenant_id: UUID) -> HrmsIntegrationSettingsView:
         base = self._raw(tenant_id, KEY_BASE_URL) or DEFAULT_BASE_URL
         path = self._raw(tenant_id, KEY_EMPLOYEES_PATH) or DEFAULT_EMPLOYEES_PATH
-        attendance_path = (
-            self._raw(tenant_id, KEY_ATTENDANCE_PATH) or DEFAULT_ATTENDANCE_PATH
-        )
+        attendance_path = self._raw(tenant_id, KEY_ATTENDANCE_PATH) or DEFAULT_ATTENDANCE_PATH
         page_size_raw = self._raw(tenant_id, KEY_PAGE_SIZE) or str(DEFAULT_PAGE_SIZE)
         try:
             page_size = max(1, min(500, int(page_size_raw)))
@@ -452,13 +453,11 @@ class HrmsIntegrationSettingsService:
         attendance_fetched = attendance_upserted = attendance_skipped = 0
         try:
             with self._db.begin_nested():
-                attendance_fetched, attendance_upserted, attendance_skipped = (
-                    self._sync_attendance(
-                        tenant_id=tenant_id,
-                        company_id=company_id,
-                        default_branch_id=branch_id,
-                        actor_user_id=actor_user_id,
-                    )
+                attendance_fetched, attendance_upserted, attendance_skipped = self._sync_attendance(
+                    tenant_id=tenant_id,
+                    company_id=company_id,
+                    default_branch_id=branch_id,
+                    actor_user_id=actor_user_id,
                 )
         except Exception:
             # Attendance schema/host issues must not block employee + login sync.
@@ -782,7 +781,7 @@ class HrmsIntegrationSettingsService:
                 continue
 
             # Local/fallback DBs may lag HR profile migrations; never fail employee sync.
-            from sqlalchemy.exc import ProgrammingError, DataError
+            from sqlalchemy.exc import DataError, ProgrammingError
 
             try:
                 with self._db.begin_nested():
@@ -892,18 +891,14 @@ class HrmsIntegrationSettingsService:
             except Exception:
                 detail = (response.text or "").strip()[:180]
             suffix = f": {detail}" if detail else ""
-            raise AppException(
-                f"HRMS API error HTTP {response.status_code} at {url}{suffix}"
-            )
+            raise AppException(f"HRMS API error HTTP {response.status_code} at {url}{suffix}")
 
         payload = response.json()
         if not isinstance(payload, dict):
             raise AppException("Unexpected HRMS API response shape")
         return payload, response.status_code
 
-    def _parse_list_payload(
-        self, payload: dict[str, Any]
-    ) -> tuple[list[dict[str, Any]], int]:
+    def _parse_list_payload(self, payload: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict):
             raise AppException("Unexpected HRMS API response shape")
@@ -960,17 +955,13 @@ class HrmsIntegrationSettingsService:
     def _fetch_all_employees(
         self, tenant_id: UUID, *, updated_since: str | None = None
     ) -> list[dict[str, Any]]:
-        first, total, _ = self._fetch_page(
-            tenant_id, page=1, updated_since=updated_since
-        )
+        first, total, _ = self._fetch_page(tenant_id, page=1, updated_since=updated_since)
         view = self.get(tenant_id)
         page_size = view.page_size
         all_rows = list(first)
         pages = max(1, (total + page_size - 1) // page_size)
         for page in range(2, pages + 1):
-            rows, _, _ = self._fetch_page(
-                tenant_id, page=page, updated_since=updated_since
-            )
+            rows, _, _ = self._fetch_page(tenant_id, page=page, updated_since=updated_since)
             all_rows.extend(rows)
         return all_rows
 
@@ -1012,18 +1003,20 @@ class HrmsIntegrationSettingsService:
             remote_email = remote_by_code.get(code)
             if not remote_email:
                 continue
-            matching = [
-                emp
-                for emp in group
-                if (emp.email or "").strip().lower() == remote_email
-            ]
+            matching = [emp for emp in group if (emp.email or "").strip().lower() == remote_email]
             if not matching:
                 continue
             preferred = next(
                 (emp for emp in matching if emp.company_id == prefer_company_id),
                 None,
             )
-            keep = preferred or sorted(matching, key=lambda e: e.created_at or datetime.min.replace(tzinfo=timezone.utc))[0]
+            keep = (
+                preferred
+                or sorted(
+                    matching,
+                    key=lambda e: e.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                )[0]
+            )
             keep_ids.add(keep.id)
 
         for emp in rows:
@@ -1106,12 +1099,8 @@ class HrmsIntegrationSettingsService:
             )
             .limit(1)
         )
-        half_hours = (
-            getattr(default_rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT
-        )
-        full_hours = (
-            getattr(default_rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT
-        )
+        half_hours = getattr(default_rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT
+        full_hours = getattr(default_rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT
 
         def _emp(code: str) -> MasterEmployee | None:
             key = code.lower()

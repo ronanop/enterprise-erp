@@ -12,5 +12,7 @@ class EcommerceNumberService:
     def __init__(self, db: Session) -> None:
         self._seq = CodeSequenceRepository(db)
 
-    def generate(self, entity: EcommerceEntityType, company_id: UUID, model, code_column: str) -> str:
+    def generate(
+        self, entity: EcommerceEntityType, company_id: UUID, model, code_column: str
+    ) -> str:
         return self._seq.next_code(entity, company_id, model, code_column)

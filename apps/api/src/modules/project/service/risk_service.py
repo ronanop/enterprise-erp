@@ -12,8 +12,8 @@ from modules.project.models import PrjProjectRisk
 from modules.project.repository.project_risk_repository import ProjectRiskRepository
 from modules.project.service.document_number_service import DocumentNumberService
 from modules.project.service.engines import ProjectRiskEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class RiskService:
@@ -38,9 +38,10 @@ class RiskService:
         return row
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
-
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(PrjEntityType.PROJECT_RISK, cid, PrjProjectRisk, "document_number")
+        doc = self._numbers.generate(
+            PrjEntityType.PROJECT_RISK, cid, PrjProjectRisk, "document_number"
+        )
         return self._repo.create(ctx, company_id=cid, document_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -64,4 +65,3 @@ class RiskService:
         row = self.get(ctx, row_id)
         self._engine.close(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

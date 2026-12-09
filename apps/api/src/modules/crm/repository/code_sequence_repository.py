@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.domain.enums import CODE_PREFIXES, CrmEntityType
@@ -13,7 +13,9 @@ class CodeSequenceRepository:
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def next_code(self, entity: CrmEntityType, company_id: UUID | None, model, code_column: str) -> str:
+    def next_code(
+        self, entity: CrmEntityType, company_id: UUID | None, model, code_column: str
+    ) -> str:
         if entity == CrmEntityType.COMPANY:
             return self._next_company_account_number(company_id, model, code_column)
 
@@ -41,7 +43,9 @@ class CodeSequenceRepository:
         seq_part = f"{seq:0{width}d}" if width > 0 else str(seq)
         return f"{full_prefix}{seq_part}"
 
-    def next_child_code(self, parent_code: str, tag: str, company_id: UUID | None, model, code_column: str) -> str:
+    def next_child_code(
+        self, parent_code: str, tag: str, company_id: UUID | None, model, code_column: str
+    ) -> str:
         """``{parent}/{tag}{n}`` - e.g. DR-2026-12/Q3 - counting soft-deleted rows too."""
         prefix = f"{parent_code}/{tag}"
         stmt = select(getattr(model, code_column)).where(

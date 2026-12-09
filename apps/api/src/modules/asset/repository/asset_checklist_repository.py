@@ -7,7 +7,7 @@ consider a future PostgreSQL ``pg_trgm`` index on ``checklist_name``.
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -76,7 +76,11 @@ class AssetChecklistRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetChecklist], int]:
         stmt = select(AstAssetChecklist).where(
-            (AstAssetChecklist.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetChecklist.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetChecklist.is_deleted.is_(False),
         )
         if filters.asset_id is not None:
@@ -104,9 +108,7 @@ class AssetChecklistRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAssetChecklist.created_at.desc())
-                .offset(offset)
-                .limit(limit)
+                stmt.order_by(AstAssetChecklist.created_at.desc()).offset(offset).limit(limit)
             ).all()
         )
         return rows, total

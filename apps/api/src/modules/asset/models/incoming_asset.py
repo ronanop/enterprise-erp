@@ -102,18 +102,14 @@ class AstIncomingAssetLine(Base, *AstTransactionMixin):
     qc_status: Mapped[str] = mapped_column(
         String(30), nullable=False, default="PENDING", index=True
     )
-    qc_started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    qc_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     qc_started_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     qc_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     quality_inspection_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True, index=True
     )
 
-    last_synced_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     units: Mapped[list[AstIncomingAssetUnit]] = relationship(
         back_populates="incoming_line",
@@ -177,9 +173,7 @@ class AstIncomingAssetUnit(Base, *AstDetailMixin):
     qc_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     evidence_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    quality_inspection_id: Mapped[UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True), nullable=True
-    )
+    quality_inspection_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     registered_asset_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True, index=True

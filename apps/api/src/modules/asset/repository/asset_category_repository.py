@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.models import AstAssetCategory
@@ -68,9 +68,7 @@ class AssetCategoryRepository(AstScopedRepository):
                 )
             )
         stmt = self.apply_ast_filter(stmt, AstAssetCategory, ctx, branch_scoped=False)
-        return list(
-            self.db.scalars(stmt.order_by(AstAssetCategory.category_code.asc())).all()
-        )
+        return list(self.db.scalars(stmt.order_by(AstAssetCategory.category_code.asc())).all())
 
     def create(self, ctx: TenantContext, **fields) -> AstAssetCategory:
         row = AstAssetCategory(

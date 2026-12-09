@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.models import PayLoanInstallment
 from modules.payroll.repository.loan_installment_repository import LoanInstallmentRepository
 from modules.payroll.service.engines import LoanInstallmentEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class LoanInstallmentService:
@@ -30,7 +30,14 @@ class LoanInstallmentService:
             raise NotFoundException("LoanInstallment not found")
         return row
 
-    def create(self, ctx: TenantContext, company_id: UUID | None = None, *, branch_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        branch_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
         if branch_id is not None:

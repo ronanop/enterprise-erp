@@ -15,10 +15,10 @@ Product rules enforced here:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Iterable
 
 MIN_MARGIN_PCT: dict[str, Decimal] = {
     "hardware": Decimal("7"),
@@ -234,7 +234,9 @@ def compute_ovf_margin(
 ) -> OvfMargin:
     customer_total = Decimal(str(customer_total))
     vendor_total = Decimal(str(vendor_total))
-    finance_amount = (vendor_total * Decimal(str(finance_cost_pct or 0)) / Decimal("100")).quantize(_MONEY)
+    finance_amount = (vendor_total * Decimal(str(finance_cost_pct or 0)) / Decimal("100")).quantize(
+        _MONEY
+    )
     saving = compute_early_payment_saving(vendor_total, early_payment_discount_pct)
     margin_amount = (
         customer_total

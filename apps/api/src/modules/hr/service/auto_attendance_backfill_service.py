@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
 from modules.hr.domain.auto_attendance_plan import plan_auto_attendance_days
-from modules.hr.service.engines.calendar_rules import holiday_dates_from_json, is_weekly_off_day
 from modules.hr.models import HrAttendance, HrHolidayCalendar, HrLeaveRequest
 from modules.hr.models.employment import HrEmployment
 from modules.hr.models.weekly_off_policy import HrWeeklyOffPolicy
 from modules.hr.repository.attendance_repository import AttendanceRepository
+from modules.hr.service.engines.calendar_rules import holiday_dates_from_json, is_weekly_off_day
 
 _APPROVED_LEAVE = frozenset({"approved", "manager_approved"})
 _MAX_DAYS = 400

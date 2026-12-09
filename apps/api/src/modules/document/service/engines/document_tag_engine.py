@@ -11,4 +11,3 @@ class DocumentTagEngine:
 
     def deactivate(self, row) -> None:
         row.status = DocumentTagStatus.INACTIVE.value
-

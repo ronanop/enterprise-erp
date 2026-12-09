@@ -134,4 +134,3 @@ def cart_abandonment_notifier() -> dict:
         return {"status": "ok", "open_carts": len(rows)}
     finally:
         db.close()
-

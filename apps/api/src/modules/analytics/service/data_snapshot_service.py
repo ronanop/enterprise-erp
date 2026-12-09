@@ -35,7 +35,9 @@ class DataSnapshotService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(AnalyticsEntityType.SNAPSHOT, cid, BiDataSnapshot, "snapshot_number")
+        doc = self._numbers.generate(
+            AnalyticsEntityType.SNAPSHOT, cid, BiDataSnapshot, "snapshot_number"
+        )
         return self._repo.create(ctx, company_id=cid, snapshot_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -44,4 +46,3 @@ class DataSnapshotService:
         if row is None:
             raise NotFoundException("DataSnapshotService not found")
         return row
-

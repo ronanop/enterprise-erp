@@ -121,9 +121,7 @@ class AssignmentValidator:
         validated = validate_draft_enrichment_fields(
             delivery_reference_number=fields.get("delivery_reference_number"),
             delivery_reference_status=fields.get("delivery_reference_status"),
-            delivery_challan_signature_status=fields.get(
-                "delivery_challan_signature_status"
-            ),
+            delivery_challan_signature_status=fields.get("delivery_challan_signature_status"),
             assignment_remarks=fields.get("assignment_remarks"),
             return_remarks=fields.get("return_remarks"),
             allow_return_remarks=allow_return,
@@ -350,7 +348,9 @@ class AssignmentValidator:
                 )
             if source == AssignmentEmployeeSource.MASTER_DATA.value:
                 if employee_id is None:
-                    raise AssignmentValidationError("employee_id is required for employee allocation")
+                    raise AssignmentValidationError(
+                        "employee_id is required for employee allocation"
+                    )
                 if has_manual:
                     raise AssignmentValidationError(
                         "Manual employee fields must be empty when selecting from the directory"
@@ -368,8 +368,15 @@ class AssignmentValidator:
                     )
         elif allocation_type == "department":
             if department_id is None:
-                raise AssignmentValidationError("department_id is required for department allocation")
-            if employee_id is not None or project_id is not None or employee_source is not None or has_manual:
+                raise AssignmentValidationError(
+                    "department_id is required for department allocation"
+                )
+            if (
+                employee_id is not None
+                or project_id is not None
+                or employee_source is not None
+                or has_manual
+            ):
                 raise AssignmentValidationError(
                     "employee_id, employee_source, project_id, and manual employee fields "
                     "must be empty for department allocation"
@@ -380,7 +387,12 @@ class AssignmentValidator:
         elif allocation_type == "project":
             if project_id is None:
                 raise AssignmentValidationError("project_id is required for project allocation")
-            if employee_id is not None or department_id is not None or employee_source is not None or has_manual:
+            if (
+                employee_id is not None
+                or department_id is not None
+                or employee_source is not None
+                or has_manual
+            ):
                 raise AssignmentValidationError(
                     "employee_id, employee_source, department_id, and manual employee fields "
                     "must be empty for project allocation"
@@ -398,7 +410,9 @@ class AssignmentValidator:
                     f"employee fields must be empty for {allocation_type} allocation"
                 )
 
-    def _validate_exclusive_assignment(self, ctx: TenantContext, asset, *, exclude_id: UUID | None) -> None:
+    def _validate_exclusive_assignment(
+        self, ctx: TenantContext, asset, *, exclude_id: UUID | None
+    ) -> None:
         if bool(getattr(asset, "is_shared", False)):
             return
         pending = self._assignments.find_pending_or_active_for_asset(

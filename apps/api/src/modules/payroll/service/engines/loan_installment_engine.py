@@ -15,7 +15,9 @@ class LoanInstallmentEngine:
         row.status = LoanInstallmentStatus.RECOVERED.value
 
     def waive(self, row) -> None:
-        if row.status not in {LoanInstallmentStatus.SCHEDULED.value, LoanInstallmentStatus.OVERDUE.value}:
+        if row.status not in {
+            LoanInstallmentStatus.SCHEDULED.value,
+            LoanInstallmentStatus.OVERDUE.value,
+        }:
             raise InvalidLoanInstallmentState("Installment cannot be waived")
         row.status = LoanInstallmentStatus.WAIVED.value
-

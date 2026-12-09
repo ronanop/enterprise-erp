@@ -15,7 +15,9 @@ class ResourceAllocationRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjResourceAllocation | None:
-        stmt = select(PrjResourceAllocation).where(PrjResourceAllocation.id == row_id, PrjResourceAllocation.is_deleted.is_(False))
+        stmt = select(PrjResourceAllocation).where(
+            PrjResourceAllocation.id == row_id, PrjResourceAllocation.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjResourceAllocation, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

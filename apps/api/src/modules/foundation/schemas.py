@@ -1,11 +1,11 @@
 """Pydantic schemas for foundation APIs."""
 
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
-from typing import Literal
-
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field
+
 
 def _login_id_field():
     """Sign-in id: work email or HRMS employee code (e.g. CT5345).
@@ -193,9 +193,7 @@ class HrmsIntegrationSettingsResponse(BaseModel):
 class HrmsIntegrationSettingsUpsertRequest(BaseModel):
     base_url: str = Field(max_length=500)
     employees_path: str = Field(default="/api/v1/hr/integration/employees", max_length=300)
-    attendance_path: str = Field(
-        default="/api/v1/hr/integration/attendance", max_length=300
-    )
+    attendance_path: str = Field(default="/api/v1/hr/integration/attendance", max_length=300)
     page_size: int = Field(default=100, ge=1, le=500)
     api_key: str | None = Field(default=None, max_length=500)
 
@@ -482,8 +480,6 @@ class NotificationInboxItemResponse(BaseModel):
 
 class NotificationUnreadCountResponse(BaseModel):
     unread_count: int
-
-
 
 
 class SettingUpsertRequest(BaseModel):

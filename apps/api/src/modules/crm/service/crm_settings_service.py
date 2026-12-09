@@ -38,7 +38,9 @@ class CrmSettingsService:
             return {}
         return deepcopy(row.config)
 
-    def get_effective(self, ctx: TenantContext, *, require_erp_admin: bool = False) -> dict[str, Any]:
+    def get_effective(
+        self, ctx: TenantContext, *, require_erp_admin: bool = False
+    ) -> dict[str, Any]:
         """Effective config for runtime. ERP admin required only when editing UI loads overlay APIs.
 
         Read path for forms/tables allows any authenticated CRM caller so create pages work;
@@ -56,11 +58,15 @@ class CrmSettingsService:
         return {
             "has_overlay": row is not None,
             "config_version": int(row.config_version) if row is not None else 0,
-            "updated_at": row.updated_at.isoformat() if row is not None and row.updated_at else None,
+            "updated_at": row.updated_at.isoformat()
+            if row is not None and row.updated_at
+            else None,
             "sections": sorted(SETTINGS_SECTIONS),
         }
 
-    def replace_section(self, ctx: TenantContext, section: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def replace_section(
+        self, ctx: TenantContext, section: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
         self._require_erp_admin(ctx)
         key = (section or "").strip()
         if key not in SETTINGS_SECTIONS:
@@ -75,7 +81,9 @@ class CrmSettingsService:
         elif key == "approvals":
             cleaned = self._validate_approvals_section(cleaned)
         row = self._repo.get_for_tenant(ctx.tenant_id)
-        overlay: dict[str, Any] = deepcopy(row.config) if row and isinstance(row.config, dict) else {}
+        overlay: dict[str, Any] = (
+            deepcopy(row.config) if row and isinstance(row.config, dict) else {}
+        )
         overlay[key] = cleaned
         row = self._repo.upsert(ctx, config=overlay)
         self._audit_settings(ctx, row, operation="update", section=key)
@@ -208,7 +216,9 @@ class CrmSettingsService:
         return default
 
     @staticmethod
-    def blueprint_rule_enabled(effective: dict[str, Any], rule_key: str, default: bool = True) -> bool:
+    def blueprint_rule_enabled(
+        effective: dict[str, Any], rule_key: str, default: bool = True
+    ) -> bool:
         blueprint = effective.get("blueprint") or {}
         rules = blueprint.get("rules") if isinstance(blueprint, dict) else {}
         if isinstance(rules, dict) and rule_key in rules:
@@ -304,13 +314,17 @@ class CrmSettingsService:
         out: dict[str, Any] = {}
         for key, value in payload.items():
             k = str(key).strip()
-            if k in allowed or (k.startswith("cf_") and k in allowed):
-                out[k] = value
-            elif k.startswith("cf_") and k in {
-                str(f.get("key"))
-                for f in ((effective.get("forms") or {}).get(entity) or {}).get("fields") or []
-                if isinstance(f, dict)
-            }:
+            if (
+                k in allowed
+                or (k.startswith("cf_") and k in allowed)
+                or k.startswith("cf_")
+                and k
+                in {
+                    str(f.get("key"))
+                    for f in ((effective.get("forms") or {}).get(entity) or {}).get("fields") or []
+                    if isinstance(f, dict)
+                }
+            ):
                 out[k] = value
         # Also accept any cf_* present in schema map
         for key, value in payload.items():
@@ -323,7 +337,9 @@ class CrmSettingsService:
         return out
 
     @staticmethod
-    def blueprint_action_enabled(effective: dict[str, Any], action: str, default: bool = True) -> bool:
+    def blueprint_action_enabled(
+        effective: dict[str, Any], action: str, default: bool = True
+    ) -> bool:
         blueprint = effective.get("blueprint") or {}
         actions = blueprint.get("actions") if isinstance(blueprint, dict) else None
         if not isinstance(actions, dict):
@@ -383,7 +399,9 @@ class CrmSettingsService:
             stock_keys[entity] = {
                 str(f.get("key"))
                 for f in (fields or [])
-                if isinstance(f, dict) and f.get("key") and str(f.get("source") or "stock") == "stock"
+                if isinstance(f, dict)
+                and f.get("key")
+                and str(f.get("source") or "stock") == "stock"
             }
         allowed_types = {
             "text",
@@ -413,8 +431,15 @@ class CrmSettingsService:
                 if not key or key in seen:
                     continue
                 seen.add(key)
-                source = str(raw.get("source") or ("stock" if key in stock_keys.get(entity, set()) else "custom"))
-                if source == "stock" and key not in stock_keys.get(entity, set()) and not key.startswith("cf_"):
+                source = str(
+                    raw.get("source")
+                    or ("stock" if key in stock_keys.get(entity, set()) else "custom")
+                )
+                if (
+                    source == "stock"
+                    and key not in stock_keys.get(entity, set())
+                    and not key.startswith("cf_")
+                ):
                     # unknown stock-like key treated as custom
                     source = "custom"
                     if not key.startswith("cf_"):
@@ -490,7 +515,11 @@ class CrmSettingsService:
                     }
                 )
             out[catalog_key] = {
-                "label": str(block.get("label") or (defaults.get(catalog_key) or {}).get("label") or catalog_key),
+                "label": str(
+                    block.get("label")
+                    or (defaults.get(catalog_key) or {}).get("label")
+                    or catalog_key
+                ),
                 "allow_custom_values": bool(
                     block.get("allow_custom_values")
                     if "allow_custom_values" in block
@@ -526,8 +555,9 @@ class CrmSettingsService:
                     "label": label,
                     "enabled": raw.get("enabled") is not False,
                     "team_role": str(raw.get("team_role") or "management"),
-                    "source": str(raw.get("source") or ("stock" if not key.startswith("cf_") else "custom")),
+                    "source": str(
+                        raw.get("source") or ("stock" if not key.startswith("cf_") else "custom")
+                    ),
                 }
             )
         return {**payload, "steps": steps}
-

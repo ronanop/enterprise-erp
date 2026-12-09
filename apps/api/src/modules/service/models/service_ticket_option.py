@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, Integer, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,7 +13,9 @@ from modules.service.models.mixins import SvcMasterMixin
 class SvcTicketOption(Base, *SvcMasterMixin):
     __tablename__ = "svc_ticket_option"
     __table_args__ = (
-        UniqueConstraint("company_id", "option_type", "option_code", name="uk_svc_ticket_option_code"),
+        UniqueConstraint(
+            "company_id", "option_type", "option_code", name="uk_svc_ticket_option_code"
+        ),
         CheckConstraint(
             "option_type IN ('mode','category','issue_reported','resolution_comment')",
             name="ck_svc_ticket_option_type",

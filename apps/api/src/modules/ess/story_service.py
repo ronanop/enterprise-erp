@@ -66,9 +66,7 @@ class EssStoryService:
             out[eid] = (name, row.employee_code)
         return out
 
-    def _profile_photo_map(
-        self, employee_ids: set[UUID]
-    ) -> dict[UUID, datetime | None]:
+    def _profile_photo_map(self, employee_ids: set[UUID]) -> dict[UUID, datetime | None]:
         """iConnect+ social avatar timestamps (never attendance selfie)."""
         if not employee_ids:
             return {}
@@ -186,9 +184,7 @@ class EssStoryService:
                     story_count=len(items),
                     latest_published_at=max(s.published_at for s in items),
                     has_profile_photo=has_photo,
-                    profile_photo_url=(
-                        f"/ess/employees/{author_id}/photo" if has_photo else None
-                    ),
+                    profile_photo_url=(f"/ess/employees/{author_id}/photo" if has_photo else None),
                     profile_photo_updated_at=photos.get(author_id),
                 )
             )
@@ -203,9 +199,7 @@ class EssStoryService:
         trays.sort(key=sort_key)
         return trays
 
-    def list_for_author(
-        self, ctx: TenantContext, author_employee_id: UUID
-    ) -> list[EssStoryItem]:
+    def list_for_author(self, ctx: TenantContext, author_employee_id: UUID) -> list[EssStoryItem]:
         from modules.ess.service import EssService
 
         emp = EssService(self._db).resolve_employee(ctx)
@@ -213,9 +207,7 @@ class EssStoryService:
             ctx, company_id=emp.company_id, author_employee_id=author_employee_id
         )
         story_ids = [s.id for s in stories]
-        viewed = self._stories.viewed_story_ids(
-            viewer_employee_id=emp.id, story_ids=story_ids
-        )
+        viewed = self._stories.viewed_story_ids(viewer_employee_id=emp.id, story_ids=story_ids)
         liked = self._stories.liked_story_ids(employee_id=emp.id, story_ids=story_ids)
         view_counts = (
             self._stories.count_viewers_map(story_ids=story_ids)
@@ -234,18 +226,14 @@ class EssStoryService:
             for s in stories
         ]
 
-    def search_mentions(
-        self, ctx: TenantContext, *, query: str
-    ) -> list[EssStoryMentionSearchHit]:
+    def search_mentions(self, ctx: TenantContext, *, query: str) -> list[EssStoryMentionSearchHit]:
         from modules.ess.service import EssService
 
         emp = EssService(self._db).resolve_employee(ctx)
         rows = self._stories.search_colleagues(
             ctx, company_id=emp.company_id, query=query, limit=12
         )
-        names = [
-            f"{r.first_name} {r.last_name or ''}".strip().casefold() for r in rows
-        ]
+        names = [f"{r.first_name} {r.last_name or ''}".strip().casefold() for r in rows]
         dup_counts = Counter(names)
         hits: list[EssStoryMentionSearchHit] = []
         for r in rows:
@@ -270,17 +258,13 @@ class EssStoryService:
         ensure_ess_social_tables(self._db)
         emp = EssService(self._db).resolve_employee(ctx)
         raw = self._decode_base64(body.content_base64)
-        file_name = body.file_name or (
-            "story.mp4" if body.media_type == "video" else "story.jpg"
-        )
+        file_name = body.file_name or ("story.mp4" if body.media_type == "video" else "story.jpg")
         width = body.width
         height = body.height
         if body.media_type == "video":
             duration = body.duration_seconds or 0
             if duration > MAX_VIDEO_SECONDS:
-                raise AppException(
-                    f"Story videos must be {MAX_VIDEO_SECONDS} seconds or shorter"
-                )
+                raise AppException(f"Story videos must be {MAX_VIDEO_SECONDS} seconds or shorter")
             from modules.ess.media_compress import (
                 STORY_VIDEO_CRF,
                 STORY_VIDEO_MAX_SECONDS,
@@ -456,9 +440,7 @@ class EssStoryService:
         if story.status != "active" or story.expires_at <= now:
             raise NotFoundException("Story has expired")
 
-        existing = self._stories.get_view_any(
-            story_id=story.id, viewer_employee_id=emp.id
-        )
+        existing = self._stories.get_view_any(story_id=story.id, viewer_employee_id=emp.id)
         if existing and not existing.is_deleted:
             pass
         elif existing and existing.is_deleted:
@@ -477,9 +459,7 @@ class EssStoryService:
                 )
             )
 
-        liked = story.id in self._stories.liked_story_ids(
-            employee_id=emp.id, story_ids=[story.id]
-        )
+        liked = story.id in self._stories.liked_story_ids(employee_id=emp.id, story_ids=[story.id])
         authors = self._author_map({story.author_employee_id})
         return self._to_item(story, authors=authors, viewed=True, liked=liked)
 
@@ -498,16 +478,12 @@ class EssStoryService:
         now = datetime.now(timezone.utc)
         active = story.status == "active" and story.expires_at > now and not story.is_deleted
         if not active:
-            in_highlight = bool(
-                self._stories.story_ids_in_highlights([story.id])
-            )
+            in_highlight = bool(self._stories.story_ids_in_highlights([story.id]))
             if not in_highlight:
                 raise NotFoundException("Story has expired")
         return load_story_media_download(story.storage_uri, story.file_name)
 
-    def list_viewers(
-        self, ctx: TenantContext, story_id: UUID
-    ) -> list[EssStoryViewerItem]:
+    def list_viewers(self, ctx: TenantContext, story_id: UUID) -> list[EssStoryViewerItem]:
         from modules.ess.service import EssService
 
         emp = EssService(self._db).resolve_employee(ctx)
@@ -546,9 +522,7 @@ class EssStoryService:
         out: list[EssStoryHighlightItem] = []
         for row in rows:
             cover_url = (
-                f"/ess/stories/{row.cover_story_id}/media/download"
-                if row.cover_story_id
-                else None
+                f"/ess/stories/{row.cover_story_id}/media/download" if row.cover_story_id else None
             )
             out.append(
                 EssStoryHighlightItem(
@@ -564,9 +538,7 @@ class EssStoryService:
             )
         return out
 
-    def list_highlight_stories(
-        self, ctx: TenantContext, highlight_id: UUID
-    ) -> list[EssStoryItem]:
+    def list_highlight_stories(self, ctx: TenantContext, highlight_id: UUID) -> list[EssStoryItem]:
         from modules.ess.service import EssService
 
         emp = EssService(self._db).resolve_employee(ctx)
@@ -583,9 +555,7 @@ class EssStoryService:
             stories.append(story)
 
         story_ids = [s.id for s in stories]
-        viewed = self._stories.viewed_story_ids(
-            viewer_employee_id=emp.id, story_ids=story_ids
-        )
+        viewed = self._stories.viewed_story_ids(viewer_employee_id=emp.id, story_ids=story_ids)
         liked = self._stories.liked_story_ids(employee_id=emp.id, story_ids=story_ids)
         authors = self._author_map({s.author_employee_id for s in stories})
         return [
@@ -671,13 +641,9 @@ class EssStoryService:
 
         items = self._stories.list_highlight_items(highlight_id=highlight.id)
         if len(items) >= MAX_ITEMS_PER_HIGHLIGHT:
-            raise AppException(
-                f"A highlight can hold up to {MAX_ITEMS_PER_HIGHLIGHT} stories"
-            )
+            raise AppException(f"A highlight can hold up to {MAX_ITEMS_PER_HIGHLIGHT} stories")
 
-        story = self._require_own_story_for_highlight(
-            ctx, emp.id, emp.company_id, body.story_id
-        )
+        story = self._require_own_story_for_highlight(ctx, emp.id, emp.company_id, body.story_id)
         existing = self._stories.get_highlight_item_any(
             highlight_id=highlight.id, story_id=story.id
         )
@@ -716,9 +682,7 @@ class EssStoryService:
                 return row
         raise NotFoundException("Highlight not found")
 
-    def soft_delete_highlight(
-        self, ctx: TenantContext, highlight_id: UUID
-    ) -> None:
+    def soft_delete_highlight(self, ctx: TenantContext, highlight_id: UUID) -> None:
         from modules.ess.service import EssService
 
         emp = EssService(self._db).resolve_employee(ctx)
@@ -816,9 +780,7 @@ class EssStoryService:
                 ctx.user_type or "employee",
             )
         except Exception:  # noqa: BLE001
-            logger.exception(
-                "story broadcast enqueue failed kind=%s entity=%s", kind, entity_id
-            )
+            logger.exception("story broadcast enqueue failed kind=%s entity=%s", kind, entity_id)
 
     @staticmethod
     def _decode_base64(value: str) -> bytes:

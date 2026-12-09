@@ -28,4 +28,4 @@ def test_invalid_return_condition_raises() -> None:
 
 
 def test_return_condition_values_locked() -> None:
-    assert RETURN_CONDITION_VALUES == frozenset({"good", "outdated", "dead"})
+    assert frozenset({"good", "outdated", "dead"}) == RETURN_CONDITION_VALUES

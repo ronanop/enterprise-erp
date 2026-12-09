@@ -40,9 +40,9 @@ class WipCostSnapshot:
 
     @property
     def total_cost(self) -> Decimal:
-        return (
-            self.material_cost + self.labor_cost + self.overhead_cost
-        ).quantize(Decimal("0.0001"))
+        return (self.material_cost + self.labor_cost + self.overhead_cost).quantize(
+            Decimal("0.0001")
+        )
 
 
 @dataclass

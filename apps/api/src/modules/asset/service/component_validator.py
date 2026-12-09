@@ -18,10 +18,10 @@ from modules.asset.domain.enums import (
 )
 from modules.asset.domain.exceptions import ComponentValidationError
 from modules.asset.models import AstAssetComponent
-from modules.asset.repository.assignment_component_repository import AssignmentComponentRepository
 from modules.asset.repository.asset_component_repository import AssetComponentRepository
 from modules.asset.repository.asset_repository import AssetRepository
 from modules.asset.repository.asset_type_repository import AssetTypeRepository
+from modules.asset.repository.assignment_component_repository import AssignmentComponentRepository
 from modules.asset.service.assignment_component_service import assert_charger_serial
 from modules.foundation.domain.value_objects import TenantContext
 
@@ -219,9 +219,7 @@ class ComponentValidator:
         fields: dict,
     ) -> None:
         if row.status != AssetComponentStatus.ACTIVE.value:
-            raise ComponentValidationError(
-                "Only active components can be updated"
-            )
+            raise ComponentValidationError("Only active components can be updated")
         if "status" in fields and fields["status"] is not None and fields["status"] != row.status:
             raise ComponentValidationError(
                 "status cannot be changed via update; use replace or dispose"
@@ -260,11 +258,7 @@ class ComponentValidator:
                 )
 
         effective_type = fields.get("component_type", row.component_type)
-        effective_serial = (
-            fields["serial_number"]
-            if "serial_number" in fields
-            else row.serial_number
-        )
+        effective_serial = fields.get("serial_number", row.serial_number)
         assert_charger_serial(effective_type, effective_serial)
 
         if "product_id" in fields and fields.get("product_id") is not None:

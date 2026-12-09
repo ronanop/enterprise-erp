@@ -76,7 +76,9 @@ class AssetDepreciationEngine:
 
         if method == "straight_line":
             if life <= 0:
-                raise InvalidAssetDepreciationState("useful_life_months is required for straight_line")
+                raise InvalidAssetDepreciationState(
+                    "useful_life_months is required for straight_line"
+                )
             amount = (depreciable / Decimal(life)).quantize(QUANT, rounding=ROUND_HALF_UP)
         elif method == "wdv":
             if life <= 0:
@@ -90,7 +92,9 @@ class AssetDepreciationEngine:
                     "units_produced and estimated_total_units are required for units_of_production"
                 )
             if units > total:
-                raise InvalidAssetDepreciationState("units_produced cannot exceed estimated_total_units")
+                raise InvalidAssetDepreciationState(
+                    "units_produced cannot exceed estimated_total_units"
+                )
             amount = (depreciable * (units / total)).quantize(QUANT, rounding=ROUND_HALF_UP)
         else:
             raise InvalidAssetDepreciationState(f"Unsupported depreciation method: {method}")

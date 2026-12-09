@@ -43,4 +43,3 @@ class ServiceRequestEngine:
         if row.status in {ServiceRequestStatus.CLOSED.value, ServiceRequestStatus.CANCELLED.value}:
             raise InvalidServiceRequestState("Request already terminal")
         row.status = ServiceRequestStatus.CANCELLED.value
-

@@ -25,7 +25,5 @@ class AssetMaintenancePlanEngine:
             AssetMaintenancePlanStatus.ACTIVE.value,
             AssetMaintenancePlanStatus.PAUSED.value,
         }:
-            raise InvalidAssetMaintenancePlanState(
-                "Only active or paused plans can be closed"
-            )
+            raise InvalidAssetMaintenancePlanState("Only active or paused plans can be closed")
         row.status = AssetMaintenancePlanStatus.CLOSED.value

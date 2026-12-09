@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from modules.asset.domain.excel_import import VALID_IMPORT_OPERATIONAL_STATUSES
 from modules.asset.domain.enums import AssetOperationalStatus
+from modules.asset.domain.excel_import import VALID_IMPORT_OPERATIONAL_STATUSES
 from modules.asset.domain.operational_status_rules import ALLOWED_OPERATIONAL_TRANSITIONS
 
-
-ENGINE = Path(__file__).resolve().parents[3] / "modules" / "asset" / "service" / "excel_import_engine.py"
+ENGINE = (
+    Path(__file__).resolve().parents[3] / "modules" / "asset" / "service" / "excel_import_engine.py"
+)
 SERVICE = (
     Path(__file__).resolve().parents[3]
     / "modules"
@@ -62,7 +63,7 @@ def test_service_does_not_import_repositories() -> None:
 
 def test_import_ops_align_with_domain_enum() -> None:
     enum_values = {s.value for s in AssetOperationalStatus}
-    assert VALID_IMPORT_OPERATIONAL_STATUSES <= enum_values
+    assert enum_values >= VALID_IMPORT_OPERATIONAL_STATUSES
 
 
 def test_ready_to_in_maintenance_allowed_in_matrix() -> None:
@@ -99,13 +100,7 @@ def test_engine_does_not_hardcode_direct_status_writes(action: str) -> None:
 
 
 def test_router_endpoint_exists() -> None:
-    router = (
-        Path(__file__).resolve().parents[3]
-        / "modules"
-        / "asset"
-        / "routers"
-        / "__init__.py"
-    )
+    router = Path(__file__).resolve().parents[3] / "modules" / "asset" / "routers" / "__init__.py"
     src = router.read_text(encoding="utf-8")
     assert '"/import"' in src
     assert "AssetExcelImportService" in src

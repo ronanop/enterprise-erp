@@ -6,28 +6,28 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, ConflictException, NotFoundException
-from modules.foundation.domain.exceptions import ErpAdminRequiredException
+from modules.foundation.domain.entities import UserEntity
 from modules.foundation.domain.erp_modules import (
     ADMIN_USER_TYPES,
-    ERP_MODULE_KEYS,
     ERP_MODULE_KEY_SET,
+    ERP_MODULE_KEYS,
     MODULE_ROLE_ADMIN,
     effective_admin_module_keys,
     effective_module_keys,
     has_all_modules_admin,
     resolve_session_user_type,
 )
-from modules.foundation.domain.entities import UserEntity
+from modules.foundation.domain.exceptions import ErpAdminRequiredException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.session_repository import SessionRepository
-from modules.foundation.service.hrms_user_directory import HrmsUserDirectory
 from modules.foundation.repository.user_module_repository import UserModuleRepository
 from modules.foundation.repository.user_repository import UserRepository
 from modules.foundation.schemas import UserResponse
+from modules.foundation.service.hrms_user_directory import HrmsUserDirectory
+from modules.foundation.service.rbac_service import RBACService
 from modules.organization.models.company import OrgCompany
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
 from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.foundation.service.rbac_service import RBACService
 from security.password import PasswordHasher
 
 # Shared temporary password issued by ERP admins from Organization → Users.
@@ -121,7 +121,9 @@ class UserService:
                 )
             ).all()
         )
-        ctx = TenantContext(tenant_id=tenant_id, user_id=actor_id or user_id, user_type="super_admin")
+        ctx = TenantContext(
+            tenant_id=tenant_id, user_id=actor_id or user_id, user_type="super_admin"
+        )
         if company_ids:
             OrgScopeRepository(self._modules.db).replace_company_scopes(
                 ctx,
@@ -186,7 +188,9 @@ class UserService:
     def effective_admin_modules_for_user(self, user: UserEntity) -> list[str]:
         return effective_admin_module_keys(user.user_type, user.admin_module_keys, user.role_codes)
 
-    def get_user_modules(self, tenant_id: UUID, user_id: UUID) -> tuple[UserEntity, list[str], list[str], list[str]]:
+    def get_user_modules(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[UserEntity, list[str], list[str], list[str]]:
         user = self.get_user(tenant_id, user_id)
         assigned = list(user.assigned_module_keys)
         admin_keys = list(user.admin_module_keys)
@@ -234,7 +238,9 @@ class UserService:
             module_keys=normalized,
             assigned_by=updated_by,
         )
-        from modules.foundation.service.org_module_admin_sync_service import OrgModuleAdminSyncService
+        from modules.foundation.service.org_module_admin_sync_service import (
+            OrgModuleAdminSyncService,
+        )
 
         OrgModuleAdminSyncService(self._modules.db).sync_user_admin_modules(
             tenant_id,
@@ -280,11 +286,7 @@ class UserService:
             if row is None or row.is_deleted:
                 return
             mail = OrgAccessEmailService(self._repo.db)
-            mail_keys = (
-                ["*"]
-                if len(newly_granted) >= len(ERP_MODULE_KEYS)
-                else newly_granted
-            )
+            mail_keys = ["*"] if len(newly_granted) >= len(ERP_MODULE_KEYS) else newly_granted
             if first_module:
                 row.password_hash = PasswordHasher.hash_password(DEFAULT_TEMPORARY_PASSWORD)
                 row.must_change_password = True
@@ -314,11 +316,12 @@ class UserService:
 
     def list_users(self, tenant_id: UUID):
         # Keep Organization "Module users" in sync with Asset domain memberships.
+        from sqlalchemy import select
+        from sqlalchemy.exc import ProgrammingError
+
         from modules.asset.service.domain_membership_service import DomainMembershipService
         from modules.foundation.domain.erp_modules import ASSET_SUBMODULE_KEYS
         from modules.foundation.models.security import SecUserModule
-        from sqlalchemy import select
-        from sqlalchemy.exc import ProgrammingError
 
         domains = DomainMembershipService(self._modules.db)
         synced = 0
@@ -388,10 +391,7 @@ class UserService:
         user = self._repo.update(tenant_id, user_id, **fields)
         if user is None:
             raise NotFoundException("User not found")
-        if (
-            user.user_type in ADMIN_USER_TYPES
-            and previous_type not in ADMIN_USER_TYPES
-        ):
+        if user.user_type in ADMIN_USER_TYPES and previous_type not in ADMIN_USER_TYPES:
             self.apply_erp_admin_defaults(tenant_id, user_id, actor_id=updated_by)
         self._audit.log_entity_change(
             tenant_id=tenant_id,

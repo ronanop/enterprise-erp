@@ -14,8 +14,11 @@ from modules.foundation.domain.value_objects import TenantContext
 
 def _ctx() -> TenantContext:
     return TenantContext(
-        tenant_id=uuid4(), user_id=uuid4(), user_type="employee",
-        company_id=uuid4(), branch_id=uuid4(),
+        tenant_id=uuid4(),
+        user_id=uuid4(),
+        user_type="employee",
+        company_id=uuid4(),
+        branch_id=uuid4(),
     )
 
 
@@ -23,8 +26,13 @@ def test_post_claim_conflict_skips_finance() -> None:
     svc = RevaluationService(MagicMock())
     ctx = _ctx()
     row = SimpleNamespace(
-        id=uuid4(), status="approved", finance_journal_id=None, asset_id=uuid4(),
-        old_book_value=Decimal("100"), new_book_value=Decimal("150"), version=1,
+        id=uuid4(),
+        status="approved",
+        finance_journal_id=None,
+        asset_id=uuid4(),
+        old_book_value=Decimal("100"),
+        new_book_value=Decimal("150"),
+        version=1,
         revaluation_date=None,
     )
     with patch.object(svc, "get", return_value=row):
@@ -43,8 +51,13 @@ def test_post_updates_book_value() -> None:
     ctx = _ctx()
     row_id, asset_id, journal_id = uuid4(), uuid4(), uuid4()
     row = SimpleNamespace(
-        id=row_id, status="approved", finance_journal_id=None, asset_id=asset_id,
-        old_book_value=Decimal("100"), new_book_value=Decimal("150"), version=1,
+        id=row_id,
+        status="approved",
+        finance_journal_id=None,
+        asset_id=asset_id,
+        old_book_value=Decimal("100"),
+        new_book_value=Decimal("150"),
+        version=1,
         revaluation_date=None,
     )
     claimed = SimpleNamespace(**{**row.__dict__, "version": 2})
@@ -65,7 +78,10 @@ def test_post_updates_book_value() -> None:
                             with patch.object(svc._assets, "update") as asset_update:
                                 with patch.object(svc._audit, "log_entity_change"):
                                     result = svc.post(
-                                        ctx, row_id, debit_account_id=uuid4(), credit_account_id=uuid4()
+                                        ctx,
+                                        row_id,
+                                        debit_account_id=uuid4(),
+                                        credit_account_id=uuid4(),
                                     )
 
     engine_post.assert_called_once_with(claimed)

@@ -26,7 +26,13 @@ class PeriodClosingEngine:
         period.status = PeriodStatus.SOFT_CLOSED.value
         period.closed_at = datetime.now(timezone.utc)
         period.closed_by = ctx.user_id
-        self._fiscal.update_period(ctx, period.id, status=period.status, closed_at=period.closed_at, closed_by=period.closed_by)
+        self._fiscal.update_period(
+            ctx,
+            period.id,
+            status=period.status,
+            closed_at=period.closed_at,
+            closed_by=period.closed_by,
+        )
         return period
 
     def hard_close(self, ctx: TenantContext, period: FinPeriod) -> FinPeriod:

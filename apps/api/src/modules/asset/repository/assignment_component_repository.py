@@ -80,8 +80,7 @@ class AssignmentComponentRepository(AstScopedRepository):
                 AstAssetAssignment.asset_id == asset_id,
                 AstAssetAssignment.is_deleted.is_(False),
                 AstAssetAssignment.status.notin_(["cancelled", "returned"]),
-                AstAssignmentComponent.issue_status
-                == AssignmentComponentIssueStatus.ISSUED.value,
+                AstAssignmentComponent.issue_status == AssignmentComponentIssueStatus.ISSUED.value,
                 AstAssignmentComponent.is_deleted.is_(False),
             )
             .order_by(AstAssignmentComponent.created_at.asc())
@@ -142,8 +141,7 @@ class AssignmentComponentRepository(AstScopedRepository):
             )
             .where(
                 AstAssignmentComponent.component_id == component_id,
-                AstAssignmentComponent.issue_status
-                == AssignmentComponentIssueStatus.ISSUED.value,
+                AstAssignmentComponent.issue_status == AssignmentComponentIssueStatus.ISSUED.value,
                 AstAssignmentComponent.is_deleted.is_(False),
                 AstAssetAssignment.is_deleted.is_(False),
                 AstAssetAssignment.status.notin_(["cancelled", "returned"]),
@@ -198,9 +196,7 @@ class AssignmentComponentRepository(AstScopedRepository):
         self.db.flush()
         return row
 
-    def update(
-        self, ctx: TenantContext, row_id: UUID, **fields
-    ) -> AstAssignmentComponent | None:
+    def update(self, ctx: TenantContext, row_id: UUID, **fields) -> AstAssignmentComponent | None:
         row = self.get(ctx, row_id)
         if row is None:
             return None
@@ -283,10 +279,14 @@ class AssignmentComponentRepository(AstScopedRepository):
             self.db.flush()
 
     def count_issued(self, ctx: TenantContext, assignment_id: UUID) -> int:
-        stmt: Select = select(func.count()).select_from(AstAssignmentComponent).where(
-            AstAssignmentComponent.assignment_id == assignment_id,
-            AstAssignmentComponent.issue_status == AssignmentComponentIssueStatus.ISSUED.value,
-            AstAssignmentComponent.is_deleted.is_(False),
+        stmt: Select = (
+            select(func.count())
+            .select_from(AstAssignmentComponent)
+            .where(
+                AstAssignmentComponent.assignment_id == assignment_id,
+                AstAssignmentComponent.issue_status == AssignmentComponentIssueStatus.ISSUED.value,
+                AstAssignmentComponent.is_deleted.is_(False),
+            )
         )
         stmt = self.apply_ast_filter(stmt, AstAssignmentComponent, ctx, branch_scoped=False)
         return int(self.db.scalar(stmt) or 0)

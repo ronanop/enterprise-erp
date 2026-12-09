@@ -6,7 +6,6 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.inventory.domain.entities import StockMovementResult
 from modules.inventory.domain.enums import InvEntityType, ReservationStatus, SourceModule
 from modules.inventory.domain.exceptions import InsufficientStock
@@ -27,6 +26,7 @@ from modules.inventory.service.engines import (
     ValuationEngine,
 )
 from modules.inventory.service.inventory_scope_validator import InventoryScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class InventoryApplicationService:

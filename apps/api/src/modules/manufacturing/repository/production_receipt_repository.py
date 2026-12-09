@@ -27,7 +27,10 @@ class ProductionReceiptRepository(MfgScopedRepository):
         stmt = (
             select(MfgProductionReceipt)
             .options(selectinload(MfgProductionReceipt.lines))
-            .where(MfgProductionReceipt.company_id == company_id, MfgProductionReceipt.is_deleted.is_(False))
+            .where(
+                MfgProductionReceipt.company_id == company_id,
+                MfgProductionReceipt.is_deleted.is_(False),
+            )
         )
         stmt = self.apply_mfg_filter(stmt, MfgProductionReceipt, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
@@ -44,7 +47,9 @@ class ProductionReceiptRepository(MfgScopedRepository):
         self.db.flush()
         return row
 
-    def add_line(self, ctx: TenantContext, header: MfgProductionReceipt, **fields) -> MfgProductionReceiptLine:
+    def add_line(
+        self, ctx: TenantContext, header: MfgProductionReceipt, **fields
+    ) -> MfgProductionReceiptLine:
         line = MfgProductionReceiptLine(
             id=uuid4(),
             tenant_id=ctx.tenant_id,

@@ -58,6 +58,8 @@ class SvcServiceAssignment(Base, *SvcTransactionMixin):
         index=True,
     )
     role_on_job: Mapped[str] = mapped_column(String(30), nullable=False, default="primary")
-    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     unassigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)

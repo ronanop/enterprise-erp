@@ -136,7 +136,9 @@ class InsuranceValidator:
             raise InsuranceValidationError("Only draft insurance policies can be activated")
         self._validate_dates(row.start_date, row.end_date)
         if not row.policy_number or not row.insurer_name:
-            raise InsuranceValidationError("policy_number and insurer_name are required before activate")
+            raise InsuranceValidationError(
+                "policy_number and insurer_name are required before activate"
+            )
         self._validate_row_asset(ctx, row)
         self._validate_no_open_policy(ctx, row)
 

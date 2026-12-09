@@ -2,13 +2,7 @@
 
 from fastapi import APIRouter
 
-from modules.asset.routers.dc_challan import dc_challan_router
-from modules.asset.routers.domain_membership import domain_membership_router
-from modules.asset.routers.department_directory import department_directory_router
-from modules.asset.routers.employee_directory import employee_directory_router
-from modules.asset.routers.asset_type import asset_types_router
 from modules.asset.nonit.router import nonit_router
-from modules.asset.routers.site_location import site_buildings_router, site_locations_router
 from modules.asset.routers import (
     asset_assignments_router,
     asset_audits_router,
@@ -33,6 +27,12 @@ from modules.asset.routers import (
     reports_router,
     service_histories_router,
 )
+from modules.asset.routers.asset_type import asset_types_router
+from modules.asset.routers.dc_challan import dc_challan_router
+from modules.asset.routers.department_directory import department_directory_router
+from modules.asset.routers.domain_membership import domain_membership_router
+from modules.asset.routers.employee_directory import employee_directory_router
+from modules.asset.routers.site_location import site_buildings_router, site_locations_router
 
 asset_router = APIRouter(prefix="/assets")
 asset_router.include_router(asset_categories_router)

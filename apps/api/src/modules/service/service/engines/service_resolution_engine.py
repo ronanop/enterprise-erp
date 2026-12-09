@@ -21,4 +21,3 @@ class ServiceResolutionEngine:
 
     def cancel(self, row) -> None:
         row.status = ServiceResolutionStatus.CANCELLED.value
-

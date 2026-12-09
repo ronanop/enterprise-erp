@@ -11,4 +11,3 @@ class DocumentShareEngine:
 
     def expire(self, row) -> None:
         row.status = DocumentShareStatus.EXPIRED.value
-

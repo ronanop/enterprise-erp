@@ -64,9 +64,7 @@ class EmployeeRepository(MasterScopedRepository):
         row = self.db.scalar(stmt.where(MasterEmployee.employee_code == code))
         if row is not None:
             return row
-        return self.db.scalar(
-            stmt.where(MasterEmployee.employee_code.ilike(code))
-        )
+        return self.db.scalar(stmt.where(MasterEmployee.employee_code.ilike(code)))
 
     def create(
         self,

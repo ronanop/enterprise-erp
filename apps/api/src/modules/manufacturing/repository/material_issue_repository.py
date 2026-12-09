@@ -27,7 +27,9 @@ class MaterialIssueRepository(MfgScopedRepository):
         stmt = (
             select(MfgMaterialIssue)
             .options(selectinload(MfgMaterialIssue.lines))
-            .where(MfgMaterialIssue.company_id == company_id, MfgMaterialIssue.is_deleted.is_(False))
+            .where(
+                MfgMaterialIssue.company_id == company_id, MfgMaterialIssue.is_deleted.is_(False)
+            )
         )
         stmt = self.apply_mfg_filter(stmt, MfgMaterialIssue, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
@@ -44,7 +46,9 @@ class MaterialIssueRepository(MfgScopedRepository):
         self.db.flush()
         return row
 
-    def add_line(self, ctx: TenantContext, header: MfgMaterialIssue, **fields) -> MfgMaterialIssueLine:
+    def add_line(
+        self, ctx: TenantContext, header: MfgMaterialIssue, **fields
+    ) -> MfgMaterialIssueLine:
         line = MfgMaterialIssueLine(
             id=uuid4(),
             tenant_id=ctx.tenant_id,

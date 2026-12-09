@@ -15,8 +15,8 @@ from modules.asset.domain.exceptions import TransferValidationError
 from modules.asset.models.asset_transfer import AstAssetTransfer
 from modules.asset.repository.asset_transfer_repository import AssetTransferRepository
 from modules.asset.service.transfer_validator import TransferValidator
-from modules.foundation.models.workflow import WfInstance
 from modules.foundation.domain.value_objects import TenantContext
+from modules.foundation.models.workflow import WfInstance
 
 
 def _ctx() -> TenantContext:

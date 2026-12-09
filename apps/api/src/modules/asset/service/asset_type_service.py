@@ -138,7 +138,10 @@ class AssetTypeService:
             payload["name"] = name
         if "description" in payload:
             payload["description"] = _clean_optional(payload["description"])
-        if "requires_hardware_config" in payload and payload["requires_hardware_config"] is not None:
+        if (
+            "requires_hardware_config" in payload
+            and payload["requires_hardware_config"] is not None
+        ):
             payload["requires_hardware_config"] = bool(payload["requires_hardware_config"])
         if "eligible_as_component" in payload and payload["eligible_as_component"] is not None:
             payload["eligible_as_component"] = bool(payload["eligible_as_component"])
@@ -217,16 +220,12 @@ class AssetTypeService:
     def _assert_can_deactivate(self, ctx: TenantContext, row) -> None:
         self._assert_no_asset_refs(ctx, row, action="deactivate")
 
-    def _assert_no_asset_refs(
-        self, ctx: TenantContext, row, *, action: str
-    ) -> None:
+    def _assert_no_asset_refs(self, ctx: TenantContext, row, *, action: str) -> None:
         count = self._repo.count_assets_by_type(
             ctx, company_id=row.company_id, asset_type_id=row.id
         )
         if count > 0:
-            raise AppException(
-                f"Cannot {action} type while {count} asset(s) reference it"
-            )
+            raise AppException(f"Cannot {action} type while {count} asset(s) reference it")
 
     @staticmethod
     def _to_dict(row) -> dict:

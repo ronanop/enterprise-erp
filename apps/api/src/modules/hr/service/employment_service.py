@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import EmploymentStatus, HrEntityType
 from modules.hr.domain.exceptions import InvalidEmploymentState
@@ -17,6 +16,7 @@ from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import EmploymentEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.hr.service.management_group_service import ManagementGroupService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class EmploymentService:
@@ -40,7 +40,15 @@ class EmploymentService:
             raise NotFoundException("Employment not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, employee_id)

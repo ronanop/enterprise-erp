@@ -44,4 +44,3 @@ class PayrollPeriodEngine:
         if row.status != PayrollPeriodStatus.APPROVED.value:
             raise InvalidPayrollPeriodState("Only approved periods can be closed")
         row.status = PayrollPeriodStatus.CLOSED.value
-

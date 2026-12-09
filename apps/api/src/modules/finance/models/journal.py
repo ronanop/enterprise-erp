@@ -23,7 +23,9 @@ from modules.finance.models.mixins import FinanceTransactionMixin
 class FinJournalHeader(Base, *FinanceTransactionMixin):
     __tablename__ = "fin_journal_header"
     __table_args__ = (
-        UniqueConstraint("company_id", "journal_number", name="uk_fin_journal_header_company_number"),
+        UniqueConstraint(
+            "company_id", "journal_number", name="uk_fin_journal_header_company_number"
+        ),
         CheckConstraint(
             "status != 'posted' OR total_debit = total_credit",
             name="ck_fin_journal_header_balanced",

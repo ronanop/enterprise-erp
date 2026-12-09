@@ -76,10 +76,18 @@ def compute_payable_month(
     advance = rupee(_d(advance_arrear))
     gross = rupee(basic_p + hra_p + special_p + tel_p + advance)
     pf_wage = rupee(basic_p + special_p)
-    pf = rupee(pf_wage * _d(pf_percent)) if pf_wage < _d(pf_wage_ceiling) else rupee(_d(pf_fixed_ceiling))
+    pf = (
+        rupee(pf_wage * _d(pf_percent))
+        if pf_wage < _d(pf_wage_ceiling)
+        else rupee(_d(pf_fixed_ceiling))
+    )
     edli = rupee(_d(edli_admin_amount))
     annualised_gross = rupee((gross - advance) * o / (q or Decimal("1")))
-    esi = rupee((gross - advance) * _d(esi_percent)) if annualised_gross < _d(esi_monthly_ceiling) else Decimal("0")
+    esi = (
+        rupee((gross - advance) * _d(esi_percent))
+        if annualised_gross < _d(esi_monthly_ceiling)
+        else Decimal("0")
+    )
     return {
         "payable_basic": basic_p,
         "payable_hra": hra_p,
@@ -110,9 +118,13 @@ def tds_for_the_year(annual_salary: Decimal) -> Decimal:
     else:
         tax_after_rebate = min(base_tax, ni - Decimal("1200000"))
     if ni > Decimal("10000000"):
-        total_before_cess = min(tax_after_rebate * Decimal("1.15"), Decimal("2838000") + (ni - Decimal("10000000")))
+        total_before_cess = min(
+            tax_after_rebate * Decimal("1.15"), Decimal("2838000") + (ni - Decimal("10000000"))
+        )
     elif ni > Decimal("5000000"):
-        total_before_cess = min(tax_after_rebate * Decimal("1.1"), Decimal("1080000") + (ni - Decimal("5000000")))
+        total_before_cess = min(
+            tax_after_rebate * Decimal("1.1"), Decimal("1080000") + (ni - Decimal("5000000"))
+        )
     else:
         total_before_cess = tax_after_rebate
     return rupee(total_before_cess * Decimal("1.04"))

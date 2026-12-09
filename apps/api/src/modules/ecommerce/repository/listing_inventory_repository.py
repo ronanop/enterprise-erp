@@ -15,7 +15,9 @@ class ListingInventoryRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcListingInventory | None:
-        stmt = select(EcListingInventory).where(EcListingInventory.id == row_id, EcListingInventory.is_deleted.is_(False))
+        stmt = select(EcListingInventory).where(
+            EcListingInventory.id == row_id, EcListingInventory.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcListingInventory, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

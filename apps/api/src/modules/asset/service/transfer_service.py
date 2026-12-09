@@ -130,9 +130,7 @@ class TransferService:
             str(getattr(assignment, "employee_source", None) or "").strip().upper()
             == "MANUAL_ENTRY"
         ):
-            manual_name = str(
-                getattr(assignment, "manual_employee_name", None) or ""
-            ).strip()
+            manual_name = str(getattr(assignment, "manual_employee_name", None) or "").strip()
             current_user = manual_name or None
 
         department_name = None
@@ -261,9 +259,7 @@ class TransferService:
             "verification_id": str(verification_id),
             "asset_id": str(asset.id),
             "assignment_id": str(assignment.id),
-            "previous_employee_id": str(assignment.employee_id)
-            if assignment.employee_id
-            else None,
+            "previous_employee_id": str(assignment.employee_id) if assignment.employee_id else None,
             "previous_user": previous_user_label,
             "data_backup_verified": True,
             "qc_completed": True,
@@ -323,7 +319,9 @@ class TransferService:
             # Audit already recorded; Step 3 can still use the API response body.
             return
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         to_location_id = fields.pop("to_location_id", None)
@@ -571,9 +569,15 @@ class TransferService:
         asset_updates = {}
         if transfer.to_branch_id is not None and transfer.to_branch_id != transfer.from_branch_id:
             asset_updates["branch_id"] = transfer.to_branch_id
-        if transfer.to_department_id is not None and transfer.to_department_id != transfer.from_department_id:
+        if (
+            transfer.to_department_id is not None
+            and transfer.to_department_id != transfer.from_department_id
+        ):
             asset_updates["department_id"] = transfer.to_department_id
-        if transfer.to_employee_id is not None and transfer.to_employee_id != transfer.from_employee_id:
+        if (
+            transfer.to_employee_id is not None
+            and transfer.to_employee_id != transfer.from_employee_id
+        ):
             asset_updates["custodian_employee_id"] = transfer.to_employee_id
 
         if asset_updates:
@@ -583,9 +587,12 @@ class TransferService:
 
         location_changed = any(
             (
-                transfer.to_branch_id is not None and transfer.to_branch_id != transfer.from_branch_id,
-                transfer.to_location_label not in (None, "") and transfer.to_location_label != transfer.from_location_label,
-                transfer.to_org_location_id is not None and transfer.to_org_location_id != transfer.from_org_location_id,
+                transfer.to_branch_id is not None
+                and transfer.to_branch_id != transfer.from_branch_id,
+                transfer.to_location_label not in (None, "")
+                and transfer.to_location_label != transfer.from_location_label,
+                transfer.to_org_location_id is not None
+                and transfer.to_org_location_id != transfer.from_org_location_id,
             )
         )
         if location_changed:
@@ -601,7 +608,9 @@ class TransferService:
                 ctx,
                 company_id=transfer.company_id,
                 asset_id=transfer.asset_id,
-                branch_id=transfer.to_branch_id or asset_updates.get("branch_id") or asset.branch_id,
+                branch_id=transfer.to_branch_id
+                or asset_updates.get("branch_id")
+                or asset.branch_id,
                 location_label=transfer.to_location_label
                 or transfer.from_location_label
                 or "Transferred location",
@@ -671,4 +680,3 @@ class TransferService:
         if bldg is None:
             return loc.id, None
         return loc.id, bldg.id
-

@@ -84,7 +84,9 @@ def respond_my_job(
     db: Annotated[Session, Depends(get_db)],
 ):
     """BOQ/SOW: confirm within 1 hour whether the document can be submitted."""
-    row = ApprovalTaskService(db).respond(ctx, task_id, can_submit=body.can_submit, reason=body.reason)
+    row = ApprovalTaskService(db).respond(
+        ctx, task_id, can_submit=body.can_submit, reason=body.reason
+    )
     return APIResponse(message="Response recorded", data=row)
 
 

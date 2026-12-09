@@ -14,7 +14,10 @@ from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.service.audit_service import AuditService
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.enums import HrEntityType, LeaveRequestStatus
-from modules.hr.domain.leave_accrual_calendar import leave_financial_year, leave_financial_year_label
+from modules.hr.domain.leave_accrual_calendar import (
+    leave_financial_year,
+    leave_financial_year_label,
+)
 from modules.hr.domain.leave_adjust_plan import (
     LeavePool,
     PlanDay,
@@ -177,7 +180,9 @@ class LeaveAdjustService:
         now = datetime.now(timezone.utc)
         before = remaining
         after = remaining - need
-        doc = self._numbers.generate(HrEntityType.LEAVE_REQUEST, cid, HrLeaveRequest, "document_number")
+        doc = self._numbers.generate(
+            HrEntityType.LEAVE_REQUEST, cid, HrLeaveRequest, "document_number"
+        )
         req = self._leave.create(
             ctx,
             company_id=cid,
@@ -295,9 +300,7 @@ class LeaveAdjustService:
             raise AppException("Employee has no branch — cannot confirm leave adjust")
 
         to_write = [
-            d
-            for d in plan_ctx["planned"]
-            if d.kind == "candidate" and not d.already_adjusted
+            d for d in plan_ctx["planned"] if d.kind == "candidate" and not d.already_adjusted
         ]
         if not to_write:
             return {**self._serialize_preview(plan_ctx), "confirmed": 0}
@@ -399,7 +402,11 @@ class LeaveAdjustService:
             entity_id=employee_id,
             operation="confirm",
             performed_by=ctx.user_id,
-            new_value={"period_start": str(period_start), "period_end": str(period_end), "count": confirmed},
+            new_value={
+                "period_start": str(period_start),
+                "period_end": str(period_end),
+                "count": confirmed,
+            },
         )
         refreshed = self._build_context(ctx, employee_id, period_start, period_end, company_id)
         return {**self._serialize_preview(refreshed), "confirmed": confirmed}
@@ -428,26 +435,29 @@ class LeaveAdjustService:
         for row in rows:
             lt = types.get(row.leave_type_id) if row.leave_type_id else None
             out.append(
-                {key: _jsonable(val) for key, val in {
-                    "id": row.id,
-                    "employee_id": row.employee_id,
-                    "attendance_date": row.attendance_date,
-                    "leave_type_id": row.leave_type_id,
-                    "leave_type_code": lt.leave_type_code if lt else None,
-                    "leave_type_name": lt.leave_type_name if lt else None,
-                    "days": row.days,
-                    "result": row.result,
-                    "balance_before": row.balance_before,
-                    "balance_after": row.balance_after,
-                    "period_start": row.period_start,
-                    "period_end": row.period_end,
-                    "source": row.source,
-                    "payroll_run_id": row.payroll_run_id,
-                    "confirmed_by": row.confirmed_by,
-                    "confirmed_at": row.confirmed_at,
-                    "reverted_at": row.reverted_at,
-                    "reason": row.reason,
-                }.items()}
+                {
+                    key: _jsonable(val)
+                    for key, val in {
+                        "id": row.id,
+                        "employee_id": row.employee_id,
+                        "attendance_date": row.attendance_date,
+                        "leave_type_id": row.leave_type_id,
+                        "leave_type_code": lt.leave_type_code if lt else None,
+                        "leave_type_name": lt.leave_type_name if lt else None,
+                        "days": row.days,
+                        "result": row.result,
+                        "balance_before": row.balance_before,
+                        "balance_after": row.balance_after,
+                        "period_start": row.period_start,
+                        "period_end": row.period_end,
+                        "source": row.source,
+                        "payroll_run_id": row.payroll_run_id,
+                        "confirmed_by": row.confirmed_by,
+                        "confirmed_at": row.confirmed_at,
+                        "reverted_at": row.reverted_at,
+                        "reason": row.reason,
+                    }.items()
+                }
             )
         return out
 
@@ -557,10 +567,9 @@ class LeaveAdjustService:
             return False
         if (day.punch_status or "").lower() in PAID_STATUSES and day.kind == "skip":
             return False
-        typed = (
-            day.proposed_result == "adjusted"
-            and leave_pool_rank(day.proposed_type_code or "") in (0, 1, 2)
-        )
+        typed = day.proposed_result == "adjusted" and leave_pool_rank(
+            day.proposed_type_code or ""
+        ) in (0, 1, 2)
         if typed:
             return False
         return day.kind in {"candidate", "already_adjusted"}

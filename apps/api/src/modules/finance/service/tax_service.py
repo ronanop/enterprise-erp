@@ -14,7 +14,9 @@ class TaxService:
         self._repo = TaxRepository(db)
         self._scope = FinanceScopeValidator(db)
 
-    def list_register(self, ctx: TenantContext, company_id: UUID | None = None, period_id: UUID | None = None):
+    def list_register(
+        self, ctx: TenantContext, company_id: UUID | None = None, period_id: UUID | None = None
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_register(ctx, cid, period_id)
 

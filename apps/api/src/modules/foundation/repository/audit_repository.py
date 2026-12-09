@@ -16,11 +16,11 @@ from modules.foundation.repository.base import utcnow
 
 def _json_safe(value: object) -> object:
     """Coerce values so JSONB columns never see raw UUID/date/Decimal."""
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if value is None or isinstance(value, bool | int | float | str):
         return value
     if isinstance(value, UUID):
         return str(value)
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime | date):
         return value.isoformat()
     if isinstance(value, Decimal):
         return str(value)
@@ -28,7 +28,7 @@ def _json_safe(value: object) -> object:
         return value.value
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set)):
+    if isinstance(value, list | tuple | set):
         return [_json_safe(v) for v in value]
     return str(value)
 

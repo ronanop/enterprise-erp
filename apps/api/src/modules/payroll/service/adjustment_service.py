@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.domain.enums import PayEntityType
 from modules.payroll.models import PayPayrollAdjustment
 from modules.payroll.repository.payroll_adjustment_repository import PayrollAdjustmentRepository
 from modules.payroll.service.document_number_service import DocumentNumberService
 from modules.payroll.service.engines import PayrollAdjustmentEngine
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayrollAdjustmentService:
@@ -33,7 +33,14 @@ class PayrollAdjustmentService:
             raise NotFoundException("PayrollAdjustment not found")
         return row
 
-    def create(self, ctx: TenantContext, company_id: UUID | None = None, *, branch_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        branch_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
         if branch_id is not None:

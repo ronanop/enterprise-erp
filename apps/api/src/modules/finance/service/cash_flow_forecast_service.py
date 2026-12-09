@@ -104,9 +104,7 @@ class CashFlowForecastService:
                 for w in forecast.weeks
             ],
             operating_buffer=(
-                operating_buffer
-                if operating_buffer is not None
-                else DEFAULT_OPERATING_BUFFER
+                operating_buffer if operating_buffer is not None else DEFAULT_OPERATING_BUFFER
             ),
         )
 
@@ -168,9 +166,7 @@ class CashFlowForecastService:
                 counterparty=str(order.vendor_id),
                 document_date=order.document_date,
             )
-            for order in self._commitments.list_committed_orders(
-                ctx, company_id, as_of=as_of
-            )
+            for order in self._commitments.list_committed_orders(ctx, company_id, as_of=as_of)
         ]
 
     # --------------------------------------------------------- stuck stock

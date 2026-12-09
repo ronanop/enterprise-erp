@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmOvf, CrmOvfExpense, CrmOvfLine, CrmOvfPayment
@@ -68,7 +68,7 @@ class OvfRepository(CrmScopedRepository):
             CrmOvf.blueprint_state.in_(("shared_scm", "deal_won")),
         )
         if company_id is not None:
-            stmt = stmt.where((CrmOvf.company_id == company_id if company_id is not None else true()))
+            stmt = stmt.where(CrmOvf.company_id == company_id if company_id is not None else true())
         stmt = _apply_procurement_ovf_scope(stmt, CrmOvf, ctx)
         stmt = stmt.order_by(CrmOvf.updated_at.desc())
         return list(self.db.scalars(stmt).all())
@@ -82,7 +82,7 @@ class OvfRepository(CrmScopedRepository):
             CrmOvf.shared_to_scm.is_(True),
         )
         if company_id is not None:
-            stmt = stmt.where((CrmOvf.company_id == company_id if company_id is not None else true()))
+            stmt = stmt.where(CrmOvf.company_id == company_id if company_id is not None else true())
         stmt = _apply_procurement_ovf_scope(stmt, CrmOvf, ctx)
         stmt = stmt.order_by(CrmOvf.updated_at.desc())
         return list(self.db.scalars(stmt).all())
@@ -145,14 +145,18 @@ class OvfLineRepository(CrmScopedRepository):
         return self.db.scalar(stmt)
 
     def list_for_ovf(self, ctx: TenantContext, ovf_id: UUID):
-        stmt = select(CrmOvfLine).where(
-            CrmOvfLine.ovf_id == ovf_id,
-            CrmOvfLine.is_deleted.is_(False),
-        ).order_by(
-            CrmOvfLine.side,
-            CrmOvfLine.line_no,
-            CrmOvfLine.created_at,
-            CrmOvfLine.id,
+        stmt = (
+            select(CrmOvfLine)
+            .where(
+                CrmOvfLine.ovf_id == ovf_id,
+                CrmOvfLine.is_deleted.is_(False),
+            )
+            .order_by(
+                CrmOvfLine.side,
+                CrmOvfLine.line_no,
+                CrmOvfLine.created_at,
+                CrmOvfLine.id,
+            )
         )
         stmt = self.apply_crm_filter(stmt, CrmOvfLine, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
@@ -202,7 +206,9 @@ class _OvfChildRepository(CrmScopedRepository):
         return self.db.scalar(stmt)
 
     def list_for_ovf(self, ctx: TenantContext, ovf_id: UUID) -> list:
-        stmt = select(self.model).where(self.model.ovf_id == ovf_id, self.model.is_deleted.is_(False))
+        stmt = select(self.model).where(
+            self.model.ovf_id == ovf_id, self.model.is_deleted.is_(False)
+        )
         stmt = self.apply_tenant_filter(stmt, self.model, ctx)
         return list(self.db.scalars(stmt.order_by(self.model.created_at)).all())
 

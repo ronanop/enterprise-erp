@@ -20,7 +20,10 @@ class ProductListingEngine:
         row.status = ProductListingStatus.APPROVED.value
 
     def publish(self, row) -> None:
-        if row.status not in {ProductListingStatus.APPROVED.value, ProductListingStatus.UNPUBLISHED.value}:
+        if row.status not in {
+            ProductListingStatus.APPROVED.value,
+            ProductListingStatus.UNPUBLISHED.value,
+        }:
             raise InvalidProductListingState("Only approved listings can be published")
         row.status = ProductListingStatus.PUBLISHED.value
 

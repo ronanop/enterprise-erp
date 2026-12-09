@@ -15,7 +15,9 @@ class ReturnRequestRepository(EcommerceScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> EcReturnRequest | None:
-        stmt = select(EcReturnRequest).where(EcReturnRequest.id == row_id, EcReturnRequest.is_deleted.is_(False))
+        stmt = select(EcReturnRequest).where(
+            EcReturnRequest.id == row_id, EcReturnRequest.is_deleted.is_(False)
+        )
         stmt = self.apply_ecommerce_filter(stmt, EcReturnRequest, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

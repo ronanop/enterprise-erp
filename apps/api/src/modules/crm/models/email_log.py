@@ -19,7 +19,6 @@ class CrmEmailLog(Base, *CrmTransactionMixin):
             "status IN ('sent','received','failed','bounced')",
             name="ck_crm_email_status",
         ),
-
         {"schema": "crm"},
     )
 

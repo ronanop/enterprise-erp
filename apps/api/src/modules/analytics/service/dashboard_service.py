@@ -35,7 +35,9 @@ class DashboardService:
 
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        doc = self._numbers.generate(AnalyticsEntityType.DASHBOARD, cid, BiDashboard, "dashboard_number")
+        doc = self._numbers.generate(
+            AnalyticsEntityType.DASHBOARD, cid, BiDashboard, "dashboard_number"
+        )
         return self._repo.create(ctx, company_id=cid, dashboard_number=doc, **fields)
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
@@ -59,4 +61,3 @@ class DashboardService:
         row = self.get(ctx, row_id)
         self._engine.publish(row)
         return self._repo.update(ctx, row_id, status=row.status)
-

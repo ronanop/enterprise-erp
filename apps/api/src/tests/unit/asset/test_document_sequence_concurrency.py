@@ -83,9 +83,7 @@ def test_multiple_sessions_distinct_codes(seq_db: Session) -> None:
         try:
             c = _ctx(tenant_id, company_id)
             codes.append(
-                DocumentSequenceRepository(session).next_code(
-                    c, AstEntityType.ASSET, company_id
-                )
+                DocumentSequenceRepository(session).next_code(c, AstEntityType.ASSET, company_id)
             )
             session.commit()
         finally:
@@ -127,9 +125,7 @@ def test_postgres_concurrent_sequence_allocation() -> None:
         try:
             ctx = _ctx(tenant_id, company_id)
             codes.append(
-                DocumentSequenceRepository(session).next_code(
-                    ctx, AstEntityType.ASSET, company_id
-                )
+                DocumentSequenceRepository(session).next_code(ctx, AstEntityType.ASSET, company_id)
             )
             session.commit()
         finally:

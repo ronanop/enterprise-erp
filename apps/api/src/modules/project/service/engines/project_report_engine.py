@@ -13,4 +13,3 @@ class ProjectReportEngine:
         if row.status != ProjectReportStatus.DRAFT.value:
             raise InvalidProjectReportState("Only draft reports can finalize")
         row.status = ProjectReportStatus.FINALIZED.value
-

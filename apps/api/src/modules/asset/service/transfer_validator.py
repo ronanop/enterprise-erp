@@ -29,15 +29,9 @@ from modules.asset.repository.asset_repository import AssetRepository
 from modules.asset.repository.asset_transfer_repository import AssetTransferRepository
 from modules.foundation.domain.value_objects import TenantContext
 
-_ASSIGNED_BLOCK_MESSAGE = (
-    "Asset is currently assigned. Return the asset before transferring it."
-)
-_USER_TRANSFER_OPS_REQUIRED = (
-    "Only assigned assets can enter the user transfer flow."
-)
-_USER_TRANSFER_ASSIGNMENT_REQUIRED = (
-    "Asset must have an active assignment before user transfer."
-)
+_ASSIGNED_BLOCK_MESSAGE = "Asset is currently assigned. Return the asset before transferring it."
+_USER_TRANSFER_OPS_REQUIRED = "Only assigned assets can enter the user transfer flow."
+_USER_TRANSFER_ASSIGNMENT_REQUIRED = "Asset must have an active assignment before user transfer."
 
 
 class TransferValidator:
@@ -136,10 +130,7 @@ class TransferValidator:
             raise TransferValidationError(
                 "Assignment changed since verification. Restart the transfer."
             )
-        if (
-            asset_version is not None
-            and int(asset_version) != int(asset.version or 1)
-        ):
+        if asset_version is not None and int(asset_version) != int(asset.version or 1):
             raise TransferValidationError(
                 "Asset was updated while the transfer was in progress. Reload and try again."
             )
@@ -186,9 +177,7 @@ class TransferValidator:
             phone = (manual_employee_phone or "").strip()
             deployed = (manual_employee_deployed_to or "").strip()
             if employee_id is not None:
-                raise TransferValidationError(
-                    "employee_id must be empty for manual employee entry"
-                )
+                raise TransferValidationError("employee_id must be empty for manual employee entry")
             if not name or not phone or not deployed:
                 raise TransferValidationError(
                     "manual_employee_name, manual_employee_phone, and "
@@ -260,9 +249,7 @@ class TransferValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_transferable(asset.status)
-        self._validate_operational_allows_transfer(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_transfer(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, asset_id)
         if asset.company_id != company_id:
             raise TransferValidationError("Asset does not belong to this company")
@@ -300,9 +287,7 @@ class TransferValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_transferable(asset.status)
-        self._validate_operational_allows_transfer(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_transfer(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, row.asset_id)
         self._validate_pending_transfer(ctx, row.asset_id, exclude_id=row.id)
         self._validate_no_open_maintenance(ctx, row.asset_id, exclude_id=row.id)
@@ -315,7 +300,9 @@ class TransferValidator:
                 self._different(row.from_org_location_id, row.to_org_location_id),
             )
         ):
-            raise TransferValidationError("At least one transfer target must differ from the current value")
+            raise TransferValidationError(
+                "At least one transfer target must differ from the current value"
+            )
 
     def validate_execute_readiness(self, ctx: TenantContext, row: AstAssetTransfer) -> None:
         if row.status != AssetTransferStatus.SUBMITTED.value:
@@ -324,9 +311,7 @@ class TransferValidator:
         if asset is None:
             raise NotFoundException("Asset not found")
         self._validate_asset_is_transferable(asset.status)
-        self._validate_operational_allows_transfer(
-            getattr(asset, "operational_status", None)
-        )
+        self._validate_operational_allows_transfer(getattr(asset, "operational_status", None))
         self._validate_no_open_assignment(ctx, row.asset_id)
         self._validate_pending_transfer(ctx, row.asset_id, exclude_id=row.id)
         self._validate_no_open_maintenance(ctx, row.asset_id, exclude_id=row.id)
@@ -339,7 +324,9 @@ class TransferValidator:
                 self._different(row.from_org_location_id, row.to_org_location_id),
             )
         ):
-            raise TransferValidationError("At least one transfer target must differ from the current value")
+            raise TransferValidationError(
+                "At least one transfer target must differ from the current value"
+            )
 
     def _validate_target_fields(
         self,
@@ -371,7 +358,9 @@ class TransferValidator:
         if to_department_id is not None:
             department = self._org.get_department(ctx, to_department_id)
             if getattr(department, "company_id", None) not in (None, company_id):
-                raise TransferValidationError("Destination department does not belong to this company")
+                raise TransferValidationError(
+                    "Destination department does not belong to this company"
+                )
 
         to_employee_id = fields.get("to_employee_id")
         if to_employee_id is not None:
@@ -381,7 +370,9 @@ class TransferValidator:
         if to_org_location_id is not None:
             location = self._org.get_location(ctx, to_org_location_id)
             if getattr(location, "company_id", None) != company_id:
-                raise TransferValidationError("Destination location does not belong to this company")
+                raise TransferValidationError(
+                    "Destination location does not belong to this company"
+                )
             to_branch_id = fields.get("to_branch_id")
             if to_branch_id is not None and getattr(location, "branch_id", None) != to_branch_id:
                 raise TransferValidationError(

@@ -15,7 +15,9 @@ class OnboardingRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecOnboarding | None:
-        stmt = select(RecOnboarding).where(RecOnboarding.id == row_id, RecOnboarding.is_deleted.is_(False))
+        stmt = select(RecOnboarding).where(
+            RecOnboarding.id == row_id, RecOnboarding.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecOnboarding, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 

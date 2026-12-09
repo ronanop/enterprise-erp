@@ -13,4 +13,3 @@ class ServiceReportEngine:
         if row.status != ServiceReportStatus.DRAFT.value:
             raise InvalidServiceReportState("Only draft reports can finalize")
         row.status = ServiceReportStatus.FINALIZED.value
-

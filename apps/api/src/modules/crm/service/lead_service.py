@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timezone
-from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, ForbiddenException, NotFoundException
-from security.field_crypto import pii_lookup
 from modules.crm.domain.enums import CrmEntityType, LeadStatus
 from modules.crm.models import CrmLead
 from modules.crm.repository.company_repository import CompanyRepository
@@ -37,9 +35,10 @@ from modules.crm.service.engines import (
 from modules.crm.service.integration_service import CRMIntegrationService
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.security import SecUser
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.master_data.repository.employee_repository import EmployeeRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+from security.field_crypto import pii_lookup
 
 
 def _lead_product_types(lead: CrmLead) -> list[str]:
@@ -98,7 +97,7 @@ def _presales_ready_from_map(product_types: list[str], by_product: dict[str, dic
 
 
 def _presales_contact_user_ids(
-    lead: "CrmLead",
+    lead: CrmLead,
     *,
     action: str,
 ) -> list[UUID]:
@@ -253,6 +252,7 @@ class LeadService:
     def _ensure_lead_owner_or_admin(self, ctx: TenantContext, lead: CrmLead) -> None:
         """Backward-compatible alias - account access (owner/grant) or creator."""
         self._visibility.ensure_lead_access(ctx, lead)
+
     def _ensure_display_snapshot(self, ctx: TenantContext, lead: CrmLead) -> None:
         """Backfill blank address/entity fields from the linked company account."""
         if lead.company_account_id is None:
@@ -495,7 +495,9 @@ class LeadService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._numbers.next_deal_reg_number(cid, entity_name=entity_name)
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         owner_candidate = fields.pop("owner_employee_id", None)
@@ -505,9 +507,7 @@ class LeadService:
         fields.pop("new_dr_number", None)
         is_sales_lead = fields.get("company_account_id") is not None
         if is_sales_lead:
-            code = self._numbers.next_deal_reg_number(
-                cid, entity_name=fields.get("entity_name")
-            )
+            code = self._numbers.next_deal_reg_number(cid, entity_name=fields.get("entity_name"))
             fields["dr_number"] = code
         else:
             code = self._numbers.generate(CrmEntityType.LEAD, cid, CrmLead, "lead_code")
@@ -571,9 +571,7 @@ class LeadService:
             fields.pop("requires_sow", None)
         if "presales_call_by_product" in fields:
             raw_map = fields.get("presales_call_by_product")
-            by_product = _parse_presales_by_product(
-                str(raw_map) if raw_map is not None else None
-            )
+            by_product = _parse_presales_by_product(str(raw_map) if raw_map is not None else None)
             product_types = _lead_product_types(lead)
             for product in product_types:
                 entry = by_product.get(product) or {}
@@ -602,12 +600,10 @@ class LeadService:
                 json.dumps(by_product, separators=(",", ":")) if by_product else None
             )
             all_yes = bool(product_types) and all(
-                (by_product.get(product) or {}).get("aligned") is True
-                for product in product_types
+                (by_product.get(product) or {}).get("aligned") is True for product in product_types
             )
             any_no = any(
-                (by_product.get(product) or {}).get("aligned") is False
-                for product in product_types
+                (by_product.get(product) or {}).get("aligned") is False for product in product_types
             )
             contacts = [
                 str((by_product.get(product) or {}).get("contact_name") or "").strip()
@@ -629,9 +625,7 @@ class LeadService:
                     "PreSales call contact person name is required when Call aligned is Yes"
                 )
             if aligned is not True:
-                fields["presales_call_contact_name"] = (
-                    str(contact).strip() if contact else None
-                )
+                fields["presales_call_contact_name"] = str(contact).strip() if contact else None
             else:
                 fields["presales_call_contact_name"] = str(contact).strip()
         # Clearing a requirement also clears the attached flag for that doc type.
@@ -657,7 +651,9 @@ class LeadService:
     def _notify_admins_lead_created(self, ctx: TenantContext, lead: CrmLead) -> None:
         try:
             from modules.crm.models.lead_source import CrmLeadSource
-            from modules.crm.service.crm_email_notification_service import CrmEmailNotificationService
+            from modules.crm.service.crm_email_notification_service import (
+                CrmEmailNotificationService,
+            )
             from modules.crm.service.crm_notification_service import resolve_employee_user_id
             from modules.foundation.models.security import SecUser
 
@@ -821,7 +817,6 @@ class LeadService:
 
     def _sync_lead_doc_requests(self, ctx: TenantContext, lead_id: UUID) -> CrmLead:
         """Route My Jobs attachment tasks for required BOQ/SOW and lock convert until done."""
-        from modules.crm.domain.approval_step_owners import APPROVAL_STEP_CATALOG
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
         from modules.crm.service.approval_task_service import ApprovalTaskService
 
@@ -855,7 +850,9 @@ class LeadService:
                         decided_by=ctx.user_id,
                     )
 
-        def ensure_request(*, required: bool, attached: bool, action: str, step_key: str, title: str) -> None:
+        def ensure_request(
+            *, required: bool, attached: bool, action: str, step_key: str, title: str
+        ) -> None:
             if not required or attached:
                 if action in pending_actions:
                     cancel_pending(action)
@@ -883,8 +880,7 @@ class LeadService:
             existing_assignees = {
                 task.assigned_user_id
                 for task in existing_for_action
-                if task.assigned_user_id is not None
-                and (task.assigned_role or "") != "admin_copy"
+                if task.assigned_user_id is not None and (task.assigned_role or "") != "admin_copy"
             }
             if (
                 existing_for_action
@@ -1107,7 +1103,9 @@ class LeadService:
             assignment_reason=assignment_reason,
             status="active",
         )
-        self._repo.update(ctx, lead_id, owner_employee_id=to_employee_id, status=LeadStatus.ASSIGNED.value)
+        self._repo.update(
+            ctx, lead_id, owner_employee_id=to_employee_id, status=LeadStatus.ASSIGNED.value
+        )
         return assignment
 
     def convert(
@@ -1154,9 +1152,7 @@ class LeadService:
             or f"{lead.company_name or 'Lead'} - Opportunity"
         )
         resolved_revenue = (
-            expected_revenue
-            if expected_revenue is not None
-            else float(lead.expected_amount or 0)
+            expected_revenue if expected_revenue is not None else float(lead.expected_amount or 0)
         )
         if lead.company_account_id is not None:
             # Sales-blueprint lead (rule #1/#2): lifecycle is governed by
@@ -1206,7 +1202,9 @@ class LeadService:
             "customer_id": customer_id,
             "expected_revenue": resolved_revenue,
             "expected_close_date": lead.expected_closure_date,
-            "probability_percent": lead.engagement_score if lead.engagement_score is not None else 25,
+            "probability_percent": lead.engagement_score
+            if lead.engagement_score is not None
+            else 25,
             "current_stage": "qualification",
         }
         # Rule #2: an Opportunity is only ever created "for the sales process"

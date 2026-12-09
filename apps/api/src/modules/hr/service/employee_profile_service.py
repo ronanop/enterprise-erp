@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
 from modules.hr.domain.kyc_validators import normalize_kyc_fields
 from modules.hr.repository.employee_profile_repository import EmployeeProfileRepository
@@ -15,6 +14,7 @@ from modules.hr.schemas import EmployeeProfileResponse
 from modules.hr.service.engines import EmployeeProfileEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.master_data.published import EmployeeRead
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class EmployeeProfileService:

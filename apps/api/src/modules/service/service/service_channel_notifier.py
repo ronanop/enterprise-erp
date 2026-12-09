@@ -47,8 +47,14 @@ class ServiceChannelNotifier:
             delivery["whatsapp"] = self._send_whatsapp(request, message)
 
         status = "sent" if any(v == "sent" for v in delivery.values()) else "pending"
-        if all(v in ("skipped", "failed", "disabled") for k, v in delivery.items() if k != "in_app"):
-            if delivery.get("email") == "sent" or delivery.get("sms") == "sent" or delivery.get("whatsapp") == "sent":
+        if all(
+            v in ("skipped", "failed", "disabled") for k, v in delivery.items() if k != "in_app"
+        ):
+            if (
+                delivery.get("email") == "sent"
+                or delivery.get("sms") == "sent"
+                or delivery.get("whatsapp") == "sent"
+            ):
                 status = "sent"
 
         notif = SvcServiceNotification(

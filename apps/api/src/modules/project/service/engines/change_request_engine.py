@@ -30,7 +30,9 @@ class ChangeRequestEngine:
         row.status = ChangeRequestStatus.IMPLEMENTED.value
 
     def cancel(self, row) -> None:
-        if row.status in {ChangeRequestStatus.IMPLEMENTED.value, ChangeRequestStatus.CANCELLED.value}:
+        if row.status in {
+            ChangeRequestStatus.IMPLEMENTED.value,
+            ChangeRequestStatus.CANCELLED.value,
+        }:
             raise InvalidChangeRequestState("Change request already terminal")
         row.status = ChangeRequestStatus.CANCELLED.value
-

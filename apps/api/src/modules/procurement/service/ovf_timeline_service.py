@@ -364,7 +364,9 @@ class OvfTimelineService:
                 title = (
                     payload.get("title")
                     if isinstance(payload, dict) and payload.get("title")
-                    else _PROC_AUDIT_TITLES.get(row.operation, _humanize(row.operation) or "Procurement step")
+                    else _PROC_AUDIT_TITLES.get(
+                        row.operation, _humanize(row.operation) or "Procurement step"
+                    )
                 )
                 summary = payload.get("summary") if isinstance(payload, dict) else None
                 entity_label_value = (
@@ -410,7 +412,14 @@ class OvfTimelineService:
                     row.operation, _humanize(row.operation) or "Procurement action"
                 )
                 entity_label_value = order_labels.get(
-                    next((batch.order_header_id for batch in batch_rows if batch.id == row.entity_id), ovf_id),
+                    next(
+                        (
+                            batch.order_header_id
+                            for batch in batch_rows
+                            if batch.id == row.entity_id
+                        ),
+                        ovf_id,
+                    ),
                     entity_label,
                 )
             else:

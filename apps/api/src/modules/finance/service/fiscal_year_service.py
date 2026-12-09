@@ -102,7 +102,9 @@ class FiscalYearService:
         end = fields.get("end_date", fy.end_date)
         if end <= start:
             raise AppException("End date must be after start date")
-        overlap = self._repo.overlapping_fiscal_year(ctx, fy.company_id, start, end, exclude_id=fy.id)
+        overlap = self._repo.overlapping_fiscal_year(
+            ctx, fy.company_id, start, end, exclude_id=fy.id
+        )
         if overlap:
             raise ConflictException("Fiscal year dates overlap an existing year")
         if fields.get("is_default"):
@@ -140,7 +142,9 @@ class FiscalYearService:
         fy = self._repo.get_fiscal_year(ctx, fiscal_year_id)
         if fy is None:
             raise NotFoundException("Fiscal year not found")
-        self._repo.update_fiscal_year(ctx, fiscal_year_id, status=FiscalYearStatus.ARCHIVED.value, is_default=False)
+        self._repo.update_fiscal_year(
+            ctx, fiscal_year_id, status=FiscalYearStatus.ARCHIVED.value, is_default=False
+        )
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="fin_fiscal_year",
@@ -213,7 +217,9 @@ class FiscalYearService:
         )
         return self.get_fiscal_year(ctx, fiscal_year_id)
 
-    def close_preview(self, ctx: TenantContext, fiscal_year_id: UUID) -> FiscalYearClosePreviewResponse:
+    def close_preview(
+        self, ctx: TenantContext, fiscal_year_id: UUID
+    ) -> FiscalYearClosePreviewResponse:
         fy = self._repo.get_fiscal_year(ctx, fiscal_year_id)
         if fy is None:
             raise NotFoundException("Fiscal year not found")
@@ -238,7 +244,9 @@ class FiscalYearService:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         years = self._repo.list_fiscal_years(ctx, cid)
         periods = self._repo.list_periods(ctx, company_id=cid)
-        active = self._repo.get_open_fiscal_year(ctx, cid) or self._repo.get_default_fiscal_year(ctx, cid)
+        active = self._repo.get_open_fiscal_year(ctx, cid) or self._repo.get_default_fiscal_year(
+            ctx, cid
+        )
         today = date.today()
         current = self._repo.get_current_period(ctx, cid, today)
         open_count = sum(1 for p in periods if p.status == "open")
@@ -299,7 +307,9 @@ class FiscalYearService:
             year_close_progress_pct=progress,
         )
 
-    def reject_fiscal_year(self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None):
+    def reject_fiscal_year(
+        self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None
+    ):
         fy = self._repo.get_fiscal_year(ctx, fiscal_year_id)
         if fy is None:
             raise NotFoundException("Fiscal year not found")
@@ -313,7 +323,9 @@ class FiscalYearService:
         )
         return self.get_fiscal_year(ctx, fiscal_year_id)
 
-    def submit_fiscal_year(self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None):
+    def submit_fiscal_year(
+        self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None
+    ):
         fy = self._repo.get_fiscal_year(ctx, fiscal_year_id)
         if fy is None:
             raise NotFoundException("Fiscal year not found")
@@ -327,7 +339,9 @@ class FiscalYearService:
         )
         return self.get_fiscal_year(ctx, fiscal_year_id)
 
-    def approve_fiscal_year(self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None):
+    def approve_fiscal_year(
+        self, ctx: TenantContext, fiscal_year_id: UUID, comments: str | None = None
+    ):
         fy = self._repo.get_fiscal_year(ctx, fiscal_year_id)
         if fy is None:
             raise NotFoundException("Fiscal year not found")
@@ -341,7 +355,9 @@ class FiscalYearService:
         )
         return self.get_fiscal_year(ctx, fiscal_year_id)
 
-    def import_fiscal_years(self, ctx: TenantContext, company_id: UUID | None, rows: list) -> FiscalYearImportResult:
+    def import_fiscal_years(
+        self, ctx: TenantContext, company_id: UUID | None, rows: list
+    ) -> FiscalYearImportResult:
         created = 0
         errors: list[str] = []
         for idx, row in enumerate(rows, start=1):

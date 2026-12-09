@@ -12,7 +12,9 @@ class MarketingNumberService:
 
     def next_code(self, model, company_id: UUID, field: str, prefix: str) -> str:
         count = self.db.scalar(
-            select(func.count()).select_from(model).where(
+            select(func.count())
+            .select_from(model)
+            .where(
                 model.company_id == company_id,
                 model.is_deleted.is_(False),
             )

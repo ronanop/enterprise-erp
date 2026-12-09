@@ -6,13 +6,12 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
 from modules.asset.service.asset_service import AssetService
 from modules.foundation.domain.enums import WorkflowStatus
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.workflow import WfInstance
-from sqlalchemy import select
-
 from tests.integration.asset.conftest import (
     count_wf_instances,
     insert_draft_asset,
@@ -76,9 +75,7 @@ def test_int_wf_01_submit_creates_workflow_instance(wf_db, tenant_ids) -> None:
     assert updated.workflow_instance_id is not None
     assert count_wf_instances(wf_db, tenant_ids["tenant_id"], asset.id) == 1
 
-    instance = wf_db.scalar(
-        select(WfInstance).where(WfInstance.id == updated.workflow_instance_id)
-    )
+    instance = wf_db.scalar(select(WfInstance).where(WfInstance.id == updated.workflow_instance_id))
     assert instance is not None
     assert instance.entity_name == "ast_asset"
     assert instance.entity_id == asset.id

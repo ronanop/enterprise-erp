@@ -8,4 +8,3 @@ from modules.document.domain.enums import (
 class ReportEngine:
     def finalize(self, row) -> None:
         row.status = ReportStatus.FINALIZED.value
-

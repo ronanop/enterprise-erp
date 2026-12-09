@@ -56,11 +56,41 @@ def default_crm_settings() -> dict[str, Any]:
     return {
         "navigation": {
             "panes": [
-                {"key": "dashboard", "title": "Dashboard", "href": "/crm", "visible": True, "order": 0},
-                {"key": "reports", "title": "Reports", "href": "/crm/reports", "visible": True, "order": 1},
-                {"key": "my_jobs", "title": "My Jobs", "href": "/crm/my-jobs", "visible": True, "order": 2},
-                {"key": "company", "title": "Company", "href": "/crm/companies", "visible": True, "order": 3},
-                {"key": "leads", "title": "Leads", "href": "/crm/leads", "visible": True, "order": 4},
+                {
+                    "key": "dashboard",
+                    "title": "Dashboard",
+                    "href": "/crm",
+                    "visible": True,
+                    "order": 0,
+                },
+                {
+                    "key": "reports",
+                    "title": "Reports",
+                    "href": "/crm/reports",
+                    "visible": True,
+                    "order": 1,
+                },
+                {
+                    "key": "my_jobs",
+                    "title": "My Jobs",
+                    "href": "/crm/my-jobs",
+                    "visible": True,
+                    "order": 2,
+                },
+                {
+                    "key": "company",
+                    "title": "Company",
+                    "href": "/crm/companies",
+                    "visible": True,
+                    "order": 3,
+                },
+                {
+                    "key": "leads",
+                    "title": "Leads",
+                    "href": "/crm/leads",
+                    "visible": True,
+                    "order": 4,
+                },
                 {
                     "key": "opportunities",
                     "title": "Opportunities",
@@ -68,7 +98,13 @@ def default_crm_settings() -> dict[str, Any]:
                     "visible": True,
                     "order": 5,
                 },
-                {"key": "users", "title": "Users", "href": "/crm/users", "visible": True, "order": 6},
+                {
+                    "key": "users",
+                    "title": "Users",
+                    "href": "/crm/users",
+                    "visible": True,
+                    "order": 6,
+                },
                 {
                     "key": "settings",
                     "title": "Settings",
@@ -150,8 +186,12 @@ def default_crm_settings() -> dict[str, Any]:
                     _field("last_name", "Last Name", field_type="text", required=False, order=1),
                     _field("mobile", "Mobile", field_type="phone", required=True, order=2),
                     _field("email", "Email", field_type="email", required=True, order=3),
-                    _field("designation", "Designation", field_type="text", required=False, order=4),
-                    _field("lead_source_id", "Lead Source", field_type="select", required=True, order=5),
+                    _field(
+                        "designation", "Designation", field_type="text", required=False, order=4
+                    ),
+                    _field(
+                        "lead_source_id", "Lead Source", field_type="select", required=True, order=5
+                    ),
                     _field(
                         "product_type",
                         "Product Type",
@@ -182,7 +222,13 @@ def default_crm_settings() -> dict[str, Any]:
                         required=True,
                         order=9,
                     ),
-                    _field("project_title", "Project Title", field_type="text", required=False, order=10),
+                    _field(
+                        "project_title",
+                        "Project Title",
+                        field_type="text",
+                        required=False,
+                        order=10,
+                    ),
                     _field(
                         "requirement_type",
                         "Requirement Type",
@@ -207,7 +253,13 @@ def default_crm_settings() -> dict[str, Any]:
                         order=13,
                         catalog_key="industries",
                     ),
-                    _field("owner_employee_id", "Lead Owner", field_type="select", required=True, order=14),
+                    _field(
+                        "owner_employee_id",
+                        "Lead Owner",
+                        field_type="select",
+                        required=True,
+                        order=14,
+                    ),
                     _field(
                         "presales_owner_id",
                         "Presales Owner",
@@ -215,7 +267,13 @@ def default_crm_settings() -> dict[str, Any]:
                         required=False,
                         order=15,
                     ),
-                    _field("requires_boq", "BOQ required", field_type="checkbox", required=False, order=16),
+                    _field(
+                        "requires_boq",
+                        "BOQ required",
+                        field_type="checkbox",
+                        required=False,
+                        order=16,
+                    ),
                     _field(
                         "requires_sow",
                         "SOW required",
@@ -229,7 +287,9 @@ def default_crm_settings() -> dict[str, Any]:
             },
             "company": {
                 "fields": [
-                    _field("customer_name", "Company Name", field_type="text", required=True, order=0),
+                    _field(
+                        "customer_name", "Company Name", field_type="text", required=True, order=0
+                    ),
                     _field(
                         "industry",
                         "Industry",
@@ -249,15 +309,39 @@ def default_crm_settings() -> dict[str, Any]:
                     _field("first_name", "First Name", field_type="text", required=True, order=3),
                     _field("last_name", "Last Name", field_type="text", required=True, order=4),
                     _field("role", "Designation", field_type="text", required=True, order=5),
-                    _field("customer_email", "Customer Email", field_type="email", required=True, order=6),
+                    _field(
+                        "customer_email",
+                        "Customer Email",
+                        field_type="email",
+                        required=True,
+                        order=6,
+                    ),
                     _field("phone", "Phone", field_type="phone", required=True, order=7),
                     _field("website", "Website", field_type="url", required=True, order=8),
                     _field("branch_id", "Branch", field_type="select", required=True, order=9),
-                    _field("billing_street", "Billing Street", field_type="text", required=True, order=10),
-                    _field("billing_city", "Billing City", field_type="text", required=True, order=11),
-                    _field("billing_state", "Billing State", field_type="text", required=True, order=12),
-                    _field("billing_code", "Billing Code", field_type="text", required=True, order=13),
-                    _field("billing_country", "Billing Country", field_type="text", required=True, order=14),
+                    _field(
+                        "billing_street",
+                        "Billing Street",
+                        field_type="text",
+                        required=True,
+                        order=10,
+                    ),
+                    _field(
+                        "billing_city", "Billing City", field_type="text", required=True, order=11
+                    ),
+                    _field(
+                        "billing_state", "Billing State", field_type="text", required=True, order=12
+                    ),
+                    _field(
+                        "billing_code", "Billing Code", field_type="text", required=True, order=13
+                    ),
+                    _field(
+                        "billing_country",
+                        "Billing Country",
+                        field_type="text",
+                        required=True,
+                        order=14,
+                    ),
                     _field(
                         "account_owner_id",
                         "Account Owner",
@@ -265,14 +349,28 @@ def default_crm_settings() -> dict[str, Any]:
                         required=False,
                         order=15,
                     ),
-                    _field("description", "Description", field_type="textarea", required=False, order=16),
+                    _field(
+                        "description",
+                        "Description",
+                        field_type="textarea",
+                        required=False,
+                        order=16,
+                    ),
                 ]
             },
             "quote": {
                 "fields": [
                     _field("subject", "Subject", field_type="text", required=True, order=0),
-                    _field("project_title", "Project Title", field_type="text", required=False, order=1),
-                    _field("valid_until", "Price Validity Date", field_type="date", required=True, order=2),
+                    _field(
+                        "project_title", "Project Title", field_type="text", required=False, order=1
+                    ),
+                    _field(
+                        "valid_until",
+                        "Price Validity Date",
+                        field_type="date",
+                        required=True,
+                        order=2,
+                    ),
                     _field(
                         "service_type",
                         "Service Type",
@@ -282,14 +380,24 @@ def default_crm_settings() -> dict[str, Any]:
                         catalog_key="product_types",
                     ),
                     _field("terms", "Terms", field_type="textarea", required=False, order=4),
-                    _field("description", "Description", field_type="textarea", required=False, order=5),
+                    _field(
+                        "description", "Description", field_type="textarea", required=False, order=5
+                    ),
                 ]
             },
             "ovf": {
                 "fields": [
-                    _field("po_number", "Customer PO Number", field_type="text", required=True, order=0),
+                    _field(
+                        "po_number", "Customer PO Number", field_type="text", required=True, order=0
+                    ),
                     _field("po_date", "PO Date", field_type="date", required=False, order=1),
-                    _field("delivery_period", "Delivery Period", field_type="text", required=False, order=2),
+                    _field(
+                        "delivery_period",
+                        "Delivery Period",
+                        field_type="text",
+                        required=False,
+                        order=2,
+                    ),
                     _field(
                         "technology_segment",
                         "Technology Segment",
@@ -343,7 +451,9 @@ def default_crm_settings() -> dict[str, Any]:
                         required=False,
                         order=1,
                     ),
-                    _field("project_title", "Project Title", field_type="text", required=False, order=2),
+                    _field(
+                        "project_title", "Project Title", field_type="text", required=False, order=2
+                    ),
                 ]
             },
         },
@@ -496,11 +606,7 @@ def deep_merge(base: dict[str, Any], overlay: dict[str, Any] | None) -> dict[str
     if not overlay:
         return result
     for key, value in overlay.items():
-        if (
-            key in result
-            and isinstance(result[key], dict)
-            and isinstance(value, dict)
-        ):
+        if key in result and isinstance(result[key], dict) and isinstance(value, dict):
             result[key] = deep_merge(result[key], value)
         else:
             result[key] = deepcopy(value)

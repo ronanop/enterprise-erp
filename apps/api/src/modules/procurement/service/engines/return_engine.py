@@ -57,26 +57,20 @@ class ReturnEngine:
             previously_returned=Decimal(str(order_line.quantity_returned)),
         )
 
-    def apply_return_to_order_line(
-        self, order_line: ProcOrderLine, quantity: Decimal
-    ) -> None:
+    def apply_return_to_order_line(self, order_line: ProcOrderLine, quantity: Decimal) -> None:
         self.validate_returnable_qty(
             returned_qty=quantity,
             invoiced_qty=Decimal(str(order_line.quantity_invoiced)),
             previously_returned=Decimal(str(order_line.quantity_returned)),
         )
         order_line.quantity_returned = float(
-            (Decimal(str(order_line.quantity_returned)) + quantity).quantize(
-                Decimal("0.0001")
-            )
+            (Decimal(str(order_line.quantity_returned)) + quantity).quantize(Decimal("0.0001"))
         )
 
     def validate_submittable(self, return_header: ProcReturnHeader) -> None:
         if return_header.status != ReturnStatus.DRAFT.value:
             raise InvalidDocumentState("Only draft returns can be submitted")
-        active = [
-            line for line in return_header.lines if not getattr(line, "is_deleted", False)
-        ]
+        active = [line for line in return_header.lines if not getattr(line, "is_deleted", False)]
         if not active:
             raise InvalidDocumentState("Return must have at least one line")
 
@@ -86,9 +80,7 @@ class ReturnEngine:
         return (net + tax).quantize(Decimal("0.0001"))
 
     def apply_header_totals(self, return_header: ProcReturnHeader) -> None:
-        active = [
-            line for line in return_header.lines if not getattr(line, "is_deleted", False)
-        ]
+        active = [line for line in return_header.lines if not getattr(line, "is_deleted", False)]
         subtotal = Decimal("0")
         tax = Decimal("0")
         for line in active:

@@ -221,9 +221,7 @@ class DepreciationService:
             )
             asset = self._assets.get(ctx, claimed.asset_id)
             if asset is not None and claimed.book_value_after is not None:
-                self._assets.update(
-                    ctx, asset.id, current_book_value=claimed.book_value_after
-                )
+                self._assets.update(ctx, asset.id, current_book_value=claimed.book_value_after)
 
             self._audit.log_entity_change(
                 tenant_id=ctx.tenant_id,
@@ -295,11 +293,7 @@ class DepreciationService:
         asset = self._assets.get(ctx, claimed.asset_id)
         if asset is not None and claimed.depreciation_amount is not None:
             book = Decimal(
-                str(
-                    asset.current_book_value
-                    if asset.current_book_value is not None
-                    else 0
-                )
+                str(asset.current_book_value if asset.current_book_value is not None else 0)
             )
             restored = book + Decimal(str(claimed.depreciation_amount))
             self._assets.update(ctx, asset.id, current_book_value=restored)
@@ -400,9 +394,7 @@ class DepreciationService:
         stmt = select(AstAsset).where(
             AstAsset.company_id == company_id,
             AstAsset.is_deleted.is_(False),
-            AstAsset.status.in_(
-                [AssetStatus.ACTIVE.value, AssetStatus.IN_MAINTENANCE.value]
-            ),
+            AstAsset.status.in_([AssetStatus.ACTIVE.value, AssetStatus.IN_MAINTENANCE.value]),
             AstAsset.purchase_cost.is_not(None),
             AstAsset.useful_life_months.is_not(None),
         )

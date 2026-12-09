@@ -40,10 +40,13 @@ def test_payload_override() -> None:
 
 
 def test_format_from_header() -> None:
-    assert format_smtp_from_header(
-        display_name="iConnect Plus CRM",
-        address="connectplus@cachedigitech.com",
-    ) == "iConnect Plus CRM <connectplus@cachedigitech.com>"
+    assert (
+        format_smtp_from_header(
+            display_name="iConnect Plus CRM",
+            address="connectplus@cachedigitech.com",
+        )
+        == "iConnect Plus CRM <connectplus@cachedigitech.com>"
+    )
 
 
 def test_procurement_mailbox_only_for_vendor_customer() -> None:
@@ -51,11 +54,17 @@ def test_procurement_mailbox_only_for_vendor_customer() -> None:
     assert uses_procurement_mailbox(event_type="procurement.vendor_po_issued") is True
     assert uses_procurement_mailbox(event_type="procurement.order_acknowledged") is True
     assert uses_procurement_mailbox(event_type="proc.email.approver.action_required") is False
-    assert uses_procurement_mailbox(
-        event_type="proc.email.approver.action_required",
-        payload={"_from_mailbox": "connectplus"},
-    ) is False
-    assert uses_procurement_mailbox(
-        event_type="something.else",
-        payload={"_mail_audience": "vendor"},
-    ) is True
+    assert (
+        uses_procurement_mailbox(
+            event_type="proc.email.approver.action_required",
+            payload={"_from_mailbox": "connectplus"},
+        )
+        is False
+    )
+    assert (
+        uses_procurement_mailbox(
+            event_type="something.else",
+            payload={"_mail_audience": "vendor"},
+        )
+        is True
+    )

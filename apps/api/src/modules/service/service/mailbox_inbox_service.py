@@ -95,7 +95,7 @@ def _parse_received_at(raw: object) -> datetime | None:
 
 
 def _parse_graph_message(msg: dict) -> dict:
-    from_obj = ((msg.get("from") or {}).get("emailAddress") or {})
+    from_obj = (msg.get("from") or {}).get("emailAddress") or {}
     from_addr = (from_obj.get("address") or "").strip()
     from_name = (from_obj.get("name") or "").strip() or None
     body = msg.get("body") or {}
@@ -311,7 +311,9 @@ class MailboxInboxService:
         )
         ticket = None
         if log and log.request_id:
-            ticket = self._db.scalar(select(SvcServiceRequest).where(SvcServiceRequest.id == log.request_id))
+            ticket = self._db.scalar(
+                select(SvcServiceRequest).where(SvcServiceRequest.id == log.request_id)
+            )
         ticket_data = _ticket_fields(ticket)
         classification = classify_mailbox_message(
             subject=row["subject"],
@@ -382,7 +384,9 @@ class MailboxInboxService:
                 message_id=row["message_id"],
                 from_address=from_addr,
                 from_name=row.get("from_name"),
-                to_address=settings.resolved_support_mailbox() or settings.resolved_graph_mailbox() or None,
+                to_address=settings.resolved_support_mailbox()
+                or settings.resolved_graph_mailbox()
+                or None,
                 subject=subject,
                 body_text=body_text if isinstance(body_text, str) else None,
                 body_html=body_html if isinstance(body_html, str) else None,
@@ -446,7 +450,9 @@ class MailboxInboxService:
             )
 
         return MailboxMessagesResult(
-            mailbox=mailbox or settings.resolved_support_mailbox() or settings.resolved_graph_mailbox(),
+            mailbox=mailbox
+            or settings.resolved_support_mailbox()
+            or settings.resolved_graph_mailbox(),
             total=len(items),
             subject_patterns=resolved_subject_patterns(),
             messages=items,

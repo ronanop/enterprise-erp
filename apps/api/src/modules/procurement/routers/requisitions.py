@@ -53,9 +53,7 @@ def create_requisition(
 ) -> APIResponse[RequisitionResponse]:
     row = RequisitionService(db).create(ctx, **body.model_dump())
     db.commit()
-    return APIResponse(
-        message="Requisition created", data=RequisitionResponse.model_validate(row)
-    )
+    return APIResponse(message="Requisition created", data=RequisitionResponse.model_validate(row))
 
 
 @requisitions_router.get("/{requisition_id}", response_model=APIResponse[RequisitionResponse])
@@ -79,9 +77,7 @@ def update_requisition(
 ) -> APIResponse[RequisitionResponse]:
     row = RequisitionService(db).update(ctx, requisition_id, **extract_update_fields(body))
     db.commit()
-    return APIResponse(
-        message="Requisition updated", data=RequisitionResponse.model_validate(row)
-    )
+    return APIResponse(message="Requisition updated", data=RequisitionResponse.model_validate(row))
 
 
 @requisitions_router.delete("/{requisition_id}", response_model=APIResponse[dict])
@@ -149,6 +145,4 @@ def convert_requisition(
 ) -> APIResponse[RfqResponse]:
     rfq = RequisitionService(db).convert_to_rfq(ctx, requisition_id)
     db.commit()
-    return APIResponse(
-        message="Requisition converted to RFQ", data=RfqResponse.model_validate(rfq)
-    )
+    return APIResponse(message="Requisition converted to RFQ", data=RfqResponse.model_validate(rfq))

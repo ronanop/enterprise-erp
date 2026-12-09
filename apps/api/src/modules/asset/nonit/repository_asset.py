@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.models import AstNonitAsset, AstNonitAssetType, AstNonitLocation
@@ -86,9 +86,7 @@ class NonItAssetRepository(AstScopedRepository):
                     EmployeeRead.first_name.ilike(term),
                     EmployeeRead.last_name.ilike(term),
                     EmployeeRead.employee_code.ilike(term),
-                    func.concat(
-                        EmployeeRead.first_name, " ", EmployeeRead.last_name
-                    ).ilike(term),
+                    func.concat(EmployeeRead.first_name, " ", EmployeeRead.last_name).ilike(term),
                 ),
             )
             loc_ids = select(AstNonitLocation.id).where(
@@ -165,9 +163,7 @@ class NonItAssetRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstNonitAsset, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def locations_by_ids(
-        self, ctx: TenantContext, ids: list[UUID]
-    ) -> dict[UUID, AstNonitLocation]:
+    def locations_by_ids(self, ctx: TenantContext, ids: list[UUID]) -> dict[UUID, AstNonitLocation]:
         if not ids:
             return {}
         stmt = select(AstNonitLocation).where(
@@ -190,9 +186,7 @@ class NonItAssetRepository(AstScopedRepository):
             stmt = stmt.where(EmployeeRead.company_id == company_id)
         return {r.id: r for r in self.db.scalars(stmt).all()}
 
-    def types_by_ids(
-        self, ctx: TenantContext, ids: list[UUID]
-    ) -> dict[UUID, AstNonitAssetType]:
+    def types_by_ids(self, ctx: TenantContext, ids: list[UUID]) -> dict[UUID, AstNonitAssetType]:
         if not ids:
             return {}
         stmt = select(AstNonitAssetType).where(
@@ -210,13 +204,15 @@ class NonItAssetRepository(AstScopedRepository):
         top_locations: int = 8,
     ) -> dict:
         """Aggregate Non-IT counts by status, active type, and top locations."""
-        total_stmt = select(func.count()).select_from(AstNonitAsset).where(
-            (AstNonitAsset.company_id == company_id if company_id is not None else true()),
-            AstNonitAsset.is_deleted.is_(False),
+        total_stmt = (
+            select(func.count())
+            .select_from(AstNonitAsset)
+            .where(
+                (AstNonitAsset.company_id == company_id if company_id is not None else true()),
+                AstNonitAsset.is_deleted.is_(False),
+            )
         )
-        total_stmt = self.apply_ast_filter(
-            total_stmt, AstNonitAsset, ctx, branch_scoped=True
-        )
+        total_stmt = self.apply_ast_filter(total_stmt, AstNonitAsset, ctx, branch_scoped=True)
         total = int(self.db.scalar(total_stmt) or 0)
 
         status_stmt = (
@@ -227,12 +223,9 @@ class NonItAssetRepository(AstScopedRepository):
             )
             .group_by(AstNonitAsset.status)
         )
-        status_stmt = self.apply_ast_filter(
-            status_stmt, AstNonitAsset, ctx, branch_scoped=True
-        )
+        status_stmt = self.apply_ast_filter(status_stmt, AstNonitAsset, ctx, branch_scoped=True)
         status_map: dict[str, int] = {
-            str(status): int(cnt or 0)
-            for status, cnt in self.db.execute(status_stmt).all()
+            str(status): int(cnt or 0) for status, cnt in self.db.execute(status_stmt).all()
         }
 
         type_count_stmt = (
@@ -246,10 +239,7 @@ class NonItAssetRepository(AstScopedRepository):
         type_count_stmt = self.apply_ast_filter(
             type_count_stmt, AstNonitAsset, ctx, branch_scoped=True
         )
-        type_counts = {
-            tid: int(cnt or 0)
-            for tid, cnt in self.db.execute(type_count_stmt).all()
-        }
+        type_counts = {tid: int(cnt or 0) for tid, cnt in self.db.execute(type_count_stmt).all()}
 
         types_stmt = (
             select(AstNonitAssetType)
@@ -260,9 +250,7 @@ class NonItAssetRepository(AstScopedRepository):
             )
             .order_by(AstNonitAssetType.name.asc())
         )
-        types_stmt = self.apply_ast_filter(
-            types_stmt, AstNonitAssetType, ctx, branch_scoped=False
-        )
+        types_stmt = self.apply_ast_filter(types_stmt, AstNonitAssetType, ctx, branch_scoped=False)
         by_type = [
             {
                 "asset_type_id": t.id,
@@ -294,9 +282,7 @@ class NonItAssetRepository(AstScopedRepository):
             .order_by(func.count(AstNonitAsset.id).desc(), AstNonitLocation.name.asc())
             .limit(top_locations)
         )
-        loc_stmt = self.apply_ast_filter(
-            loc_stmt, AstNonitAsset, ctx, branch_scoped=True
-        )
+        loc_stmt = self.apply_ast_filter(loc_stmt, AstNonitAsset, ctx, branch_scoped=True)
         by_location = [
             {"location_id": lid, "name": name, "count": int(cnt or 0)}
             for lid, name, cnt in self.db.execute(loc_stmt).all()

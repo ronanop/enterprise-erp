@@ -8,32 +8,42 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from modules.service.dependencies import PaginationParams, TenantContext, get_db, get_pagination, get_tenant_context, paginate, require_permission
+from modules.service.dependencies import (
+    PaginationParams,
+    TenantContext,
+    get_db,
+    get_pagination,
+    paginate,
+    require_permission,
+)
 from modules.service.service.service_itsm_dashboard_service import ServiceItsmDashboardService
 from modules.service.service.service_request_ticket_service import ServiceRequestTicketService
 from modules.service.service_itsm_schemas import ServiceDashboardSummary
 from modules.service.service_request_ticket_schemas import (
     AssignmentHistoryItem,
     CircuitHistoryResponse,
+    FieldEngineerTicketItem,
+    ServiceAssignableEmployee,
     ServiceRequestAssignOwner,
     ServiceRequestAttachmentCreate,
     ServiceRequestAttachmentResponse,
-    ServiceAssignableEmployee,
     ServiceRequestClosePayload,
-    ServiceRequestCoOwnerCreate,
-    ServiceRequestCoOwnerResponse,
     ServiceRequestCommentCreate,
     ServiceRequestCommentResponse,
+    ServiceRequestCoOwnerCreate,
+    ServiceRequestCoOwnerResponse,
     ServiceRequestFollowUpPayload,
     ServiceRequestReopenDecision,
     ServiceRequestReopenPayload,
     ServiceRequestReopenRejection,
     ServiceRequestReopenRequestCreate,
     ServiceRequestReopenRequestResponse,
+    ServiceRequestResolvedTicketItem,
     ServiceRequestResolvePayload,
     ServiceRequestSlaPauseItem,
     ServiceRequestSlaPausePayload,
     ServiceRequestSlaResumePayload,
+    ServiceRequestSlaTrackerItem,
     ServiceRequestStakeholderCreate,
     ServiceRequestStakeholderResponse,
     ServiceRequestStakeholderView,
@@ -43,14 +53,11 @@ from modules.service.service_request_ticket_schemas import (
     ServiceRequestTicketListItem,
     ServiceRequestTicketUpdate,
     ServiceRequestTimelineItem,
-    ServiceRequestSlaTrackerItem,
-    ServiceRequestResolvedTicketItem,
     ServiceSlaComplianceSummary,
     TicketFieldEngineerCreate,
     TicketFieldEngineerResponse,
     TicketFieldEngineerSolve,
     TicketFieldEngineerUpdate,
-    FieldEngineerTicketItem,
 )
 from shared.schemas import APIResponse
 
@@ -60,7 +67,9 @@ service_request_tickets_router = APIRouter(
 )
 
 
-@service_request_tickets_router.get("", response_model=APIResponse[list[ServiceRequestTicketListItem]])
+@service_request_tickets_router.get(
+    "", response_model=APIResponse[list[ServiceRequestTicketListItem]]
+)
 def list_service_request_tickets(
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
     db: Annotated[Session, Depends(get_db)],
@@ -197,7 +206,9 @@ def sla_compliance_summary(
     company_id: UUID | None = None,
     mine: bool = False,
 ):
-    summary = ServiceRequestTicketService(db).sla_compliance_summary(ctx, company_id=company_id, mine=mine)
+    summary = ServiceRequestTicketService(db).sla_compliance_summary(
+        ctx, company_id=company_id, mine=mine
+    )
     return APIResponse(message="OK", data=summary)
 
 
@@ -246,7 +257,9 @@ def list_my_field_engineer_tickets(
     return APIResponse(message="OK", data=items)
 
 
-@service_request_tickets_router.get("/{row_id}", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.get(
+    "/{row_id}", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def get_service_request_ticket(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -277,7 +290,9 @@ def create_service_request_ticket(
     return APIResponse(message="Service request ticket created", data=data)
 
 
-@service_request_tickets_router.patch("/{row_id}", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.patch(
+    "/{row_id}", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def update_service_request_ticket(
     row_id: UUID,
     body: ServiceRequestTicketUpdate,
@@ -307,19 +322,25 @@ def delete_service_request_ticket(
     return APIResponse(message="Service request ticket deleted", data={"id": str(row_id)})
 
 
-@service_request_tickets_router.post("/{row_id}/status", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/status", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def change_ticket_status(
     row_id: UUID,
     body: ServiceRequestStatusChange,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    data = ServiceRequestTicketService(db).change_status(ctx, row_id, status=body.status, reason=body.reason)
+    data = ServiceRequestTicketService(db).change_status(
+        ctx, row_id, status=body.status, reason=body.reason
+    )
     db.commit()
     return APIResponse(message="Status updated", data=data)
 
 
-@service_request_tickets_router.get("/{row_id}/stakeholder-view", response_model=APIResponse[ServiceRequestStakeholderView])
+@service_request_tickets_router.get(
+    "/{row_id}/stakeholder-view", response_model=APIResponse[ServiceRequestStakeholderView]
+)
 def get_ticket_stakeholder_view(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -331,7 +352,9 @@ def get_ticket_stakeholder_view(
     )
 
 
-@service_request_tickets_router.post("/{row_id}/assign", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/assign", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def assign_ticket_owner(
     row_id: UUID,
     body: ServiceRequestAssignOwner,
@@ -345,7 +368,9 @@ def assign_ticket_owner(
     return APIResponse(message="Owner assigned", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/open", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/open", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def open_ticket(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -356,7 +381,9 @@ def open_ticket(
     return APIResponse(message="Ticket opened — SLA started", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/resolve", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/resolve", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def resolve_ticket(
     row_id: UUID,
     body: ServiceRequestResolvePayload,
@@ -377,7 +404,9 @@ def resolve_ticket(
     return APIResponse(message="Ticket resolved", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/close", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/close", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def close_ticket(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -396,7 +425,9 @@ def close_ticket(
     return APIResponse(message="Ticket closed", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/confirm-asset", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/confirm-asset", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def confirm_asset(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -450,7 +481,9 @@ def create_reopen_request(
     return APIResponse(message="Reopen request submitted", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/resume", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/resume", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def resume_ticket(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -507,7 +540,9 @@ def list_ticket_sla_pauses(
     return APIResponse(message="OK", data=items)
 
 
-@service_request_tickets_router.post("/{row_id}/awaiting-assignment", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/awaiting-assignment", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def pause_awaiting_assignment(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -520,7 +555,9 @@ def pause_awaiting_assignment(
     return APIResponse(message="Moved to awaiting assignment", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/follow-up", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/follow-up", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def schedule_follow_up(
     row_id: UUID,
     body: ServiceRequestFollowUpPayload,
@@ -534,7 +571,9 @@ def schedule_follow_up(
     return APIResponse(message="Follow-up scheduled", data=data)
 
 
-@service_request_tickets_router.post("/{row_id}/reopen", response_model=APIResponse[ServiceRequestTicketDetail])
+@service_request_tickets_router.post(
+    "/{row_id}/reopen", response_model=APIResponse[ServiceRequestTicketDetail]
+)
 def reopen_ticket(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
@@ -547,7 +586,9 @@ def reopen_ticket(
     return APIResponse(message="Ticket reopened", data=data)
 
 
-@service_request_tickets_router.get("/{row_id}/co-owners", response_model=APIResponse[list[ServiceRequestCoOwnerResponse]])
+@service_request_tickets_router.get(
+    "/{row_id}/co-owners", response_model=APIResponse[list[ServiceRequestCoOwnerResponse]]
+)
 def list_co_owners(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -557,7 +598,9 @@ def list_co_owners(
     return APIResponse(message="OK", data=ticket.co_owners)
 
 
-@service_request_tickets_router.post("/{row_id}/co-owners", response_model=APIResponse[ServiceRequestCoOwnerResponse])
+@service_request_tickets_router.post(
+    "/{row_id}/co-owners", response_model=APIResponse[ServiceRequestCoOwnerResponse]
+)
 def add_co_owner(
     row_id: UUID,
     body: ServiceRequestCoOwnerCreate,
@@ -569,7 +612,9 @@ def add_co_owner(
     return APIResponse(message="Co-owner added", data=co)
 
 
-@service_request_tickets_router.delete("/{row_id}/co-owners/{employee_id}", response_model=APIResponse[dict])
+@service_request_tickets_router.delete(
+    "/{row_id}/co-owners/{employee_id}", response_model=APIResponse[dict]
+)
 def remove_co_owner(
     row_id: UUID,
     employee_id: UUID,
@@ -581,7 +626,9 @@ def remove_co_owner(
     return APIResponse(message="Co-owner removed", data={"employee_id": str(employee_id)})
 
 
-@service_request_tickets_router.get("/{row_id}/stakeholders", response_model=APIResponse[list[ServiceRequestStakeholderResponse]])
+@service_request_tickets_router.get(
+    "/{row_id}/stakeholders", response_model=APIResponse[list[ServiceRequestStakeholderResponse]]
+)
 def list_stakeholders(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -591,19 +638,25 @@ def list_stakeholders(
     return APIResponse(message="OK", data=ticket.stakeholders)
 
 
-@service_request_tickets_router.post("/{row_id}/stakeholders", response_model=APIResponse[ServiceRequestStakeholderResponse])
+@service_request_tickets_router.post(
+    "/{row_id}/stakeholders", response_model=APIResponse[ServiceRequestStakeholderResponse]
+)
 def add_stakeholder(
     row_id: UUID,
     body: ServiceRequestStakeholderCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    sh = ServiceRequestTicketService(db).add_stakeholder(ctx, row_id, name=body.name, email=body.email)
+    sh = ServiceRequestTicketService(db).add_stakeholder(
+        ctx, row_id, name=body.name, email=body.email
+    )
     db.commit()
     return APIResponse(message="Stakeholder added", data=sh)
 
 
-@service_request_tickets_router.delete("/{row_id}/stakeholders/{stakeholder_id}", response_model=APIResponse[dict])
+@service_request_tickets_router.delete(
+    "/{row_id}/stakeholders/{stakeholder_id}", response_model=APIResponse[dict]
+)
 def remove_stakeholder(
     row_id: UUID,
     stakeholder_id: UUID,
@@ -615,7 +668,9 @@ def remove_stakeholder(
     return APIResponse(message="Stakeholder removed", data={"id": str(stakeholder_id)})
 
 
-@service_request_tickets_router.get("/{row_id}/comments", response_model=APIResponse[list[ServiceRequestCommentResponse]])
+@service_request_tickets_router.get(
+    "/{row_id}/comments", response_model=APIResponse[list[ServiceRequestCommentResponse]]
+)
 def list_ticket_comments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -625,19 +680,25 @@ def list_ticket_comments(
     return APIResponse(message="OK", data=items)
 
 
-@service_request_tickets_router.post("/{row_id}/comments", response_model=APIResponse[ServiceRequestCommentResponse])
+@service_request_tickets_router.post(
+    "/{row_id}/comments", response_model=APIResponse[ServiceRequestCommentResponse]
+)
 def add_ticket_comment(
     row_id: UUID,
     body: ServiceRequestCommentCreate,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    comment = ServiceRequestTicketService(db).add_comment(ctx, row_id, body=body.body, is_internal=body.is_internal)
+    comment = ServiceRequestTicketService(db).add_comment(
+        ctx, row_id, body=body.body, is_internal=body.is_internal
+    )
     db.commit()
     return APIResponse(message="Comment added", data=comment)
 
 
-@service_request_tickets_router.get("/{row_id}/attachments", response_model=APIResponse[list[ServiceRequestAttachmentResponse]])
+@service_request_tickets_router.get(
+    "/{row_id}/attachments", response_model=APIResponse[list[ServiceRequestAttachmentResponse]]
+)
 def list_ticket_attachments(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -647,7 +708,9 @@ def list_ticket_attachments(
     return APIResponse(message="OK", data=items)
 
 
-@service_request_tickets_router.post("/{row_id}/attachments", response_model=APIResponse[ServiceRequestAttachmentResponse])
+@service_request_tickets_router.post(
+    "/{row_id}/attachments", response_model=APIResponse[ServiceRequestAttachmentResponse]
+)
 def upload_ticket_attachment(
     row_id: UUID,
     body: ServiceRequestAttachmentCreate,
@@ -667,7 +730,9 @@ def upload_ticket_attachment(
     return APIResponse(message="Attachment uploaded", data=att)
 
 
-@service_request_tickets_router.delete("/{row_id}/attachments/{attachment_id}", response_model=APIResponse[dict])
+@service_request_tickets_router.delete(
+    "/{row_id}/attachments/{attachment_id}", response_model=APIResponse[dict]
+)
 def delete_ticket_attachment(
     row_id: UUID,
     attachment_id: UUID,
@@ -690,10 +755,14 @@ def download_ticket_attachment(
         ctx, row_id, attachment_id
     )
     headers = {"Content-Disposition": f'attachment; filename="{file_name}"'}
-    return Response(content=data, media_type=content_type or "application/octet-stream", headers=headers)
+    return Response(
+        content=data, media_type=content_type or "application/octet-stream", headers=headers
+    )
 
 
-@service_request_tickets_router.get("/{row_id}/timeline", response_model=APIResponse[list[ServiceRequestTimelineItem]])
+@service_request_tickets_router.get(
+    "/{row_id}/timeline", response_model=APIResponse[list[ServiceRequestTimelineItem]]
+)
 def get_ticket_timeline(
     row_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:read"))],
@@ -806,7 +875,9 @@ def remove_field_engineer(
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    ServiceRequestTicketService(db).remove_field_engineer(ctx, row_id, field_engineer_id=field_engineer_id)
+    ServiceRequestTicketService(db).remove_field_engineer(
+        ctx, row_id, field_engineer_id=field_engineer_id
+    )
     db.commit()
     return APIResponse(message="Field engineer removed", data={"id": str(field_engineer_id)})
 

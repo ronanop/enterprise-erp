@@ -121,10 +121,11 @@ class EssComplianceService:
 
     def change_password(self, ctx: TenantContext, body: EssChangePasswordBody) -> None:
         """Change the ESS app password only — never touches ERP ``sec_user.password_hash``."""
+        from sqlalchemy import select
+
         from modules.ess.ess_credential_service import EssCredentialService
         from modules.hr.models import HrEmployeeProfile
         from security.ess_default_password import verify_ess_dob_password
-        from sqlalchemy import select
 
         emp = self._ess.resolve_employee(ctx)
         ess_creds = EssCredentialService(self._db)

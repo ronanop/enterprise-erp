@@ -263,7 +263,9 @@ class NotificationRepository(TenantScopedRepository):
                     "event_type": event.event_type if event else None,
                     "recipient_address": event.recipient_address if event else None,
                     "event_status": event.status if event else None,
-                    "created_at": event.created_at.isoformat() if event and event.created_at else None,
+                    "created_at": event.created_at.isoformat()
+                    if event and event.created_at
+                    else None,
                     "subject": subject,
                 }
             )
@@ -335,7 +337,9 @@ class NotificationRepository(TenantScopedRepository):
                     "event_type": event.event_type if event else None,
                     "recipient_address": event.recipient_address if event else None,
                     "event_status": event.status if event else None,
-                    "created_at": event.created_at.isoformat() if event and event.created_at else None,
+                    "created_at": event.created_at.isoformat()
+                    if event and event.created_at
+                    else None,
                     "subject": payload.get("_subject"),
                     "order_id": payload.get("order_id"),
                     "company_po_number": payload.get("company_po_number"),
@@ -460,7 +464,9 @@ class NotificationRepository(TenantScopedRepository):
                     "event_type": event.event_type if event else None,
                     "recipient_address": event.recipient_address if event else None,
                     "event_status": event.status if event else None,
-                    "created_at": event.created_at.isoformat() if event and event.created_at else None,
+                    "created_at": event.created_at.isoformat()
+                    if event and event.created_at
+                    else None,
                     "subject": payload.get("_subject"),
                     "order_id": order_id,
                     "company_po_number": company_po,
@@ -493,7 +499,9 @@ class NotificationRepository(TenantScopedRepository):
         subject_template: str | None = None,
         updated_by: UUID | None = None,
     ) -> NotificationTemplateEntity:
-        existing = self.get_template_by_code(tenant_id, template_code=template_code, channel=channel)
+        existing = self.get_template_by_code(
+            tenant_id, template_code=template_code, channel=channel
+        )
         if existing is None:
             return self.create_template(
                 tenant_id=tenant_id,

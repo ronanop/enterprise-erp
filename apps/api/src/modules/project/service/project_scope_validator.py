@@ -18,7 +18,5 @@ class ProjectScopeValidator(PrjScopedRepository):
     def validate_branch_access(self, ctx: TenantContext, branch_id: UUID) -> None:
         self.ensure_branch_access(ctx, branch_id, module_key="projects")
 
-    def resolve_list_company_id(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> UUID | None:
+    def resolve_list_company_id(self, ctx: TenantContext, company_id: UUID | None) -> UUID | None:
         return PrjScopedRepository.resolve_list_company_id(ctx, company_id)

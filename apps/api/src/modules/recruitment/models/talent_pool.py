@@ -15,7 +15,9 @@ from modules.recruitment.models.mixins import RecMasterMixin
 class RecTalentPool(Base, *RecMasterMixin):
     __tablename__ = "rec_talent_pool"
     __table_args__ = (
-        UniqueConstraint("company_id", "pool_code", "candidate_id", name="uk_rec_talent_pool_membership"),
+        UniqueConstraint(
+            "company_id", "pool_code", "candidate_id", name="uk_rec_talent_pool_membership"
+        ),
         CheckConstraint(
             "availability IN ('passive','active','do_not_contact')",
             name="ck_rec_talent_pool_availability",

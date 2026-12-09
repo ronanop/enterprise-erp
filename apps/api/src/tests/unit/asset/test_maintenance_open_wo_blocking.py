@@ -69,7 +69,9 @@ def test_transfer_blocks_open_maintenance_work_order() -> None:
         patch.object(validator._assignments, "find_pending_or_active_for_asset", return_value=None),
         patch.object(validator._transfers, "find_pending_for_asset", return_value=None),
         patch.object(validator._maintenances, "find_open_for_asset", return_value=open_wo),
-        patch.object(validator._org, "get_branch", return_value=SimpleNamespace(company_id=ctx.company_id)),
+        patch.object(
+            validator._org, "get_branch", return_value=SimpleNamespace(company_id=ctx.company_id)
+        ),
         pytest.raises(TransferValidationError, match="open maintenance"),
     ):
         validator.validate_create_fields(

@@ -15,7 +15,9 @@ class DataImportRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDataImport | None:
-        stmt = select(BiDataImport).where(BiDataImport.id == row_id, BiDataImport.is_deleted.is_(False))
+        stmt = select(BiDataImport).where(
+            BiDataImport.id == row_id, BiDataImport.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDataImport, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

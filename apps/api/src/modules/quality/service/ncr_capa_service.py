@@ -239,7 +239,9 @@ class CapaService:
     def update_capa(self, ctx: TenantContext, capa_id: UUID, **fields) -> QmCapa:
         capa = self.get_capa(ctx, capa_id)
         if capa.status != CapaStatus.DRAFT.value:
-            fields = {k: v for k, v in fields.items() if k in {"notes", "due_date", "owner_employee_id"}}
+            fields = {
+                k: v for k, v in fields.items() if k in {"notes", "due_date", "owner_employee_id"}
+            }
         row = self._repo.update(ctx, capa_id, **fields)
         assert row is not None
         return self.get_capa(ctx, capa_id)

@@ -266,6 +266,7 @@ def test_ovf_create_merges_accepted_split_children() -> None:
     assert any("DR-1/Q2" in (d or "") for d in vendor_descs)
     assert any("DR-1/Q3" in (d or "") for d in vendor_descs)
 
+
 def test_quote_approve_internally_blocks_low_margin_without_force() -> None:
     service = QuoteService(MagicMock())
     ctx = MagicMock()

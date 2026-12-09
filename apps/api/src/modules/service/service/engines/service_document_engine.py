@@ -11,4 +11,3 @@ class ServiceDocumentEngine:
 
     def archive(self, row) -> None:
         row.status = ServiceDocumentStatus.ARCHIVED.value
-

@@ -22,9 +22,7 @@ class SiteInstallationRepository(PrjScopedRepository):
         stmt = self.apply_prj_filter(stmt, PrjSiteInstallation, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
-    def get_by_project(
-        self, ctx: TenantContext, project_id: UUID
-    ) -> PrjSiteInstallation | None:
+    def get_by_project(self, ctx: TenantContext, project_id: UUID) -> PrjSiteInstallation | None:
         stmt = select(PrjSiteInstallation).where(
             PrjSiteInstallation.project_id == project_id,
             PrjSiteInstallation.is_deleted.is_(False),

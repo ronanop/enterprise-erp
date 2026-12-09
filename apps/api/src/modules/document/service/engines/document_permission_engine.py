@@ -8,4 +8,3 @@ from modules.document.domain.enums import (
 class DocumentPermissionEngine:
     def revoke(self, row) -> None:
         row.status = DocumentPermissionStatus.REVOKED.value
-

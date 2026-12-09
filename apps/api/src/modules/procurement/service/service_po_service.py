@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from core.exceptions import ConflictException, ValidationException
 from modules.crm.domain.lead_sourcing_channels import (
     SERVICE_CHANNEL_CACHE,
-    SERVICE_CHANNEL_OUTSOURCED,
     normalize_service_sourcing_channel,
 )
 from modules.crm.domain.tax_codes import is_service_code
@@ -58,9 +57,7 @@ class ServicePoService:
         """Idempotently create a draft service PO when CRM Management approves customer PO."""
         if not getattr(opp, "has_services", False):
             return None
-        channel = normalize_service_sourcing_channel(
-            getattr(opp, "service_sourcing_channel", None)
-        )
+        channel = normalize_service_sourcing_channel(getattr(opp, "service_sourcing_channel", None))
         if channel is None:
             return None
 
@@ -157,9 +154,7 @@ class ServicePoService:
         return None
 
     def _accepted_service_lines(self, ctx: TenantContext, opp: CrmOpportunity) -> list:
-        quotes = QuoteRepository(self._db).list_quotes(
-            ctx, opp.company_id, opportunity_id=opp.id
-        )
+        quotes = QuoteRepository(self._db).list_quotes(ctx, opp.company_id, opportunity_id=opp.id)
         accepted = next((q for q in quotes if q.quote_stage == "accepted"), None)
         if accepted is None:
             return []
@@ -171,9 +166,7 @@ class ServicePoService:
                 out.append(ln)
         return out
 
-    def _resolve_vendor_id(
-        self, ctx: TenantContext, opp: CrmOpportunity, *, channel: str
-    ) -> UUID:
+    def _resolve_vendor_id(self, ctx: TenantContext, opp: CrmOpportunity, *, channel: str) -> UUID:
         if channel == SERVICE_CHANNEL_CACHE:
             raw = self._setting_value(ctx.tenant_id, SETTING_INTERNAL_SERVICE_VENDOR_ID)
             if not raw:
@@ -201,9 +194,7 @@ class ServicePoService:
             self._master.get_vendor(ctx, vendor_id)
             return vendor_id
 
-        vendors = self._master.list_vendors(
-            ctx, company_id=opp.company_id, branch_scoped=False
-        )
+        vendors = self._master.list_vendors(ctx, company_id=opp.company_id, branch_scoped=False)
         if not vendors:
             vendors = self._master.list_vendors(ctx, company_id=None, branch_scoped=False)
         if not vendors:

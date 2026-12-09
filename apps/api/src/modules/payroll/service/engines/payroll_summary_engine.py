@@ -13,4 +13,3 @@ class PayrollSummaryEngine:
         if row.status != SummaryStatus.DRAFT.value:
             raise InvalidPayrollSummaryState("Only draft summaries can finalize")
         row.status = SummaryStatus.FINALIZED.value
-

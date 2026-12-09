@@ -9,9 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.marketing.domain.enums import BrandVoiceStatus, PublishJobStatus
-from modules.marketing.domain.exceptions import ConflictException, NotFoundException, ValidationException
+from modules.marketing.domain.exceptions import (
+    ConflictException,
+    NotFoundException,
+    ValidationException,
+)
 from modules.marketing.models import (
     MktBrandVoice,
     MktBrandVoiceSource,
@@ -29,6 +32,7 @@ from modules.marketing.models import (
 )
 from modules.marketing.repository.base import MktScopedRepository, utcnow
 from modules.marketing.service.number_service import MarketingNumberService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PlatformService:
@@ -318,7 +322,9 @@ class CalendarService:
         self.db = db
         self._repo = MktScopedRepository(db)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None, campaign_id: UUID | None = None):
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None, campaign_id: UUID | None = None
+    ):
         cid = self._repo.resolve_list_company_id(ctx, company_id)
         rows = self._repo.list_by_company(MktCalendarEntry, ctx, cid, branch_scoped=True)
         if campaign_id is not None:
@@ -421,7 +427,9 @@ class CalendarService:
 
     def _require_approved_content(self, ctx: TenantContext, content_id: UUID | None) -> None:
         if content_id is None:
-            raise ValidationException("Schedule an approved caption. The calendar cannot hold an unapproved brief.")
+            raise ValidationException(
+                "Schedule an approved caption. The calendar cannot hold an unapproved brief."
+            )
         content = self._repo.get_by_id(MktGeneratedContent, ctx, content_id, branch_scoped=True)
         if content is None:
             raise NotFoundException("Generated content not found")
@@ -446,7 +454,9 @@ class CalendarService:
                 continue
             if row.status == "cancelled" or row.social_account_id != social_account_id:
                 continue
-            other = row.scheduled_at.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+            other = row.scheduled_at.astimezone(timezone.utc).replace(
+                minute=0, second=0, microsecond=0
+            )
             if other == hour:
                 raise ConflictException("This account already has a post in that hour")
 
@@ -485,17 +495,17 @@ class PublishService:
         row = self._repo.get_by_id(MktPublishJob, ctx, row_id, branch_scoped=True)
         if row is None:
             raise NotFoundException("Publish job not found")
-        from modules.marketing.domain.enums import ContentStatus, PublishJobStatus
-        from modules.marketing.models import MktGeneratedContent
-
         from modules.marketing.adapters.social_publish_adapter import SocialPublishAdapter
-        from modules.marketing.models import MktPlatform, MktSocialAccount
+        from modules.marketing.domain.enums import ContentStatus, PublishJobStatus
+        from modules.marketing.models import MktGeneratedContent, MktPlatform, MktSocialAccount
         from modules.marketing.service.publish_truth import is_live_post_id
 
         content = self.db.get(MktGeneratedContent, row.content_id)
         if content is None or content.status != ContentStatus.APPROVED.value:
             raise ValidationException("Only an approved caption can be queued")
-        account = self.db.get(MktSocialAccount, row.social_account_id) if row.social_account_id else None
+        account = (
+            self.db.get(MktSocialAccount, row.social_account_id) if row.social_account_id else None
+        )
         platform = self.db.get(MktPlatform, row.platform_id) if row.platform_id else None
         result = SocialPublishAdapter().publish(
             platform_code=platform.platform_code if platform else None,
@@ -538,7 +548,9 @@ class AnalyticsService:
             return len([r for r in rows if all(getattr(r, k) == v for k, v in extra.items())])
 
         calendar_rows = self._repo.list_by_company(MktCalendarEntry, ctx, cid, branch_scoped=True)
-        upcoming = len([r for r in calendar_rows if r.scheduled_at >= now and r.status != "cancelled"])
+        upcoming = len(
+            [r for r in calendar_rows if r.scheduled_at >= now and r.status != "cancelled"]
+        )
 
         return {
             "campaigns_total": _count(MktCampaign),

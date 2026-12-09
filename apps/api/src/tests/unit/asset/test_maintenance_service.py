@@ -19,7 +19,9 @@ def _ctx() -> TenantContext:
     )
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_start_sets_asset_in_maintenance(_flag) -> None:
     db = MagicMock()
     svc = MaintenanceService(db)
@@ -45,6 +47,7 @@ def test_start_sets_asset_in_maintenance(_flag) -> None:
                         with patch.object(svc._operational, "apply_action") as ops_action:
                             with patch.object(svc._repo, "update", return_value=row) as repo_update:
                                 with patch.object(svc._audit, "log_entity_change"):
+
                                     def _start(r):
                                         r.status = "in_progress"
 
@@ -57,7 +60,9 @@ def test_start_sets_asset_in_maintenance(_flag) -> None:
                                     repo_update.assert_called()
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_complete_restores_active_when_no_other_open(_flag) -> None:
     db = MagicMock()
     svc = MaintenanceService(db)
@@ -84,13 +89,14 @@ def test_complete_restores_active_when_no_other_open(_flag) -> None:
             with patch.object(svc._engine, "complete") as complete:
                 with patch.object(svc._repo, "update", return_value=row):
                     with patch.object(svc._history, "create"):
-                        with patch.object(
-                            svc._repo, "find_open_for_asset", return_value=None
-                        ):
+                        with patch.object(svc._repo, "find_open_for_asset", return_value=None):
                             with patch.object(svc._assets, "get", return_value=asset):
                                 with patch.object(svc._assets, "update") as asset_update:
-                                    with patch.object(svc._operational, "apply_action") as ops_action:
+                                    with patch.object(
+                                        svc._operational, "apply_action"
+                                    ) as ops_action:
                                         with patch.object(svc._audit, "log_entity_change"):
+
                                             def _complete(r):
                                                 r.status = "completed"
 
@@ -102,7 +108,9 @@ def test_complete_restores_active_when_no_other_open(_flag) -> None:
                                             ops_action.assert_called_once()
 
 
-@patch("modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True)
+@patch(
+    "modules.asset.service.maintenance_service.asset_workflow_governance_enabled", return_value=True
+)
 def test_complete_keeps_in_maintenance_when_other_open(_flag) -> None:
     db = MagicMock()
     svc = MaintenanceService(db)
@@ -130,13 +138,14 @@ def test_complete_keeps_in_maintenance_when_other_open(_flag) -> None:
             with patch.object(svc._engine, "complete") as complete:
                 with patch.object(svc._repo, "update", return_value=row):
                     with patch.object(svc._history, "create"):
-                        with patch.object(
-                            svc._repo, "find_open_for_asset", return_value=other
-                        ):
+                        with patch.object(svc._repo, "find_open_for_asset", return_value=other):
                             with patch.object(svc._assets, "get", return_value=asset):
                                 with patch.object(svc._assets, "update") as asset_update:
-                                    with patch.object(svc._operational, "apply_action") as ops_action:
+                                    with patch.object(
+                                        svc._operational, "apply_action"
+                                    ) as ops_action:
                                         with patch.object(svc._audit, "log_entity_change"):
+
                                             def _complete(r):
                                                 r.status = "completed"
 

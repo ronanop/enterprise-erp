@@ -9,7 +9,6 @@ from datetime import date, datetime
 from io import BytesIO
 from typing import Any
 
-
 from shared.document_text import text_from_bytes as _text_from_bytes
 
 
@@ -69,9 +68,7 @@ def _looks_like_money(value: float, raw_token: str = "") -> bool:
         return True
     if value >= 100:
         return True
-    if abs(value - round(value)) > 0.009:
-        return True
-    return False
+    return abs(value - round(value)) > 0.009
 
 
 def _numbers_on_line(line: str) -> list[tuple[float, str]]:
@@ -343,7 +340,9 @@ def _find_total_amount(compact: str, exclude: set[float]) -> float | None:
 
 def _find_largest_money_fallback(compact: str, exclude: set[float]) -> float | None:
     candidates: list[float] = []
-    for m in re.finditer(r"(?<!\d)([\d]{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+\.\d{2})(?!\d)", compact):
+    for m in re.finditer(
+        r"(?<!\d)([\d]{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+\.\d{2})(?!\d)", compact
+    ):
         val = _parse_amount(m.group(1))
         if val is None or val < 10:
             continue
@@ -387,16 +386,21 @@ def _extract_from_excel_grid(raw: bytes) -> dict[str, Any]:
                 if "invoice" in cell and "date" in cell:
                     col_map["invoice_date"] = i
                     hits += 1
-                if cell in ("qty", "quantity", "total qty") or cell.startswith("qty") or "qty" in cell and "pcs" in cell:
+                if (
+                    cell in ("qty", "quantity", "total qty")
+                    or cell.startswith("qty")
+                    or "qty" in cell
+                    and "pcs" in cell
+                ):
                     col_map["quantity"] = i
                     hits += 1
-                if "total" in cell and "amount" in cell:
-                    col_map["amount"] = i
-                    hits += 1
-                elif cell in ("subtotal", "sub total", "taxable value", "net amount"):
-                    col_map["amount"] = i
-                    hits += 1
-                elif cell == "amount" and "amount" not in col_map:
+                if (
+                    "total" in cell
+                    and "amount" in cell
+                    or cell in ("subtotal", "sub total", "taxable value", "net amount")
+                    or cell == "amount"
+                    and "amount" not in col_map
+                ):
                     col_map["amount"] = i
                     hits += 1
             if hits >= 2:
@@ -445,11 +449,7 @@ def _extract_from_excel_grid(raw: bytes) -> dict[str, Any]:
         if qty_count > 0:
             out["vendor_invoice_quantity"] = qty_sum
         if amount_vals:
-            money_vals = [
-                v
-                for v in amount_vals
-                if _looks_like_money(v) or v >= max(qty_sum, 50)
-            ]
+            money_vals = [v for v in amount_vals if _looks_like_money(v) or v >= max(qty_sum, 50)]
             pick_from = money_vals if money_vals else amount_vals
             best = max(pick_from)
             if qty_count > 0 and abs(best - qty_sum) < 0.01 and len(pick_from) > 1:
@@ -465,7 +465,9 @@ def extract_vendor_invoice_fields(content_base64: str, file_name: str) -> dict[s
     try:
         raw = base64.b64decode(content_base64, validate=True)
     except (ValueError, binascii.Error) as exc:
-        raise ValueError("Invalid invoice file data. Re-upload the PDF, image, or Excel file.") from exc
+        raise ValueError(
+            "Invalid invoice file data. Re-upload the PDF, image, or Excel file."
+        ) from exc
     if len(raw) > 12 * 1024 * 1024:
         raise ValueError("File is too large (max 12 MB)")
 

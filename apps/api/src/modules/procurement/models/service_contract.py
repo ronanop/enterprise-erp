@@ -4,7 +4,17 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,7 +50,9 @@ class ProcServiceRateContract(Base, *ProcTransactionMixin):
     rate_per_visit: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="active", server_default="active"
+    )
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -67,11 +79,17 @@ class ProcServicePlan(Base, *ProcTransactionMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     projected_visits: Mapped[int] = mapped_column(Integer, nullable=False)
     rate_per_visit: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    consumables_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0, server_default="0")
+    consumables_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False, default=0, server_default="0"
+    )
     planned_total: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     visits_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
-    added_to_ovf: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", server_default="open")
+    added_to_ovf: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="open", server_default="open"
+    )
 
 
 class ProcServiceVisit(Base, *ProcTransactionMixin):
@@ -92,7 +110,11 @@ class ProcServiceVisit(Base, *ProcTransactionMixin):
     site: Mapped[str | None] = mapped_column(String(255), nullable=True)
     engineer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="done", server_default="done")
-    beyond_projection: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="done", server_default="done"
+    )
+    beyond_projection: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Soft link to crm.crm_ovf_expense raised for a visit beyond the projection.
     expense_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)

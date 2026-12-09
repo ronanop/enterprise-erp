@@ -15,7 +15,9 @@ class TaxConfigurationRepository(PayScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PayTaxConfiguration | None:
-        stmt = select(PayTaxConfiguration).where(PayTaxConfiguration.id == row_id, PayTaxConfiguration.is_deleted.is_(False))
+        stmt = select(PayTaxConfiguration).where(
+            PayTaxConfiguration.id == row_id, PayTaxConfiguration.is_deleted.is_(False)
+        )
         stmt = self.apply_pay_filter(stmt, PayTaxConfiguration, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

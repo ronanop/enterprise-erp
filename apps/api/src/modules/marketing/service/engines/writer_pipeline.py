@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,7 +26,9 @@ def _keywords(raw) -> list[str]:
     return []
 
 
-def generate_variants(db: Session, ctx: TenantContext, request: MktContentRequest) -> list[MktGeneratedContent]:
+def generate_variants(
+    db: Session, ctx: TenantContext, request: MktContentRequest
+) -> list[MktGeneratedContent]:
     repo = MktScopedRepository(db)
     platform_code = None
     if request.platform_id:
@@ -104,7 +104,9 @@ def generate_variants(db: Session, ctx: TenantContext, request: MktContentReques
 
     created: list[MktGeneratedContent] = []
     for variant in pack["variants"]:
-        platform_id = request.platform_id if variant["code"] == (platform_code or "linkedin") else None
+        platform_id = (
+            request.platform_id if variant["code"] == (platform_code or "linkedin") else None
+        )
         row = repo.create_row(
             MktGeneratedContent,
             ctx,
@@ -115,7 +117,7 @@ def generate_variants(db: Session, ctx: TenantContext, request: MktContentReques
             platform_id=platform_id,
             headline=variant["headline"],
             hook=variant["hook"],
-            body=variant["body"] or topic,
+            body=variant["body"] or request.topic,
             cta=variant["cta"],
             hashtags={"tags": variant["hashtags"], "variant": variant["code"]},
             scores={

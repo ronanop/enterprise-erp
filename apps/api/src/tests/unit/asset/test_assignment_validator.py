@@ -86,7 +86,9 @@ def test_create_blocks_pending_transfer() -> None:
     transfer = SimpleNamespace(document_number="ATRF-2026-000001")
     with patch.object(validator._assets, "get", return_value=asset):
         with patch.object(validator._master, "get_employee", return_value=MagicMock()):
-            with patch.object(validator._transfers, "find_pending_for_asset", return_value=transfer):
+            with patch.object(
+                validator._transfers, "find_pending_for_asset", return_value=transfer
+            ):
                 with pytest.raises(AssignmentValidationError, match="pending transfer"):
                     validator.validate_create_fields(
                         ctx,

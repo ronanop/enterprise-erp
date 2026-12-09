@@ -15,9 +15,14 @@ from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.erp_modules import MODULE_ROLE_ADMIN, MODULE_ROLE_MEMBER
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.models.audit import AuditEvent, AuditLog
-from modules.foundation.models.security import SecRole, SecUser, SecUserModule, SecUserOrgScope, SecUserRole
+from modules.foundation.models.security import (
+    SecRole,
+    SecUser,
+    SecUserModule,
+    SecUserOrgScope,
+    SecUserRole,
+)
 from modules.foundation.repository.user_module_repository import UserModuleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
 from modules.foundation.service.user_service import UserService
 from modules.hr.domain.hr_nav_access import default_hr_nav_keys, normalize_hr_nav_keys
@@ -30,10 +35,11 @@ from modules.hr.schemas import (
     HrAdminRecord,
     HrNavAccessRecord,
 )
-from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.hr.service.hr_module_admin import HrModuleAdminService
+from modules.master_data.published import EmployeeCommands, EmployeeRead
 from modules.organization.models.company import OrgCompany
 from modules.organization.repository.org_scope_repository import OrgScopeRepository
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 from security.password import PasswordHasher
 from shared.email_utils import send_smtp_email
 
@@ -74,7 +80,7 @@ def _brief_payload(value: object) -> str:
         for key, raw in list(value.items())[:8]:
             if str(key).lower() in _SENSITIVE_KEYS:
                 continue
-            if isinstance(raw, (dict, list)):
+            if isinstance(raw, dict | list):
                 parts.append(str(key))
             else:
                 parts.append(f"{key}={raw}")
@@ -590,9 +596,7 @@ class HrSuperadminService:
         user = self._require_hr_member(ctx, emp)
         self._ensure_give_access_workspace_role(ctx, user.id)
         ids = self._resolve_company_ids(ctx, emp, company_ids, require_nonempty=True)
-        applied = self._apply_entity_scopes(
-            ctx, user.id, ids, default_company_id=emp.company_id
-        )
+        applied = self._apply_entity_scopes(ctx, user.id, ids, default_company_id=emp.company_id)
         # Always re-auth so Redis session company / all_companies cannot outlive new scopes.
         self._users.revoke_all_sessions(ctx.tenant_id, user.id, revoked_by=ctx.user_id)
         self._rbac.invalidate_user(user.id)
@@ -631,17 +635,17 @@ class HrSuperadminService:
         if row is not None and row.role == MODULE_ROLE_MEMBER:
             self._modules.delete_assignment(row)
 
-        self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_ADMIN_ROLE_CODE, revoked_by=ctx.user_id)
-        self._revoke_role_link(ctx.tenant_id, emp.user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id)
+        self._revoke_role_link(
+            ctx.tenant_id, emp.user_id, HR_ADMIN_ROLE_CODE, revoked_by=ctx.user_id
+        )
+        self._revoke_role_link(
+            ctx.tenant_id, emp.user_id, HR_MEMBER_ROLE_CODE, revoked_by=ctx.user_id
+        )
         self._nav.soft_delete(ctx.tenant_id, emp.user_id, ctx.user_id)
         home = [emp.company_id] if emp.company_id else []
-        self._apply_entity_scopes(
-            ctx, emp.user_id, home, default_company_id=emp.company_id
-        )
+        self._apply_entity_scopes(ctx, emp.user_id, home, default_company_id=emp.company_id)
         self._rbac.invalidate_user(emp.user_id)
-        self._users.revoke_all_sessions(
-            ctx.tenant_id, emp.user_id, revoked_by=ctx.user_id
-        )
+        self._users.revoke_all_sessions(ctx.tenant_id, emp.user_id, revoked_by=ctx.user_id)
         self._audit.log_security_event(
             tenant_id=ctx.tenant_id,
             event_type="hr.module_user.revoked",

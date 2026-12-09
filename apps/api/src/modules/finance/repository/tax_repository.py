@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from modules.finance.models.tax import FinTaxRegister
@@ -17,7 +17,9 @@ class TaxRepository(FinanceScopedRepository):
     def list_register(
         self, ctx: TenantContext, company_id: UUID | None, period_id: UUID | None = None
     ) -> list[FinTaxRegister]:
-        stmt = select(FinTaxRegister).where((FinTaxRegister.company_id == company_id if company_id is not None else true()))
+        stmt = select(FinTaxRegister).where(
+            FinTaxRegister.company_id == company_id if company_id is not None else true()
+        )
         stmt = self.apply_finance_filter(stmt, FinTaxRegister, ctx, branch_scoped=True)
         if period_id:
             stmt = stmt.where(FinTaxRegister.period_id == period_id)

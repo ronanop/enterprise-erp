@@ -52,7 +52,5 @@ class InvSerial(Base, *InvMasterMixin):
         ForeignKey("inventory.inv_bin.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="available", index=True
-    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="available", index=True)
     barcode_value: Mapped[str | None] = mapped_column(String(100), nullable=True)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.models.site_building import AstBuilding
@@ -25,7 +25,9 @@ class SiteLocationRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstLocation, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
-    def get_by_name(self, ctx: TenantContext, company_id: UUID | None, name: str) -> AstLocation | None:
+    def get_by_name(
+        self, ctx: TenantContext, company_id: UUID | None, name: str
+    ) -> AstLocation | None:
         stmt = select(AstLocation).where(
             (AstLocation.company_id == company_id if company_id is not None else true()),
             AstLocation.is_deleted.is_(False),
@@ -82,9 +84,13 @@ class SiteLocationRepository(AstScopedRepository):
         self.db.flush()
 
     def count_buildings(self, ctx: TenantContext, location_id: UUID) -> int:
-        stmt = select(func.count()).select_from(AstBuilding).where(
-            AstBuilding.location_id == location_id,
-            AstBuilding.is_deleted.is_(False),
+        stmt = (
+            select(func.count())
+            .select_from(AstBuilding)
+            .where(
+                AstBuilding.location_id == location_id,
+                AstBuilding.is_deleted.is_(False),
+            )
         )
         stmt = self.apply_ast_filter(stmt, AstBuilding, ctx, branch_scoped=False)
         return int(self.db.scalar(stmt) or 0)
@@ -102,9 +108,7 @@ class SiteBuildingRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstBuilding, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
-    def get_by_name(
-        self, ctx: TenantContext, location_id: UUID, name: str
-    ) -> AstBuilding | None:
+    def get_by_name(self, ctx: TenantContext, location_id: UUID, name: str) -> AstBuilding | None:
         stmt = select(AstBuilding).where(
             AstBuilding.location_id == location_id,
             AstBuilding.is_deleted.is_(False),

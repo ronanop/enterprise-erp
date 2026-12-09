@@ -644,12 +644,8 @@ def test_location_label_resolves_using_session_company_id() -> None:
     assets.submit.return_value = SimpleNamespace(id=asset_id)
     assets.approve.return_value = SimpleNamespace(id=asset_id, version=1)
 
-    with patch(
-        "modules.asset.service.excel_import_engine.SiteLocationRepository"
-    ) as repo_cls:
-        repo_cls.return_value.get_by_name.return_value = SimpleNamespace(
-            id=loc_id, name="Mumbai"
-        )
+    with patch("modules.asset.service.excel_import_engine.SiteLocationRepository") as repo_cls:
+        repo_cls.return_value.get_by_name.return_value = SimpleNamespace(id=loc_id, name="Mumbai")
         result = engine.import_row(
             ctx,
             _row(location_label="Mumbai", company_id=None),
@@ -674,9 +670,7 @@ def test_location_label_unknown_fails_clearly() -> None:
     assets.find_by_asset_code.return_value = None
     assets.find_by_serial_number.return_value = None
 
-    with patch(
-        "modules.asset.service.excel_import_engine.SiteLocationRepository"
-    ) as repo_cls:
+    with patch("modules.asset.service.excel_import_engine.SiteLocationRepository") as repo_cls:
         repo_cls.return_value.get_by_name.return_value = None
         result = engine.import_row(
             _ctx(),

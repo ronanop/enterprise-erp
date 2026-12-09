@@ -10,8 +10,8 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.project.models import PrjTaskAssignment
 from modules.project.repository.task_assignment_repository import TaskAssignmentRepository
 from modules.project.service.engines import TaskAssignmentEngine
-from modules.project.service.project_scope_validator import ProjectScopeValidator
 from modules.project.service.project_assignment_scope import ProjectAssignmentScope
+from modules.project.service.project_scope_validator import ProjectScopeValidator
 
 
 class TaskAssignmentService:
@@ -36,7 +36,7 @@ class TaskAssignmentService:
     def create(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
 
-        row = self._repo.create(ctx, company_id=cid,  **fields)
+        row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="prj_task_assignment",

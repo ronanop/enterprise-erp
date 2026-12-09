@@ -57,7 +57,9 @@ def _extract_address_block(body: str) -> dict[str, str | None]:
         result["end_customer_postal_code"] = pin.group(1) or pin.group(2)
 
     # City / state heuristics from common Indian address endings
-    city = re.search(r"(?i)\b(Kochi|Ernakulam|Mumbai|Delhi|Chennai|Bengaluru|Hyderabad|Pune)\b", street or "")
+    city = re.search(
+        r"(?i)\b(Kochi|Ernakulam|Mumbai|Delhi|Chennai|Bengaluru|Hyderabad|Pune)\b", street or ""
+    )
     if city:
         result["end_customer_city"] = city.group(1)
     state = re.search(
@@ -195,7 +197,9 @@ def parse_service_email_body(body: str, *, subject: str | None = None) -> dict[s
     elif prev_fe:
         fields["previous_fe_notes"] = prev_fe[:4000]
 
-    model = _numbered_item(text, "Serial & Model number of RTR", "Serial & Model", "Serial and Model")
+    model = _numbered_item(
+        text, "Serial & Model number of RTR", "Serial & Model", "Serial and Model"
+    )
     if model:
         fields["asset_status"] = "existing_asset"
         sn_inline = re.search(
@@ -214,12 +218,18 @@ def parse_service_email_body(body: str, *, subject: str | None = None) -> dict[s
             fields["asset_name"] = model[:255]
 
     # Airtel mails often put the device serial in "Port (Ethernet/serial)"
-    port_or_serial = _numbered_item(text, r"Port \(Ethernet/serial\)", "Port (Ethernet/serial)", "Device Serial")
+    port_or_serial = _numbered_item(
+        text, r"Port \(Ethernet/serial\)", "Port (Ethernet/serial)", "Device Serial"
+    )
     if port_or_serial:
         compact = re.sub(r"\s+", "", port_or_serial)
         looks_like_serial = bool(re.fullmatch(r"[A-Za-z0-9\-_]{8,}", compact))
         port_words = {"ethernet", "serial", "eth", "gigabit", "gi", "ge", "sfp", "fiber", "fibre"}
-        if looks_like_serial and compact.lower() not in port_words and not fields.get("serial_number"):
+        if (
+            looks_like_serial
+            and compact.lower() not in port_words
+            and not fields.get("serial_number")
+        ):
             fields["serial_number"] = compact[:100]
         elif not looks_like_serial and not fields.get("ports_in_use"):
             fields["ports_in_use"] = port_or_serial[:255]
@@ -299,7 +309,13 @@ def parse_service_email_body(body: str, *, subject: str | None = None) -> dict[s
     if not fields.get("issue_description"):
         fields["issue_description"] = text[:8000]
 
-    for key in ("serial_number", "asset_name", "reference_sr_number", "end_customer_name", "ckt_id"):
+    for key in (
+        "serial_number",
+        "asset_name",
+        "reference_sr_number",
+        "end_customer_name",
+        "ckt_id",
+    ):
         if key not in fields or not fields.get(key):
             fields[key] = "NA"
 

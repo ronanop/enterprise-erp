@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -65,7 +65,11 @@ class AssetComponentRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstAssetComponent], int]:
         stmt = select(AstAssetComponent).where(
-            (AstAssetComponent.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstAssetComponent.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstAssetComponent.is_deleted.is_(False),
         )
         if filters.asset_id is not None:
@@ -103,9 +107,7 @@ class AssetComponentRepository(AstScopedRepository):
         if not include_inactive:
             stmt = stmt.where(AstAssetComponent.status == AssetComponentStatus.ACTIVE.value)
         stmt = self.apply_ast_filter(stmt, AstAssetComponent, ctx, branch_scoped=False)
-        return list(
-            self.db.scalars(stmt.order_by(AstAssetComponent.component_code.asc())).all()
-        )
+        return list(self.db.scalars(stmt.order_by(AstAssetComponent.component_code.asc())).all())
 
     def find_active_by_code(
         self,
@@ -182,9 +184,7 @@ class AssetComponentRepository(AstScopedRepository):
         asset_id: UUID,
         component_type: str,
     ) -> AstAssetComponent | None:
-        rows = self.list_active_by_type(
-            ctx, asset_id=asset_id, component_type=component_type
-        )
+        rows = self.list_active_by_type(ctx, asset_id=asset_id, component_type=component_type)
         return rows[0] if rows else None
 
     def list_active_by_type(
@@ -201,9 +201,7 @@ class AssetComponentRepository(AstScopedRepository):
             AstAssetComponent.is_deleted.is_(False),
         )
         stmt = self.apply_ast_filter(stmt, AstAssetComponent, ctx, branch_scoped=False)
-        return list(
-            self.db.scalars(stmt.order_by(AstAssetComponent.created_at.asc())).all()
-        )
+        return list(self.db.scalars(stmt.order_by(AstAssetComponent.created_at.asc())).all())
 
     def list_code_history(
         self, ctx: TenantContext, *, asset_id: UUID, component_code: str

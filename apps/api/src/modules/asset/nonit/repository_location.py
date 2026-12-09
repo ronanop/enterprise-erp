@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.models import AstNonitLocation

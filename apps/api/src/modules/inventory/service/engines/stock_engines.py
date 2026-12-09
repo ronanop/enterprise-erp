@@ -129,9 +129,7 @@ class ReservationEngine:
 
 
 class ValuationEngine:
-    def consume_fifo(
-        self, layers: list[InvValuationLayer], qty: Decimal
-    ) -> FifoConsumeResult:
+    def consume_fifo(self, layers: list[InvValuationLayer], qty: Decimal) -> FifoConsumeResult:
         if qty <= 0:
             raise ValuationError("FIFO consume quantity must be positive")
         remaining = qty
@@ -261,7 +259,5 @@ class CycleCountEngine:
 
     def has_variances(self, header: InvCycleCountHeader) -> bool:
         return any(
-            ln.variance_type != VarianceType.MATCH.value
-            for ln in header.lines
-            if not ln.is_deleted
+            ln.variance_type != VarianceType.MATCH.value for ln in header.lines if not ln.is_deleted
         )

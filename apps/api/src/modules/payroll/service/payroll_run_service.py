@@ -9,22 +9,22 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.payroll.adapters.hr_port import PayrollHrAdapter
 from modules.payroll.domain.enums import EmployeeSalaryStatus, PayEntityType, RunLineStatus
 from modules.payroll.models import PayPayrollRun
 from modules.payroll.repository.base import utcnow
+from modules.payroll.repository.bonus_repository import BonusRepository
 from modules.payroll.repository.employee_salary_repository import EmployeeSalaryRepository
+from modules.payroll.repository.payroll_adjustment_repository import PayrollAdjustmentRepository
 from modules.payroll.repository.payroll_period_repository import PayrollPeriodRepository
 from modules.payroll.repository.payroll_run_line_repository import PayrollRunLineRepository
 from modules.payroll.repository.payroll_run_repository import PayrollRunRepository
-from modules.payroll.repository.bonus_repository import BonusRepository
-from modules.payroll.repository.payroll_adjustment_repository import PayrollAdjustmentRepository
 from modules.payroll.service.document_number_service import DocumentNumberService
 from modules.payroll.service.engines import PayrollRunEngine
 from modules.payroll.service.payroll_period_day_service import PayrollPeriodDayService
 from modules.payroll.service.payroll_policy_service import PayrollPolicyService
 from modules.payroll.service.payroll_scope_validator import PayrollScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class PayrollRunService:
@@ -52,11 +52,17 @@ class PayrollRunService:
             raise NotFoundException("Payroll run not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
-        doc = self._numbers.generate(PayEntityType.PAYROLL_RUN, cid, PayPayrollRun, "document_number")
-        row = self._repo.create(ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields)
+        doc = self._numbers.generate(
+            PayEntityType.PAYROLL_RUN, cid, PayPayrollRun, "document_number"
+        )
+        row = self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, document_number=doc, **fields
+        )
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="pay_payroll_run",
@@ -77,7 +83,9 @@ class PayrollRunService:
         if period is None:
             raise NotFoundException("Payroll period not found for this run")
         if period.start_date is None or period.end_date is None:
-            raise AppException("Payroll period must have start_date and end_date (generate 20-20 period first)")
+            raise AppException(
+                "Payroll period must have start_date and end_date (generate 20-20 period first)"
+            )
         period_start = period.start_date
         period_end = period.end_date
 
@@ -85,9 +93,7 @@ class PayrollRunService:
         day_cache = day_svc.build_cache(ctx, row.company_id, period_start, period_end)
         pay_policy = PayrollPolicyService(self._db).get_active_or_defaults(ctx, row.company_id)
 
-        employment_by_employee = {
-            fact["employee_id"]: fact for fact in employment_facts
-        }
+        employment_by_employee = {fact["employee_id"]: fact for fact in employment_facts}
 
         bonus_by_employee, earn_adj_by_employee, ded_adj_by_employee, adj_labels_by_employee = (
             self._period_add_ons(ctx, row.company_id, row.payroll_period_id)

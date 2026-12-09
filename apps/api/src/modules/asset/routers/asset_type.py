@@ -55,9 +55,7 @@ def list_asset_types(
     active: bool | None = Query(default=None),
     search: str | None = None,
 ):
-    rows = AssetTypeService(db).list(
-        ctx, company_id=company_id, active=active, search=search
-    )
+    rows = AssetTypeService(db).list(ctx, company_id=company_id, active=active, search=search)
     return APIResponse(message="OK", data=[AssetTypeResponse(**r) for r in rows])
 
 
@@ -67,7 +65,9 @@ def get_asset_type(
     ctx: Annotated[TenantContext, Depends(require_site_read("asset.type:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=AssetTypeResponse(**AssetTypeService(db).get(ctx, row_id)))
+    return APIResponse(
+        message="OK", data=AssetTypeResponse(**AssetTypeService(db).get(ctx, row_id))
+    )
 
 
 @asset_types_router.post(
@@ -95,9 +95,7 @@ def update_asset_type(
     ctx: Annotated[TenantContext, Depends(require_site_admin("asset.type:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    row = AssetTypeService(db).update(
-        ctx, row_id, **body.model_dump(exclude_unset=True)
-    )
+    row = AssetTypeService(db).update(ctx, row_id, **body.model_dump(exclude_unset=True))
     db.commit()
     return APIResponse(message="Updated", data=AssetTypeResponse(**row))
 

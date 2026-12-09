@@ -20,7 +20,9 @@ class InboxService:
         self._repo = MktScopedRepository(db)
         self._adapter = SocialInboxAdapter()
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None, campaign_id: UUID | None = None):
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None, campaign_id: UUID | None = None
+    ):
         cid = self._repo.resolve_list_company_id(ctx, company_id)
         rows = self._repo.list_by_company(MktSocialInbox, ctx, cid, branch_scoped=True)
         if campaign_id is not None:
@@ -60,13 +62,20 @@ class InboxService:
                     external_thread_id=thread_id,
                     author_name=str(item.get("author_name") or "Unknown")[:255],
                     body=str(item.get("body") or ""),
-                    kind=item.get("kind") if item.get("kind") in {"comment", "mention"} else "comment",
+                    kind=item.get("kind")
+                    if item.get("kind") in {"comment", "mention"}
+                    else "comment",
                     received_at=utcnow(),
                     status="open",
                 )
                 existing.add(thread_id)
                 created += 1
-        return {"created": created, "live_posts": sum(1 for job in jobs if is_live_post_id(external_post_id(job.result_payload)))}
+        return {
+            "created": created,
+            "live_posts": sum(
+                1 for job in jobs if is_live_post_id(external_post_id(job.result_payload))
+            ),
+        }
 
     def assign(self, ctx: TenantContext, row_id: UUID, assignee_user_id: UUID) -> MktSocialInbox:
         row = self._repo.get_by_id(MktSocialInbox, ctx, row_id, branch_scoped=True)

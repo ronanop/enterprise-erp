@@ -374,13 +374,9 @@ class OpportunityTimelineService:
                 if entity_id is not None and row.entity_id != entity_id:
                     continue
                 action_ok = (
-                    not wanted_actions
-                    or (row.action or "").strip().lower() in wanted_actions
+                    not wanted_actions or (row.action or "").strip().lower() in wanted_actions
                 )
-                state_ok = (
-                    state_key is None
-                    or (row.to_state or "").strip().lower() == state_key
-                )
+                state_ok = state_key is None or (row.to_state or "").strip().lower() == state_key
                 if action_ok and state_ok and (wanted_actions or state_key):
                     matches.append(row)
             return matches
@@ -544,7 +540,9 @@ class OpportunityTimelineService:
         )
 
         # Document attach / study / registration
-        if hist_time("send_boq_for_attachment") or (opp.blueprint_state == "boq_attachment_pending"):
+        if hist_time("send_boq_for_attachment") or (
+            opp.blueprint_state == "boq_attachment_pending"
+        ):
             add_milestone(
                 "BOQ attachment requested",
                 occurred_at=hist_time("send_boq_for_attachment")
@@ -555,7 +553,9 @@ class OpportunityTimelineService:
                 action="send_boq_for_attachment",
                 to_state="boq_attachment_pending",
             )
-        if hist_time("send_sow_for_attachment") or (opp.blueprint_state == "sow_attachment_pending"):
+        if hist_time("send_sow_for_attachment") or (
+            opp.blueprint_state == "sow_attachment_pending"
+        ):
             add_milestone(
                 "SOW attachment requested",
                 occurred_at=hist_time("send_sow_for_attachment")
@@ -699,8 +699,7 @@ class OpportunityTimelineService:
                 entity_id=opp.id,
                 action="deal_reg",
                 to_state="deal_reg",
-                summary=opp.deal_reg_number
-                or (opp_dr if is_deal_reg_number(opp_dr) else None),
+                summary=opp.deal_reg_number or (opp_dr if is_deal_reg_number(opp_dr) else None),
                 actor_actions=("deal_reg",),
             )
 
@@ -772,7 +771,9 @@ class OpportunityTimelineService:
                 current_rank = max(current_rank, stage_rank["accepted"])
             for name, title, actions in quote_order:
                 if stage_rank[name] > current_rank and stage != name:
-                    if not hist_time(*actions, entity_id=qid) and not hist_to_state(name, entity_id=qid):
+                    if not hist_time(*actions, entity_id=qid) and not hist_to_state(
+                        name, entity_id=qid
+                    ):
                         continue
                 add_milestone(
                     title,
@@ -813,7 +814,11 @@ class OpportunityTimelineService:
                 action="send_po_approval",
                 to_state="po_approval",
             )
-        if opp.customer_po_approved or opp.blueprint_state in {"ovf_ready", "won"} or ovf is not None:
+        if (
+            opp.customer_po_approved
+            or opp.blueprint_state in {"ovf_ready", "won"}
+            or ovf is not None
+        ):
             add_milestone(
                 "Customer PO Approved / OVF Ready",
                 occurred_at=hist_time("approve_po")
@@ -879,7 +884,9 @@ class OpportunityTimelineService:
                 entity_id=opp.id,
                 action="deal_won",
                 to_state="won",
-                summary=str(opp.deal_won_amount) if opp.deal_won_amount is not None else opp.opportunity_name,
+                summary=str(opp.deal_won_amount)
+                if opp.deal_won_amount is not None
+                else opp.opportunity_name,
             )
 
         # Lost

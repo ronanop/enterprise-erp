@@ -15,7 +15,9 @@ class DocDocumentShare(Base, *DocDetailMixin):
     __tablename__ = "doc_document_share"
     __table_args__ = (
         UniqueConstraint("company_id", "document_number", name="uk_doc_document_share_number"),
-        CheckConstraint("permission_level IN ('view','comment')", name="ck_doc_document_share_level"),
+        CheckConstraint(
+            "permission_level IN ('view','comment')", name="ck_doc_document_share_level"
+        ),
         CheckConstraint(
             "status IN ('active','expired','revoked')",
             name="ck_doc_document_share_status",

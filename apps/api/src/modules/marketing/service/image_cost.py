@@ -27,11 +27,21 @@ def usd_from_tokens(*, text_in: int = 0, image_in: int = 0, image_out: int = 0) 
     )
 
 
-def cost_from_usage(usage: dict[str, Any] | None, *, model: str, size: str, quality: str) -> dict[str, Any]:
+def cost_from_usage(
+    usage: dict[str, Any] | None, *, model: str, size: str, quality: str
+) -> dict[str, Any]:
     """Build a persisted cost block from OpenAI `usage` (preferred) or size/quality estimate."""
     if isinstance(usage, dict) and usage:
-        details_in = usage.get("input_tokens_details") if isinstance(usage.get("input_tokens_details"), dict) else {}
-        details_out = usage.get("output_tokens_details") if isinstance(usage.get("output_tokens_details"), dict) else {}
+        details_in = (
+            usage.get("input_tokens_details")
+            if isinstance(usage.get("input_tokens_details"), dict)
+            else {}
+        )
+        details_out = (
+            usage.get("output_tokens_details")
+            if isinstance(usage.get("output_tokens_details"), dict)
+            else {}
+        )
         text_in = int(details_in.get("text_tokens") or 0)
         image_in = int(details_in.get("image_tokens") or 0)
         image_out = int(details_out.get("image_tokens") or usage.get("output_tokens") or 0)

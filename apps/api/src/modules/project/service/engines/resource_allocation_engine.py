@@ -20,7 +20,9 @@ class ResourceAllocationEngine:
         row.status = ResourceAllocationStatus.COMPLETED.value
 
     def cancel(self, row) -> None:
-        if row.status in {ResourceAllocationStatus.COMPLETED.value, ResourceAllocationStatus.CANCELLED.value}:
+        if row.status in {
+            ResourceAllocationStatus.COMPLETED.value,
+            ResourceAllocationStatus.CANCELLED.value,
+        }:
             raise InvalidResourceAllocationState("Allocation already terminal")
         row.status = ResourceAllocationStatus.CANCELLED.value
-

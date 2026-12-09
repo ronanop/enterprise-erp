@@ -4,6 +4,7 @@ Historical migrations still import these symbols. Tables/permissions
 already exist in deployed DBs; upgrade() is not re-run for stamped revs.
 """
 
+
 class SalesDeliveryHeader:
     """Stub for alembic historical import."""
 
@@ -12,6 +13,7 @@ class SalesDeliveryHeader:
         def create(bind=None, checkfirst=True):
             return None
 
+
 class SalesDeliveryLine:
     """Stub for alembic historical import."""
 
@@ -19,4 +21,3 @@ class SalesDeliveryLine:
         @staticmethod
         def create(bind=None, checkfirst=True):
             return None
-

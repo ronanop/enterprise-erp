@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Sequence
-
+from typing import Any
 
 WEEKLY_OFF_RULES = frozenset(
     {
@@ -180,7 +180,9 @@ def resolve_arrival_status(
     if shift_start is not None:
         start_dt = datetime.combine(local.date(), shift_start)
         punched_dt = datetime.combine(local.date(), punched)
-        late_minutes = max(0, int((punched_dt - start_dt).total_seconds() // 60) - int(grace_minutes or 0))
+        late_minutes = max(
+            0, int((punched_dt - start_dt).total_seconds() // 60) - int(grace_minutes or 0)
+        )
 
     if not window:
         if late_minutes > int(late_mark_after_minutes or 0):
@@ -340,7 +342,6 @@ def expand_non_working_dates(
     holidays = set(holiday_dates or [])
     out: set[date] = set()
     cur = start
-    from datetime import timedelta
 
     while cur <= end:
         if is_weekly_off_day(

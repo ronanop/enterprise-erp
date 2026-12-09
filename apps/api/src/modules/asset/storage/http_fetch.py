@@ -38,10 +38,7 @@ def host_allowed(hostname: str, allowed: tuple[str, ...]) -> bool:
     host = (hostname or "").strip().lower().rstrip(".")
     if not host or not allowed:
         return False
-    for entry in allowed:
-        if host == entry or host.endswith("." + entry):
-            return True
-    return False
+    return any(host == entry or host.endswith("." + entry) for entry in allowed)
 
 
 def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

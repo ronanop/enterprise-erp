@@ -76,7 +76,9 @@ class RevaluationService:
             raise NotFoundException("Asset revaluation not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._validator.validate_create_fields(ctx, company_id=cid, fields=fields)
@@ -316,8 +318,7 @@ class RevaluationService:
             raise NotFoundException("Asset revaluation not found")
 
         amount = abs(
-            Decimal(str(claimed.new_book_value or 0))
-            - Decimal(str(claimed.old_book_value or 0))
+            Decimal(str(claimed.new_book_value or 0)) - Decimal(str(claimed.old_book_value or 0))
         )
         journal_id = self._finance.post_revaluation(
             ctx,
@@ -338,9 +339,7 @@ class RevaluationService:
 
         asset = self._assets.get(ctx, claimed.asset_id)
         if asset is not None and claimed.new_book_value is not None:
-            self._assets.update(
-                ctx, asset.id, current_book_value=claimed.new_book_value
-            )
+            self._assets.update(ctx, asset.id, current_book_value=claimed.new_book_value)
 
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,

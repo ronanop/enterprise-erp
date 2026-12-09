@@ -89,7 +89,9 @@ def delete_saved_report(
     return APIResponse(message="OK", data={"id": str(report_id)})
 
 
-@saved_reports_router.post("/saved/{report_id}/clone", response_model=APIResponse[SavedReportResponse])
+@saved_reports_router.post(
+    "/saved/{report_id}/clone", response_model=APIResponse[SavedReportResponse]
+)
 def clone_saved_report(
     report_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.report:read"))],

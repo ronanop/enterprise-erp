@@ -18,31 +18,34 @@ from shared.upload_safety import (
 MAX_TASK_PROOF_BYTES = 10 * 1024 * 1024
 MAX_TASK_PROOF_FILES = 5
 # Plan allow-list: images, PDF, office docs, plain text (subset of shared allow-list).
-PROOF_ALLOWED_EXTENSIONS = frozenset(
-    {
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".gif",
-        ".webp",
-        ".tif",
-        ".tiff",
-        ".bmp",
-        ".pdf",
-        ".txt",
-        ".doc",
-        ".docx",
-        ".xls",
-        ".xlsx",
-        ".ppt",
-        ".pptx",
-        ".odt",
-        ".ods",
-        ".odp",
-        ".rtf",
-        ".csv",
-    }
-) & ALLOWED_EXTENSIONS
+PROOF_ALLOWED_EXTENSIONS = (
+    frozenset(
+        {
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".tif",
+            ".tiff",
+            ".bmp",
+            ".pdf",
+            ".txt",
+            ".doc",
+            ".docx",
+            ".xls",
+            ".xlsx",
+            ".ppt",
+            ".pptx",
+            ".odt",
+            ".ods",
+            ".odp",
+            ".rtf",
+            ".csv",
+        }
+    )
+    & ALLOWED_EXTENSIONS
+)
 
 
 @dataclass(frozen=True)
@@ -67,17 +70,11 @@ def _guess_media_type(file_name: str) -> str:
         ".txt": "text/plain",
         ".csv": "text/csv",
         ".doc": "application/msword",
-        ".docx": (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        ),
+        ".docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
         ".xls": "application/vnd.ms-excel",
-        ".xlsx": (
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ),
+        ".xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
         ".ppt": "application/vnd.ms-powerpoint",
-        ".pptx": (
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        ),
+        ".pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
         ".rtf": "application/rtf",
         ".odt": "application/vnd.oasis.opendocument.text",
         ".ods": "application/vnd.oasis.opendocument.spreadsheet",

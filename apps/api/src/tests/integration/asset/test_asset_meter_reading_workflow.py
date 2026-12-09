@@ -185,7 +185,9 @@ def test_search_filters_by_asset(meter_db: Session, ids: dict[str, object]):
             reading_value=Decimal("50"),
             reading_at=when,
         )
-    items, total = svc.search(ctx, asset_id=asset.id, meter_type="runtime_hours", offset=0, limit=25)
+    items, total = svc.search(
+        ctx, asset_id=asset.id, meter_type="runtime_hours", offset=0, limit=25
+    )
     assert total >= 1
 
 

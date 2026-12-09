@@ -33,7 +33,6 @@ class EcReturnItem(Base, *EcRowMixin):
         index=True,
     )
 
-
     return_request_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(

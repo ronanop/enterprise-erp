@@ -8,4 +8,3 @@ from modules.document.domain.enums import (
 class DocumentTagMapEngine:
     def remove(self, row) -> None:
         row.status = DocumentTagMapStatus.REMOVED.value
-

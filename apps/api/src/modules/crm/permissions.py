@@ -191,9 +191,7 @@ CRM_MANAGEMENT_PERMISSIONS = list(
     dict.fromkeys(CRM_APPROVAL_TEAM_PERMISSIONS + ["crm.quote:approve", "crm.ovf:approve"])
 )
 CRM_ACCOUNTS_PERMISSIONS = list(CRM_APPROVAL_TEAM_PERMISSIONS)
-CRM_SCM_PERMISSIONS = list(
-    dict.fromkeys(CRM_APPROVAL_TEAM_PERMISSIONS + ["crm.ovf:share_scm"])
-)
+CRM_SCM_PERMISSIONS = list(dict.fromkeys(CRM_APPROVAL_TEAM_PERMISSIONS + ["crm.ovf:share_scm"]))
 
 CRM_MARKETING_PERMISSIONS = [
     "crm.lead_source:read",
@@ -214,6 +212,4 @@ CRM_MARKETING_PERMISSIONS = [
 ]
 
 # Module CRM admins get all CRM codes except Settings (ERP-admin only).
-CRM_ADMIN_PERMISSIONS = [
-    p[0] for p in CRM_PERMISSIONS if not p[0].startswith("crm.settings:")
-]
+CRM_ADMIN_PERMISSIONS = [p[0] for p in CRM_PERMISSIONS if not p[0].startswith("crm.settings:")]

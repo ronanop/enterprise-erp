@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.domain.enums import AssetAssignmentStatus, AssetOperationalStatus
@@ -146,7 +146,9 @@ class AssetRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstAsset, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def find_by_code(self, ctx: TenantContext, company_id: UUID | None, asset_code: str) -> AstAsset | None:
+    def find_by_code(
+        self, ctx: TenantContext, company_id: UUID | None, asset_code: str
+    ) -> AstAsset | None:
         stmt = select(AstAsset).where(
             (AstAsset.company_id == company_id if company_id is not None else true()),
             AstAsset.asset_code == asset_code,
@@ -233,9 +235,7 @@ class AssetRepository(AstScopedRepository):
 
         if filters.employee_id is not None:
             stmt = stmt.where(
-                self._exists_active_assignment(
-                    filters.company_id, employee_id=filters.employee_id
-                )
+                self._exists_active_assignment(filters.company_id, employee_id=filters.employee_id)
             )
 
         if filters.department_id is not None:
@@ -266,9 +266,7 @@ class AssetRepository(AstScopedRepository):
                     AstAsset.operational_status.ilike(term),
                     AstAsset.operational_status.ilike(status_term),
                     AstAsset.status.ilike(term),
-                    self._exists_active_assignment_employee_search(
-                        filters.company_id, term
-                    ),
+                    self._exists_active_assignment_employee_search(filters.company_id, term),
                 )
             )
         stmt = self.apply_ast_filter(stmt, AstAsset, ctx, branch_scoped=True)
@@ -284,9 +282,7 @@ class AssetRepository(AstScopedRepository):
         return rows, total
 
     @staticmethod
-    def _exists_active_assignment(
-        company_id: UUID | None, *, employee_id: UUID | None = None
-    ):
+    def _exists_active_assignment(company_id: UUID | None, *, employee_id: UUID | None = None):
         clauses = [
             AstAssetAssignment.asset_id == AstAsset.id,
             (AstAssetAssignment.company_id == company_id if company_id is not None else true()),
@@ -349,9 +345,7 @@ class AssetRepository(AstScopedRepository):
 
     @staticmethod
     def _exists_active_assignment_employee_search(company_id: UUID | None, term: str):
-        full_name = func.concat(
-            EmployeeRead.first_name, " ", EmployeeRead.last_name
-        )
+        full_name = func.concat(EmployeeRead.first_name, " ", EmployeeRead.last_name)
         return exists(
             select(1)
             .select_from(AstAssetAssignment)
@@ -385,11 +379,15 @@ class AssetRepository(AstScopedRepository):
         statuses: frozenset[str] | set[str],
     ) -> int:
         """Count non-deleted assets in operational statuses for a category (CR-001)."""
-        stmt = select(func.count()).select_from(AstAsset).where(
-            (AstAsset.company_id == company_id if company_id is not None else true()),
-            AstAsset.asset_category_id == asset_category_id,
-            AstAsset.is_deleted.is_(False),
-            AstAsset.status.in_(tuple(statuses)),
+        stmt = (
+            select(func.count())
+            .select_from(AstAsset)
+            .where(
+                (AstAsset.company_id == company_id if company_id is not None else true()),
+                AstAsset.asset_category_id == asset_category_id,
+                AstAsset.is_deleted.is_(False),
+                AstAsset.status.in_(tuple(statuses)),
+            )
         )
         stmt = self.apply_ast_filter(stmt, AstAsset, ctx, branch_scoped=False)
         return int(self.db.scalar(stmt) or 0)
@@ -441,9 +439,13 @@ class AssetRepository(AstScopedRepository):
             if attr is not None:
                 buckets[attr] = int(cnt or 0)
 
-        total_stmt = select(func.count()).select_from(AstAsset).where(
-            (AstAsset.company_id == company_id if company_id is not None else true()),
-            AstAsset.is_deleted.is_(False),
+        total_stmt = (
+            select(func.count())
+            .select_from(AstAsset)
+            .where(
+                (AstAsset.company_id == company_id if company_id is not None else true()),
+                AstAsset.is_deleted.is_(False),
+            )
         )
         if asset_domain is not None:
             total_stmt = total_stmt.where(AstAsset.asset_domain == asset_domain)

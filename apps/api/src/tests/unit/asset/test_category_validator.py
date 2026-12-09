@@ -34,7 +34,9 @@ def test_validate_create_requires_code_and_name() -> None:
 def test_validate_create_rejects_duplicate_code() -> None:
     validator = CategoryValidator(MagicMock())
     ctx = _ctx()
-    with patch.object(validator._categories, "get_by_code", return_value=SimpleNamespace(id=uuid4())):
+    with patch.object(
+        validator._categories, "get_by_code", return_value=SimpleNamespace(id=uuid4())
+    ):
         with pytest.raises(CategoryValidationError, match="already exists"):
             validator.validate_create_fields(
                 ctx,

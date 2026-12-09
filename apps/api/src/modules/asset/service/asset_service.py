@@ -19,7 +19,6 @@ from modules.asset.repository.asset_category_repository import AssetCategoryRepo
 from modules.asset.repository.asset_repository import AssetListFilters, AssetRepository
 from modules.asset.repository.asset_type_repository import AssetTypeRepository
 from modules.asset.service.asset_charger_service import AssetChargerService
-from modules.asset.service.asset_dashboard_summary_service import AssetDashboardSummaryService
 from modules.asset.service.asset_operational_status_service import AssetOperationalStatusService
 from modules.asset.service.asset_scope_validator import AssetScopeValidator
 from modules.asset.service.document_number_service import DocumentNumberService
@@ -76,9 +75,7 @@ class AssetService:
         ops_filter = coerce_operational_status_filter(operational_status)
         state = (assignment_state or "").strip().lower() or None
         if state is not None and state not in {"assigned", "unassigned"}:
-            raise RegistrationValidationError(
-                "assignment_state must be 'assigned' or 'unassigned'"
-            )
+            raise RegistrationValidationError("assignment_state must be 'assigned' or 'unassigned'")
         # Default-filter to IT when no domain query param (preserve existing IT screens).
         domain = (asset_domain or "").strip().upper() or "IT"
         filters = AssetListFilters(
@@ -182,17 +179,13 @@ class AssetService:
             if asset_type is None:
                 raise RegistrationValidationError("Asset type not found")
             if asset_type.company_id != company_id:
-                raise RegistrationValidationError(
-                    "Asset type does not belong to this company"
-                )
+                raise RegistrationValidationError("Asset type does not belong to this company")
             if not asset_type.active:
                 raise RegistrationValidationError("Asset type is not active")
         if not fields.get("asset_type"):
             fields["asset_type"] = "fixed"
 
-    def _ensure_import_asset_type(
-        self, ctx: TenantContext, company_id: UUID, fields: dict
-    ) -> None:
+    def _ensure_import_asset_type(self, ctx: TenantContext, company_id: UUID, fields: dict) -> None:
         """Map Excel type id/name onto the row company before create_for_import.
 
         Preview often resolves types from a session-scoped list; ASSIGNED rows
@@ -267,15 +260,20 @@ class AssetService:
         )
         return loc.location_label
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID | None = None, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID | None = None,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         resolved_branch = branch_id if branch_id is not None else ctx.branch_id
         if resolved_branch is None:
             from core.exceptions import AppException
 
-            raise AppException(
-                "branch_id is required (set user branch context or pass branch_id)"
-            )
+            raise AppException("branch_id is required (set user branch context or pass branch_id)")
         branch_id = resolved_branch
         self._scope.validate_branch_access(ctx, branch_id)
         fields.pop("asset_code", None)
@@ -293,7 +291,9 @@ class AssetService:
             ctx, company_id=cid, branch_id=branch_id, fields={**fields, "branch_id": branch_id}
         )
         if incoming_unit_id is not None:
-            from modules.asset.service.incoming_registration_service import IncomingRegistrationService
+            from modules.asset.service.incoming_registration_service import (
+                IncomingRegistrationService,
+            )
 
             reg = IncomingRegistrationService(self._db)
             unit = reg._repo.get_unit(ctx, incoming_unit_id)
@@ -339,7 +339,9 @@ class AssetService:
         if persisted_location:
             object.__setattr__(row, "current_location_label", persisted_location)
         if incoming_unit_id is not None:
-            from modules.asset.service.incoming_registration_service import IncomingRegistrationService
+            from modules.asset.service.incoming_registration_service import (
+                IncomingRegistrationService,
+            )
 
             IncomingRegistrationService(self._db).link_unit_after_create(
                 ctx, incoming_unit_id=incoming_unit_id, asset_id=row.id
@@ -357,7 +359,9 @@ class AssetService:
             operation="create",
             performed_by=ctx.user_id,
             new_value=(
-                {"incoming_unit_id": str(incoming_unit_id)} if incoming_unit_id is not None else None
+                {"incoming_unit_id": str(incoming_unit_id)}
+                if incoming_unit_id is not None
+                else None
             ),
         )
         return row
@@ -437,10 +441,7 @@ class AssetService:
         building_id = fields.pop("building_id", None)
         # Soft-deleted custodians still hang on older rows; clear on edit so PATCH
         # of unrelated fields does not fail with "Employee not found".
-        if (
-            row.custodian_employee_id is not None
-            and "custodian_employee_id" not in fields
-        ):
+        if row.custodian_employee_id is not None and "custodian_employee_id" not in fields:
             from core.exceptions import NotFoundException
 
             try:
@@ -499,9 +500,7 @@ class AssetService:
             AssetStatus.DISPOSED.value,
             AssetStatus.WRITTEN_OFF.value,
         }:
-            raise RegistrationValidationError(
-                "Disposed or written-off assets cannot be deleted"
-            )
+            raise RegistrationValidationError("Disposed or written-off assets cannot be deleted")
 
         ops = str(getattr(row, "operational_status", None) or "").strip().upper()
         if ops in {"ASSIGNED", "IN_USE_AS_COMPONENT", "PENDING_DISPOSAL", "IN_MAINTENANCE"}:
@@ -519,15 +518,11 @@ class AssetService:
 
         blocking_xfer = AssetTransferRepository(self._db).find_pending_for_asset(ctx, row_id)
         if blocking_xfer is not None:
-            raise RegistrationValidationError(
-                "Cannot delete asset with an open transfer"
-            )
+            raise RegistrationValidationError("Cannot delete asset with an open transfer")
 
         blocking_mnt = AssetMaintenanceRepository(self._db).find_open_for_asset(ctx, row_id)
         if blocking_mnt is not None:
-            raise RegistrationValidationError(
-                "Cannot delete asset with open maintenance"
-            )
+            raise RegistrationValidationError("Cannot delete asset with open maintenance")
 
         deleted = self._repo.soft_delete(ctx, row_id)
         if deleted is None:
@@ -622,7 +617,10 @@ class AssetService:
 
     def resubmit(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)
-        if row.status == AssetStatus.CANCELLED.value and row.workflow_status == WorkflowStatus.REJECTED.value:
+        if (
+            row.status == AssetStatus.CANCELLED.value
+            and row.workflow_status == WorkflowStatus.REJECTED.value
+        ):
             self.reopen(ctx, row_id)
         return self.submit(ctx, row_id)
 

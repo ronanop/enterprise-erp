@@ -29,7 +29,6 @@ class EcOrderItem(Base, *EcRowMixin):
         index=True,
     )
 
-
     order_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey(

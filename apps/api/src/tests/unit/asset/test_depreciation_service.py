@@ -89,9 +89,7 @@ def test_post_updates_book_value() -> None:
                                         debit_account_id=uuid4(),
                                         credit_account_id=uuid4(),
                                     )
-    asset_update.assert_called_once_with(
-        ctx, asset_id, current_book_value=Decimal("900")
-    )
+    asset_update.assert_called_once_with(ctx, asset_id, current_book_value=Decimal("900"))
     assert result is posted
 
 
@@ -148,7 +146,9 @@ def test_reverse_swaps_accounts_for_finance_journal() -> None:
 
     with patch.object(svc, "get", return_value=row):
         with patch.object(svc._validator, "validate_reverse_readiness", return_value=None):
-            with patch.object(svc._finance, "post_depreciation", return_value=journal_id) as post_fn:
+            with patch.object(
+                svc._finance, "post_depreciation", return_value=journal_id
+            ) as post_fn:
                 with patch.object(svc._engine, "reverse") as eng_rev:
                     with patch.object(svc._repo, "update", side_effect=_update):
                         with patch.object(svc._assets, "get", return_value=asset):
@@ -166,6 +166,4 @@ def test_reverse_swaps_accounts_for_finance_journal() -> None:
     assert kwargs["debit_account_id"] == accum_acct
     assert kwargs["credit_account_id"] == expense_acct
     eng_rev.assert_called_once()
-    asset_update.assert_called_once_with(
-        ctx, asset_id, current_book_value=Decimal("1000")
-    )
+    asset_update.assert_called_once_with(ctx, asset_id, current_book_value=Decimal("1000"))

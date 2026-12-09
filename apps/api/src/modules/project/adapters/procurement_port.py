@@ -31,6 +31,4 @@ class ProjectProcurementAdapter:
         *,
         enrich_commercial: bool = False,
     ) -> OrderResponse:
-        return self._orders.get_order_response(
-            ctx, order_id, enrich_commercial=enrich_commercial
-        )
+        return self._orders.get_order_response(ctx, order_id, enrich_commercial=enrich_commercial)

@@ -15,7 +15,9 @@ class DataSnapshotRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDataSnapshot | None:
-        stmt = select(BiDataSnapshot).where(BiDataSnapshot.id == row_id, BiDataSnapshot.is_deleted.is_(False))
+        stmt = select(BiDataSnapshot).where(
+            BiDataSnapshot.id == row_id, BiDataSnapshot.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDataSnapshot, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -15,7 +15,9 @@ class DataExportRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiDataExport | None:
-        stmt = select(BiDataExport).where(BiDataExport.id == row_id, BiDataExport.is_deleted.is_(False))
+        stmt = select(BiDataExport).where(
+            BiDataExport.id == row_id, BiDataExport.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiDataExport, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -6,13 +6,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.helpdesk.domain.enums import HdEntityType
 from modules.helpdesk.models import HdKnowledgeArticle
 from modules.helpdesk.repository.knowledge_article_repository import KnowledgeArticleRepository
 from modules.helpdesk.service.document_number_service import DocumentNumberService
 from modules.helpdesk.service.engines import KnowledgeArticleEngine
 from modules.helpdesk.service.helpdesk_scope_validator import HelpdeskScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class KnowledgeArticleService:

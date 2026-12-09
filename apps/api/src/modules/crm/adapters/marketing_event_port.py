@@ -18,9 +18,10 @@ class MarketingEventPort:
 
     def list_event_options(self, ctx: TenantContext) -> list[dict[str, str]]:
         try:
-            rows = self.db.execute(
-                text(
-                    """
+            rows = (
+                self.db.execute(
+                    text(
+                        """
                     SELECT id::text AS id,
                            campaign_name AS label,
                            campaign_code AS code
@@ -31,9 +32,12 @@ class MarketingEventPort:
                       AND lower(status) <> 'cancelled'
                     ORDER BY campaign_name ASC
                     """
-                ),
-                {"tid": str(ctx.tenant_id)},
-            ).mappings().all()
+                    ),
+                    {"tid": str(ctx.tenant_id)},
+                )
+                .mappings()
+                .all()
+            )
             return [
                 {
                     "id": str(row["id"]),

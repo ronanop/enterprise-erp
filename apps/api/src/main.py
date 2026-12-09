@@ -9,9 +9,9 @@ from core.config import settings
 from core.constants import API_V1_PREFIX, APP_DESCRIPTION
 from core.exceptions import register_exception_handlers
 from core.logging import setup_logging
-from middleware.rate_limit import RateLimitMiddleware
-from middleware.input_validation import InputValidationMiddleware
 from middleware.hr_api_alias import HrToHrmsAliasMiddleware
+from middleware.input_validation import InputValidationMiddleware
+from middleware.rate_limit import RateLimitMiddleware
 from middleware.request_context import RequestContextMiddleware
 from middleware.security_headers import SecurityHeadersMiddleware
 from shared.router import api_v1_router
@@ -100,8 +100,7 @@ def create_app() -> FastAPI:
     else:
         # Production fallback: any iconnectplus host + local Next rewrites.
         cors_kwargs["allow_origin_regex"] = (
-            r"https://([a-z0-9-]+\.)?iconnectplus\.in"
-            r"|https?://(localhost|127\.0\.0\.1)(:\d+)?"
+            r"https://([a-z0-9-]+\.)?iconnectplus\.in" r"|https?://(localhost|127\.0\.0\.1)(:\d+)?"
         )
 
     application.add_middleware(CORSMiddleware, **cors_kwargs)

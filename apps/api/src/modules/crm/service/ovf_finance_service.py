@@ -36,7 +36,16 @@ from modules.crm.service.crm_notification_service import notify_crm_user, resolv
 from modules.crm.service.engines import margin_engine
 from modules.foundation.domain.value_objects import TenantContext
 
-EXPENSE_TYPES = ("operations", "purchase", "cables", "matad", "site_visit", "foc", "installation", "other")
+EXPENSE_TYPES = (
+    "operations",
+    "purchase",
+    "cables",
+    "matad",
+    "site_visit",
+    "foc",
+    "installation",
+    "other",
+)
 EXPENSE_TEAMS = ("scm", "operations", "sales", "presales", "finance", "other")
 
 # OVF states from which the live margin is tracked (post Management approval).
@@ -75,7 +84,9 @@ class OvfFinanceService:
             total = Decimal(str(ln.line_total or 0))
             if ln.side == "customer_po":
                 customer_net += total
-                customer_gross += total * (Decimal("1") + Decimal(str(ln.gst_pct or 0)) / Decimal("100"))
+                customer_gross += total * (
+                    Decimal("1") + Decimal(str(ln.gst_pct or 0)) / Decimal("100")
+                )
             elif ln.side == "vendor":
                 vendor_net += total
         return {
@@ -106,7 +117,9 @@ class OvfFinanceService:
             return True
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
 
-        return ctx.user_id in set(ApprovalStepOwnerService(self._db).list_user_ids(ctx, "po_finance"))
+        return ctx.user_id in set(
+            ApprovalStepOwnerService(self._db).list_user_ids(ctx, "po_finance")
+        )
 
     def _is_owner_or_admin(self, ctx: TenantContext, ovf: CrmOvf) -> bool:
         if self._crm_admin.is_admin(ctx):
@@ -126,7 +139,9 @@ class OvfFinanceService:
             receipts = [(ovf.payment_received_date, self._totals(ctx, ovf.id)["customer_gross"])]
         return receipts
 
-    def live_snapshot(self, ctx: TenantContext, ovf: CrmOvf, *, as_of: date | None = None) -> dict[str, Any]:
+    def live_snapshot(
+        self, ctx: TenantContext, ovf: CrmOvf, *, as_of: date | None = None
+    ) -> dict[str, Any]:
         today = as_of or date.today()
         if ovf.closed_at is not None and ovf.payment_received_date is not None:
             today = min(today, ovf.payment_received_date)
@@ -164,7 +179,9 @@ class OvfFinanceService:
             "live_margin_pct": margin.margin_pct,
         }
 
-    def refresh_live_margin(self, ctx: TenantContext, ovf_id: UUID, *, as_of: date | None = None) -> CrmOvf:
+    def refresh_live_margin(
+        self, ctx: TenantContext, ovf_id: UUID, *, as_of: date | None = None
+    ) -> CrmOvf:
         ovf = self._get(ctx, ovf_id)
         snap = self.live_snapshot(ctx, ovf, as_of=as_of)
         ovf.overdue_finance_cost = snap["overdue_finance_cost"]
@@ -249,7 +266,9 @@ class OvfFinanceService:
     ) -> CrmOvfPayment:
         ovf = self._get(ctx, ovf_id)
         if not self._is_finance_user(ctx):
-            raise ForbiddenException("Only Finance (customer PO finance owners) can record customer receipts")
+            raise ForbiddenException(
+                "Only Finance (customer PO finance owners) can record customer receipts"
+            )
         if ovf.closed_at is not None:
             raise ConflictException("OVF is closed - full payment was already received")
         value = _money(amount)
@@ -303,10 +322,14 @@ class OvfFinanceService:
             raise ConflictException("Payment date cannot be in the future")
         due = ovf.payment_due_date
         if due is not None and received_date > due and not (remark or ovf.payment_delay_reason):
-            raise ConflictException("Payment landed after the due date - record why before closing it off")
+            raise ConflictException(
+                "Payment landed after the due date - record why before closing it off"
+            )
 
         totals = self._totals(ctx, ovf.id)
-        paid = sum((Decimal(str(r.amount)) for r in self._payments.list_for_ovf(ctx, ovf.id)), Decimal("0"))
+        paid = sum(
+            (Decimal(str(r.amount)) for r in self._payments.list_for_ovf(ctx, ovf.id)), Decimal("0")
+        )
         balance = totals["customer_gross"] - paid
         if balance > Decimal("0.5"):
             # Record the final instalment so the receipt ledger matches the receivable.
@@ -384,7 +407,9 @@ class OvfFinanceService:
         )
         self._log(ctx, ovf, "expense_raised", f"{expense_type} {value}: {text[:120]}")
         opp = self._opportunity(ovf)
-        owner_user = resolve_employee_user_id(self._db, ctx.tenant_id, opp.owner_employee_id if opp else None)
+        owner_user = resolve_employee_user_id(
+            self._db, ctx.tenant_id, opp.owner_employee_id if opp else None
+        )
         if owner_user is not None and owner_user != ctx.user_id:
             notify_crm_user(
                 self._db,
@@ -421,7 +446,9 @@ class OvfFinanceService:
         if row.status != "pending":
             raise ConflictException("Expense has already been decided")
         if not self._is_owner_or_admin(ctx, ovf):
-            raise ForbiddenException("Only the opportunity owner or a CRM admin can approve execution expenses")
+            raise ForbiddenException(
+                "Only the opportunity owner or a CRM admin can approve execution expenses"
+            )
         if decision == "rejected" and not (remark or "").strip():
             raise ConflictException("Give a reason when rejecting an expense")
         self._expenses.update(
@@ -438,7 +465,11 @@ class OvfFinanceService:
 
     def _recompute_expense_total(self, ctx: TenantContext, ovf: CrmOvf) -> None:
         approved = sum(
-            (Decimal(str(e.amount)) for e in self._expenses.list_for_ovf(ctx, ovf.id) if e.status == "approved"),
+            (
+                Decimal(str(e.amount))
+                for e in self._expenses.list_for_ovf(ctx, ovf.id)
+                if e.status == "approved"
+            ),
             Decimal("0"),
         )
         ovf.execution_expense_total = _money(approved)
@@ -480,7 +511,9 @@ class OvfFinanceService:
             b["ovf_count"] += 1
             if ovf.closed_at is None:
                 b["open_ovf_count"] += 1
-            b["margin_at_approval"] += Decimal(str(ovf.margin_at_approval_amount or ovf.total_margin_amount or 0))
+            b["margin_at_approval"] += Decimal(
+                str(ovf.margin_at_approval_amount or ovf.total_margin_amount or 0)
+            )
             b["live_margin"] += snap["live_margin_amount"]
             b["overdue_finance_cost"] += snap["overdue_finance_cost"]
             b["holding_cost"] += snap["holding_cost"]
@@ -490,7 +523,9 @@ class OvfFinanceService:
         names: dict[UUID, str] = {}
         owner_ids = [oid for oid in buckets if oid is not None]
         if owner_ids:
-            for emp in self._db.scalars(select(EmployeeRead).where(EmployeeRead.id.in_(owner_ids))).all():
+            for emp in self._db.scalars(
+                select(EmployeeRead).where(EmployeeRead.id.in_(owner_ids))
+            ).all():
                 names[emp.id] = f"{emp.first_name} {emp.last_name or ''}".strip()
         rows = []
         for owner_id, b in buckets.items():

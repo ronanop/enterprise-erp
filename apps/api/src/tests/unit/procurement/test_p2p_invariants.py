@@ -1,6 +1,5 @@
 """P2P domain invariants - code prefixes and invoice postable state."""
 
-
 import pytest
 
 from modules.procurement.domain.enums import CODE_PREFIXES, ProcEntityType

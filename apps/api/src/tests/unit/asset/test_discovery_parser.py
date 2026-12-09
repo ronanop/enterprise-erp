@@ -2,8 +2,7 @@
 
 import pytest
 
-from modules.asset.service.discovery_parser import HardwareInventoryParser, PARSER_VERSION
-
+from modules.asset.service.discovery_parser import PARSER_VERSION, HardwareInventoryParser
 
 SAMPLE = """
 HOSTNAME=LAPTOP-01

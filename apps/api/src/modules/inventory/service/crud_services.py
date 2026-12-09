@@ -11,8 +11,6 @@ from modules.foundation.domain.enums import WorkflowStatus
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.workflow_repository import WorkflowRepository
 from modules.foundation.service.workflow_service import WorkflowService
-from modules.platform.compat.audit_facade import PlatformAuditFacade
-from modules.platform.helpers.system_journal import post_two_line_system_journal
 from modules.inventory.domain.enums import (
     AdjustmentStatus,
     CycleCountStatus,
@@ -48,6 +46,8 @@ from modules.inventory.service.engines import (
 )
 from modules.inventory.service.inventory_application_service import InventoryApplicationService
 from modules.inventory.service.inventory_scope_validator import InventoryScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
+from modules.platform.helpers.system_journal import post_two_line_system_journal
 
 
 class BinService:
@@ -57,7 +57,9 @@ class BinService:
         self._audit = PlatformAuditFacade(db)
 
     def list_bins(
-        self, ctx: TenantContext, company_id: UUID | None = None,
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
         warehouse_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -73,8 +75,11 @@ class BinService:
         cid = self._scope.resolve_company_id(ctx, fields.pop("company_id", None))
         row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
-            tenant_id=ctx.tenant_id, entity_name="inv_bin", entity_id=row.id,
-            operation="create", performed_by=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            entity_name="inv_bin",
+            entity_id=row.id,
+            operation="create",
+            performed_by=ctx.user_id,
         )
         return row
 
@@ -93,7 +98,9 @@ class BatchService:
         self._audit = PlatformAuditFacade(db)
 
     def list_batches(
-        self, ctx: TenantContext, company_id: UUID | None = None,
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
         product_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -115,8 +122,11 @@ class BatchService:
             )
         row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
-            tenant_id=ctx.tenant_id, entity_name="inv_batch", entity_id=row.id,
-            operation="create", performed_by=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            entity_name="inv_batch",
+            entity_id=row.id,
+            operation="create",
+            performed_by=ctx.user_id,
         )
         return row
 
@@ -135,7 +145,9 @@ class SerialService:
         self._audit = PlatformAuditFacade(db)
 
     def list_serials(
-        self, ctx: TenantContext, company_id: UUID | None = None,
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
         product_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -157,8 +169,11 @@ class SerialService:
             )
         row = self._repo.create(ctx, company_id=cid, **fields)
         self._audit.log_entity_change(
-            tenant_id=ctx.tenant_id, entity_name="inv_serial", entity_id=row.id,
-            operation="create", performed_by=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            entity_name="inv_serial",
+            entity_id=row.id,
+            operation="create",
+            performed_by=ctx.user_id,
         )
         return row
 
@@ -213,7 +228,9 @@ class ReservationService:
         self._app = InventoryApplicationService(db)
 
     def list_reservations(
-        self, ctx: TenantContext, company_id: UUID | None = None,
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
         status: str | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -238,7 +255,9 @@ class ValuationService:
         self._scope = InventoryScopeValidator(db)
 
     def list_layers(
-        self, ctx: TenantContext, company_id: UUID | None = None,
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
         warehouse_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -354,8 +373,12 @@ class TransferService:
             InvEntityType.TRANSFER, cid, model=InvTransferHeader, code_column="document_number"
         )
         header = self._repo.create(
-            ctx, company_id=cid, branch_id=branch_id, document_number=doc,
-            status=TransferStatus.DRAFT.value, **fields,
+            ctx,
+            company_id=cid,
+            branch_id=branch_id,
+            document_number=doc,
+            status=TransferStatus.DRAFT.value,
+            **fields,
         )
         for spec in lines or []:
             self._repo.add_line(ctx, header, **spec)
@@ -378,7 +401,8 @@ class TransferService:
             )
             instance_id = instance.id
         return self._repo.update(
-            ctx, transfer_id,
+            ctx,
+            transfer_id,
             status=TransferStatus.SUBMITTED.value,
             workflow_status=WorkflowStatus.IN_PROGRESS.value,
             workflow_instance_id=instance_id,
@@ -390,7 +414,8 @@ class TransferService:
             raise SegregationOfDutiesError("Creator cannot approve own transfer")
         self._engine.validate_approvable(header)
         return self._repo.update(
-            ctx, transfer_id,
+            ctx,
+            transfer_id,
             status=TransferStatus.APPROVED.value,
             workflow_status=WorkflowStatus.APPROVED.value,
         )
@@ -415,7 +440,8 @@ class TransferService:
                 batch_id=line.batch_id,
             )
         return self._repo.update(
-            ctx, transfer_id,
+            ctx,
+            transfer_id,
             status=TransferStatus.IN_TRANSIT.value,
             shipped_at=utcnow(),
         )
@@ -440,7 +466,8 @@ class TransferService:
                 batch_id=line.batch_id,
             )
         return self._repo.update(
-            ctx, transfer_id,
+            ctx,
+            transfer_id,
             status=TransferStatus.CLOSED.value,
             received_at=utcnow(),
         )
@@ -474,8 +501,12 @@ class AdjustmentService:
             InvEntityType.ADJUSTMENT, cid, model=InvAdjustmentHeader, code_column="document_number"
         )
         header = self._repo.create(
-            ctx, company_id=cid, branch_id=branch_id, document_number=doc,
-            status=AdjustmentStatus.DRAFT.value, **fields,
+            ctx,
+            company_id=cid,
+            branch_id=branch_id,
+            document_number=doc,
+            status=AdjustmentStatus.DRAFT.value,
+            **fields,
         )
         for spec in lines or []:
             self._repo.add_line(ctx, header, **spec)
@@ -524,7 +555,8 @@ class AdjustmentService:
         self._repo.update(ctx, adjustment_id, status=AdjustmentStatus.POSTED.value)
         if inventory_account_id and offset_account_id:
             self._posting.post_adjustment_journal(
-                ctx, adjustment_id,
+                ctx,
+                adjustment_id,
                 inventory_account_id=inventory_account_id,
                 offset_account_id=offset_account_id,
             )
@@ -559,8 +591,12 @@ class CycleCountService:
             InvEntityType.CYCLE_COUNT, cid, model=InvCycleCountHeader, code_column="document_number"
         )
         header = self._repo.create(
-            ctx, company_id=cid, branch_id=branch_id, document_number=doc,
-            status=CycleCountStatus.DRAFT.value, **fields,
+            ctx,
+            company_id=cid,
+            branch_id=branch_id,
+            document_number=doc,
+            status=CycleCountStatus.DRAFT.value,
+            **fields,
         )
         for spec in lines or []:
             line = self._repo.add_line(ctx, header, **spec)

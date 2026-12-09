@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from modules.asset.domain.enums import (
@@ -142,7 +142,11 @@ class IncomingAssetRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstIncomingAssetLine], int]:
         stmt = select(AstIncomingAssetLine).where(
-            (AstIncomingAssetLine.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstIncomingAssetLine.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstIncomingAssetLine.is_deleted.is_(False),
         )
         if filters.branch_id is not None:
@@ -366,7 +370,11 @@ class IncomingAssetRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstIncomingAssetLine], int]:
         stmt = select(AstIncomingAssetLine).where(
-            (AstIncomingAssetLine.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstIncomingAssetLine.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstIncomingAssetLine.is_deleted.is_(False),
         )
         if filters.require_arrived:
@@ -437,7 +445,9 @@ class IncomingAssetRepository(AstScopedRepository):
         self.db.flush()
         return event
 
-    def apply_qc_start(self, ctx: TenantContext, line: AstIncomingAssetLine) -> AstIncomingAssetLine:
+    def apply_qc_start(
+        self, ctx: TenantContext, line: AstIncomingAssetLine
+    ) -> AstIncomingAssetLine:
         arrived = Decimal(str(line.arrived_quantity))
         if arrived <= 0:
             raise ValueError("Cannot start QC before any quantity has arrived")
@@ -641,9 +651,7 @@ class IncomingAssetRepository(AstScopedRepository):
         self.db.flush()
         self.db.refresh(line)
 
-    def get_unit(
-        self, ctx: TenantContext, unit_id: UUID
-    ) -> AstIncomingAssetUnit | None:
+    def get_unit(self, ctx: TenantContext, unit_id: UUID) -> AstIncomingAssetUnit | None:
         stmt = (
             select(AstIncomingAssetUnit)
             .where(
@@ -655,9 +663,7 @@ class IncomingAssetRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstIncomingAssetUnit, ctx, branch_scoped=False)
         return self.db.scalars(stmt).first()
 
-    def get_unit_for_update(
-        self, ctx: TenantContext, unit_id: UUID
-    ) -> AstIncomingAssetUnit | None:
+    def get_unit_for_update(self, ctx: TenantContext, unit_id: UUID) -> AstIncomingAssetUnit | None:
         stmt = (
             select(AstIncomingAssetUnit)
             .where(
@@ -704,7 +710,11 @@ class IncomingAssetRepository(AstScopedRepository):
             .where(
                 AstIncomingAssetUnit.is_deleted.is_(False),
                 AstIncomingAssetLine.is_deleted.is_(False),
-                (AstIncomingAssetLine.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstIncomingAssetLine.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstIncomingAssetUnit.qc_status == IncomingAssetUnitQcStatus.ACCEPTED.value,
             )
             .options(selectinload(AstIncomingAssetUnit.incoming_line))
@@ -765,16 +775,18 @@ class IncomingAssetRepository(AstScopedRepository):
             .where(
                 AstIncomingAssetUnit.is_deleted.is_(False),
                 AstIncomingAssetLine.is_deleted.is_(False),
-                (AstIncomingAssetLine.company_id == company_id if company_id is not None else true()),
+                (
+                    AstIncomingAssetLine.company_id == company_id
+                    if company_id is not None
+                    else true()
+                ),
                 AstIncomingAssetUnit.qc_status == IncomingAssetUnitQcStatus.ACCEPTED.value,
             )
         )
         if branch_id is not None:
             base = base.where(AstIncomingAssetLine.branch_id == branch_id)
         base = self.apply_ast_filter(base, AstIncomingAssetLine, ctx, branch_scoped=True)
-        accepted = int(
-            self.db.scalar(select(func.count()).select_from(base.subquery())) or 0
-        )
+        accepted = int(self.db.scalar(select(func.count()).select_from(base.subquery())) or 0)
         registered_stmt = base.where(AstIncomingAssetUnit.registered_asset_id.is_not(None))
         registered = int(
             self.db.scalar(select(func.count()).select_from(registered_stmt.subquery())) or 0

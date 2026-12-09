@@ -39,22 +39,12 @@ _SEND_ELIGIBLE_OPS = frozenset({_READY, _ASSIGNED, _RETIRED, _PENDING})
 _CREATE_PENDING_MESSAGE = (
     "Asset must be Ready to Move or Assigned (with no open assignment) before disposing."
 )
-_RETIRED_MESSAGE = (
-    "Asset must be Ready to Move or Assigned before disposing."
-)
+_RETIRED_MESSAGE = "Asset must be Ready to Move or Assigned before disposing."
 _PHASE_NO_LONGER_PENDING: dict[str, str] = {
-    "submit": (
-        "Disposal cannot be submitted because the asset is no longer pending disposal."
-    ),
-    "approve": (
-        "Disposal cannot be approved because the asset is no longer pending disposal."
-    ),
-    "post": (
-        "Disposal cannot be posted because the asset is no longer pending disposal."
-    ),
-    "update": (
-        "Disposal cannot be updated because the asset is no longer pending disposal."
-    ),
+    "submit": ("Disposal cannot be submitted because the asset is no longer pending disposal."),
+    "approve": ("Disposal cannot be approved because the asset is no longer pending disposal."),
+    "post": ("Disposal cannot be posted because the asset is no longer pending disposal."),
+    "update": ("Disposal cannot be updated because the asset is no longer pending disposal."),
 }
 
 
@@ -111,9 +101,7 @@ class DisposalValidator:
             "book_value_at_disposal": fields.get(
                 "book_value_at_disposal", row.book_value_at_disposal
             ),
-            "remarks": fields.get(
-                "remarks", getattr(row, "remarks", None)
-            ),
+            "remarks": fields.get("remarks", getattr(row, "remarks", None)),
         }
         asset = self._assets.get(ctx, row.asset_id)
         if asset is None:
@@ -139,10 +127,7 @@ class DisposalValidator:
         self._validate_operational_gates(ctx, row, phase="approve")
 
     def validate_post_readiness(self, ctx: TenantContext, row: AstAssetDisposal) -> None:
-        if (
-            row.status == AssetDisposalStatus.POSTED.value
-            or row.finance_journal_id is not None
-        ):
+        if row.status == AssetDisposalStatus.POSTED.value or row.finance_journal_id is not None:
             raise DisposalValidationError("Disposal already posted")
         if row.status != AssetDisposalStatus.APPROVED.value:
             raise DisposalValidationError("Only approved disposals can be posted")
@@ -214,9 +199,7 @@ class DisposalValidator:
         remarks = fields.get("remarks")
         text = str(remarks).strip() if remarks is not None else ""
         if not text:
-            raise DisposalValidationError(
-                "Reason for disposal is required"
-            )
+            raise DisposalValidationError("Reason for disposal is required")
 
     def _validate_open_disposal(
         self,
@@ -260,6 +243,4 @@ class DisposalValidator:
         if status in {AssetStatus.DISPOSED.value, AssetStatus.WRITTEN_OFF.value}:
             raise DisposalValidationError("Disposed or written-off assets cannot be disposed again")
         if status not in ELIGIBLE_ASSET_STATUSES:
-            raise DisposalValidationError(
-                "Only active or in_maintenance assets can be disposed"
-            )
+            raise DisposalValidationError("Only active or in_maintenance assets can be disposed")

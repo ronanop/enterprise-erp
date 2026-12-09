@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -57,7 +57,11 @@ class AssetMaintenancePlanRepository(AstScopedRepository):
         exclude_id: UUID | None = None,
     ) -> AstAssetMaintenancePlan | None:
         stmt = select(AstAssetMaintenancePlan).where(
-            (AstAssetMaintenancePlan.company_id == company_id if company_id is not None else true()),
+            (
+                AstAssetMaintenancePlan.company_id == company_id
+                if company_id is not None
+                else true()
+            ),
             AstAssetMaintenancePlan.asset_id == asset_id,
             AstAssetMaintenancePlan.is_deleted.is_(False),
             AstAssetMaintenancePlan.status == ACTIVE_STATUS,
@@ -79,16 +83,18 @@ class AssetMaintenancePlanRepository(AstScopedRepository):
             select(AstAssetMaintenancePlan)
             .outerjoin(AstAsset, AstAsset.id == AstAssetMaintenancePlan.asset_id)
             .where(
-                (AstAssetMaintenancePlan.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAssetMaintenancePlan.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAssetMaintenancePlan.is_deleted.is_(False),
             )
         )
         if filters.asset_id is not None:
             stmt = stmt.where(AstAssetMaintenancePlan.asset_id == filters.asset_id)
         if filters.maintenance_type is not None:
-            stmt = stmt.where(
-                AstAssetMaintenancePlan.maintenance_type == filters.maintenance_type
-            )
+            stmt = stmt.where(AstAssetMaintenancePlan.maintenance_type == filters.maintenance_type)
         if filters.status is not None:
             stmt = stmt.where(AstAssetMaintenancePlan.status == filters.status)
         if filters.next_due_date is not None:
@@ -110,9 +116,7 @@ class AssetMaintenancePlanRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAssetMaintenancePlan.created_at.desc())
-                .offset(offset)
-                .limit(limit)
+                stmt.order_by(AstAssetMaintenancePlan.created_at.desc()).offset(offset).limit(limit)
             ).all()
         )
         return rows, total

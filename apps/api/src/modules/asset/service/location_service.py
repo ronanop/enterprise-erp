@@ -140,7 +140,9 @@ class LocationService:
         )
         return updated
 
-    def _supersede_current_locations(self, ctx: TenantContext, asset_id: UUID, effective_to) -> None:
+    def _supersede_current_locations(
+        self, ctx: TenantContext, asset_id: UUID, effective_to
+    ) -> None:
         for current in self._repo.find_current(ctx, asset_id):
             self._engine.mark_historical(current)
             current.effective_to = effective_to

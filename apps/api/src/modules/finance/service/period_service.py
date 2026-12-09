@@ -198,9 +198,7 @@ class PeriodService:
                 performed_by=ctx.user_id,
                 new_value={"comments": comments, "count": succeeded},
             )
-        return BulkPeriodActionResult(
-            succeeded=succeeded, failed=len(errors), errors=errors
-        )
+        return BulkPeriodActionResult(succeeded=succeeded, failed=len(errors), errors=errors)
 
     def _to_response(self, ctx: TenantContext, period: FinPeriod) -> PeriodResponse:
         fy = self._repo.get_fiscal_year(ctx, period.fiscal_year_id)

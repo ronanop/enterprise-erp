@@ -17,7 +17,12 @@ QM_PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("quality.incoming_inspection:approve", "quality.incoming_inspection", "approve", "quality"),
     ("quality.inprocess_inspection:read", "quality.inprocess_inspection", "read", "quality"),
     ("quality.inprocess_inspection:create", "quality.inprocess_inspection", "create", "quality"),
-    ("quality.inprocess_inspection:complete", "quality.inprocess_inspection", "complete", "quality"),
+    (
+        "quality.inprocess_inspection:complete",
+        "quality.inprocess_inspection",
+        "complete",
+        "quality",
+    ),
     ("quality.final_inspection:read", "quality.final_inspection", "read", "quality"),
     ("quality.final_inspection:create", "quality.final_inspection", "create", "quality"),
     ("quality.final_inspection:submit", "quality.final_inspection", "submit", "quality"),

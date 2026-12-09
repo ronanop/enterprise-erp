@@ -7,7 +7,6 @@ from modules.project.domain.exceptions import (
     InvalidProjectState,
 )
 
-
 _TERMINAL_STATUSES = frozenset(
     {
         ProjectStatus.COMPLETED.value,
@@ -58,4 +57,3 @@ class ProjectEngine:
         if row.status in {ProjectStatus.CLOSED.value, ProjectStatus.CANCELLED.value}:
             raise InvalidProjectState("Project already terminal")
         row.status = ProjectStatus.CANCELLED.value
-

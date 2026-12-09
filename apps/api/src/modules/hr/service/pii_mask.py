@@ -220,9 +220,7 @@ def apply_masks_to_portal(portal: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
-def restore_portal_pii(
-    portal: dict[str, Any] | None, pii: dict[str, Any] | None
-) -> dict[str, Any]:
+def restore_portal_pii(portal: dict[str, Any] | None, pii: dict[str, Any] | None) -> dict[str, Any]:
     """Merge clear-text PII back into portal (for candidate resume editing / hire)."""
     out = deepcopy(portal) if isinstance(portal, dict) else {}
     src = pii if isinstance(pii, dict) else {}

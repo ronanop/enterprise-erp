@@ -45,9 +45,7 @@ class AttendancePunchEventRepository(HrScopedRepository):
             HrAttendancePunchEvent.company_id == company_id,
             HrAttendancePunchEvent.employee_id == employee_id,
         )
-        stmt = self.apply_hr_filter(
-            stmt, HrAttendancePunchEvent, ctx, branch_scoped=True
-        )
+        stmt = self.apply_hr_filter(stmt, HrAttendancePunchEvent, ctx, branch_scoped=True)
         if from_date is not None:
             start = datetime.combine(from_date, time.min, tzinfo=timezone.utc)
             stmt = stmt.where(HrAttendancePunchEvent.punched_at >= start)

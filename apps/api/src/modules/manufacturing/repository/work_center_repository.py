@@ -15,7 +15,9 @@ class WorkCenterRepository(MfgScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> MfgWorkCenter | None:
-        stmt = select(MfgWorkCenter).where(MfgWorkCenter.id == row_id, MfgWorkCenter.is_deleted.is_(False))
+        stmt = select(MfgWorkCenter).where(
+            MfgWorkCenter.id == row_id, MfgWorkCenter.is_deleted.is_(False)
+        )
         stmt = self.apply_mfg_filter(stmt, MfgWorkCenter, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

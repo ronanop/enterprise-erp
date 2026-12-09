@@ -19,7 +19,9 @@ class AstAssetType(Base, *AstMasterMixin):
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     requires_hardware_config: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

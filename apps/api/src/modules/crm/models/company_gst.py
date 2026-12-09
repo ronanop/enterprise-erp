@@ -13,7 +13,9 @@ from modules.crm.models.mixins import CrmTransactionMixin
 class CrmCompanyGst(Base, *CrmTransactionMixin):
     __tablename__ = "crm_company_gst"
     __table_args__ = (
-        CheckConstraint("source IN ('manual','customer_po','kyc')", name="ck_crm_company_gst_source"),
+        CheckConstraint(
+            "source IN ('manual','customer_po','kyc')", name="ck_crm_company_gst_source"
+        ),
         CheckConstraint("status IN ('active','inactive')", name="ck_crm_company_gst_status"),
         Index(
             "uq_crm_company_gst_account_gstin",
@@ -38,7 +40,15 @@ class CrmCompanyGst(Base, *CrmTransactionMixin):
     location_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     billing_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     shipping_address: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_head_office: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    certificate_attachment_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
-    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual", server_default="manual")
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active")
+    is_head_office: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    certificate_attachment_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="manual", server_default="manual"
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="active", server_default="active"
+    )

@@ -36,9 +36,7 @@ class ProjectRepository(PrjScopedRepository):
         stmt = self.apply_prj_filter(stmt, PrjProject, ctx, branch_scoped=True)
         return {row for row in self.db.scalars(stmt).all() if row is not None}
 
-    def get_by_proc_order_id(
-        self, ctx: TenantContext, proc_order_id: UUID
-    ) -> PrjProject | None:
+    def get_by_proc_order_id(self, ctx: TenantContext, proc_order_id: UUID) -> PrjProject | None:
         stmt = select(PrjProject).where(
             PrjProject.proc_order_id == proc_order_id,
             PrjProject.is_deleted.is_(False),

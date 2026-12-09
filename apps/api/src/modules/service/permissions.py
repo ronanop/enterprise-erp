@@ -87,7 +87,8 @@ SERVICE_LOOKUP_PERMISSIONS = [
 
 SERVICE_MANAGER_PERMISSIONS = list(_ALL) + list(SERVICE_LOOKUP_PERMISSIONS)
 SERVICE_ENGINEER_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if not any(
         x in p
         for x in (
@@ -104,7 +105,8 @@ SERVICE_ENGINEER_PERMISSIONS = [
     )
 ] + list(SERVICE_LOOKUP_PERMISSIONS)
 SERVICE_COORDINATOR_PERMISSIONS = [
-    p for p in _ALL
+    p
+    for p in _ALL
     if not any(
         x in p
         for x in (

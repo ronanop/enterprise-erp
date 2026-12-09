@@ -14,4 +14,3 @@ class TemplateEngine:
 
     def archive(self, row) -> None:
         row.status = TemplateStatus.ARCHIVED.value
-

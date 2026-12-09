@@ -91,7 +91,12 @@ class DealTimelineService:
                 }
             )
 
-        rows.sort(key=lambda r: (_as_datetime(r["updated_at"]) or datetime.min.replace(tzinfo=timezone.utc)), reverse=True)
+        rows.sort(
+            key=lambda r: (
+                _as_datetime(r["updated_at"]) or datetime.min.replace(tzinfo=timezone.utc)
+            ),
+            reverse=True,
+        )
         return rows
 
     @staticmethod
@@ -100,8 +105,10 @@ class DealTimelineService:
         status = (getattr(opp, "status", "") or "").lower()
         if status == "lost" or state == "lost":
             return "lost", "closed"
-        won = status == "won" or state == "won" or any(
-            bool(getattr(o, "deal_won", False)) for o in opp_ovfs
+        won = (
+            status == "won"
+            or state == "won"
+            or any(bool(getattr(o, "deal_won", False)) for o in opp_ovfs)
         )
         if won:
             return "completed", "completed"

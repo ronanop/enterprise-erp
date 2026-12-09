@@ -109,7 +109,10 @@ class OpportunityService:
             raise NotFoundException("Opportunity not found")
         self._visibility.ensure_opportunity_access(ctx, row)
         return row
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         code = fields.pop("opportunity_code", None) or self._numbers.generate(
@@ -170,14 +173,29 @@ class OpportunityService:
             or "customer_arr" in fields
         ):
             dist = Decimal(
-                str(fields.get("distributor_discount_percent", opp.distributor_discount_percent or 0))
+                str(
+                    fields.get(
+                        "distributor_discount_percent", opp.distributor_discount_percent or 0
+                    )
+                )
             )
             cust = fields.get("customer_discount_percent", opp.customer_discount_percent)
             if cust is not None:
-                fields["profitability_percent"] = compute_profitability_percent(dist, Decimal(str(cust)))
+                fields["profitability_percent"] = compute_profitability_percent(
+                    dist, Decimal(str(cust))
+                )
         if "current_stage" in fields and fields["current_stage"] != opp.current_stage:
             self._stage_engine.validate_transition(opp.current_stage, fields["current_stage"])
-            seq = len([s for s in self._stages.list_stages(ctx, opp.company_id) if s.opportunity_id == opportunity_id]) + 1
+            seq = (
+                len(
+                    [
+                        s
+                        for s in self._stages.list_stages(ctx, opp.company_id)
+                        if s.opportunity_id == opportunity_id
+                    ]
+                )
+                + 1
+            )
             self._stages.create(
                 ctx,
                 company_id=opp.company_id,
@@ -193,7 +211,9 @@ class OpportunityService:
         if "expected_revenue" in fields or "probability_percent" in fields:
             revenue = Decimal(str(fields.get("expected_revenue", opp.expected_revenue)))
             prob = Decimal(str(fields.get("probability_percent", opp.probability_percent)))
-            fields["forecast_amount"] = (revenue * prob / Decimal("100")).quantize(Decimal("0.0001"))
+            fields["forecast_amount"] = (revenue * prob / Decimal("100")).quantize(
+                Decimal("0.0001")
+            )
         purchase_model = fields.get("purchase_model", opp.purchase_model)
         lease_keys = (
             "lease_type",
@@ -224,7 +244,14 @@ class OpportunityService:
             performed_by=ctx.user_id,
         )
 
-    def close_won(self, ctx: TenantContext, opportunity_id: UUID, *, create_quotation: bool = True, currency_code: str = "USD"):
+    def close_won(
+        self,
+        ctx: TenantContext,
+        opportunity_id: UUID,
+        *,
+        create_quotation: bool = True,
+        currency_code: str = "USD",
+    ):
         opp = self.get(ctx, opportunity_id)
         if opp.blueprint_state and opp.blueprint_state not in {"won", "lost"}:
             raise ConflictException(
@@ -249,7 +276,9 @@ class OpportunityService:
             )
         return self.get(ctx, opportunity_id), quotation
 
-    def close_lost(self, ctx: TenantContext, opportunity_id: UUID, *, lost_reason: str | None = None):
+    def close_lost(
+        self, ctx: TenantContext, opportunity_id: UUID, *, lost_reason: str | None = None
+    ):
         opp = self.get(ctx, opportunity_id)
         if opp.blueprint_state and opp.blueprint_state not in {"won", "lost"}:
             raise ConflictException(

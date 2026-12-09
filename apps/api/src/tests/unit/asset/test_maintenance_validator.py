@@ -114,9 +114,7 @@ def test_start_blocks_pending_transfer() -> None:
         status="approved",
         asset_id=uuid4(),
     )
-    asset = SimpleNamespace(
-        id=row.asset_id, status="active", operational_status="READY_TO_MOVE"
-    )
+    asset = SimpleNamespace(id=row.asset_id, status="active", operational_status="READY_TO_MOVE")
     pending = SimpleNamespace(document_number="ATRF-2026-000001")
     with (
         patch.object(validator._assets, "get", return_value=asset),

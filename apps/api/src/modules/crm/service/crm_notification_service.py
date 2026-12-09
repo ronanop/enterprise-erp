@@ -359,9 +359,7 @@ def notify_opportunity_stage_completed(
     actor_name: str | None = None,
 ) -> int:
     """Fan-out stage-complete alerts to CRM admins (excludes the actor). Returns send count."""
-    if not should_notify_opportunity_stage(
-        from_state=from_state, to_state=to_state, action=action
-    ):
+    if not should_notify_opportunity_stage(from_state=from_state, to_state=to_state, action=action):
         return 0
 
     from modules.crm.service.crm_module_admin import CrmModuleAdminService

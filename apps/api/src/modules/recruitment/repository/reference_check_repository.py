@@ -15,7 +15,9 @@ class ReferenceCheckRepository(RecScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> RecReferenceCheck | None:
-        stmt = select(RecReferenceCheck).where(RecReferenceCheck.id == row_id, RecReferenceCheck.is_deleted.is_(False))
+        stmt = select(RecReferenceCheck).where(
+            RecReferenceCheck.id == row_id, RecReferenceCheck.is_deleted.is_(False)
+        )
         stmt = self.apply_rec_filter(stmt, RecReferenceCheck, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

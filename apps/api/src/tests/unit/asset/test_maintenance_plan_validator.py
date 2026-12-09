@@ -1,6 +1,5 @@
 """Unit tests for MaintenancePlanValidator (FP-ASSET-011)."""
 
-from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4

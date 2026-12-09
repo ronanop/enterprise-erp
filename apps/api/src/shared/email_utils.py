@@ -38,6 +38,7 @@ def email_app_url(path: str = "") -> str:
         raw = f"/{raw}"
     return f"{base}{raw}"
 
+
 # Vendor / customer correspondence only — uses SMTP_PROCUREMENT_FROM_ADDRESS.
 # Approvals and other internal procurement alerts stay on SMTP_FROM_ADDRESS
 # (connectplus@) with display name "iConnect Plus Procurement".

@@ -1,8 +1,9 @@
 """Unit tests for ChecklistService (FP-ASSET-014)."""
 
-import pytest
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
+
+import pytest
 
 from core.exceptions import ConflictException
 from modules.asset.domain.exceptions import ChecklistValidationError

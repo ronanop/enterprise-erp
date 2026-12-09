@@ -35,7 +35,9 @@ class VendorComparisonService:
         self._scope.validate_company_access(ctx, row.company_id)
         return row
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None) -> list[ProcVendorComparison]:
+    def list(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[ProcVendorComparison]:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_comparisons(ctx, cid)
 
@@ -107,17 +109,13 @@ class VendorComparisonService:
             if q.rfq_header_id != rfq_header_id or q.is_deleted:
                 continue
             if q.id == quotation_id:
-                self._repo.update_quotation(
-                    ctx, q.id, status=VendorQuotationStatus.SELECTED.value
-                )
+                self._repo.update_quotation(ctx, q.id, status=VendorQuotationStatus.SELECTED.value)
             elif q.status in {
                 VendorQuotationStatus.SUBMITTED.value,
                 VendorQuotationStatus.UNDER_REVIEW.value,
                 VendorQuotationStatus.SELECTED.value,
             }:
-                self._repo.update_quotation(
-                    ctx, q.id, status=VendorQuotationStatus.REJECTED.value
-                )
+                self._repo.update_quotation(ctx, q.id, status=VendorQuotationStatus.REJECTED.value)
 
         updated = self._repo.update_comparison(
             ctx, comparison.id, selected_quotation_id=quotation_id, status="completed"

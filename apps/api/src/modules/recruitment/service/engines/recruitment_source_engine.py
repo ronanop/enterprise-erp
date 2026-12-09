@@ -9,4 +9,3 @@ class RecruitmentSourceEngine:
     def deactivate(self, row) -> None:
         row.status = ActiveInactive.INACTIVE.value
         row.is_active = False
-

@@ -9,9 +9,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import AppException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.hr.adapters.master_data_port import HrMasterDataAdapter
-from modules.hr.domain.enums import HolidayCalendarStatus, HrEntityType, LeaveAdjustmentStatus, LeaveRequestStatus
+from modules.hr.domain.enums import (
+    HolidayCalendarStatus,
+    HrEntityType,
+    LeaveAdjustmentStatus,
+    LeaveRequestStatus,
+)
 from modules.hr.domain.exceptions import InvalidLeaveAdjustmentState
 from modules.hr.domain.leave_accrual_calendar import leave_financial_year
 from modules.hr.domain.leave_cycle_rules import (
@@ -28,6 +32,7 @@ from modules.hr.repository.leave_type_repository import LeaveTypeRepository
 from modules.hr.service.document_number_service import DocumentNumberService
 from modules.hr.service.engines import LeaveBalanceEngine, LeaveRequestEngine, LeaveTypeEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 def _month_start(d: date) -> date:
@@ -107,9 +112,7 @@ class LeaveTypeService:
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._repo.list_rows(ctx, cid)
 
-    def ensure_ess_defaults(
-        self, ctx: TenantContext, company_id: UUID | None = None
-    ) -> list:
+    def ensure_ess_defaults(self, ctx: TenantContext, company_id: UUID | None = None) -> list:
         """Idempotently create CL / SL / EL so ESS Apply Leave always has selectable types."""
         cid = self._scope.resolve_company_id(ctx, company_id)
         existing = {
@@ -137,17 +140,18 @@ class LeaveTypeService:
                 patch["status"] = "active"
             current_name = str(getattr(row, "leave_type_name", "") or "")
             # Repair common HRMS mislabels (e.g. SL stored as Festival Leave).
-            if code == "SL" and (
-                "festival" in current_name.lower()
-                or "restricted" in current_name.lower()
-                or not current_name.strip()
+            if (
+                code == "SL"
+                and (
+                    "festival" in current_name.lower()
+                    or "restricted" in current_name.lower()
+                    or not current_name.strip()
+                )
+                or code == "CL"
+                and ("festival" in current_name.lower() or not current_name.strip())
+                or code == "EL"
+                and not current_name.strip()
             ):
-                patch["leave_type_name"] = name
-            elif code == "CL" and (
-                "festival" in current_name.lower() or not current_name.strip()
-            ):
-                patch["leave_type_name"] = name
-            elif code == "EL" and not current_name.strip():
                 patch["leave_type_name"] = name
             if patch:
                 updated = self._repo.update(ctx, row.id, **patch)
@@ -253,7 +257,15 @@ class LeaveBalanceService:
             raise NotFoundException("Leave balance not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, employee_id)
@@ -419,8 +431,8 @@ class LeaveBalanceService:
         max_days = getattr(leave_type, "max_days_per_year", None)
         if max_days is not None:
             cap = Decimal(str(max_days))
-            current_total = (
-                Decimal(str(balance.opening_balance or 0)) + Decimal(str(balance.accrued or 0))
+            current_total = Decimal(str(balance.opening_balance or 0)) + Decimal(
+                str(balance.accrued or 0)
             )
             headroom = cap - current_total
             if headroom <= 0:
@@ -475,7 +487,9 @@ class LeaveBalanceService:
         }
 
     @staticmethod
-    def run_monthly_accrual_all_tenants(db: Session, *, period_yyyymm: str, balance_year: int) -> dict:
+    def run_monthly_accrual_all_tenants(
+        db: Session, *, period_yyyymm: str, balance_year: int
+    ) -> dict:
         """System task: accrue monthly credit for every open balance in the given year."""
         from uuid import uuid4
 
@@ -625,7 +639,12 @@ class LeaveBalanceService:
             entity_id=cid,
             operation="carry_forward_year_end",
             performed_by=ctx.user_id,
-            new_value={"from_year": src_year, "to_year": to_year, "carried": carried, "closed": closed},
+            new_value={
+                "from_year": src_year,
+                "to_year": to_year,
+                "carried": carried,
+                "closed": closed,
+            },
         )
         return {
             "from_year": src_year,
@@ -660,7 +679,9 @@ class LeaveRequestService:
             raise NotFoundException("Leave request not found")
         return row
 
-    def _load_non_working_dates(self, ctx: TenantContext, company_id: UUID, start: date, end: date) -> set[date]:
+    def _load_non_working_dates(
+        self, ctx: TenantContext, company_id: UUID, start: date, end: date
+    ) -> set[date]:
         """Weekly-off policy (or Sat/Sun default) + published holidays."""
         from modules.hr.repository.weekly_off_policy_repository import WeeklyOffPolicyRepository
         from modules.hr.service.engines.calendar_rules import expand_non_working_dates
@@ -706,7 +727,14 @@ class LeaveRequestService:
         non_working = self._load_non_working_dates(ctx, company_id, start_date, end_date)
         return _count_leave_days(start_date, end_date, non_working)
 
-    def _find_open_balance(self, ctx: TenantContext, company_id: UUID, employee_id: UUID, leave_type_id: UUID, year: int):
+    def _find_open_balance(
+        self,
+        ctx: TenantContext,
+        company_id: UUID,
+        employee_id: UUID,
+        leave_type_id: UUID,
+        year: int,
+    ):
         for bal in self._balances.list_rows(ctx, company_id):
             if (
                 bal.employee_id == employee_id
@@ -796,11 +824,21 @@ class LeaveRequestService:
             days_count=days_count,
             closing_balance=None if balance is None else balance.closing_balance,
             last_accrual_yyyymm=getattr(balance, "last_accrual_yyyymm", None) if balance else None,
-            monthly_credit_days=getattr(leave_type, "monthly_credit_days", None) if leave_type else None,
+            monthly_credit_days=getattr(leave_type, "monthly_credit_days", None)
+            if leave_type
+            else None,
             require_balance=require_balance,
         )
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, employee_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self,
+        ctx: TenantContext,
+        *,
+        branch_id: UUID,
+        employee_id: UUID,
+        company_id: UUID | None = None,
+        **fields,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, employee_id)
@@ -836,9 +874,13 @@ class LeaveRequestService:
                 start_date=start_date,
                 end_date=end_date,
                 last_accrual_yyyymm=getattr(balance, "last_accrual_yyyymm", None),
-                monthly_credit_days=getattr(leave_type, "monthly_credit_days", None) if leave_type else None,
+                monthly_credit_days=getattr(leave_type, "monthly_credit_days", None)
+                if leave_type
+                else None,
             )
-        doc = self._numbers.generate(HrEntityType.LEAVE_REQUEST, cid, HrLeaveRequest, "document_number")
+        doc = self._numbers.generate(
+            HrEntityType.LEAVE_REQUEST, cid, HrLeaveRequest, "document_number"
+        )
         return self._repo.create(
             ctx,
             company_id=cid,
@@ -907,7 +949,9 @@ class LeaveRequestService:
             pass
         return updated
 
-    def manager_approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def manager_approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         self._engine.manager_approve(row)
         updated = self._repo.update(
@@ -943,7 +987,9 @@ class LeaveRequestService:
             pass
         return updated
 
-    def approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
+    def approve(
+        self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None
+    ):
         row = self.get(ctx, row_id)
         self._validate_cycle_for_request(
             ctx,
@@ -957,7 +1003,11 @@ class LeaveRequestService:
         )
         self._engine.approve(row)
         balance = self._find_open_balance(
-            ctx, row.company_id, row.employee_id, row.leave_type_id, leave_financial_year(row.start_date)
+            ctx,
+            row.company_id,
+            row.employee_id,
+            row.leave_type_id,
+            leave_financial_year(row.start_date),
         )
         if balance is None:
             raise NotFoundException("Open leave balance not found for approval year")

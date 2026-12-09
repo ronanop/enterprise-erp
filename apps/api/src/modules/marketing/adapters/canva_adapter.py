@@ -87,9 +87,7 @@ class CanvaAdapter:
             cached = self._store.get_oauth_exchange(f"canva:{state}")
             if cached and cached.get("connected"):
                 return cached
-            raise ValidationException(
-                "Canva OAuth state is invalid or expired. Try Connect again."
-            )
+            raise ValidationException("Canva OAuth state is invalid or expired. Try Connect again.")
         verifier = payload.get("code_verifier")
         user_id = payload.get("user_id")
         if not verifier or not user_id:
@@ -323,9 +321,7 @@ class CanvaAdapter:
                 headers={"Authorization": f"Bearer {access}"},
             )
             if response.status_code >= 400:
-                raise ValidationException(
-                    f"CANVA_MAGIC_LAYERS_FAILED:poll:{_err(response)}"
-                )
+                raise ValidationException(f"CANVA_MAGIC_LAYERS_FAILED:poll:{_err(response)}")
 
             job = (response.json() or {}).get("job") or {}
             status = job.get("status")

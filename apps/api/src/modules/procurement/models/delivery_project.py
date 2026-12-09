@@ -4,8 +4,19 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
@@ -30,15 +41,21 @@ class ProcDeliveryProject(Base, *ProcTransactionMixin):
     project_code: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     # Soft links to crm.crm_company / crm.crm_opportunity - no cross-module FK.
-    company_account_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    company_account_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     customer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    opportunity_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    opportunity_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
     # Unguessable key behind the customer's public tracking link.
     tracking_token: Mapped[str] = mapped_column(String(64), nullable=False)
     public_tracking_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", server_default="active")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="active", server_default="active"
+    )
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
@@ -79,7 +96,9 @@ class ProcDeliveryProjectSite(Base, *ProcTransactionMixin):
     milestone: Mapped[str] = mapped_column(
         String(40), nullable=False, default="order_placed", server_default="order_placed"
     )
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", server_default="pending")
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
     expected_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     awb_number: Mapped[str | None] = mapped_column(String(100), nullable=True)

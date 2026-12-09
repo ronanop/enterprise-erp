@@ -145,9 +145,7 @@ def broadcast_feed_activity(
         db.commit()
         return {"ok": True, "sent": sent, "kind": kind, "entity_id": entity_id}
     except Exception:
-        logger.exception(
-            "broadcast_feed_activity failed kind=%s entity=%s", kind, entity_id
-        )
+        logger.exception("broadcast_feed_activity failed kind=%s entity=%s", kind, entity_id)
         db.rollback()
         return {"ok": False, "kind": kind, "entity_id": entity_id}
     finally:
@@ -221,7 +219,7 @@ def task_deadline_reminders() -> dict:
         )
         ntf = NotificationService(db)
         sent = 0
-        for task, assignee, emp in rows:
+        for task, _assignee, emp in rows:
             if emp.user_id is None or task.deadline is None:
                 continue
             overdue = task.deadline <= now

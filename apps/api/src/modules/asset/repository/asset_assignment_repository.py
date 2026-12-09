@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -55,7 +55,11 @@ class AssetAssignmentRepository(AstScopedRepository):
             select(AstAssetAssignment)
             .join(AstAsset, AstAsset.id == AstAssetAssignment.asset_id)
             .where(
-                (AstAssetAssignment.company_id == filters.company_id if filters.company_id is not None else true()),
+                (
+                    AstAssetAssignment.company_id == filters.company_id
+                    if filters.company_id is not None
+                    else true()
+                ),
                 AstAssetAssignment.is_deleted.is_(False),
                 AstAsset.is_deleted.is_(False),
             )
@@ -139,7 +143,9 @@ class AssetAssignmentRepository(AstScopedRepository):
             return None
         expected_version = fields.pop("version", None)
         if expected_version is not None and int(row.version or 0) != int(expected_version):
-            raise ConflictException("Assignment has been modified by another user; reload and retry")
+            raise ConflictException(
+                "Assignment has been modified by another user; reload and retry"
+            )
         for k, v in fields.items():
             if v is not None or k in {
                 "workflow_status",

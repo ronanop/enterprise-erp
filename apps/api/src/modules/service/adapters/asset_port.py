@@ -11,4 +11,7 @@ class ServiceAssetAdapter:
         return {"asset_id": asset_id, "linked": asset_id is not None}
 
     def resolve_maintenance_plan_uuid(self, maintenance_plan_id: UUID | None) -> dict:
-        return {"maintenance_plan_id": maintenance_plan_id, "linked": maintenance_plan_id is not None}
+        return {
+            "maintenance_plan_id": maintenance_plan_id,
+            "linked": maintenance_plan_id is not None,
+        }

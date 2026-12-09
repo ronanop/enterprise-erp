@@ -2,12 +2,6 @@
 
 from fastapi import APIRouter
 
-from modules.project.routers.follow_ups import follow_ups_router
-from modules.project.routers.my_jobs import my_jobs_router
-from modules.project.routers.members import members_router
-from modules.project.routers.purchase_orders import purchase_orders_router
-from modules.project.routers.stage_alerts import stage_alerts_router
-from modules.project.routers.customer_trackers import customer_trackers_router
 from modules.project.routers import (
     change_requests_router,
     project_budgets_router,
@@ -31,6 +25,12 @@ from modules.project.routers import (
     timesheet_entries_router,
     timesheets_router,
 )
+from modules.project.routers.customer_trackers import customer_trackers_router
+from modules.project.routers.follow_ups import follow_ups_router
+from modules.project.routers.members import members_router
+from modules.project.routers.my_jobs import my_jobs_router
+from modules.project.routers.purchase_orders import purchase_orders_router
+from modules.project.routers.stage_alerts import stage_alerts_router
 
 project_router = APIRouter(prefix="/projects")
 project_router.include_router(projects_router)

@@ -22,7 +22,6 @@ from modules.finance.service.finance_scope_validator import FinanceScopeValidato
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 
-
 INVOICE_TYPES = {"invoice", "debit_note"}
 RECEIPT_TYPES = {"payment", "receipt"}
 ADJUSTMENT_TYPES = {"credit_note", "adjustment", "write_off"}
@@ -35,13 +34,19 @@ class CustomerLedgerService:
         self._numbers = DocumentNumberService(db)
         self._audit = PlatformAuditFacade(db)
 
-    def _to_response(self, entry: FinCustomerLedger, customer_map: dict | None = None) -> CustomerLedgerResponse:
+    def _to_response(
+        self, entry: FinCustomerLedger, customer_map: dict | None = None
+    ) -> CustomerLedgerResponse:
         cmap = customer_map or {}
         cust = cmap.get(entry.customer_id)
         debit = float(entry.debit_amount or 0)
         credit = float(entry.credit_amount or 0)
         balance = float(entry.balance_amount or 0)
-        paid = credit if entry.document_type in INVOICE_TYPES else (debit if entry.document_type in RECEIPT_TYPES else credit)
+        paid = (
+            credit
+            if entry.document_type in INVOICE_TYPES
+            else (debit if entry.document_type in RECEIPT_TYPES else credit)
+        )
         if entry.document_type in INVOICE_TYPES:
             paid = max(debit - balance, 0)
             outstanding = balance
@@ -51,7 +56,11 @@ class CustomerLedgerService:
         else:
             outstanding = balance
         days_overdue = None
-        if entry.document_type in INVOICE_TYPES and entry.status in ("open", "partial") and balance > 0:
+        if (
+            entry.document_type in INVOICE_TYPES
+            and entry.status in ("open", "partial")
+            and balance > 0
+        ):
             days_overdue = (date.today() - entry.due_date).days
         data = CustomerLedgerResponse.model_validate(entry)
         return data.model_copy(
@@ -70,7 +79,9 @@ class CustomerLedgerService:
             }
         )
 
-    def _enrich(self, ctx: TenantContext, entries: list[FinCustomerLedger]) -> list[CustomerLedgerResponse]:
+    def _enrich(
+        self, ctx: TenantContext, entries: list[FinCustomerLedger]
+    ) -> list[CustomerLedgerResponse]:
         cmap = self._repo.get_customer_map(ctx, [e.customer_id for e in entries])
         return [self._to_response(e, cmap) for e in entries]
 
@@ -380,7 +391,11 @@ class CustomerLedgerService:
         entry = self._repo.get_customer_entry(ctx, entry_id)
         if entry is None:
             raise NotFoundException("AR entry not found")
-        if entry.status == "paid" and float(entry.credit_amount or 0) > 0 and entry.document_type in INVOICE_TYPES:
+        if (
+            entry.status == "paid"
+            and float(entry.credit_amount or 0) > 0
+            and entry.document_type in INVOICE_TYPES
+        ):
             raise AppException("Cannot cancel a paid invoice; reverse payments first")
         updated = self._repo.update_customer_entry(
             ctx,
@@ -467,7 +482,9 @@ class CustomerLedgerService:
         )
         return updated
 
-    def list_invoice_payments(self, ctx: TenantContext, invoice_id: UUID) -> list[CustomerLedgerResponse]:
+    def list_invoice_payments(
+        self, ctx: TenantContext, invoice_id: UUID
+    ) -> list[CustomerLedgerResponse]:
         rows = self._repo.list_payments_for_invoice(ctx, invoice_id)
         return self._enrich(ctx, rows)
 
@@ -499,7 +516,9 @@ class CustomerLedgerService:
             receipt_count=stats["receipt_count"],
         )
 
-    def aging_report(self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None):
+    def aging_report(
+        self, ctx: TenantContext, company_id: UUID | None = None, as_of: date | None = None
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         as_of_date = as_of or date.today()
         entries = self._repo.list_open_ar_for_aging(ctx, cid)
@@ -526,7 +545,9 @@ class CustomerLedgerService:
             total += amt
         return ArAgingReportResponse(
             as_of=as_of_date,
-            buckets=[ArAgingBucket(bucket=k, amount=v, count=counts[k]) for k, v in buckets.items()],
+            buckets=[
+                ArAgingBucket(bucket=k, amount=v, count=counts[k]) for k, v in buckets.items()
+            ],
             items=enriched,
             total_outstanding=total,
         )

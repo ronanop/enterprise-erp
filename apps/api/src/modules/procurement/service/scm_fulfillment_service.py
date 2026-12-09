@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from core.config import get_settings, settings
+from core.config import get_settings
 from core.exceptions import ConflictException, NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
@@ -179,9 +179,7 @@ class ScmFulfillmentService:
                 out.append(label)
         return out
 
-    def wave_remaining_for_line(
-        self, dispatch_id: UUID, order_line_id: UUID
-    ) -> Decimal:
+    def wave_remaining_for_line(self, dispatch_id: UUID, order_line_id: UUID) -> Decimal:
         dispatch = self._db.get(ProcVendorDispatch, dispatch_id)
         if dispatch is None or getattr(dispatch, "is_deleted", False):
             return Decimal("0")
@@ -191,9 +189,7 @@ class ScmFulfillmentService:
                 continue
             if ln.order_line_id == order_line_id:
                 wave_qty += Decimal(str(ln.dispatch_qty or 0))
-        already = self._grn_qty_by_line_for_dispatch(dispatch_id).get(
-            order_line_id, Decimal("0")
-        )
+        already = self._grn_qty_by_line_for_dispatch(dispatch_id).get(order_line_id, Decimal("0"))
         return max(wave_qty - already, Decimal("0"))
 
     def _list_dispatches(self, order_id: UUID) -> list[ProcVendorDispatch]:
@@ -263,9 +259,7 @@ class ScmFulfillmentService:
 
     def get_fulfillment(self, ctx: TenantContext, order_id: UUID) -> dict[str, Any]:
         order = self._require_order(ctx, order_id)
-        stage = (
-            self._ensure_stage(order) if self._fulfillment_eligible(order) else None
-        )
+        stage = self._ensure_stage(order) if self._fulfillment_eligible(order) else None
         if stage and not getattr(order, "fulfillment_stage", None):
             self._db.flush()
         dispatched = self._dispatched_qty_by_line(order.id)
@@ -510,15 +504,12 @@ class ScmFulfillmentService:
         ):
             doc = refs.get(key)
             if not isinstance(doc, dict) or not (
-                (doc.get("content_base64") or "").strip()
-                or (doc.get("file_name") or "").strip()
+                (doc.get("content_base64") or "").strip() or (doc.get("file_name") or "").strip()
             ):
                 raise ValidationException(f"{label} is required")
 
         active_lines = {
-            ln.id: ln
-            for ln in (order.lines or [])
-            if not getattr(ln, "is_deleted", False)
+            ln.id: ln for ln in (order.lines or []) if not getattr(ln, "is_deleted", False)
         }
         already = self._dispatched_qty_by_line(order.id)
         parsed: list[tuple[ProcOrderLine, Decimal]] = []
@@ -626,11 +617,7 @@ class ScmFulfillmentService:
             or dispatch.order_header_id != order.id
         ):
             raise ValidationException("Vendor dispatch wave not found for this PO")
-        previous = (
-            previous_received_qty
-            if previous_received_qty is not None
-            else Decimal("0")
-        )
+        previous = previous_received_qty if previous_received_qty is not None else Decimal("0")
         delta = target_received_qty - previous
         if delta <= 0:
             return
@@ -728,9 +715,7 @@ class ScmFulfillmentService:
         self._require_fulfillment_live(order)
         stage = self._ensure_stage(order)
         if stage not in {STAGE_CUSTOMER_DELIVERY_READY, STAGE_CUSTOMER_DISPATCHED}:
-            raise ValidationException(
-                "Confirm customer delivery details before sharing dispatch"
-            )
+            raise ValidationException("Confirm customer delivery details before sharing dispatch")
         if not get_settings().smtp_configured:
             raise ValidationException(
                 "SMTP is not configured. Set SMTP_HOST and SMTP_FROM_ADDRESS before sending."
@@ -739,7 +724,9 @@ class ScmFulfillmentService:
         to_address = (email or "").strip() or (customer.get("email") or "").strip()
         if not to_address:
             raise ValidationException("Customer email is required")
-        meta = order.customer_delivery_meta if isinstance(order.customer_delivery_meta, dict) else {}
+        meta = (
+            order.customer_delivery_meta if isinstance(order.customer_delivery_meta, dict) else {}
+        )
         invoice_or_dc = meta.get("invoice_number") or meta.get("dc_number")
         lr_awb = meta.get("lr_awb") or order.awb_number
         sent = self._mail.send_customer_dispatch_shared(

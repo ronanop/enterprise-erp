@@ -15,7 +15,9 @@ class AlertNotificationRepository(AnalyticsScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> BiAlertNotification | None:
-        stmt = select(BiAlertNotification).where(BiAlertNotification.id == row_id, BiAlertNotification.is_deleted.is_(False))
+        stmt = select(BiAlertNotification).where(
+            BiAlertNotification.id == row_id, BiAlertNotification.is_deleted.is_(False)
+        )
         stmt = self.apply_analytics_filter(stmt, BiAlertNotification, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

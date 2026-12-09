@@ -29,7 +29,9 @@ class SheetTrackerRepository(ProcScopedRepository):
         stmt = self.apply_proc_filter(stmt, ProcSheetTracker, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 
-    def create(self, ctx: TenantContext, *, company_id: UUID, branch_id: UUID, **fields: object) -> ProcSheetTracker:
+    def create(
+        self, ctx: TenantContext, *, company_id: UUID, branch_id: UUID, **fields: object
+    ) -> ProcSheetTracker:
         row = ProcSheetTracker(
             id=uuid4(),
             tenant_id=ctx.tenant_id,

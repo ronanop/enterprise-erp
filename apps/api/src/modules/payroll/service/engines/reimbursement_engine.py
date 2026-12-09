@@ -23,4 +23,3 @@ class ReimbursementEngine:
         if row.status != ReimbursementStatus.MANAGER_APPROVED.value:
             raise InvalidReimbursementState("Manager approval required")
         row.status = ReimbursementStatus.FINANCE_APPROVED.value
-

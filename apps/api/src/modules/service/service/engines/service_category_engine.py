@@ -11,4 +11,3 @@ class ServiceCategoryEngine:
 
     def deactivate(self, row) -> None:
         row.status = ServiceCategoryStatus.INACTIVE.value
-

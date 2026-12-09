@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, func, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.domain.enums import DcChallanStatus
@@ -37,7 +37,7 @@ class DcChallanListFilters:
 def _as_row_list(items) -> list[AstDcChallan]:
     if items is None:
         return []
-    if isinstance(items, (list, tuple)):
+    if isinstance(items, list | tuple):
         return list(items)
     return []
 
@@ -71,7 +71,11 @@ class DcChallanRepository(AstScopedRepository):
         limit: int,
     ) -> tuple[list[AstDcChallan], int]:
         stmt = select(AstDcChallan).where(
-            (AstDcChallan.company_id == filters.company_id if filters.company_id is not None else true()),
+            (
+                AstDcChallan.company_id == filters.company_id
+                if filters.company_id is not None
+                else true()
+            ),
             AstDcChallan.is_deleted.is_(False),
         )
         if filters.status is not None:
@@ -109,9 +113,7 @@ class DcChallanRepository(AstScopedRepository):
         )
         return rows, total
 
-    def summary_counts(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> dict[str, int]:
+    def summary_counts(self, ctx: TenantContext, company_id: UUID | None) -> dict[str, int]:
         stmt = (
             select(AstDcChallan.status, func.count())
             .where(

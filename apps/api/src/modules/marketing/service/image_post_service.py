@@ -19,7 +19,7 @@ from modules.marketing.adapters.image_gen_adapter import (
     ImageGenAdapter,
 )
 from modules.marketing.domain.enums import ContentRequestStatus, ContentStatus
-from modules.marketing.domain.exceptions import NotFoundException, ValidationException
+from modules.marketing.domain.exceptions import NotFoundException
 from modules.marketing.models import MktContentRequest, MktGeneratedContent
 from modules.marketing.repository.base import MktScopedRepository, utcnow
 from modules.marketing.service.image_cost import cost_from_usage
@@ -50,7 +50,9 @@ class ImagePostService:
             "default_quality": DEFAULT_QUALITY,
         }
 
-    def list_posts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[MktGeneratedContent]:
+    def list_posts(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[MktGeneratedContent]:
         """List saved image posts for history/preview.
 
         Uses company/tenant scope without pinning to session branch. Image posts are
@@ -144,11 +146,7 @@ class ImagePostService:
             "cost": cost,
             "canva": None,
         }
-        headline = (
-            f"{format_label} · {size}"
-            if format_label
-            else f"Image post · {size}"
-        )
+        headline = f"{format_label} · {size}" if format_label else f"Image post · {size}"
         tags = [t for t in [platform, (creative_meta or {}).get("format_id")] if t]
         row = self._repo.create_row(
             MktGeneratedContent,
@@ -252,11 +250,17 @@ class ImagePostService:
                 "created_at": last_created.isoformat() if last_created else None,
                 "usd": float(last_cost.get("usd") or 0) if last_cost else 0.0,
                 "tokens": int(last_cost.get("total_tokens") or 0) if last_cost else 0,
-                "text_input_tokens": int(last_cost.get("text_input_tokens") or 0) if last_cost else 0,
-                "image_output_tokens": int(last_cost.get("image_output_tokens") or 0) if last_cost else 0,
+                "text_input_tokens": int(last_cost.get("text_input_tokens") or 0)
+                if last_cost
+                else 0,
+                "image_output_tokens": int(last_cost.get("image_output_tokens") or 0)
+                if last_cost
+                else 0,
                 "source": (last_cost or {}).get("source"),
-                "model": (last_cost or {}).get("model") or (getattr(last, "ai_model", None) if last else None),
-                "size": (last_cost or {}).get("size") or ((last.pipeline_result or {}).get("size") if last else None),
+                "model": (last_cost or {}).get("model")
+                or (getattr(last, "ai_model", None) if last else None),
+                "size": (last_cost or {}).get("size")
+                or ((last.pipeline_result or {}).get("size") if last else None),
                 "quality": (last_cost or {}).get("quality"),
             },
             "rates": {
@@ -341,7 +345,11 @@ class ImagePostService:
             quality or source_pipeline.get("quality") or DEFAULT_QUALITY
         ).strip() or DEFAULT_QUALITY
         platform = source_pipeline.get("platform")
-        creative = source_pipeline.get("creative") if isinstance(source_pipeline.get("creative"), dict) else None
+        creative = (
+            source_pipeline.get("creative")
+            if isinstance(source_pipeline.get("creative"), dict)
+            else None
+        )
 
         edited = self._images.edit(
             image_bytes=image_bytes,
@@ -411,9 +419,7 @@ class ImagePostService:
             content_request_id=request.id,
             campaign_id=source.campaign_id,
             headline=(
-                f"Repurpose · {format_label}"
-                if format_label
-                else f"Repurpose · {source_label}"
+                f"Repurpose · {format_label}" if format_label else f"Repurpose · {source_label}"
             )[:240],
             hook=(prompt.strip()[:240]),
             body=prompt.strip(),

@@ -26,9 +26,9 @@ from modules.foundation.domain.erp_modules import (
 )
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.user_module_repository import UserModuleRepository
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.foundation.service.rbac_service import RBACService
 from modules.organization.models.company import OrgCompany
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class DomainMembershipService:
@@ -72,9 +72,7 @@ class DomainMembershipService:
             return True
         return domain in (access.get("domains") or [])
 
-    def _submodule_domain_grants(
-        self, tenant_id: UUID, user_id: UUID
-    ) -> tuple[set[str], set[str]]:
+    def _submodule_domain_grants(self, tenant_id: UUID, user_id: UUID) -> tuple[set[str], set[str]]:
         """Domains unlocked by Organization → Users assets-it / assets-non-it rows."""
         domains: set[str] = set()
         admin_domains: set[str] = set()
@@ -102,9 +100,7 @@ class DomainMembershipService:
         sub_domains: set[str] = set()
         sub_admin: set[str] = set()
         if ctx.user_id is not None:
-            sub_domains, sub_admin = self._submodule_domain_grants(
-                ctx.tenant_id, ctx.user_id
-            )
+            sub_domains, sub_admin = self._submodule_domain_grants(ctx.tenant_id, ctx.user_id)
 
         # Explicit IT / Non-IT Org grants are the source of truth for the sidebar.
         # Do not expand to both domains via leftover asset.module:admin RBAC.
@@ -124,8 +120,7 @@ class DomainMembershipService:
                     list(ASSET_DOMAIN_VALUES) if full_admin else sorted(admin_domains)
                 ),
                 "memberships": [
-                    {"id": row.id, "domain": row.domain, "role": row.role}
-                    for row in memberships
+                    {"id": row.id, "domain": row.domain, "role": row.role} for row in memberships
                 ],
             }
 
@@ -134,9 +129,7 @@ class DomainMembershipService:
         admin_domains = set(membership_admin)
         # Legacy parent-only assets assignment → both domains.
         if ctx.user_id is not None and not domains:
-            parent = self._modules.get_assignment(
-                ctx.tenant_id, ctx.user_id, ASSET_MODULE_KEY
-            )
+            parent = self._modules.get_assignment(ctx.tenant_id, ctx.user_id, ASSET_MODULE_KEY)
             if parent is not None:
                 domains = set(ASSET_DOMAIN_VALUES)
                 if (parent.role or MODULE_ROLE_MEMBER) == MODULE_ROLE_ADMIN:
@@ -150,8 +143,7 @@ class DomainMembershipService:
             "domains": sorted(domains),
             "admin_domains": sorted(admin_domains),
             "memberships": [
-                {"id": row.id, "domain": row.domain, "role": row.role}
-                for row in memberships
+                {"id": row.id, "domain": row.domain, "role": row.role} for row in memberships
             ],
         }
 
@@ -192,9 +184,7 @@ class DomainMembershipService:
                 domain=domain,
                 role=membership_role,
             )
-        self.ensure_assets_org_member(
-            ctx.tenant_id, user_id, assigned_by=actor_id or ctx.user_id
-        )
+        self.ensure_assets_org_member(ctx.tenant_id, user_id, assigned_by=actor_id or ctx.user_id)
         self.reconcile_parent_asset_assignment(
             ctx.tenant_id, user_id, actor_id=actor_id or ctx.user_id
         )
@@ -570,9 +560,7 @@ class DomainMembershipService:
                 synced += 1
         return synced
 
-    def _resolve_company_for_write(
-        self, ctx: TenantContext, company_id: UUID | None
-    ) -> UUID:
+    def _resolve_company_for_write(self, ctx: TenantContext, company_id: UUID | None) -> UUID:
         if company_id is not None:
             return self._scope.resolve_company_id(ctx, company_id)
         if ctx.company_id is not None:

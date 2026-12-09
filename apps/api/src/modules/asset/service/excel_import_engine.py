@@ -21,12 +21,12 @@ from modules.asset.domain.enums import (
 )
 from modules.asset.domain.excel_import import (
     DEFAULT_IMPORT_MAINTENANCE_DURATION_DAYS,
+    VALID_IMPORT_OPERATIONAL_STATUSES,
     ExcelImportDefaults,
     ExcelImportRowInput,
     ExcelImportRowOutcome,
     ExcelImportRowResult,
     ExcelImportSkipReason,
-    VALID_IMPORT_OPERATIONAL_STATUSES,
 )
 from modules.asset.domain.exceptions import (
     DuplicateAssetRegistrationError,
@@ -251,9 +251,7 @@ class AssetExcelImportEngine:
                 # Already in custody — treat as successful re-import (idempotent).
                 final_ops = Assigned
                 warning_reason = "already_assigned"
-                pending = self._assignments.find_pending_or_active_for_asset(
-                    ctx, asset.id
-                )
+                pending = self._assignments.find_pending_or_active_for_asset(ctx, asset.id)
                 if (
                     pending is not None
                     and pending.status == AssetAssignmentStatus.ACTIVE.value
@@ -299,7 +297,9 @@ class AssetExcelImportEngine:
     ):
         category_id = row.asset_category_id or defaults.asset_category_id
         purchase_date = row.issue_date or defaults.purchase_date or date.today()
-        purchase_cost = defaults.purchase_cost if defaults.purchase_cost is not None else Decimal("0")
+        purchase_cost = (
+            defaults.purchase_cost if defaults.purchase_cost is not None else Decimal("0")
+        )
         if row.asset_type_id is None:
             from modules.asset.domain.exceptions import RegistrationValidationError
 
@@ -377,9 +377,7 @@ class AssetExcelImportEngine:
             assignment_id = activated.id
         # Inventory "Issue Date" reads assignment.allocated_at — apply Excel Issue Date.
         if row.issue_date is not None:
-            self._assignments.apply_allocated_at_from_issue_date(
-                ctx, assignment_id, row.issue_date
-            )
+            self._assignments.apply_allocated_at_from_issue_date(ctx, assignment_id, row.issue_date)
         return assignment_id
 
     def _path_to_maintenance(

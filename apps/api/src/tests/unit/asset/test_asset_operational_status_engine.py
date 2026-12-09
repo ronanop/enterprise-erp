@@ -9,7 +9,9 @@ from modules.asset.domain.operational_status_exceptions import (
     UnknownOperationalStatus,
 )
 from modules.asset.domain.operational_status_rules import ALLOWED_OPERATIONAL_TRANSITIONS
-from modules.asset.service.engines.asset_operational_status_engine import AssetOperationalStatusEngine
+from modules.asset.service.engines.asset_operational_status_engine import (
+    AssetOperationalStatusEngine,
+)
 
 Ready = AssetOperationalStatus.READY_TO_MOVE.value
 Assigned = AssetOperationalStatus.ASSIGNED.value

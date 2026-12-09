@@ -8,7 +8,6 @@ from uuid import uuid4
 import pytest
 
 from core.exceptions import ConflictException
-from modules.asset.domain.exceptions import MeterReadingValidationError
 from modules.asset.service.meter_reading_service import MeterReadingService
 from modules.foundation.domain.value_objects import TenantContext
 

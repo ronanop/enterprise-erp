@@ -87,7 +87,11 @@ def _service(sites=None):
     svc = DeliveryProjectService.__new__(DeliveryProjectService)
     svc._db = MagicMock()
     project = SimpleNamespace(
-        id=uuid4(), project_code="DP-2026-1", tenant_id=uuid4(), company_id=uuid4(), branch_id=uuid4()
+        id=uuid4(),
+        project_code="DP-2026-1",
+        tenant_id=uuid4(),
+        company_id=uuid4(),
+        branch_id=uuid4(),
     )
     svc._get = lambda ctx, project_id: project
     svc._sites = lambda project_id: list(sites or [])
@@ -112,7 +116,10 @@ def test_pushing_expected_date_later_needs_a_reason():
     with pytest.raises(ValidationException):
         _service()._apply(CTX, site, {"expected_delivery_date": later}, source="manual")
     assert _service()._apply(
-        CTX, site, {"expected_delivery_date": later, "delay_reason": "Customs hold"}, source="manual"
+        CTX,
+        site,
+        {"expected_delivery_date": later, "delay_reason": "Customs hold"},
+        source="manual",
     )
     assert site.expected_delivery_date == later
 
@@ -138,7 +145,9 @@ def test_excel_round_trip_updates_by_site_key():
     buf = BytesIO()
     wb.save(buf)
 
-    result = svc.import_excel(CTX, uuid4(), content_base64=base64.b64encode(buf.getvalue()).decode())
+    result = svc.import_excel(
+        CTX, uuid4(), content_base64=base64.b64encode(buf.getvalue()).decode()
+    )
     assert result == {"updated": 1, "created": 0, "unchanged": 0, "errors": []}
     assert site.milestone == "dispatched_to_site"
     assert site.status == "in_progress"
@@ -156,6 +165,8 @@ def test_excel_row_errors_are_reported_per_row():
     buf = BytesIO()
     wb.save(buf)
 
-    result = _service([]).import_excel(CTX, uuid4(), content_base64=base64.b64encode(buf.getvalue()).decode())
+    result = _service([]).import_excel(
+        CTX, uuid4(), content_base64=base64.b64encode(buf.getvalue()).decode()
+    )
     assert result["created"] == 0
     assert [e["row"] for e in result["errors"]] == [2, 3]

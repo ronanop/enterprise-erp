@@ -48,7 +48,7 @@ class ValuationRepository(InvScopedRepository):
             tenant_id=ctx.tenant_id,
             created_by=ctx.user_id,
             updated_by=ctx.user_id,
-            **fields
+            **fields,
         )
         self.db.add(row)
         self.db.flush()

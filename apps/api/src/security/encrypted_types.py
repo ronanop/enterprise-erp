@@ -67,7 +67,11 @@ class EncryptedJSON(TypeDecorator):
     def process_bind_param(self, value: Any, dialect: Any) -> Any:
         if value is None:
             return None
-        if isinstance(value, dict) and set(value.keys()) == {"enc"} and is_encrypted(value.get("enc")):
+        if (
+            isinstance(value, dict)
+            and set(value.keys()) == {"enc"}
+            and is_encrypted(value.get("enc"))
+        ):
             return value
         return json_ciphertext_envelope(value)
 

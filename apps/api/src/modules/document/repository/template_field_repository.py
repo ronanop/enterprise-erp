@@ -15,7 +15,9 @@ class TemplateFieldRepository(DocScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> DocTemplateField | None:
-        stmt = select(DocTemplateField).where(DocTemplateField.id == row_id, DocTemplateField.is_deleted.is_(False))
+        stmt = select(DocTemplateField).where(
+            DocTemplateField.id == row_id, DocTemplateField.is_deleted.is_(False)
+        )
         stmt = self.apply_doc_filter(stmt, DocTemplateField, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import true, func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.domain.enums import CODE_PREFIXES, AstEntityType

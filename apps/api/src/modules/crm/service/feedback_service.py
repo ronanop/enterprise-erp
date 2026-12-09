@@ -32,10 +32,16 @@ class FeedbackService:
             raise NotFoundException("Feedback not found")
         return row
 
-    def create(self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields):
+    def create(
+        self, ctx: TenantContext, *, branch_id: UUID, company_id: UUID | None = None, **fields
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        code = self._numbers.generate(CrmEntityType.FEEDBACK, cid, CrmCustomerFeedback, "feedback_code")
-        return self._repo.create(ctx, company_id=cid, branch_id=branch_id, feedback_code=code, **fields)
+        code = self._numbers.generate(
+            CrmEntityType.FEEDBACK, cid, CrmCustomerFeedback, "feedback_code"
+        )
+        return self._repo.create(
+            ctx, company_id=cid, branch_id=branch_id, feedback_code=code, **fields
+        )
 
     def close(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)

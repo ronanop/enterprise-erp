@@ -1,4 +1,3 @@
-
 """Payroll domain enums per ERD_12 §11."""
 
 from enum import Enum

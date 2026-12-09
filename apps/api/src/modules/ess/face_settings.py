@@ -165,16 +165,10 @@ def _env_defaults() -> FaceRuntimeSettings:
     return FaceRuntimeSettings(
         capture_security=bool(getattr(settings, "ess_face_capture_security", False)),
         match_threshold=float(getattr(settings, "ess_face_match_threshold", 0.40) or 0.40),
-        challenge_ttl_seconds=int(
-            getattr(settings, "ess_face_challenge_ttl_seconds", 90) or 90
-        ),
-        replay_ttl_seconds=int(
-            getattr(settings, "ess_face_replay_ttl_seconds", 86_400) or 86_400
-        ),
+        challenge_ttl_seconds=int(getattr(settings, "ess_face_challenge_ttl_seconds", 90) or 90),
+        replay_ttl_seconds=int(getattr(settings, "ess_face_replay_ttl_seconds", 86_400) or 86_400),
         min_live_probes=int(getattr(settings, "ess_face_min_live_probes", 0) or 0),
-        pose_yaw_threshold=float(
-            getattr(settings, "ess_face_pose_yaw_threshold", 0.05) or 0.05
-        ),
+        pose_yaw_threshold=float(getattr(settings, "ess_face_pose_yaw_threshold", 0.05) or 0.05),
         pose_pitch_threshold=float(
             getattr(settings, "ess_face_pose_pitch_threshold", 0.04) or 0.04
         ),

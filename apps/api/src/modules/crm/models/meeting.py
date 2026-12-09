@@ -38,7 +38,9 @@ class CrmMeeting(Base, *CrmTransactionMixin):
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     start_time: Mapped[time | None] = mapped_column(Time, nullable=True)
     end_time: Mapped[time | None] = mapped_column(Time, nullable=True)
-    all_day: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    all_day: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     meeting_mode: Mapped[str | None] = mapped_column(String(30), nullable=True)
     related_to: Mapped[str | None] = mapped_column(String(30), nullable=True)

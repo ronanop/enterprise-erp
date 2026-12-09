@@ -15,7 +15,9 @@ class TaskDependencyRepository(PrjScopedRepository):
         super().__init__(db)
 
     def get(self, ctx: TenantContext, row_id: UUID) -> PrjTaskDependency | None:
-        stmt = select(PrjTaskDependency).where(PrjTaskDependency.id == row_id, PrjTaskDependency.is_deleted.is_(False))
+        stmt = select(PrjTaskDependency).where(
+            PrjTaskDependency.id == row_id, PrjTaskDependency.is_deleted.is_(False)
+        )
         stmt = self.apply_prj_filter(stmt, PrjTaskDependency, ctx, branch_scoped=False)
         return self.db.scalar(stmt)
 

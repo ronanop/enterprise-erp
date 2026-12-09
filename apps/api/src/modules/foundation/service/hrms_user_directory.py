@@ -39,9 +39,7 @@ def is_placeholder_email(email: str | None) -> bool:
     if raw in _PLACEHOLDER_EMAILS or local in _PLACEHOLDER_EMAILS:
         return True
     # Seed / demo logins must never count as HRMS-synced people.
-    if domain in {"example.com", "example.net", "example.org", "cleared.local"}:
-        return True
-    return False
+    return domain in {"example.com", "example.net", "example.org", "cleared.local"}
 
 
 def login_email_for_employee(employee: EmployeeRead) -> str | None:

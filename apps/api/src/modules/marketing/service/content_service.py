@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from modules.foundation.domain.erp_modules import MARKETING_ROLE_APPROVAL_HEAD, MARKETING_ROLE_HEAD
 from modules.foundation.domain.value_objects import TenantContext
-from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.marketing.domain.enums import ContentRequestStatus, ContentStatus
 from modules.marketing.domain.exceptions import NotFoundException, ValidationException
 from modules.marketing.models import (
@@ -17,6 +16,7 @@ from modules.marketing.models import (
 )
 from modules.marketing.repository.base import MktScopedRepository, utcnow
 from modules.marketing.service.number_service import MarketingNumberService
+from modules.platform.compat.audit_facade import PlatformAuditFacade
 
 
 class ContentService:
@@ -37,10 +37,14 @@ class ContentService:
             raise NotFoundException("Content request not found")
         return row
 
-    def create_request(self, ctx: TenantContext, *, generate_now: bool = True, **fields) -> MktContentRequest:
+    def create_request(
+        self, ctx: TenantContext, *, generate_now: bool = True, **fields
+    ) -> MktContentRequest:
         company_id = self._repo.resolve_company_id(ctx, fields.pop("company_id", None))
         code = self._numbers.next_code(MktContentRequest, company_id, "request_code", "CRQ")
-        status = ContentRequestStatus.QUEUED.value if generate_now else ContentRequestStatus.DRAFT.value
+        status = (
+            ContentRequestStatus.QUEUED.value if generate_now else ContentRequestStatus.DRAFT.value
+        )
         row = self._repo.create_row(
             MktContentRequest,
             ctx,
@@ -126,7 +130,9 @@ class ContentService:
         existing = self.get_content(ctx, row_id)
         if not (existing.body or "").strip():
             raise ValidationException("Add a caption before sending this for review")
-        pipeline = dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        pipeline = (
+            dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        )
         instance_id = start_content_workflow(self.db, ctx, existing)
         if instance_id:
             pipeline["workflow_instance_id"] = instance_id
@@ -152,11 +158,15 @@ class ContentService:
             title="Caption waiting for review",
             body=row.headline or row.hook or "A draft is waiting on the campaign.",
             user_ids=approver_ids(campaign, request),
-            href=f"/marketing/campaigns/{row.campaign_id}" if row.campaign_id else "/marketing/content",
+            href=f"/marketing/campaigns/{row.campaign_id}"
+            if row.campaign_id
+            else "/marketing/content",
         )
         return row
 
-    def approve(self, ctx: TenantContext, row_id: UUID, *, comment: str | None = None) -> MktGeneratedContent:
+    def approve(
+        self, ctx: TenantContext, row_id: UUID, *, comment: str | None = None
+    ) -> MktGeneratedContent:
         from modules.marketing.models import MktCampaign, MktContentRequest
         from modules.marketing.service.marketing_notify import (
             approve_content_workflow,
@@ -187,7 +197,9 @@ class ContentService:
             campaign_id=existing.campaign_id,
             company_id=existing.company_id,
         )
-        pipeline = dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        pipeline = (
+            dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        )
         if level >= needed:
             approve_content_workflow(self.db, ctx, pipeline.get("workflow_instance_id"), comment)
             row = self.update_content(ctx, row_id, status=ContentStatus.APPROVED.value)
@@ -202,15 +214,23 @@ class ContentService:
         notify_users(
             self.db,
             ctx,
-            event_type="content_approved" if row.status == ContentStatus.APPROVED.value else "content_submitted",
-            title="Caption approved" if row.status == ContentStatus.APPROVED.value else "Caption needs another approval",
+            event_type="content_approved"
+            if row.status == ContentStatus.APPROVED.value
+            else "content_submitted",
+            title="Caption approved"
+            if row.status == ContentStatus.APPROVED.value
+            else "Caption needs another approval",
             body=row.headline or row.hook or "Review updated.",
             user_ids=approver_ids(campaign, request) + ([author] if author else []),
-            href=f"/marketing/campaigns/{row.campaign_id}" if row.campaign_id else "/marketing/content",
+            href=f"/marketing/campaigns/{row.campaign_id}"
+            if row.campaign_id
+            else "/marketing/content",
         )
         return row
 
-    def request_revision(self, ctx: TenantContext, row_id: UUID, *, comment: str) -> MktGeneratedContent:
+    def request_revision(
+        self, ctx: TenantContext, row_id: UUID, *, comment: str
+    ) -> MktGeneratedContent:
         from modules.marketing.models import MktCampaign, MktContentRequest
         from modules.marketing.service.marketing_notify import approver_ids, notify_users
         from modules.marketing.service.ops_service import ApprovalService
@@ -229,7 +249,9 @@ class ContentService:
             campaign_id=existing.campaign_id,
             company_id=existing.company_id,
         )
-        pipeline = dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        pipeline = (
+            dict(existing.pipeline_result) if isinstance(existing.pipeline_result, dict) else {}
+        )
         lines = list(pipeline.get("lines_to_change") or [])
         lines.append(note)
         pipeline["lines_to_change"] = lines[-3:]
@@ -249,7 +271,9 @@ class ContentService:
             title="Caption returned for revision",
             body=note,
             user_ids=([author] if author else []) + approver_ids(campaign, request),
-            href=f"/marketing/campaigns/{row.campaign_id}" if row.campaign_id else "/marketing/content",
+            href=f"/marketing/campaigns/{row.campaign_id}"
+            if row.campaign_id
+            else "/marketing/content",
         )
         return row
 
@@ -281,19 +305,13 @@ class ContentService:
                 continue
             content = contents.get(req.id)
             approval_head = inputs.get("approval_head_user_id")
-            head_ids = {
-                str(x)
-                for x in (inputs.get("approval_head_user_ids") or [])
-                if x
-            }
+            head_ids = {str(x) for x in (inputs.get("approval_head_user_ids") or []) if x}
             if approval_head:
                 head_ids.add(str(approval_head))
             provider = inputs.get("content_provider_user_id")
             editor = inputs.get("editor_user_id")
             uid = str(ctx.user_id) if ctx.user_id else None
-            if is_admin or role == MARKETING_ROLE_HEAD:
-                pass
-            elif uid and uid in head_ids:
+            if is_admin or role == MARKETING_ROLE_HEAD or uid and uid in head_ids:
                 pass
             elif role == MARKETING_ROLE_APPROVAL_HEAD:
                 if head_ids and uid not in head_ids and req.assigned_to_user_id != ctx.user_id:
@@ -319,7 +337,9 @@ class ContentService:
                 except Exception:
                     pass
             items.append(payload)
-        items.sort(key=lambda row: (row.get("content_status") != "in_review", row.get("topic") or ""))
+        items.sort(
+            key=lambda row: (row.get("content_status") != "in_review", row.get("topic") or "")
+        )
         return items
 
     def review_submission(
@@ -331,7 +351,10 @@ class ContentService:
         comment: str | None = None,
     ) -> dict:
         from modules.marketing.service.ops_service import ApprovalService, TaskService
-        from modules.marketing.service.role_access import is_marketing_module_admin, marketing_module_role
+        from modules.marketing.service.role_access import (
+            is_marketing_module_admin,
+            marketing_module_role,
+        )
 
         action_key = (action or "").strip().lower()
         if action_key not in {"approve", "reject", "improve"}:
@@ -437,7 +460,9 @@ class ContentService:
         return self._review_item_payload(req, content, inputs)
 
     @staticmethod
-    def _review_item_payload(req: MktContentRequest, content: MktGeneratedContent | None, inputs: dict) -> dict:
+    def _review_item_payload(
+        req: MktContentRequest, content: MktGeneratedContent | None, inputs: dict
+    ) -> dict:
         task_raw = inputs.get("deliverable_task_id")
         try:
             task_id = UUID(str(task_raw)) if task_raw else None

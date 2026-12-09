@@ -1,4 +1,3 @@
-
 """Recruitment domain enums per ERD_13 §11."""
 
 from enum import Enum

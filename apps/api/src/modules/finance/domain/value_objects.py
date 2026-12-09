@@ -32,7 +32,10 @@ class JournalTotals:
 
     @property
     def is_balanced(self) -> bool:
-        return self.total_debit == self.total_credit and self.base_total_debit == self.base_total_credit
+        return (
+            self.total_debit == self.total_credit
+            and self.base_total_debit == self.base_total_credit
+        )
 
     @classmethod
     def from_lines(cls, lines: list) -> "JournalTotals":
