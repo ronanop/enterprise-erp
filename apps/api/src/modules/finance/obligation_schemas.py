@@ -170,6 +170,7 @@ class ObligationImportResult(BaseModel):
     updated: int = 0
     matched: int = 0
     settlements: int = 0
+    skipped: int = 0
     errors: list[str] = Field(default_factory=list)
 
 

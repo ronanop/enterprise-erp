@@ -747,10 +747,10 @@ class ObligationsService:
         return ObligationRowResponse(
             id=str(item.receipt_batch_id),
             kind="payable",
-            po_number=item.po_number,
+            po_number=item.po_number or "",
             document_number=item.grn_number,
             secondary_reference=item.vendor_invoice_number,
-            company_po_number=item.po_number or None,
+            company_po_number=(item.po_number or "").strip() or None,
             invoice_date=item.vendor_invoice_date,
             party_name=item.vendor_name,
             sales_employee_name=item.sales_employee_name,

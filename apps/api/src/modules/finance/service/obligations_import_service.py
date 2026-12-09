@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.exceptions import ValidationException
 from modules.finance.service.finance_scope_validator import FinanceScopeValidator
 from modules.finance.service.obligations_service import ObligationsService
 from modules.foundation.domain.value_objects import TenantContext
+from modules.master_data.models.party import MasterVendor
 from modules.procurement.models.customer_delivery import ProcCustomerDelivery
 from modules.procurement.models.obligation_settlement import (
     KIND_PAYABLE,
@@ -27,10 +28,15 @@ from modules.procurement.service.customer_delivery_service import (
     STATUS_INVOICED,
     CustomerDeliveryService,
 )
+from modules.procurement.service.finance_obligations_feed import GrnPayable
 from modules.procurement.service.obligation_settlement_service import (
     ObligationSettlementService,
     SettlementProof,
 )
+
+# Tag synthetic PO/GRN rows created from Finance Excel import (reset soft-deletes these).
+_IMPORT_SOURCE_MODULE = "finance"
+_IMPORT_SOURCE_DOC = "excel_import"
 
 
 # Excel-facing codes stored on import meta / shown on AR-AP: CDT, CDTMH, CTT.
@@ -38,14 +44,22 @@ _ENTITY_BY_LABEL = {
     "cache digitech pvt. ltd.": "CDT",
     "cache digitech pvt. ltd": "CDT",
     "cache digitech pvt ltd": "CDT",
+    "cache digitech private limited": "CDT",
+    "cache digitech pvt. limited": "CDT",
     "cache digitech": "CDT",
     "cdt": "CDT",
+    "cdpl": "CDT",
     "cache technologies": "CTT",
     "cache technology": "CTT",
+    "cache technologies & infotech": "CTT",
+    "cache technologies and infotech": "CTT",
     "ct": "CTT",
     "ctt": "CTT",
     "cache digitech pvt. ltd. - mumbai": "CDTMH",
     "cache digitech pvt. ltd mumbai": "CDTMH",
+    "cache digitech pvt ltd mumbai": "CDTMH",
+    "cache digitech private limited - mumbai": "CDTMH",
+    "cache digitech private limited mumbai": "CDTMH",
     "cache digitech mumbai": "CDTMH",
     "cache digitech maharashtra": "CDTMH",
     "cache digitech maharahstra": "CDTMH",  # common misspelling from sheets
@@ -111,7 +125,11 @@ def _parse_days(raw: str) -> int | None:
 
 
 def _entity_code(raw: str) -> str | None:
-    """Return Excel-facing entity code: CDT / CDTMH / CTT."""
+    """Return Excel-facing entity code: CDT / CDTMH / CTT.
+
+    Blank Excel → None (stays blank). Non-blank labels are mapped; Mumbai / Maharashtra
+    checked before Digitech so combined names do not collapse into CDT.
+    """
     text = (raw or "").strip()
     if not text:
         return None
@@ -125,8 +143,26 @@ def _entity_code(raw: str) -> str | None:
         "CTT": "CTT",
         "CMT": "CDTMH",
         "CDTMH": "CDTMH",
+        "CDPL": "CDT",
     }
-    return aliases.get(upper)
+    if upper in aliases:
+        return aliases[upper]
+    lower = text.lower()
+    # Order matters: Mumbai/MH before Digitech.
+    if (
+        lower in ("cmt", "cdtmh")
+        or "mumbai" in lower
+        or "maharashtra" in lower
+        or "maharahstra" in lower
+    ):
+        return "CDTMH"
+    if lower in ("ct", "ctt") or "technolog" in lower or "infotech" in lower:
+        return "CTT"
+    if "digitech" in lower or "cdt" in lower:
+        return "CDT"
+    # Excel had a value we do not recognise — keep a short upper token so the
+    # column is not blank (still Excel-sourced, not invented).
+    return upper[:20] if upper else None
 
 
 def _order_entity_code(excel_code: str | None) -> str | None:
@@ -205,7 +241,16 @@ class ObligationsImportService:
             received = _parse_money(_cell(raw, "received", "amount_received")) or Decimal("0")
             tds = _parse_money(_cell(raw, "tds", "tds_amount")) or Decimal("0")
             terms_days = _parse_days(_cell(raw, "payment_terms", "terms_days"))
-            entity = _entity_code(_cell(raw, "company_entity", "entity", "entity_code"))
+            entity = _entity_code(
+                _cell(
+                    raw,
+                    "company_entity",
+                    "entity",
+                    "entity_code",
+                    "entity_name",
+                    "company_entity_code",
+                )
+            )
             sales = _cell(raw, "sales_employee", "ovf_owner")
 
             if not customer and not invoice_number and not company_po:
@@ -255,18 +300,11 @@ class ObligationsImportService:
                         challan_id=challan,
                         delivered=False,
                         order_id=order.id if order is not None else None,
-                        purchase_order_number=(
-                            company_po
-                            or (order.company_po_number if order is not None else "")
-                            or ""
-                        )[:100],
+                        # Excel-only: never invent company PO / customer from other fields.
+                        purchase_order_number=(company_po or "")[:100],
                         grn_summary=grn_summary,
                         customer_name=customer
-                        or (
-                            existing.customer_name
-                            if existing is not None
-                            else "Imported customer"
-                        ),
+                        or (existing.customer_name if existing is not None else ""),
                         quantity=None,
                         invoice_number=invoice_number,
                         invoice_date=invoice_date,
@@ -343,20 +381,16 @@ class ObligationsImportService:
         company_id = company_id or ctx.company_id
         if company_id is None:
             raise ValidationException("Company is required to import payables")
+        if ctx.branch_id is None:
+            raise ValidationException("Branch is required to import payables")
         self._scope.validate_company_access(ctx, company_id)
 
-        matched = 0
+        created = 0
         settled = 0
+        skipped = 0
         errors: list[str] = []
-        payables = self._obligations._feed.list_grn_payables(ctx, company_id)  # noqa: SLF001
-        by_po = {(p.po_number or "").strip().lower(): p for p in payables}
-        by_grn = {(p.grn_number or "").strip().lower(): p for p in payables}
-
-        by_invoice = {
-            (p.vendor_invoice_number or "").strip().lower(): p
-            for p in payables
-            if (p.vendor_invoice_number or "").strip()
-        }
+        # Never merge Excel lines (same PO / invoice / GRN). Each sheet row is its own
+        # opening payable, keyed by row_index so re-import updates that same line only.
         already_settled = {
             row.obligation_id
             for row in self._settlements.list_records(
@@ -385,48 +419,86 @@ class ObligationsImportService:
             ) or Decimal("0")
             tds = _parse_money(_cell(raw, "tds", "tds_amount")) or Decimal("0")
             terms_days = _parse_days(_cell(raw, "payment_terms", "terms_days"))
-            entity = _entity_code(_cell(raw, "company_entity", "entity", "entity_code"))
-            # Vendor name / sales employee / pending are accepted for template parity
-            # with the AP table; matching is by Company PO, GRN, or Invoice number.
-            # Pending is informational (recomputed on screen from invoice − paid − TDS).
-            _ = _cell(raw, "vendor_name", "vendor")
-            _ = _cell(raw, "sales_employee", "ovf_owner")
+            entity = _entity_code(
+                _cell(
+                    raw,
+                    "company_entity",
+                    "entity",
+                    "entity_code",
+                    "entity_name",
+                    "company_entity_code",
+                )
+            )
+            vendor_name = _cell(raw, "vendor_name", "vendor")
+            # Sales employee / pending are accepted for template parity with the AP
+            # table. Pending is informational (recomputed on screen from invoice − paid − TDS).
+            sales = _cell(raw, "sales_employee", "ovf_owner")
             _ = _cell(raw, "pending", "outstanding", "balance")
 
-            if not company_po and not grn and not vendor_invoice:
+            # Skip only totally empty spreadsheet rows (not "missing keys" rows).
+            if not any(
+                [
+                    company_po,
+                    grn,
+                    vendor_invoice,
+                    vendor_name,
+                    sales,
+                    entity,
+                    invoice_amount is not None,
+                    paid > 0,
+                    tds > 0,
+                ]
+            ):
+                skipped += 1
                 continue
 
-            item = by_grn.get(grn.lower()) if grn else None
-            if item is None and company_po:
-                item = by_po.get(company_po.lower())
-            if item is None and vendor_invoice:
-                item = by_invoice.get(vendor_invoice.lower())
-            if item is None:
+            if invoice_amount is None or invoice_amount <= 0:
                 errors.append(
-                    f"Row {index}: no matching GRN payable for "
-                    f"{company_po or grn or vendor_invoice}"
+                    f"Row {index}: invoice amount required to import "
+                    f"{company_po or grn or vendor_invoice or vendor_name or 'row'}"
                 )
                 continue
 
-            matched += 1
+            try:
+                with self._db.begin_nested():
+                    item = self._ensure_opening_payable(
+                        ctx,
+                        company_id=company_id,
+                        company_po=company_po,
+                        grn=grn,
+                        vendor_invoice=vendor_invoice,
+                        vendor_invoice_date=vendor_invoice_date,
+                        invoice_amount=invoice_amount,
+                        vendor_name=vendor_name,
+                        terms_days=terms_days,
+                        entity=entity,
+                        row_index=index,
+                    )
+                created += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(
+                    f"Row {index}: could not create opening payable for "
+                    f"{company_po or grn or vendor_invoice or vendor_name} ({_short_err(exc)})"
+                )
+                continue
+
             batch = self._db.get(ProcOrderReceiptBatch, item.receipt_batch_id)
             if batch is not None:
-                if vendor_invoice:
-                    batch.vendor_invoice_number = vendor_invoice[:80]
-                if vendor_invoice_date is not None:
-                    batch.vendor_invoice_date = vendor_invoice_date
+                # Excel blanks clear overlays — do not keep prior invented values.
+                batch.vendor_invoice_number = vendor_invoice[:80] if vendor_invoice else None
+                batch.vendor_invoice_date = vendor_invoice_date
                 if invoice_amount is not None and invoice_amount > 0:
                     batch.vendor_invoice_subtotal = invoice_amount
                 batch.updated_by = ctx.user_id
 
             order = self._db.get(ProcOrderHeader, item.order_id)
             if order is not None and not order.is_deleted:
-                if terms_days is not None:
-                    order.payment_terms = f"{terms_days} days"
-                    order.updated_by = ctx.user_id
-                if entity:
-                    order.entity_code = _order_entity_code(entity)
-                    order.updated_by = ctx.user_id
+                order.payment_terms = (
+                    f"{terms_days} days" if terms_days is not None else None
+                )
+                order.entity_code = _order_entity_code(entity)
+                order.company_po_number = company_po[:50] if company_po else None
+                order.updated_by = ctx.user_id
 
             if item.receipt_batch_id not in already_settled and (paid > 0 or tds > 0):
                 try:
@@ -443,7 +515,7 @@ class ObligationsImportService:
                                 SettlementProof(
                                     file_name="import-opening-payment.txt",
                                     content=(
-                                        f"Opening payable import for {item.po_number}\n"
+                                        f"Opening payable import for row {index}\n"
                                         f"Cash={paid} TDS={tds}\n"
                                     ).encode("utf-8"),
                                     content_type="text/plain",
@@ -456,14 +528,19 @@ class ObligationsImportService:
                     already_settled.add(item.receipt_batch_id)
                     settled += 1
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(f"Row {index}: could not record payment ({exc})")
+                    errors.append(
+                        f"Row {index}: payable created, but opening payment failed "
+                        f"({_short_err(exc)})"
+                    )
 
         self._db.flush()
         return {
-            "matched": matched,
+            "matched": 0,
+            "created": created,
             "settlements": settled,
+            "skipped": skipped,
             "errors": errors,
-            "imported": matched,
+            "imported": created,
         }
 
     def _reset_company_ids(
@@ -551,9 +628,16 @@ class ObligationsImportService:
             ProcOrderReceiptBatch.tenant_id == ctx.tenant_id,
             ProcOrderReceiptBatch.is_deleted.is_(False),
         ]
+        import_order_filters = [
+            ProcOrderHeader.tenant_id == ctx.tenant_id,
+            ProcOrderHeader.is_deleted.is_(False),
+            ProcOrderHeader.source_module == _IMPORT_SOURCE_MODULE,
+            ProcOrderHeader.source_document_type == _IMPORT_SOURCE_DOC,
+        ]
         if company_ids is not None:
             settlement_filters.append(ProcObligationSettlement.company_id.in_(company_ids))
             batch_filters.append(ProcOrderReceiptBatch.company_id.in_(company_ids))
+            import_order_filters.append(ProcOrderHeader.company_id.in_(company_ids))
 
         settlements = list(
             self._db.scalars(select(ProcObligationSettlement).where(*settlement_filters)).all()
@@ -562,9 +646,22 @@ class ObligationsImportService:
             row.is_deleted = True
             row.updated_by = ctx.user_id
 
+        import_orders = list(
+            self._db.scalars(select(ProcOrderHeader).where(*import_order_filters)).all()
+        )
+        import_order_ids = {order.id for order in import_orders}
+        for order in import_orders:
+            order.is_deleted = True
+            order.updated_by = ctx.user_id
+
         batches = list(self._db.scalars(select(ProcOrderReceiptBatch).where(*batch_filters)).all())
         cleared_batches = 0
         for batch in batches:
+            if batch.order_header_id in import_order_ids:
+                batch.is_deleted = True
+                batch.updated_by = ctx.user_id
+                cleared_batches += 1
+                continue
             if (
                 batch.vendor_invoice_number
                 or batch.vendor_invoice_date is not None
@@ -582,6 +679,7 @@ class ObligationsImportService:
         return {
             "deleted_settlements": len(settlements),
             "cleared_batches": cleared_batches,
+            "deleted_import_orders": len(import_orders),
         }
 
     def _find_order(self, ctx: TenantContext, company_po: str) -> ProcOrderHeader | None:
@@ -597,3 +695,257 @@ class ObligationsImportService:
             )
             .order_by(ProcOrderHeader.created_at.desc())
         ).first()
+
+    def _ensure_opening_payable(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID,
+        company_po: str,
+        grn: str,
+        vendor_invoice: str,
+        vendor_invoice_date: date | None,
+        invoice_amount: Decimal,
+        vendor_name: str,
+        terms_days: int | None,
+        entity: str | None,
+        row_index: int,
+    ) -> GrnPayable:
+        """Create a synthetic received PO + GRN so opening Excel AP rows appear in Finance.
+
+        Excel blanks stay blank on the finance row. Only technical keys required by the DB
+        (document_number / grn_number) use an opaque IMP-* digest — never copied into
+        company PO, invoice, vendor, or entity columns.
+
+        ``row_index`` (Excel sheet row number) keeps duplicate PO/invoice lines as
+        separate payables instead of collapsing them onto one GRN.
+        """
+        assert ctx.branch_id is not None
+        po_only = (company_po or "").strip()[:50] or None
+        invoice_only = (vendor_invoice or "").strip()[:80] or None
+        grn_only = (grn or "").strip()[:80] or None
+        digest = hashlib.sha1(
+            f"{company_id}|row:{row_index}|{po_only or ''}|{invoice_only or ''}|{grn_only or ''}|{invoice_amount}".encode(
+                "utf-8"
+            )
+        ).hexdigest()[:12]
+        document_number = f"IMP-{digest}"[:50]
+        # Opaque GRN when Excel has none — not shown as company PO / invoice.
+        grn_key = grn_only or f"IMP/{digest}"
+        anchor_date = vendor_invoice_date or date.today()
+        receipt_at = datetime(
+            anchor_date.year,
+            anchor_date.month,
+            anchor_date.day,
+            12,
+            0,
+            0,
+            tzinfo=timezone.utc,
+        )
+
+        existing = self._db.scalars(
+            select(ProcOrderHeader)
+            .where(
+                ProcOrderHeader.tenant_id == ctx.tenant_id,
+                ProcOrderHeader.company_id == company_id,
+                ProcOrderHeader.is_deleted.is_(False),
+                ProcOrderHeader.source_module == _IMPORT_SOURCE_MODULE,
+                ProcOrderHeader.source_document_type == _IMPORT_SOURCE_DOC,
+                ProcOrderHeader.document_number == document_number,
+            )
+            .order_by(ProcOrderHeader.created_at.desc())
+        ).first()
+
+        vendor = self._resolve_vendor(
+            ctx, company_id=company_id, vendor_name=vendor_name
+        )
+
+        if existing is not None:
+            order = existing
+            order.company_po_number = po_only
+            order.entity_code = _order_entity_code(entity)
+            order.payment_terms = (
+                f"{terms_days} days" if terms_days is not None else None
+            )
+            order.vendor_id = vendor.id
+            order.updated_by = ctx.user_id
+            batch = self._db.scalars(
+                select(ProcOrderReceiptBatch)
+                .where(
+                    ProcOrderReceiptBatch.order_header_id == order.id,
+                    ProcOrderReceiptBatch.is_deleted.is_(False),
+                )
+                .order_by(ProcOrderReceiptBatch.sequence.desc())
+            ).first()
+            if batch is None:
+                batch = self._new_import_batch(
+                    ctx,
+                    company_id=company_id,
+                    order=order,
+                    grn_number=grn_key,
+                    receipt_at=receipt_at,
+                    vendor_invoice=invoice_only,
+                    vendor_invoice_date=vendor_invoice_date,
+                    invoice_amount=invoice_amount,
+                )
+                self._db.add(batch)
+                self._db.flush()
+            else:
+                batch.grn_number = grn_key
+                batch.receipt_at = receipt_at
+                batch.vendor_invoice_number = invoice_only
+                batch.vendor_invoice_date = vendor_invoice_date
+                batch.vendor_invoice_subtotal = invoice_amount
+                batch.updated_by = ctx.user_id
+                self._db.flush()
+        else:
+            order = ProcOrderHeader(
+                id=uuid4(),
+                document_number=document_number,
+                document_date=anchor_date,
+                vendor_id=vendor.id,
+                currency_code="INR",
+                exchange_rate=1,
+                subtotal_amount=float(invoice_amount),
+                discount_amount=0,
+                tax_amount=0,
+                total_amount=float(invoice_amount),
+                received_amount=float(invoice_amount),
+                invoiced_amount=float(invoice_amount),
+                status="received",
+                company_po_number=po_only,
+                entity_code=_order_entity_code(entity),
+                payment_terms=(f"{terms_days} days" if terms_days is not None else None),
+                source_module=_IMPORT_SOURCE_MODULE,
+                source_document_type=_IMPORT_SOURCE_DOC,
+                order_kind="product",
+                negotiation_status="not_required",
+                vendor_response_status="accepted",
+                grn_sequence=1,
+                current_grn_number=grn_key,
+                tenant_id=ctx.tenant_id,
+                company_id=company_id,
+                branch_id=ctx.branch_id,
+                created_by=ctx.user_id,
+                updated_by=ctx.user_id,
+            )
+            self._db.add(order)
+            self._db.flush()
+            batch = self._new_import_batch(
+                ctx,
+                company_id=company_id,
+                order=order,
+                grn_number=grn_key,
+                receipt_at=receipt_at,
+                vendor_invoice=invoice_only,
+                vendor_invoice_date=vendor_invoice_date,
+                invoice_amount=invoice_amount,
+            )
+            self._db.add(batch)
+            self._db.flush()
+            order.current_receipt_batch_id = batch.id
+            order.current_receipt_batch_at = receipt_at
+
+        display_vendor = (vendor_name or "").strip() or (vendor.vendor_name or "").strip()
+        return GrnPayable(
+            receipt_batch_id=batch.id,
+            order_id=order.id,
+            company_id=company_id,
+            po_number=po_only or "",
+            grn_number=batch.grn_number,
+            grn_date=anchor_date,
+            vendor_id=vendor.id,
+            vendor_name=display_vendor,
+            vendor_invoice_number=batch.vendor_invoice_number,
+            vendor_invoice_date=batch.vendor_invoice_date,
+            payment_terms=order.payment_terms,
+            payment_term_days=terms_days,
+            sales_employee_name=None,
+            entity_code=order.entity_code,
+            amount=invoice_amount,
+            currency_code=order.currency_code or "INR",
+            exchange_rate=Decimal("1"),
+        )
+
+    def _new_import_batch(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID,
+        order: ProcOrderHeader,
+        grn_number: str,
+        receipt_at: datetime,
+        vendor_invoice: str | None,
+        vendor_invoice_date: date | None,
+        invoice_amount: Decimal,
+    ) -> ProcOrderReceiptBatch:
+        assert ctx.branch_id is not None
+        return ProcOrderReceiptBatch(
+            id=uuid4(),
+            order_header_id=order.id,
+            sequence=1,
+            grn_number=grn_number,
+            receipt_at=receipt_at,
+            vendor_invoice_number=(vendor_invoice[:80] if vendor_invoice else None),
+            vendor_invoice_date=vendor_invoice_date,
+            vendor_invoice_subtotal=invoice_amount,
+            reversal_status="posted",
+            tenant_id=ctx.tenant_id,
+            company_id=company_id,
+            branch_id=ctx.branch_id,
+            created_by=ctx.user_id,
+            updated_by=ctx.user_id,
+        )
+
+    def _resolve_vendor(
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID,
+        vendor_name: str,
+    ) -> MasterVendor:
+        assert ctx.branch_id is not None
+        # Blank Excel vendor → blank name (no "Imported vendor" label).
+        name = (vendor_name or "").strip()
+        existing = self._db.scalars(
+            select(MasterVendor)
+            .where(
+                MasterVendor.tenant_id == ctx.tenant_id,
+                MasterVendor.company_id == company_id,
+                MasterVendor.is_deleted.is_(False),
+                func.lower(MasterVendor.vendor_name) == name.lower(),
+            )
+            .order_by(MasterVendor.created_at.desc())
+        ).first()
+        if existing is not None:
+            return existing
+
+        digest = hashlib.sha1(
+            f"{company_id}|{(name or '').lower()}".encode("utf-8")
+        ).hexdigest()[:8]
+        code = f"IMP-{digest}"[:50]
+        by_code = self._db.scalars(
+            select(MasterVendor).where(
+                MasterVendor.company_id == company_id,
+                MasterVendor.vendor_code == code,
+                MasterVendor.is_deleted.is_(False),
+            )
+        ).first()
+        if by_code is not None:
+            return by_code
+
+        vendor = MasterVendor(
+            id=uuid4(),
+            vendor_code=code,
+            vendor_name=(name or "")[:255],
+            vendor_type="domestic",
+            status="active",
+            tenant_id=ctx.tenant_id,
+            company_id=company_id,
+            branch_id=ctx.branch_id,
+            created_by=ctx.user_id,
+            updated_by=ctx.user_id,
+        )
+        self._db.add(vendor)
+        self._db.flush()
+        return vendor

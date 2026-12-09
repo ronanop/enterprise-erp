@@ -33,7 +33,6 @@ from modules.procurement.models.receipt_batch import (
     ProcOrderReceiptBatch,
     ProcOrderReceiptBatchLine,
 )
-from modules.procurement.service.company_po_number_service import entity_code_from_company_po
 from modules.procurement.service.customer_delivery_service import (
     INVOICE_BATCH_CHALLAN_PREFIX,
     CustomerDeliveryService,
@@ -257,22 +256,19 @@ class FinanceObligationsFeed:
                     receipt_batch_id=batch.id,
                     order_id=order.id,
                     company_id=order.company_id,
-                    po_number=order.company_po_number or order.document_number,
+                    # Excel / PO blanks stay blank — never fall back to document_number.
+                    po_number=(order.company_po_number or "").strip(),
                     grn_number=batch.grn_number,
                     grn_date=grn_date,
                     vendor_id=order.vendor_id,
-                    vendor_name=vendor_names.get(order.vendor_id, "Unknown vendor"),
+                    vendor_name=vendor_names.get(order.vendor_id, ""),
                     vendor_invoice_number=batch.vendor_invoice_number,
                     vendor_invoice_date=getattr(batch, "vendor_invoice_date", None),
                     payment_terms=(order.payment_terms or "").strip() or None,
                     payment_term_days=term_days,
                     sales_employee_name=(str(meta.get("owner_name") or "").strip() or None),
-                    entity_code=(
-                        (order.entity_code or "").strip().upper()
-                        or entity_code_from_company_po(
-                            order.company_po_number or order.document_number
-                        )
-                    ),
+                    # Only explicit entity on the PO / Excel — never infer from PO number.
+                    entity_code=((order.entity_code or "").strip().upper() or None),
                     amount=(
                         _dec(batch.vendor_invoice_subtotal)
                         if batch.vendor_invoice_subtotal is not None
@@ -491,11 +487,14 @@ class FinanceObligationsFeed:
                             == 1,
                         )
 
+            # Company PO blanks stay blank — never fall back to document_number.
             company_po = (
-                (order.company_po_number or order.document_number or "").strip()
+                (order.company_po_number or "").strip()
                 if order is not None
                 else company_po_raw
             )
+            if not company_po:
+                company_po = company_po_raw
             # Customer PO and company PO are separate — do not copy one into the other.
             customer_po = (
                 str(meta.get("po_number") or "").strip()
@@ -506,10 +505,11 @@ class FinanceObligationsFeed:
                 or str(import_meta.get("sales") or "").strip()
                 or None
             )
+            # Only explicit entity from PO / Excel meta — never infer from PO number.
             entity = (
                 ((order.entity_code or "").strip().upper() if order is not None else None)
                 or str(import_meta.get("entity") or "").strip().upper()
-                or entity_code_from_company_po(company_po)
+                or None
             )
             receivables.append(
                 DeliveredReceivable(

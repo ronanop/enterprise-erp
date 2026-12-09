@@ -67,10 +67,25 @@ function matchesSettlement(row: ObligationRow, filter: SettlementFilter): boolea
   return row.settlement_status !== "settled";
 }
 
-function matchesCustomer(row: ObligationRow, query: string): boolean {
+function matchesParty(row: ObligationRow, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return (row.party_name || "").toLowerCase().includes(needle);
+}
+
+/** Excel-facing short codes only: CDT / CDTMH / CTT. */
+function normalizeEntityCode(row: Pick<ObligationRow, "company_entity" | "entity_code">): string {
+  const raw = (row.company_entity || row.entity_code || "").trim().toUpperCase();
+  if (!raw) return "";
+  if (raw === "CT" || raw === "CACHE TECHNOLOGIES" || raw === "CACHE TECHNOLOGY") {
+    return "CTT";
+  }
+  if (raw === "CMT" || raw.includes("MAHARASHTRA") || raw.includes("MUMBAI")) {
+    return "CDTMH";
+  }
+  if (raw === "CDT" || raw.includes("DIGITECH")) return "CDT";
+  if (raw === "CTT" || raw === "CDTMH") return raw;
+  return raw;
 }
 
 function sumBase(
@@ -80,15 +95,18 @@ function sumBase(
   return rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
 }
 
-/** AR status-bucket totals for the KPI strip (optionally scoped to one customer). */
-function arBucketTotals(rows: ObligationRow[]) {
-  const received = rows.filter((row) => row.status === "received");
+/** Status-bucket totals for AR/AP KPI strips (optionally scoped to one party). */
+function statusBucketTotals(
+  rows: ObligationRow[],
+  settledStatus: "received" | "paid",
+) {
+  const settled = rows.filter((row) => row.status === settledStatus);
   const followingDue = rows.filter((row) => row.status === "upcoming");
   const notYetDue = rows.filter((row) => row.status === "due_soon");
   const overdue = rows.filter((row) => row.status === "overdue");
   return {
-    received: sumBase(received, (row) => row.settled_amount_base),
-    receivedCount: received.length,
+    settled: sumBase(settled, (row) => row.settled_amount_base),
+    settledCount: settled.length,
     followingDue: sumBase(followingDue, (row) => row.outstanding_amount_base),
     followingDueCount: followingDue.length,
     notYetDue: sumBase(notYetDue, (row) => row.outstanding_amount_base),
@@ -96,6 +114,32 @@ function arBucketTotals(rows: ObligationRow[]) {
     overdue: sumBase(overdue, (row) => row.outstanding_amount_base),
     overdueCount: overdue.length,
   };
+}
+
+type EntityFilter = "all" | string;
+
+const ENTITY_CARD_ORDER = ["CDT", "CTT", "CDTMH"] as const;
+
+function entityBucketTotals(rows: ObligationRow[]) {
+  const totals: Record<string, { count: number; outstanding: number }> = {};
+  for (const row of rows) {
+    const code = normalizeEntityCode(row);
+    if (!code) continue;
+    const bucket = totals[code] ?? { count: 0, outstanding: 0 };
+    bucket.count += 1;
+    bucket.outstanding += row.outstanding_amount_base ?? 0;
+    totals[code] = bucket;
+  }
+  return totals;
+}
+
+function entityFilterOptions(rows: ObligationRow[]): string[] {
+  const present = new Set(
+    rows.map((row) => normalizeEntityCode(row)).filter(Boolean),
+  );
+  const ordered = ENTITY_CARD_ORDER.filter((code) => present.has(code));
+  const extras = [...present].filter((code) => !ENTITY_CARD_ORDER.includes(code as typeof ENTITY_CARD_ORDER[number])).sort();
+  return [...ordered, ...extras];
 }
 
 export type ObligationsView = "receivable" | "payable" | "all";
@@ -299,25 +343,9 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
     key: "company_entity",
     header: "Company entity",
     // Short Excel codes only: CDT / CDTMH / CTT (never the full legal name).
-    cell: (row) => {
-      const raw = (row.company_entity || row.entity_code || "").trim().toUpperCase();
-      if (!raw) return "-";
-      if (raw === "CT" || raw === "CACHE TECHNOLOGIES" || raw === "CACHE TECHNOLOGY") {
-        return "CTT";
-      }
-      if (
-        raw === "CMT" ||
-        raw.includes("MAHARASHTRA") ||
-        raw.includes("MUMBAI")
-      ) {
-        return "CDTMH";
-      }
-      if (raw === "CDT" || raw.includes("DIGITECH")) return "CDT";
-      if (raw === "CTT" || raw === "CDTMH") return raw;
-      return raw;
-    },
-    searchValue: (row) => row.company_entity ?? row.entity_code ?? "",
-    sortValue: (row) => row.company_entity || row.entity_code,
+    cell: (row) => normalizeEntityCode(row) || "-",
+    searchValue: (row) => normalizeEntityCode(row),
+    sortValue: (row) => normalizeEntityCode(row),
   };
   const deliveredOn: DataTableColumn<ObligationRow> = {
     key: "delivered_on",
@@ -423,6 +451,7 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   if (view === "payable") {
     return [
       party,
+      companyEntity,
       salesEmployee,
       invoiceNumber,
       invoiceDate,
@@ -435,7 +464,6 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
       tds,
       pending,
       companyPo,
-      companyEntity,
       action,
     ];
   }
@@ -452,6 +480,7 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ObligationStatus | "all">("all");
   const [kindFilter, setKindFilter] = useState<ObligationKind | "all">("all");
+  const [entityFilter, setEntityFilter] = useState<EntityFilter>("all");
   const [settlementFilter, setSettlementFilter] = useState<SettlementFilter>(() =>
     parseSettlementFilter(searchParams.get("settlement")),
   );
@@ -462,6 +491,7 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [customerQuery, setCustomerQuery] = useState("");
+  const [vendorQuery, setVendorQuery] = useState("");
 
   useEffect(() => {
     setSettlementFilter(parseSettlementFilter(searchParams.get("settlement")));
@@ -524,28 +554,73 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [rows, view]);
 
+  const vendorNames = useMemo(() => {
+    if (view !== "payable") return [];
+    const names = new Set<string>();
+    for (const row of rows) {
+      const name = (row.party_name || "").trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [rows, view]);
+
   const customerScopedRows = useMemo(() => {
     if (view !== "receivable") return rows;
-    return rows.filter((row) => matchesCustomer(row, customerQuery));
+    return rows.filter((row) => matchesParty(row, customerQuery));
   }, [customerQuery, rows, view]);
 
+  const vendorScopedRows = useMemo(() => {
+    if (view !== "payable") return rows;
+    return rows.filter((row) => matchesParty(row, vendorQuery));
+  }, [rows, vendorQuery, view]);
+
   const arTotals = useMemo(
-    () => (view === "receivable" ? arBucketTotals(customerScopedRows) : null),
+    () => (view === "receivable" ? statusBucketTotals(customerScopedRows, "received") : null),
     [customerScopedRows, view],
   );
 
+  const apTotals = useMemo(
+    () => (view === "payable" ? statusBucketTotals(vendorScopedRows, "paid") : null),
+    [vendorScopedRows, view],
+  );
+
+  const apEntityTotals = useMemo(
+    () => (view === "payable" ? entityBucketTotals(vendorScopedRows) : null),
+    [vendorScopedRows, view],
+  );
+
+  const apEntityOptions = useMemo(
+    () => (view === "payable" ? entityFilterOptions(vendorScopedRows) : []),
+    [vendorScopedRows, view],
+  );
+
   const visibleRows = useMemo(() => {
-    // AR/AP pages filter only by the five status chips; settlement URL params
-    // still apply on the combined view (and legacy dashboard deep-links).
+    // AR/AP pages filter by status chips (+ vendor/entity on AP); settlement URL
+    // params still apply on the combined view (and legacy dashboard deep-links).
     const settlement = view === "all" ? settlementFilter : "all";
-    const scoped = view === "receivable" ? customerScopedRows : rows;
+    const scoped =
+      view === "receivable"
+        ? customerScopedRows
+        : view === "payable"
+          ? vendorScopedRows
+          : rows;
     return scoped.filter(
       (row) =>
         matchesSettlement(row, settlement) &&
         (statusFilter === "all" || row.status === statusFilter) &&
-        (kindFilter === "all" || row.kind === kindFilter),
+        (kindFilter === "all" || row.kind === kindFilter) &&
+        (entityFilter === "all" || normalizeEntityCode(row) === entityFilter),
     );
-  }, [customerScopedRows, kindFilter, rows, settlementFilter, statusFilter, view]);
+  }, [
+    customerScopedRows,
+    entityFilter,
+    kindFilter,
+    rows,
+    settlementFilter,
+    statusFilter,
+    vendorScopedRows,
+    view,
+  ]);
 
   const columns = useMemo(
     () => buildColumns(view, { onSettle: setSettleRow, onHistory: setHistoryRow }),
@@ -643,6 +718,119 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
         }
       />
 
+      {view === "payable" && apTotals ? (
+        <section className="space-y-3" aria-label="Payable totals by status">
+          <div className="flex flex-col gap-2 sm:max-w-md">
+            <Label htmlFor="ap-vendor-filter" className="text-xs font-medium text-muted-foreground">
+              Vendor name
+            </Label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                id="ap-vendor-filter"
+                list="ap-vendor-suggestions"
+                value={vendorQuery}
+                onChange={(event) => setVendorQuery(event.target.value)}
+                placeholder="Type a vendor to filter the four totals…"
+                className="h-9 cursor-text pl-8 transition-colors duration-200"
+                autoComplete="off"
+              />
+              <datalist id="ap-vendor-suggestions">
+                {vendorNames.slice(0, 200).map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+            {vendorQuery.trim() ? (
+              <p className="text-[11px] text-muted-foreground">
+                Showing totals for vendors matching “{vendorQuery.trim()}”
+                {" · "}
+                <button
+                  type="button"
+                  className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-150 hover:underline"
+                  onClick={() => setVendorQuery("")}
+                >
+                  Clear
+                </button>
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                Totals across all vendors. Type a name to scope the cards and the table.
+              </p>
+            )}
+          </div>
+
+          <KpiStrip>
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("paid")}
+              aria-pressed={statusFilter === "paid"}
+              aria-label="Filter table to paid invoices"
+            >
+              <KpiCard
+                label="Total paid"
+                value={formatInrCompact(apTotals.settled)}
+                hint={`${apTotals.settledCount} invoice${apTotals.settledCount === 1 ? "" : "s"}`}
+                icon={CheckCircle2}
+                tone="success"
+                loading={loading}
+              />
+            </button>
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("upcoming")}
+              aria-pressed={statusFilter === "upcoming"}
+              aria-label="Filter table to following due"
+            >
+              <KpiCard
+                label="Following due"
+                value={formatInrCompact(apTotals.followingDue)}
+                hint={`${apTotals.followingDueCount} open`}
+                icon={CalendarClock}
+                loading={loading}
+              />
+            </button>
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("due_soon")}
+              aria-pressed={statusFilter === "due_soon"}
+              aria-label="Filter table to not yet due"
+            >
+              <KpiCard
+                label="Not yet due"
+                value={formatInrCompact(apTotals.notYetDue)}
+                hint={`${apTotals.notYetDueCount} open`}
+                icon={Timer}
+                tone="warning"
+                loading={loading}
+              />
+            </button>
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("overdue")}
+              aria-pressed={statusFilter === "overdue"}
+              aria-label="Filter table to overdue"
+            >
+              <KpiCard
+                label="Overdue"
+                value={formatInrCompact(apTotals.overdue)}
+                hint={`${apTotals.overdueCount} open`}
+                icon={AlertTriangle}
+                tone="danger"
+                loading={loading}
+              />
+            </button>
+          </KpiStrip>
+        </section>
+      ) : null}
+
       {view === "receivable" && arTotals ? (
         <section className="space-y-3" aria-label="Receivable totals by status">
           <div className="flex flex-col gap-2 sm:max-w-md">
@@ -698,8 +886,8 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
             >
               <KpiCard
                 label="Total received"
-                value={formatInrCompact(arTotals.received)}
-                hint={`${arTotals.receivedCount} invoice${arTotals.receivedCount === 1 ? "" : "s"}`}
+                value={formatInrCompact(arTotals.settled)}
+                hint={`${arTotals.settledCount} invoice${arTotals.settledCount === 1 ? "" : "s"}`}
                 icon={CheckCircle2}
                 tone="success"
                 loading={loading}
@@ -811,6 +999,27 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
                 {value === "all" ? "All" : OBLIGATION_STATUS_LABEL[value]}
               </Button>
             ))}
+            {view === "payable"
+              ? (["all", ...apEntityOptions] as const).map((value) => {
+                  const count =
+                    value === "all"
+                      ? rows.length
+                      : (apEntityTotals?.[value]?.count ?? 0);
+                  return (
+                    <Button
+                      key={`entity-${value}`}
+                      type="button"
+                      size="sm"
+                      variant={entityFilter === value ? "default" : "outline"}
+                      className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-150"
+                      aria-pressed={entityFilter === value}
+                      onClick={() => setEntityFilter(value)}
+                    >
+                      {value === "all" ? `All entities · ${count}` : `${value} · ${count}`}
+                    </Button>
+                  );
+                })
+              : null}
           </div>
         }
         empty={
