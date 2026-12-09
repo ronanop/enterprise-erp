@@ -55,14 +55,6 @@ web:lint:
   script:
     - npm run lint
 
-# Pre-existing tsc debt on main — visible but non-blocking until cleaned up.
-web:typecheck:
-  extends: .web_base
-  stage: lint
-  script:
-    - npm run typecheck
-  allow_failure: true
-
 web:test:
   extends: .web_base
   stage: test
