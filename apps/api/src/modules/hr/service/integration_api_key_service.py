@@ -18,17 +18,24 @@ from modules.hr.integration_catalog import (
     ATTENDANCE_LIMIT_MIN,
     INTEGRATION_EMPLOYEE_FIELDS,
     INTEGRATION_ENDPOINTS,
+    READ_ENDPOINT_IDS,
+    WRITE_ENDPOINT_IDS,
     normalize_endpoints,
     normalize_fields,
 )
 from modules.hr.models.attendance import HrAttendance
+from modules.hr.models.attendance_correction import HrAttendanceCorrection
+from modules.hr.models.compoff_request import HrCompoffRequest
 from modules.hr.models.employee_profile import HrEmployeeProfile
 from modules.hr.models.employment import HrEmployment
 from modules.hr.models.integration_api_key import HrIntegrationApiKey
 from modules.hr.models.leave_balance import HrLeaveBalance
+from modules.hr.models.leave_request import HrLeaveRequest
 from modules.hr.models.leave_type import HrLeaveType
+from modules.hr.models.on_duty_request import HrOnDutyRequest
 from modules.hr.models.shift import HrShift
 from modules.hr.models.shift_assignment import HrShiftAssignment
+from modules.hr.models.wfh_request import HrWfhRequest
 from modules.hr.repository.integration_api_key_repository import HrIntegrationApiKeyRepository
 from modules.hr.schemas import (
     HrIntegrationApiKeyCreated,
@@ -36,7 +43,10 @@ from modules.hr.schemas import (
     HrIntegrationAttendanceRow,
     HrIntegrationCatalog,
     HrIntegrationEmployeeRow,
+    HrIntegrationRequestRow,
+    strip_ess_remote_marker,
 )
+from modules.ess.integration.employee_resolve import extract_remote_id
 from modules.master_data.models.employee import MasterEmployee
 from modules.organization.models.branch import OrgBranch
 from modules.organization.models.company import OrgCompany
@@ -85,7 +95,8 @@ class HrIntegrationApiKeyService:
             raise AppException("Select at least one endpoint")
         if "employees" in eps and not flds:
             raise AppException("Select at least one employee data field")
-        if "employees" not in eps and "attendance" not in eps:
+        # Allow read-only, write-only, or mixed keys (ERP hub needs write scopes).
+        if not (set(eps) & (READ_ENDPOINT_IDS | WRITE_ENDPOINT_IDS)):
             raise AppException("Select at least one endpoint")
 
         resolved_limit: int | None = None
@@ -664,6 +675,128 @@ class HrIntegrationApiKeyService:
                 )
             )
         return out, total, limit
+
+    def list_requests(
+        self,
+        row: HrIntegrationApiKey,
+        *,
+        page: int = 1,
+        page_size: int = 100,
+        request_type: str | None = None,
+        status: str | None = None,
+        updated_since: datetime | None = None,
+        employee_code: str | None = None,
+    ) -> tuple[list[HrIntegrationRequestRow], int]:
+        """Return ESS-style request statuses for employee-app consumers."""
+        if "requests" not in (row.endpoints or []):
+            raise ForbiddenException("This API key cannot access the requests endpoint")
+
+        page_size_eff = max(1, min(int(page_size or 100), 500))
+        company_filter = [UUID(str(x)) for x in (row.company_ids or []) if str(x).strip()]
+        type_filter = (request_type or "").strip().lower() or None
+        status_filter = (status or "").strip().lower() or None
+        code_filter = (employee_code or "").strip().upper() or None
+
+        sources: list[tuple[str, type, object]] = [
+            ("leave", HrLeaveRequest, lambda r: (r.start_date, r.end_date, f"{r.document_number}")),
+            (
+                "on_duty",
+                HrOnDutyRequest,
+                lambda r: (
+                    r.duty_date,
+                    getattr(r, "end_date", None) or r.duty_date,
+                    getattr(r, "portion", None),
+                ),
+            ),
+            (
+                "wfh",
+                HrWfhRequest,
+                lambda r: (
+                    r.wfh_date,
+                    getattr(r, "end_date", None) or r.wfh_date,
+                    getattr(r, "portion", None),
+                ),
+            ),
+            (
+                "attendance_correction",
+                HrAttendanceCorrection,
+                lambda r: (r.attendance_date, r.attendance_date, f"{r.field_name}→{r.new_value}"),
+            ),
+            (
+                "compoff",
+                HrCompoffRequest,
+                lambda r: (r.earned_date, r.earned_date, f"{r.requested_days} day(s)"),
+            ),
+        ]
+        if type_filter:
+            aliases = {
+                "leave-requests": "leave",
+                "leave_requests": "leave",
+                "on-duty": "on_duty",
+                "on-duty-requests": "on_duty",
+                "onduty": "on_duty",
+                "wfh-requests": "wfh",
+                "attendance-corrections": "attendance_correction",
+                "regularization": "attendance_correction",
+                "compoff-requests": "compoff",
+                "comp_off": "compoff",
+            }
+            wanted = aliases.get(type_filter, type_filter)
+            sources = [s for s in sources if s[0] == wanted]
+
+        out: list[HrIntegrationRequestRow] = []
+        for rtype, model, meta_fn in sources:
+            stmt = (
+                select(model, MasterEmployee)
+                .join(MasterEmployee, MasterEmployee.id == model.employee_id)
+                .where(
+                    model.tenant_id == row.tenant_id,
+                    model.is_deleted.is_(False),
+                    MasterEmployee.is_deleted.is_(False),
+                )
+            )
+            if company_filter:
+                stmt = stmt.where(model.company_id.in_(company_filter))
+            if status_filter:
+                stmt = stmt.where(model.status == status_filter)
+            if updated_since is not None:
+                stmt = stmt.where(model.updated_at >= updated_since)
+            if code_filter:
+                stmt = stmt.where(MasterEmployee.employee_code == code_filter)
+            pairs = list(self._db.execute(stmt).all())
+            company_ids = {req.company_id for req, _emp in pairs if getattr(req, "company_id", None)}
+            company_map = {
+                c.id: c.company_name
+                for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
+            } if company_ids else {}
+            for req, emp in pairs:
+                start_d, end_d, detail = meta_fn(req)
+                raw_reason = getattr(req, "reason", None)
+                name = f"{emp.first_name or ''} {emp.last_name or ''}".strip() or emp.employee_code
+                decided = getattr(req, "decided_at", None)
+                updated = getattr(req, "updated_at", None)
+                out.append(
+                    HrIntegrationRequestRow(
+                        id=str(req.id),
+                        remote_id=extract_remote_id(raw_reason),
+                        request_type=rtype,
+                        employee_code=str(emp.employee_code or ""),
+                        employee_name=name,
+                        status=str(req.status or ""),
+                        start_date=start_d.isoformat() if hasattr(start_d, "isoformat") else (str(start_d) if start_d else None),
+                        end_date=end_d.isoformat() if hasattr(end_d, "isoformat") else (str(end_d) if end_d else None),
+                        detail=str(detail) if detail is not None else None,
+                        reason=strip_ess_remote_marker(raw_reason),
+                        decided_at=decided.isoformat() if decided is not None else None,
+                        updated_at=updated.isoformat() if updated is not None else None,
+                        company=company_map.get(req.company_id) if getattr(req, "company_id", None) else None,
+                    )
+                )
+
+        out.sort(key=lambda r: r.updated_at or "", reverse=True)
+        total = len(out)
+        start = max(0, (page - 1) * page_size_eff)
+        return out[start : start + page_size_eff], total
 
     def _to_record(self, row: HrIntegrationApiKey) -> HrIntegrationApiKeyRecord:
         return HrIntegrationApiKeyRecord(

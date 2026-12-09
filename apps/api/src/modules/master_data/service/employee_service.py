@@ -239,6 +239,23 @@ class EmployeeService:
                 "hire_source": hire_source,
             },
         )
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import safe_emit
+
+            safe_emit(
+                event_type=ev.EMPLOYEE_CREATED,
+                employee_code=str(employee.employee_code or ""),
+                resource={
+                    "hrms_employee_id": str(employee.id),
+                    "employee_code": str(employee.employee_code or ""),
+                    "status": str(employee.status or ""),
+                    "name": f"{employee.first_name or ''} {employee.last_name or ''}".strip(),
+                    "email": employee.email,
+                },
+            )
+        except Exception:
+            pass
         return employee
 
     def update_employee(
@@ -290,6 +307,24 @@ class EmployeeService:
             performed_by=ctx.user_id,
             new_value=fields,
         )
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import safe_emit
+
+            safe_emit(
+                event_type=ev.EMPLOYEE_UPDATED,
+                employee_code=str(updated.employee_code or ""),
+                resource={
+                    "hrms_employee_id": str(updated.id),
+                    "employee_code": str(updated.employee_code or ""),
+                    "status": str(updated.status or ""),
+                    "name": f"{updated.first_name or ''} {updated.last_name or ''}".strip(),
+                    "email": updated.email,
+                    "changed_fields": sorted(str(k) for k in fields.keys()),
+                },
+            )
+        except Exception:
+            pass
         return updated
 
     def delete_employee(self, ctx: TenantContext, employee_id: UUID) -> None:

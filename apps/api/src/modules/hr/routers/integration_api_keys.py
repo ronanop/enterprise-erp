@@ -1,6 +1,6 @@
 """Superadmin + public integration API key routes."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -15,11 +15,36 @@ from modules.hr.schemas import (
     HrIntegrationApiKeyCreated,
     HrIntegrationApiKeyRecord,
     HrIntegrationAttendanceResponse,
+    HrIntegrationCancelRequest,
     HrIntegrationCatalog,
+    HrIntegrationCorrectionCreateRequest,
     HrIntegrationEmployeesResponse,
+    HrIntegrationLeaveCreateRequest,
+    HrIntegrationOnDutyCreateRequest,
+    HrIntegrationRequestsResponse,
+    HrIntegrationWfhCreateRequest,
+    HrIntegrationWriteResponse,
 )
 from modules.hr.service.integration_api_key_service import HrIntegrationApiKeyService
+from modules.hr.service.integration_write_service import HrIntegrationWriteService
 from shared.schemas import APIResponse
+
+
+def _write_response(data: dict) -> HrIntegrationWriteResponse:
+    return HrIntegrationWriteResponse(
+        id=str(data.get("id") or ""),
+        external_id=data.get("external_id"),
+        document_number=data.get("document_number"),
+        employee_code=data.get("employee_code"),
+        status=str(data.get("status") or ""),
+        request_type=data.get("request_type"),
+        start_date=str(data["start_date"]) if data.get("start_date") is not None else None,
+        end_date=str(data["end_date"]) if data.get("end_date") is not None else None,
+        days_count=data.get("days_count"),
+        portion=data.get("portion"),
+        field_name=data.get("field_name"),
+        new_value=data.get("new_value"),
+    )
 
 superadmin_api_keys_router = APIRouter(
     prefix="/superadmin/api-keys",
@@ -138,3 +163,223 @@ def integration_list_attendance(
             rows=rows,
         ),
     )
+
+
+@integration_public_router.get("/requests", response_model=APIResponse[HrIntegrationRequestsResponse])
+def integration_list_requests(
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=500)] = 100,
+    request_type: Annotated[str | None, Query()] = None,
+    status: Annotated[str | None, Query()] = None,
+    updated_since: Annotated[datetime | None, Query()] = None,
+    employee_code: Annotated[str | None, Query()] = None,
+):
+    """ESS / employee-app poll surface for leave, OD, WFH, regularization, Comp Off status."""
+    service = HrIntegrationApiKeyService(db)
+    key = service.resolve_key(x_hrms_api_key)
+    rows, total = service.list_requests(
+        key,
+        page=page,
+        page_size=page_size,
+        request_type=request_type,
+        status=status,
+        updated_since=updated_since,
+        employee_code=employee_code,
+    )
+    return APIResponse(
+        message="OK",
+        data=HrIntegrationRequestsResponse(
+            total=total,
+            page=page,
+            page_size=page_size,
+            request_type=request_type,
+            status=status,
+            updated_since=updated_since.isoformat() if updated_since else None,
+            rows=rows,
+        ),
+    )
+
+
+# ── ERP hub writes (additive; scoped by API key write endpoints) ─────────────
+
+
+@integration_public_router.post(
+    "/leave-requests",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_create_leave(
+    body: HrIntegrationLeaveCreateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    if not (idempotency_key or "").strip() and not (body.external_id or "").strip():
+        from core.exceptions import ValidationException
+
+        raise ValidationException("Idempotency-Key header (or body.external_id) is required")
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).create_leave(
+        key,
+        employee_code=body.employee_code,
+        leave_type_code=body.leave_type_code,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        days_count=body.days_count,
+        reason=body.reason,
+        external_id=body.external_id,
+        idempotency_key=idempotency_key,
+        submit=body.submit,
+    )
+    return APIResponse(message="Leave request created", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/leave-requests/{row_id}/cancel",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_cancel_leave(
+    row_id: UUID,
+    body: HrIntegrationCancelRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+):
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).cancel_leave(key, row_id, reason=body.reason)
+    return APIResponse(message="Leave request cancelled", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/on-duty-requests",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_create_on_duty(
+    body: HrIntegrationOnDutyCreateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    if not (idempotency_key or "").strip() and not (body.external_id or "").strip():
+        from core.exceptions import ValidationException
+
+        raise ValidationException("Idempotency-Key header (or body.external_id) is required")
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).create_on_duty(
+        key,
+        employee_code=body.employee_code,
+        duty_date=body.duty_date,
+        end_date=body.end_date,
+        portion=body.portion,
+        duty_location=body.duty_location,
+        purpose=body.purpose,
+        reason=body.reason,
+        external_id=body.external_id,
+        idempotency_key=idempotency_key,
+        submit=body.submit,
+    )
+    return APIResponse(message="On-duty request created", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/on-duty-requests/{row_id}/cancel",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_cancel_on_duty(
+    row_id: UUID,
+    body: HrIntegrationCancelRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+):
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).cancel_on_duty(key, row_id, reason=body.reason)
+    return APIResponse(message="On-duty request cancelled", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/wfh-requests",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_create_wfh(
+    body: HrIntegrationWfhCreateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    if not (idempotency_key or "").strip() and not (body.external_id or "").strip():
+        from core.exceptions import ValidationException
+
+        raise ValidationException("Idempotency-Key header (or body.external_id) is required")
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).create_wfh(
+        key,
+        employee_code=body.employee_code,
+        wfh_date=body.wfh_date,
+        end_date=body.end_date,
+        portion=body.portion,
+        reason=body.reason,
+        external_id=body.external_id,
+        idempotency_key=idempotency_key,
+        submit=body.submit,
+    )
+    return APIResponse(message="WFH request created", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/wfh-requests/{row_id}/cancel",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_cancel_wfh(
+    row_id: UUID,
+    body: HrIntegrationCancelRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+):
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).cancel_wfh(key, row_id, reason=body.reason)
+    return APIResponse(message="WFH request cancelled", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/attendance-corrections",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_create_correction(
+    body: HrIntegrationCorrectionCreateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+):
+    if not (idempotency_key or "").strip() and not (body.external_id or "").strip():
+        from core.exceptions import ValidationException
+
+        raise ValidationException("Idempotency-Key header (or body.external_id) is required")
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).create_correction(
+        key,
+        employee_code=body.employee_code,
+        attendance_date=body.attendance_date,
+        field_name=body.field_name,
+        new_value=body.new_value,
+        old_value=body.old_value,
+        reason=body.reason,
+        external_id=body.external_id,
+        idempotency_key=idempotency_key,
+        submit=body.submit,
+    )
+    return APIResponse(message="Attendance correction created", data=_write_response(data))
+
+
+@integration_public_router.post(
+    "/attendance-corrections/{row_id}/cancel",
+    response_model=APIResponse[HrIntegrationWriteResponse],
+)
+def integration_cancel_correction(
+    row_id: UUID,
+    body: HrIntegrationCancelRequest,
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+):
+    key = HrIntegrationApiKeyService(db).resolve_key(x_hrms_api_key)
+    data = HrIntegrationWriteService(db).cancel_correction(key, row_id, reason=body.reason)
+    return APIResponse(message="Attendance correction cancelled", data=_write_response(data))

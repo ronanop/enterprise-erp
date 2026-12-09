@@ -44,7 +44,7 @@ const BUCKET_CATEGORIES: Record<RequestBucket, HrEssInboxCategory[]> = {
   attendance: ["attendance_correction"],
   on_tour: ["on_duty"],
   leaves: ["leave"],
-  others: ["ot_allotment", "compoff"],
+  others: ["ot_allotment", "compoff", "wfh"],
 };
 
 const CARDS: { id: RequestBucket; label: string; icon: LucideIcon }[] = [

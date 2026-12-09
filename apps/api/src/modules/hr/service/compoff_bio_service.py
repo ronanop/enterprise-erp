@@ -148,12 +148,23 @@ class CompoffRequestService:
         row = self.get(ctx, row_id)
         if row.status != "submitted":
             raise InvalidLeaveRequestState("Only submitted Comp Off requests can be manager-approved")
-        return self._repo.update(
+        updated = self._repo.update(
             ctx,
             row_id,
             status="manager_approved",
             manager_approver_id=approver_employee_id,
         )
+        try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(
+                resource="compoff",
+                row=updated or row,
+                status="manager_approved",
+            )
+        except Exception:
+            pass
+        return updated
 
     def approve(self, ctx: TenantContext, row_id: UUID, *, approver_employee_id: UUID | None = None):
         row = self.get(ctx, row_id)
@@ -183,6 +194,12 @@ class CompoffRequestService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="compoff", row=updated or row, status="approved")
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -204,13 +221,20 @@ class CompoffRequestService:
         row = self.get(ctx, row_id)
         if row.status not in {"submitted", "manager_approved"}:
             raise InvalidLeaveRequestState("Only submitted/manager-approved Comp Off can be rejected")
-        return self._repo.update(
+        updated = self._repo.update(
             ctx,
             row_id,
             status="rejected",
             hr_approver_id=approver_employee_id,
             decided_at=datetime.now(timezone.utc),
         )
+        try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="compoff", row=updated or row, status="rejected")
+        except Exception:
+            pass
+        return updated
 
 
 logger = logging.getLogger(__name__)
@@ -1604,20 +1628,50 @@ class BiometricDeviceService:
                 existing.status = "recorded"
                 self._db.flush()
             # Pass explicit keys (including None) so update merge can replace stale values.
-            self._attendance_svc.update(ctx, existing.id, **fields)
-            return "updated"
+            updated_row = self._attendance_svc.update(ctx, existing.id, **fields)
+            result = "updated"
+            att_row = updated_row or existing
+        else:
+            create_fields = {k: v for k, v in fields.items() if v is not None}
+            att_row = self._attendance_svc.create(
+                ctx,
+                company_id=company_id,
+                branch_id=branch_id,
+                employee_id=employee_id,
+                attendance_date=attendance_date,
+                status="recorded",
+                **create_fields,
+            )
+            result = "created"
 
-        create_fields = {k: v for k, v in fields.items() if v is not None}
-        self._attendance_svc.create(
-            ctx,
-            company_id=company_id,
-            branch_id=branch_id,
-            employee_id=employee_id,
-            attendance_date=attendance_date,
-            status="recorded",
-            **create_fields,
-        )
-        return "created"
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import employee_code_from_id, safe_emit
+
+            code = employee_code_from_id(self._db, employee_id)
+            safe_emit(
+                event_type=ev.ATTENDANCE_PUNCH_UPSERTED,
+                employee_code=code,
+                resource={
+                    "attendance_date": attendance_date.isoformat(),
+                    "check_in_at": (
+                        att_row.check_in_at.isoformat() if getattr(att_row, "check_in_at", None) else None
+                    ),
+                    "check_out_at": (
+                        att_row.check_out_at.isoformat()
+                        if getattr(att_row, "check_out_at", None)
+                        else None
+                    ),
+                    "attendance_status": str(getattr(att_row, "attendance_status", None) or status),
+                    "status": str(getattr(att_row, "attendance_status", None) or status),
+                    "source": str(getattr(att_row, "source", None) or AttendanceSource.BIOMETRIC.value),
+                    "hrms_attendance_id": str(getattr(att_row, "id", "") or ""),
+                    "rebuild_result": result,
+                },
+            )
+        except Exception:
+            pass
+        return result
 
     def adms_setup_info(self, public_base_url: str | None = None) -> dict:
         """URL + instructions for ZK Cloud/ADMS server field."""

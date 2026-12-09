@@ -1239,6 +1239,29 @@ class LeaveRequestService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(
+                resource="leave",
+                row=updated or row,
+                status="manager_approved",
+            )
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.LEAVE_STATUS_CHANGED,
+                request_type="leave",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -1297,6 +1320,40 @@ class LeaveRequestService:
             operation="approve",
             performed_by=ctx.user_id,
         )
+        try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="leave", row=updated or row, status="approved")
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_leave_balance_changed, emit_request_status
+            from modules.hr.models.leave_type import HrLeaveType
+
+            final = updated or row
+            emit_request_status(
+                self._db,
+                event_type=ev.LEAVE_STATUS_CHANGED,
+                request_type="leave",
+                row=final,
+                previous_status="submitted",
+            )
+            lt = self._db.get(HrLeaveType, row.leave_type_id)
+            emit_leave_balance_changed(
+                self._db,
+                employee_id=row.employee_id,
+                balances=[
+                    {
+                        "leave_type_code": getattr(lt, "leave_type_code", None),
+                        "closing_balance": float(balance.closing_balance or 0),
+                        "used": float(balance.used or 0),
+                        "year": balance.balance_year,
+                    }
+                ],
+            )
+        except Exception:
+            pass
         try:
             from modules.hr.service.hr_notify import notify_employee
 
@@ -1406,6 +1463,25 @@ class LeaveRequestService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="leave", row=updated or row, status="rejected")
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.LEAVE_STATUS_CHANGED,
+                request_type="leave",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -1428,6 +1504,7 @@ class LeaveRequestService:
         row = self.get(ctx, row_id)
         if employee_id is not None and row.employee_id != employee_id:
             raise NotFoundException("Leave request not found")
+        previous = str(row.status or "")
         self._engine.cancel(row)
         updated = self._repo.update(ctx, row_id, status=row.status)
         self._audit.log_entity_change(
@@ -1437,6 +1514,19 @@ class LeaveRequestService:
             operation="cancel",
             performed_by=ctx.user_id,
         )
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.LEAVE_STATUS_CHANGED,
+                request_type="leave",
+                row=updated or row,
+                previous_status=previous,
+            )
+        except Exception:
+            pass
         try:
             from modules.hr.service.hr_notify import notify_employee
 

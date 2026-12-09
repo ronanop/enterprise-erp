@@ -165,6 +165,33 @@ class Settings(BaseSettings):
         description="HMAC-SHA256 key for X-ERP-Signature on outbound webhooks.",
     )
 
+    # HRMS → ERP ESS hub webhooks (additive; separate from Integration Hub).
+    hrms_erp_webhook_enabled: bool = Field(
+        default=False,
+        alias="HRMS_ERP_WEBHOOK_ENABLED",
+        description="Emit signed webhooks to ERP /api/v1/hrms/webhooks/events.",
+    )
+    hrms_erp_webhook_url: str = Field(
+        default="",
+        alias="HRMS_ERP_WEBHOOK_URL",
+        description="Full ERP webhook URL, e.g. https://erp-host/api/v1/hrms/webhooks/events",
+    )
+    hrms_erp_webhook_secret: str = Field(
+        default="",
+        alias="HRMS_ERP_WEBHOOK_SECRET",
+        description="HMAC-SHA256 secret for X-HRMS-Signature (falls back to INTEGRATION_WEBHOOK_SIGNING_SECRET).",
+    )
+    hrms_erp_webhook_tenant_id: str = Field(
+        default="",
+        alias="HRMS_ERP_WEBHOOK_TENANT_ID",
+        description="Optional X-Tenant-Id header sent with ERP webhooks.",
+    )
+    hrms_erp_webhook_ssl_verify: bool = Field(
+        default=True,
+        alias="HRMS_ERP_WEBHOOK_SSL_VERIFY",
+        description="Set false for LAN/self-signed ERP hosts in staging.",
+    )
+
     ess_login_captcha_enabled: bool = Field(
         default=False,
         alias="ESS_LOGIN_CAPTCHA_ENABLED",
@@ -197,7 +224,10 @@ class Settings(BaseSettings):
         alias="ESS_INTEGRATION_INTERVAL_SECONDS",
     )
     ess_integration_resources: str = Field(
-        default="health,attendance,leave-requests",
+        default=(
+            "health,attendance,leave-requests,on-duty-requests,"
+            "wfh-requests,attendance-corrections,compoff-requests"
+        ),
         alias="ESS_INTEGRATION_RESOURCES",
         description="Comma-separated resource ids to pull",
     )

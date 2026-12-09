@@ -126,6 +126,12 @@ class OnDutyRequestService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="on_duty", row=updated or row, status="approved")
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -141,19 +147,70 @@ class OnDutyRequestService:
             )
         except Exception:
             pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.ON_DUTY_STATUS_CHANGED,
+                request_type="on_duty",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
         return updated
 
     def reject(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)
         if row.status != "submitted":
             raise InvalidAttendanceState("Only submitted On Duty requests can be rejected")
-        return self._repo.update(
+        updated = self._repo.update(
             ctx,
             row_id,
             status="rejected",
             approved_by=ctx.user_id,
             decided_at=datetime.now(timezone.utc),
         )
+        try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(resource="on_duty", row=updated or row, status="rejected")
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.ON_DUTY_STATUS_CHANGED,
+                request_type="on_duty",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
+        return updated
+
+    def cancel(self, ctx: TenantContext, row_id: UUID, *, reason: str | None = None):
+        """Employee/ERP cancel while draft or submitted (Integration write API)."""
+        row = self.get(ctx, row_id)
+        if row.status not in {"draft", "submitted"}:
+            raise InvalidAttendanceState("Only draft|submitted On Duty requests can be cancelled")
+        fields: dict = {
+            "status": "cancelled",
+            "decided_at": datetime.now(timezone.utc),
+        }
+        if reason:
+            from modules.ess.integration.employee_resolve import append_remote_marker, extract_remote_id
+
+            fields["reason"] = append_remote_marker(
+                f"{(row.reason or '').strip()} · cancel:{reason}".strip(" ·"),
+                extract_remote_id(row.reason),
+            )
+        return self._repo.update(ctx, row_id, **fields)
 
     def _upsert_on_duty_attendance(self, ctx: TenantContext, row, day: date) -> None:
         status = "on_duty"

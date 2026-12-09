@@ -15,6 +15,7 @@ from modules.hr.service.compoff_bio_service import CompoffRequestService
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 from modules.hr.service.leave_service import LeaveRequestService
 from modules.hr.service.on_duty_ot_service import OnDutyRequestService, OtAllotmentService
+from modules.hr.service.wfh_service import WfhRequestService
 
 
 def _emp_name(master: HrMasterDataAdapter, ctx: TenantContext, employee_id: UUID) -> str:
@@ -66,6 +67,16 @@ def _on_duty_actions(status: str) -> list[str]:
     return []
 
 
+def _wfh_actions(status: str) -> list[str]:
+    if status.lower() == "submitted":
+        return ["approve", "reject"]
+    return []
+
+
+def _ess_tag(reason: str | None) -> str:
+    return " · ESS" if reason and "ess_remote_id:" in str(reason) else ""
+
+
 class HrEssInboxService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -76,6 +87,7 @@ class HrEssInboxService:
         self._corrections = AttendanceCorrectionService(db)
         self._ot = OtAllotmentService(db)
         self._on_duty = OnDutyRequestService(db)
+        self._wfh = WfhRequestService(db)
 
     def list_inbox(
         self,
@@ -103,7 +115,7 @@ class HrEssInboxService:
             occurred = decided or created or datetime.now(timezone.utc)
             raw_reason = getattr(row, "reason", None)
             reason = strip_ess_remote_marker(raw_reason)
-            ess_tag = " · ESS" if raw_reason and "ess_remote_id:" in str(raw_reason) else ""
+            ess_tag = _ess_tag(raw_reason)
             items.append(
                 HrEssInboxItemResponse(
                     id=f"leave:{row.id}",
@@ -135,13 +147,15 @@ class HrEssInboxService:
                 if decided is None or decided < cutoff:
                     continue
             occurred = decided or created or datetime.now(timezone.utc)
+            raw_reason = getattr(row, "reason", None)
+            reason = strip_ess_remote_marker(raw_reason)
             items.append(
                 HrEssInboxItemResponse(
                     id=f"compoff:{row.id}",
                     source_id=row.id,
                     category="compoff",
                     status=st,
-                    title="Comp Off (overtime)",
+                    title=f"Comp Off (overtime){_ess_tag(raw_reason)}",
                     employee_id=row.employee_id,
                     employee_name=_emp_name(self._master, ctx, row.employee_id),
                     document_number=None,
@@ -149,7 +163,7 @@ class HrEssInboxService:
                     detail=(
                         f"Earned {row.earned_date} · {row.extra_hours}h OT → "
                         f"{row.requested_days} day(s)"
-                        + (f" · {row.reason}" if row.reason else "")
+                        + (f" · {reason}" if reason else "")
                     ),
                     pending=pending,
                     available_actions=_compoff_actions(st),
@@ -166,20 +180,22 @@ class HrEssInboxService:
                 if decided is None or decided < cutoff:
                     continue
             occurred = decided or created or datetime.now(timezone.utc)
+            raw_reason = getattr(row, "reason", None)
+            reason = strip_ess_remote_marker(raw_reason)
             items.append(
                 HrEssInboxItemResponse(
                     id=f"correction:{row.id}",
                     source_id=row.id,
                     category="attendance_correction",
                     status=st,
-                    title="Attendance regularization",
+                    title=f"Attendance regularization{_ess_tag(raw_reason)}",
                     employee_id=row.employee_id,
                     employee_name=_emp_name(self._master, ctx, row.employee_id),
                     document_number=None,
                     occurred_at=occurred,
                     detail=(
                         f"{row.attendance_date} · {row.field_name} → {row.new_value}"
-                        + (f" · {row.reason}" if getattr(row, "reason", None) else "")
+                        + (f" · {reason}" if reason else "")
                     ),
                     pending=pending,
                     available_actions=_correction_actions(st),
@@ -227,22 +243,65 @@ class HrEssInboxService:
                 if decided is None or decided < cutoff:
                     continue
             occurred = decided or created or datetime.now(timezone.utc)
+            raw_reason = getattr(row, "reason", None)
+            reason = strip_ess_remote_marker(raw_reason)
+            loc = getattr(row, "duty_location", None)
+            purpose = getattr(row, "purpose", None)
+            bits = [str(row.duty_date), str(row.portion)]
+            if loc:
+                bits.append(str(loc))
+            if purpose:
+                bits.append(str(purpose))
+            if reason:
+                bits.append(reason)
             items.append(
                 HrEssInboxItemResponse(
                     id=f"onduty:{row.id}",
                     source_id=row.id,
                     category="on_duty",
                     status=st,
-                    title="On duty request",
+                    title=f"On duty request{_ess_tag(raw_reason)}",
                     employee_id=row.employee_id,
                     employee_name=_emp_name(self._master, ctx, row.employee_id),
                     document_number=None,
                     occurred_at=occurred,
-                    detail=f"{row.duty_date} · {row.portion}"
-                    + (f" · {row.purpose}" if getattr(row, "purpose", None) else ""),
+                    detail=" · ".join(bits),
                     pending=pending,
                     available_actions=_on_duty_actions(st),
                     api_path="/hr/on-duty-requests",
+                )
+            )
+
+        for row in self._wfh.list(ctx, cid):
+            st = str(row.status)
+            pending = st == "submitted"
+            decided = getattr(row, "decided_at", None)
+            created = getattr(row, "created_at", None) or decided
+            if not pending:
+                if decided is None or decided < cutoff:
+                    continue
+            occurred = decided or created or datetime.now(timezone.utc)
+            raw_reason = getattr(row, "reason", None)
+            reason = strip_ess_remote_marker(raw_reason)
+            end_date = getattr(row, "end_date", None) or row.wfh_date
+            items.append(
+                HrEssInboxItemResponse(
+                    id=f"wfh:{row.id}",
+                    source_id=row.id,
+                    category="wfh",
+                    status=st,
+                    title=f"WFH request{_ess_tag(raw_reason)}",
+                    employee_id=row.employee_id,
+                    employee_name=_emp_name(self._master, ctx, row.employee_id),
+                    document_number=None,
+                    occurred_at=occurred,
+                    detail=(
+                        f"{row.wfh_date} → {end_date} · {row.portion}"
+                        + (f" · {reason}" if reason else "")
+                    ),
+                    pending=pending,
+                    available_actions=_wfh_actions(st),
+                    api_path="/hr/wfh-requests",
                 )
             )
 

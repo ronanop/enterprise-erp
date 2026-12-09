@@ -1081,3 +1081,33 @@ def holiday_reminders() -> dict:
         return {"status": "error", "message": str(exc)}
     finally:
         db.close()
+
+
+@celery_app.task(name="hr.erp_webhook_deliver")
+def erp_webhook_deliver(body: dict, attempt: int = 1) -> dict:
+    """Deliver one HRMS→ERP webhook with contract retry schedule."""
+    from modules.hr.erp_webhook.emitter import (
+        deliver_once,
+        retry_delay_for_attempt,
+        should_retry,
+    )
+
+    ok, err = deliver_once(body or {})
+    if ok:
+        return {"status": "ok", "event_id": (body or {}).get("event_id"), "attempt": attempt}
+    if should_retry(int(attempt)):
+        delay = retry_delay_for_attempt(int(attempt))
+        erp_webhook_deliver.apply_async(args=[body, int(attempt) + 1], countdown=delay)
+        return {
+            "status": "retry_scheduled",
+            "attempt": attempt,
+            "next_attempt": int(attempt) + 1,
+            "countdown": delay,
+            "error": err,
+        }
+    return {
+        "status": "failed",
+        "attempt": attempt,
+        "event_id": (body or {}).get("event_id"),
+        "error": err,
+    }

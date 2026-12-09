@@ -7,15 +7,53 @@ INTEGRATION_ENDPOINTS: list[dict[str, str]] = [
         "id": "employees",
         "label": "Employees",
         "method": "GET",
-        "path": "/api/v1/hr/integration/employees",
+        "path": "/api/v1/hrms/integration/employees",
         "description": "List employees with the selected fields",
     },
     {
         "id": "attendance",
         "label": "Attendance",
         "method": "GET",
-        "path": "/api/v1/hr/integration/attendance",
+        "path": "/api/v1/hrms/integration/attendance",
         "description": "List attendance rows (date range + row limit)",
+    },
+    {
+        "id": "requests",
+        "label": "ESS Requests",
+        "method": "GET",
+        "path": "/api/v1/hrms/integration/requests",
+        "description": (
+            "Leave / OD / WFH / attendance regularization / Comp Off "
+            "request status for the employee app"
+        ),
+    },
+    {
+        "id": "leave_requests_write",
+        "label": "Leave requests (write)",
+        "method": "POST",
+        "path": "/api/v1/hrms/integration/leave-requests",
+        "description": "ERP hub: create + cancel leave requests",
+    },
+    {
+        "id": "on_duty_requests_write",
+        "label": "On-duty requests (write)",
+        "method": "POST",
+        "path": "/api/v1/hrms/integration/on-duty-requests",
+        "description": "ERP hub: create + cancel on-duty requests",
+    },
+    {
+        "id": "wfh_requests_write",
+        "label": "WFH requests (write)",
+        "method": "POST",
+        "path": "/api/v1/hrms/integration/wfh-requests",
+        "description": "ERP hub: create + cancel WFH requests",
+    },
+    {
+        "id": "attendance_corrections_write",
+        "label": "Attendance corrections (write)",
+        "method": "POST",
+        "path": "/api/v1/hrms/integration/attendance-corrections",
+        "description": "ERP hub: create + cancel attendance corrections",
     },
 ]
 
@@ -57,6 +95,15 @@ INTEGRATION_EMPLOYEE_FIELDS: list[dict[str, str]] = [
 
 ENDPOINT_IDS = {row["id"] for row in INTEGRATION_ENDPOINTS}
 FIELD_IDS = {row["id"] for row in INTEGRATION_EMPLOYEE_FIELDS}
+
+WRITE_ENDPOINT_IDS = {
+    "leave_requests_write",
+    "on_duty_requests_write",
+    "wfh_requests_write",
+    "attendance_corrections_write",
+}
+
+READ_ENDPOINT_IDS = {"employees", "attendance", "requests"}
 
 
 def normalize_endpoints(raw: list[str] | None) -> list[str]:

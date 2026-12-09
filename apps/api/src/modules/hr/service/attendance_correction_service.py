@@ -16,7 +16,7 @@ from modules.hr.service.engines import AttendanceEngine
 from modules.hr.service.hr_scope_validator import HrScopeValidator
 
 _VALID_FIELDS = {"check_in", "check_out", "attendance_status"}
-_VALID_STATUS = {"draft", "submitted", "approved", "rejected"}
+_VALID_STATUS = {"draft", "submitted", "approved", "rejected", "cancelled"}
 
 
 class AttendanceCorrectionService:
@@ -164,6 +164,27 @@ class AttendanceCorrectionService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(
+                resource="attendance_correction", row=updated or row, status="approved"
+            )
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.ATTENDANCE_CORRECTION_STATUS_CHANGED,
+                request_type="attendance_correction",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -200,6 +221,27 @@ class AttendanceCorrectionService:
             performed_by=ctx.user_id,
         )
         try:
+            from modules.ess.integration.writeback import push_decision_for_row
+
+            push_decision_for_row(
+                resource="attendance_correction", row=updated or row, status="rejected"
+            )
+        except Exception:
+            pass
+        try:
+            from modules.hr.erp_webhook import events as ev
+            from modules.hr.erp_webhook.hooks import emit_request_status
+
+            emit_request_status(
+                self._db,
+                event_type=ev.ATTENDANCE_CORRECTION_STATUS_CHANGED,
+                request_type="attendance_correction",
+                row=updated or row,
+                previous_status="submitted",
+            )
+        except Exception:
+            pass
+        try:
             from modules.hr.service.hr_notify import notify_employee
 
             notify_employee(
@@ -215,4 +257,30 @@ class AttendanceCorrectionService:
             )
         except Exception:
             pass
+        return updated
+
+    def cancel(self, ctx: TenantContext, row_id: UUID, *, reason: str | None = None):
+        """Employee/ERP cancel while draft or submitted (Integration write API)."""
+        row = self.get(ctx, row_id)
+        if row.status not in {"draft", "submitted"}:
+            raise InvalidAttendanceState("Only draft|submitted corrections can be cancelled")
+        fields: dict = {
+            "status": "cancelled",
+            "decided_at": datetime.now(timezone.utc),
+        }
+        if reason:
+            from modules.ess.integration.employee_resolve import append_remote_marker, extract_remote_id
+
+            fields["reason"] = append_remote_marker(
+                f"{(row.reason or '').strip()} · cancel:{reason}".strip(" ·"),
+                extract_remote_id(row.reason),
+            )
+        updated = self._repo.update(ctx, row_id, **fields)
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="hr_attendance_correction",
+            entity_id=row_id,
+            operation="cancel",
+            performed_by=ctx.user_id,
+        )
         return updated

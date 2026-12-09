@@ -1300,6 +1300,30 @@ class OnDutyRequestResponse(OrmModel):
     version: int
 
 
+class WfhRequestCreate(BaseModel):
+    company_id: UUID | None = None
+    branch_id: UUID
+    employee_id: UUID
+    wfh_date: date
+    end_date: date | None = None
+    portion: str = "full_day"
+    reason: str | None = None
+    status: str | None = None
+
+
+class WfhRequestResponse(OrmModel):
+    id: UUID
+    company_id: UUID
+    branch_id: UUID
+    employee_id: UUID
+    wfh_date: date
+    end_date: date | None = None
+    portion: str
+    reason: str | None = None
+    status: str
+    version: int
+
+
 class OtAllotmentCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
@@ -2227,4 +2251,95 @@ class HrIntegrationAttendanceResponse(BaseModel):
     date_from: str | None = None
     date_to: str | None = None
     rows: list[HrIntegrationAttendanceRow]
+
+
+class HrIntegrationRequestRow(BaseModel):
+    """Outbound request status for ESS / employee app consumers."""
+
+    id: str
+    remote_id: str | None = None
+    request_type: str
+    employee_code: str
+    employee_name: str
+    status: str
+    start_date: str | None = None
+    end_date: str | None = None
+    detail: str | None = None
+    reason: str | None = None
+    decided_at: str | None = None
+    updated_at: str | None = None
+    company: str | None = None
+
+
+class HrIntegrationRequestsResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    request_type: str | None = None
+    status: str | None = None
+    updated_since: str | None = None
+    rows: list[HrIntegrationRequestRow]
+
+
+class HrIntegrationLeaveCreateRequest(BaseModel):
+    employee_code: str
+    leave_type_code: str
+    start_date: date
+    end_date: date
+    days_count: Decimal | None = None
+    reason: str | None = None
+    external_id: str | None = None
+    submit: bool = True
+
+
+class HrIntegrationOnDutyCreateRequest(BaseModel):
+    employee_code: str
+    duty_date: date
+    end_date: date | None = None
+    portion: str = "full_day"
+    duty_location: str | None = None
+    purpose: str | None = None
+    reason: str | None = None
+    external_id: str | None = None
+    submit: bool = True
+
+
+class HrIntegrationWfhCreateRequest(BaseModel):
+    employee_code: str
+    wfh_date: date
+    end_date: date | None = None
+    portion: str = "full_day"
+    reason: str | None = None
+    external_id: str | None = None
+    submit: bool = True
+
+
+class HrIntegrationCorrectionCreateRequest(BaseModel):
+    employee_code: str
+    attendance_date: date
+    field_name: str = "check_out"
+    new_value: str
+    old_value: str | None = None
+    reason: str | None = None
+    external_id: str | None = None
+    submit: bool = True
+
+
+class HrIntegrationCancelRequest(BaseModel):
+    reason: str | None = None
+
+
+class HrIntegrationWriteResponse(BaseModel):
+    id: str
+    external_id: str | None = None
+    document_number: str | None = None
+    employee_code: str | None = None
+    status: str
+    request_type: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    days_count: float | None = None
+    portion: str | None = None
+    field_name: str | None = None
+    new_value: str | None = None
 

@@ -85,6 +85,8 @@ from modules.hr.schemas import (
     EmployeeFeatureAccessResponse,
     OnDutyRequestCreate,
     OnDutyRequestResponse,
+    WfhRequestCreate,
+    WfhRequestResponse,
     OtAllotmentCreate,
     OtAllotmentResponse,
     CompoffRequestCreate,
@@ -182,6 +184,7 @@ from modules.hr.service.attendance_policy_service import (
     WeeklyOffPolicyService,
 )
 from modules.hr.service.on_duty_ot_service import OnDutyRequestService, OtAllotmentService
+from modules.hr.service.wfh_service import WfhRequestService
 from modules.hr.service.compoff_bio_service import BiometricDeviceService, CompoffRequestService
 from modules.hr.service.shift_swap_rotation_service import ShiftRotationService, ShiftSwapService
 from modules.hr.service.management_group_service import ManagementGroupService
@@ -218,6 +221,7 @@ attendance_rules_router = APIRouter(
     prefix="/attendance-rules", tags=["HR - Attendance Rules"]
 )
 on_duty_router = APIRouter(prefix="/on-duty-requests", tags=["HR - On Duty"])
+wfh_requests_router = APIRouter(prefix="/wfh-requests", tags=["HR - WFH Requests"])
 ot_allotments_router = APIRouter(prefix="/ot-allotments", tags=["HR - OT Allotments"])
 compoff_requests_router = APIRouter(prefix="/compoff-requests", tags=["HR - Comp Off Requests"])
 biometric_devices_router = APIRouter(prefix="/biometric-devices", tags=["HR - Biometric Devices"])
@@ -1303,6 +1307,60 @@ def reject_on_duty(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=OnDutyRequestService(db).reject(ctx, row_id))
+
+
+@wfh_requests_router.get("", response_model=APIResponse[list[WfhRequestResponse]])
+def list_wfh_requests(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    pagination: Annotated[PaginationParams, Depends(get_pagination)],
+    company_id: UUID | None = None,
+):
+    return APIResponse(
+        message="OK",
+        data=paginate(WfhRequestService(db).list(ctx, company_id), pagination),
+    )
+
+
+@wfh_requests_router.post("", response_model=APIResponse[WfhRequestResponse])
+def create_wfh_request(
+    body: WfhRequestCreate,
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:create"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    payload = body.model_dump()
+    status = payload.pop("status", None) or "draft"
+    return APIResponse(
+        message="OK",
+        data=WfhRequestService(db).create(ctx, status=status, **payload),
+    )
+
+
+@wfh_requests_router.post("/{row_id}/submit", response_model=APIResponse[WfhRequestResponse])
+def submit_wfh_request(
+    row_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=WfhRequestService(db).submit(ctx, row_id))
+
+
+@wfh_requests_router.post("/{row_id}/approve", response_model=APIResponse[WfhRequestResponse])
+def approve_wfh_request(
+    row_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=WfhRequestService(db).approve(ctx, row_id))
+
+
+@wfh_requests_router.post("/{row_id}/reject", response_model=APIResponse[WfhRequestResponse])
+def reject_wfh_request(
+    row_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.attendance:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=WfhRequestService(db).reject(ctx, row_id))
 
 
 @ot_allotments_router.get("", response_model=APIResponse[list[OtAllotmentResponse]])

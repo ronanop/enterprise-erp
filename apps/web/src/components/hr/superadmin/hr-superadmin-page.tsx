@@ -247,7 +247,7 @@ export function HrSuperadminPage() {
   const [creatingKey, setCreatingKey] = useState(false);
   const [createdPlainKey, setCreatedPlainKey] = useState<string | null>(null);
   const [createdKeyExpiresAt, setCreatedKeyExpiresAt] = useState<string | null>(null);
-  const [createdKeyPath, setCreatedKeyPath] = useState("/hr/integration/employees");
+  const [createdKeyPath, setCreatedKeyPath] = useState("/hrms/integration/employees");
   const [apiKeyTtl, setApiKeyTtl] = useState("30");
   const [apiKeyCustomExpiry, setApiKeyCustomExpiry] = useState("");
   const [attendanceLimit, setAttendanceLimit] = useState(String(ATTENDANCE_LIMIT_DEFAULT));
@@ -582,7 +582,7 @@ export function HrSuperadminPage() {
       apiCatalog.endpoints[0];
     const path =
       primaryEp?.path?.replace(/^\/api\/v1/, "") ||
-      `/hr/integration/${snippetEpId}`;
+      `/hrms/integration/${snippetEpId}`;
     const snippetQuery =
       snippetEpId === "attendance"
         ? `page=1&page_size=${resolvedAttendanceLimit ?? ATTENDANCE_LIMIT_DEFAULT}`
@@ -947,7 +947,7 @@ export function HrSuperadminPage() {
               <PanelHeader
                 icon={Webhook}
                 title="Integration API keys"
-                caption="Create a key, pick endpoints (employees and/or attendance) and fields. Set an attendance send limit when attendance is enabled. Callers send header X-HRMS-Api-Key."
+                caption="Create a key, pick GET and/or write endpoints (employees, attendance, requests, leave/OD/WFH/correction writes) and fields. Set an attendance send limit when attendance is enabled. Callers send header X-HRMS-Api-Key."
               >
                 <Button
                   type="button"

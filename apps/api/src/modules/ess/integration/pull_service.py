@@ -1,4 +1,4 @@
-"""Orchestrate ESS integration pulls (health, attendance, leave-requests)."""
+"""Orchestrate ESS integration pulls (health, attendance, leave, OD, WFH, corrections, compoff)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,12 @@ from modules.ess.integration.client import EssIntegrationClient, EssIntegrationC
 from modules.ess.integration import cursors
 from modules.ess.integration.upsert_attendance import AttendanceUpsertService
 from modules.ess.integration.upsert_leave import LeaveUpsertService
+from modules.ess.integration.upsert_requests import (
+    CompoffUpsertService,
+    CorrectionUpsertService,
+    OnDutyUpsertService,
+    WfhUpsertService,
+)
 from modules.foundation.domain.value_objects import TenantContext
 
 logger = logging.getLogger(__name__)
@@ -52,6 +58,34 @@ class EssIntegrationPullService:
         self._client = client or EssIntegrationClient()
         self._attendance = AttendanceUpsertService(db)
         self._leave = LeaveUpsertService(db)
+        self._on_duty = OnDutyUpsertService(db)
+        self._wfh = WfhUpsertService(db)
+        self._corrections = CorrectionUpsertService(db)
+        self._compoff = CompoffUpsertService(db)
+
+    def _pull_resource(
+        self,
+        *,
+        ctx: TenantContext,
+        tenant_id: str,
+        resource: str,
+        force_full: bool,
+        upsert,
+        summary_key: str,
+        summary: dict,
+    ) -> None:
+        try:
+            since = None if force_full else cursors.get_cursor(tenant_id, resource)
+            rows = self._client.fetch_all(resource, updated_since=since)
+            stats = upsert(ctx, rows)
+            watermark = stats.pop("watermark", None) if isinstance(stats, dict) else None
+            if watermark:
+                cursors.set_cursor(tenant_id, resource, str(watermark))
+            summary[summary_key] = stats
+        except Exception as exc:
+            logger.exception("ESS %s pull failed", resource)
+            summary["errors"].append(f"{resource}: {exc}")
+            summary[summary_key] = {"error": str(exc)}
 
     def pull(self, *, force_full: bool = False) -> dict:
         if not settings.ess_integration_enabled:
@@ -60,7 +94,6 @@ class EssIntegrationPullService:
         resources = _enabled_resources()
         remote_tenant = _remote_tenant_id()
         local_tenant = _local_tenant_id()
-        # Cursors are per local HRMS install (not remote tenant id).
         tenant_id = local_tenant
         ctx = _system_ctx()
         summary: dict = {
@@ -71,6 +104,10 @@ class EssIntegrationPullService:
             "health": None,
             "attendance": None,
             "leave_requests": None,
+            "on_duty_requests": None,
+            "wfh_requests": None,
+            "attendance_corrections": None,
+            "compoff_requests": None,
             "errors": [],
         }
 
@@ -83,37 +120,80 @@ class EssIntegrationPullService:
                 summary["health"] = {"ok": False, "error": str(exc)}
 
         if "attendance" in resources:
-            try:
-                since = None if force_full else cursors.get_cursor(tenant_id, "attendance")
-                rows = self._client.fetch_all("attendance", updated_since=since)
-                stats = self._attendance.upsert_rows(ctx, rows)
-                watermark = stats.pop("watermark", None)
-                if watermark:
-                    cursors.set_cursor(tenant_id, "attendance", str(watermark))
-                elif rows and not since:
-                    # First full pull with no updated_at — still advance with empty marker
-                    pass
-                summary["attendance"] = stats
-            except Exception as exc:
-                logger.exception("ESS attendance pull failed")
-                summary["errors"].append(f"attendance: {exc}")
-                summary["attendance"] = {"error": str(exc)}
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="attendance",
+                force_full=force_full,
+                upsert=self._attendance.upsert_rows,
+                summary_key="attendance",
+                summary=summary,
+            )
 
         if "leave-requests" in resources or "leave_requests" in resources:
-            try:
-                since = None if force_full else cursors.get_cursor(tenant_id, "leave-requests")
-                rows = self._client.fetch_all("leave-requests", updated_since=since)
-                stats = self._leave.upsert_rows(ctx, rows)
-                watermark = stats.pop("watermark", None)
-                if watermark:
-                    cursors.set_cursor(tenant_id, "leave-requests", str(watermark))
-                summary["leave_requests"] = stats
-            except Exception as exc:
-                logger.exception("ESS leave-requests pull failed")
-                summary["errors"].append(f"leave-requests: {exc}")
-                summary["leave_requests"] = {"error": str(exc)}
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="leave-requests",
+                force_full=force_full,
+                upsert=self._leave.upsert_rows,
+                summary_key="leave_requests",
+                summary=summary,
+            )
 
-        if summary["errors"] and summary.get("attendance") is None and summary.get("leave_requests") is None:
+        if "on-duty-requests" in resources or "on_duty_requests" in resources:
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="on-duty-requests",
+                force_full=force_full,
+                upsert=self._on_duty.upsert_rows,
+                summary_key="on_duty_requests",
+                summary=summary,
+            )
+
+        if "wfh-requests" in resources or "wfh_requests" in resources:
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="wfh-requests",
+                force_full=force_full,
+                upsert=self._wfh.upsert_rows,
+                summary_key="wfh_requests",
+                summary=summary,
+            )
+
+        if "attendance-corrections" in resources or "attendance_corrections" in resources:
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="attendance-corrections",
+                force_full=force_full,
+                upsert=self._corrections.upsert_rows,
+                summary_key="attendance_corrections",
+                summary=summary,
+            )
+
+        if "compoff-requests" in resources or "compoff_requests" in resources:
+            self._pull_resource(
+                ctx=ctx,
+                tenant_id=tenant_id,
+                resource="compoff-requests",
+                force_full=force_full,
+                upsert=self._compoff.upsert_rows,
+                summary_key="compoff_requests",
+                summary=summary,
+            )
+
+        core = [
+            summary.get("attendance"),
+            summary.get("leave_requests"),
+            summary.get("on_duty_requests"),
+            summary.get("attendance_corrections"),
+            summary.get("compoff_requests"),
+            summary.get("wfh_requests"),
+        ]
+        if summary["errors"] and all(v is None for v in core):
             summary["status"] = "error"
         elif summary["errors"]:
             summary["status"] = "partial"
