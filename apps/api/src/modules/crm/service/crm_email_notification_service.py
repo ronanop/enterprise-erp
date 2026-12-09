@@ -566,8 +566,12 @@ class CrmEmailNotificationService:
         assignee = self._get_user(tenant_id, assignee_user_id)
         assigner = self._get_user(tenant_id, assigner_user_id)
         entity_label = entity_type.replace("_", " ").title()
-        jobs_url = _frontend_url("/crm/my-jobs")
         action_key = (action or "").strip().lower()
+        # SCM freight is completed from Procurement My Jobs (assignees often have no CRM module).
+        if action_key == "provide_freight":
+            jobs_url = _frontend_url("/procurement/my-jobs")
+        else:
+            jobs_url = _frontend_url("/crm/my-jobs")
         # approve_* / approve → action-required; provide_* / other work → assignment.
         use_approver = action_key.startswith("approve") or action_key in {"approve", "approve_internally"}
         # Quote/OVF approval mails should include the print PDF for primary approvers.

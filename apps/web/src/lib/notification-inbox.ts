@@ -187,7 +187,7 @@ export function notificationBellFooter(
     case "projects":
       return { href: "/projects/my-jobs", label: "Project my jobs" };
     case "procurement":
-      return { href: "/procurement/approval", label: "Procurement approvals" };
+      return { href: "/procurement/my-jobs", label: "Procurement my jobs" };
     case "service":
       return { href: "/service/service-slas", label: "Service SLAs" };
     default: {

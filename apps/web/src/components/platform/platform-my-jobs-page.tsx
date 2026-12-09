@@ -14,10 +14,12 @@ import {
 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
+import { FinanceField } from "@/components/finance/journals/finance-form-field";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
 import { PageHeader } from "@/components/layout/page-header";
 import { InvoiceGenerationTaskDialog } from "@/components/procurement/invoice-generation-task-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { downloadQuoteExport } from "@/lib/crm/crm-record-actions";
 import { isErpAdmin } from "@/lib/module-access";
@@ -51,6 +53,16 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   procurement: Package,
 };
 
+const FREIGHT_MEDIUMS = [
+  { value: "road", label: "Road" },
+  { value: "air", label: "Air" },
+  { value: "sea", label: "Sea" },
+  { value: "courier", label: "Courier" },
+] as const;
+
+const SELECT_CLASS =
+  "h-9 w-full cursor-pointer rounded-lg border border-input bg-background px-2.5 text-sm transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
 type PendingDecision = {
   job: PlatformMyJobRow;
   outcome: "approved" | "rejected";
@@ -67,6 +79,10 @@ export function PlatformMyJobsPage() {
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const [remark, setRemark] = useState("");
+  const [freightAmount, setFreightAmount] = useState("");
+  const [freightMedium, setFreightMedium] = useState<string>("road");
+  const [freightWeightKg, setFreightWeightKg] = useState("");
+  const [freightInsurance, setFreightInsurance] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
 
@@ -163,12 +179,31 @@ export function PlatformMyJobsPage() {
   function openDecision(job: PlatformMyJobRow, outcome: "approved" | "rejected") {
     setActionError(null);
     setRemark("");
+    setFreightAmount("");
+    setFreightMedium("road");
+    setFreightWeightKg("");
+    setFreightInsurance(false);
     setPending({ job, outcome });
   }
 
   async function confirmDecision() {
     if (!pending) return;
     const { job, outcome } = pending;
+    if (outcome === "rejected" && !remark.trim()) {
+      setActionError("A remark is required to reject a task.");
+      return;
+    }
+    if (outcome === "approved" && job.actionKind === "crm_provide_freight") {
+      const value = Number(freightAmount);
+      if (!Number.isFinite(value) || value < 0) {
+        setActionError("Enter a valid freight amount (₹).");
+        return;
+      }
+      if (!freightMedium.trim()) {
+        setActionError("Select a freight medium.");
+        return;
+      }
+    }
     setDeciding(true);
     setActionError(null);
     setBusyJobId(job.id);
@@ -180,6 +215,19 @@ export function PlatformMyJobsPage() {
           outcome,
           remark.trim() || undefined,
         );
+      } else if (kind === "crm_provide_freight" && job.crmTaskId) {
+        const extras =
+          outcome === "approved"
+            ? {
+                freight: Number(Number(freightAmount).toFixed(2)),
+                freight_medium: freightMedium,
+                freight_insurance: freightInsurance,
+                ...(freightWeightKg.trim()
+                  ? { freight_weight_kg: Number(freightWeightKg) }
+                  : {}),
+              }
+            : undefined;
+        await decideMyJob(job.crmTaskId, outcome, remark.trim() || undefined, extras);
       } else if (
         (kind === "proc_accept_po" || kind === "proc_issue_po") &&
         job.orderId
@@ -209,6 +257,10 @@ export function PlatformMyJobsPage() {
       }
       setPending(null);
       setRemark("");
+      setFreightAmount("");
+      setFreightMedium("road");
+      setFreightWeightKg("");
+      setFreightInsurance(false);
       await load();
     } catch (err) {
       setActionError(
@@ -228,7 +280,13 @@ export function PlatformMyJobsPage() {
       if (job.actionKind === "proc_accept_po" || job.actionKind === "proc_issue_po") {
         return "Reject PO approval?";
       }
+      if (job.actionKind === "crm_provide_freight") {
+        return "Reject freight request?";
+      }
       return "Reject this job?";
+    }
+    if (job.actionKind === "crm_provide_freight") {
+      return "Submit freight charges";
     }
     return `${job.approveLabel || "Approve"}?`;
   }
@@ -238,6 +296,9 @@ export function PlatformMyJobsPage() {
     const ref = job.reference || job.title;
     if (outcome === "rejected") {
       return `Reject “${ref}”. The requester can revise and resubmit.`;
+    }
+    if (job.actionKind === "crm_provide_freight") {
+      return `Enter freight charges for “${ref}”. This updates the OVF without needing CRM module access.`;
     }
     if (job.actionKind === "proc_accept_po") {
       return `Accept PO “${ref}”. It will move to Management for Issue PO.`;
@@ -258,7 +319,7 @@ export function PlatformMyJobsPage() {
     const busy = busyJobId === job.id;
     const kind = job.actionKind;
 
-    if (kind === "crm_approve") {
+    if (kind === "crm_approve" || kind === "crm_provide_freight") {
       return (
         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
           <Button
@@ -280,12 +341,14 @@ export function PlatformMyJobsPage() {
           >
             Reject
           </Button>
-          <Link
-            href={job.href}
-            className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted"
-          >
-            Open
-          </Link>
+          {kind === "crm_approve" ? (
+            <Link
+              href={job.href}
+              className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted"
+            >
+              Open
+            </Link>
+          ) : null}
         </div>
       );
     }
@@ -630,11 +693,78 @@ export function PlatformMyJobsPage() {
           if (deciding) return;
           setPending(null);
           setRemark("");
+          setFreightAmount("");
+          setFreightMedium("road");
+          setFreightWeightKg("");
+          setFreightInsurance(false);
           setActionError(null);
         }}
       >
+        {pending?.job.actionKind === "crm_provide_freight" && pending.job.remarks ? (
+          <pre className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-xs whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+            {pending.job.remarks}
+          </pre>
+        ) : null}
+        {pending?.outcome === "approved" &&
+        pending.job.actionKind === "crm_provide_freight" ? (
+          <div className="mb-3 space-y-3">
+            <FinanceField label="Freight Charges (₹) *" className="space-y-2">
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                value={freightAmount}
+                onChange={(e) => setFreightAmount(e.target.value)}
+                placeholder="0.00"
+                className="h-9"
+                disabled={deciding}
+              />
+            </FinanceField>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <FinanceField label="Medium *" className="space-y-2">
+                <select
+                  aria-label="Freight medium"
+                  className={SELECT_CLASS}
+                  value={freightMedium}
+                  onChange={(e) => setFreightMedium(e.target.value)}
+                  disabled={deciding}
+                >
+                  {FREIGHT_MEDIUMS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </FinanceField>
+              <FinanceField label="Weight (kg)" className="space-y-2">
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={freightWeightKg}
+                  onChange={(e) => setFreightWeightKg(e.target.value)}
+                  placeholder="0"
+                  className="h-9"
+                  disabled={deciding}
+                />
+              </FinanceField>
+              <label className="col-span-2 flex cursor-pointer items-end gap-2 pb-2 text-xs sm:col-span-1">
+                <input
+                  type="checkbox"
+                  className="size-4 cursor-pointer accent-primary"
+                  checked={freightInsurance}
+                  onChange={(e) => setFreightInsurance(e.target.checked)}
+                  disabled={deciding}
+                />
+                Insure shipment
+              </label>
+            </div>
+          </div>
+        ) : null}
         <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-slate-600">Remark (optional)</span>
+          <span className="text-xs font-medium text-slate-600">
+            {pending?.outcome === "rejected" ? "Remark *" : "Remark (optional)"}
+          </span>
           <textarea
             value={remark}
             onChange={(e) => setRemark(e.target.value)}
