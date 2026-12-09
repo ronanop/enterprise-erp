@@ -34,11 +34,53 @@ from shared.upload_safety import (
     validate_upload,
 )
 
+# Vendor quotation (attach OEM/vendor quote) must be an Outlook mail export.
+# All other CRM attachment categories use the general business-document allow-list.
 _OUTLOOK_ONLY_CATEGORIES = frozenset({"oem_quote", "vendor_quote"})
 
 
 def _upload_root() -> Path:
     return settings.resolved_crm_upload_root
+
+
+def iter_attachment_upload_items(payload: dict) -> list[dict]:
+    """Normalize single-file fields and/or ``files[]`` into upload dicts."""
+    items: list[dict] = []
+    raw_files = payload.get("files")
+    if isinstance(raw_files, list):
+        for raw in raw_files:
+            if hasattr(raw, "model_dump"):
+                row = raw.model_dump()
+            elif isinstance(raw, dict):
+                row = raw
+            else:
+                continue
+            name = str(row.get("file_name") or "").strip()
+            if not name:
+                continue
+            if not (row.get("content_base64") or row.get("file_path")):
+                continue
+            items.append(
+                {
+                    "file_name": name,
+                    "content_base64": row.get("content_base64"),
+                    "content_type": row.get("content_type"),
+                    "file_path": row.get("file_path"),
+                }
+            )
+    if items:
+        return items
+    name = str(payload.get("file_name") or "").strip()
+    if name and (payload.get("content_base64") or payload.get("file_path")):
+        return [
+            {
+                "file_name": name,
+                "content_base64": payload.get("content_base64"),
+                "content_type": payload.get("content_type"),
+                "file_path": payload.get("file_path"),
+            }
+        ]
+    return []
 
 
 @dataclass(frozen=True)

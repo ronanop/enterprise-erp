@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, Check, Download, X } from "lucide-react";
+import { Briefcase, Check, Download, Eye, X } from "lucide-react";
 
 import { CrmErrorBanner, CrmListPanel, CrmPage, CRM_TABLE_HEAD_ROW } from "@/components/crm/crm-ui";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
@@ -62,6 +62,7 @@ type PoApprovalDocs = {
 
 type DocApprovalFile = {
   attachment: Attachment | null;
+  attachments: Attachment[];
   label: string;
 };
 
@@ -221,7 +222,8 @@ export function MyJobsPage({
   const [serviceProjected, setServiceProjected] = useState("");
   const [serviceConsumables, setServiceConsumables] = useState("");
   const [serviceDescription, setServiceDescription] = useState("");
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
+  const [openingLocalKey, setOpeningLocalKey] = useState<string | null>(null);
   const [deciding, setDeciding] = useState(false);
   const [decideError, setDecideError] = useState<string | null>(null);
   const [cannotSubmitTask, setCannotSubmitTask] = useState<ApprovalTask | null>(null);
@@ -250,7 +252,7 @@ export function MyJobsPage({
         const category = docApprovalCategory(task.action);
         const label = category === "sow" ? "SOW" : "BOQ";
         if (!category) {
-          return [task.id, { attachment: null, label }] as const;
+          return [task.id, { attachment: null, attachments: [], label }] as const;
         }
         try {
           let entityType = task.entity_type;
@@ -263,17 +265,17 @@ export function MyJobsPage({
             }
           }
           const rows = await listAttachments(entityType, entityId).catch(() => [] as Attachment[]);
-          const match =
-            rows.find((row) => row.category === category) ??
-            rows.find((row) =>
-              category === "boq"
+          const matches = rows.filter(
+            (row) =>
+              row.category === category ||
+              (category === "boq"
                 ? /boq/i.test(row.file_name || "")
-                : /sow/i.test(row.file_name || ""),
-            ) ??
-            null;
-          return [task.id, { attachment: match, label }] as const;
+                : /sow/i.test(row.file_name || "")),
+          );
+          const match = matches[0] ?? null;
+          return [task.id, { attachment: match, attachments: matches, label }] as const;
         } catch {
-          return [task.id, { attachment: null, label }] as const;
+          return [task.id, { attachment: null, attachments: [], label }] as const;
         }
       }),
     );
@@ -410,7 +412,7 @@ export function MyJobsPage({
     setServiceProjected("");
     setServiceConsumables("");
     setServiceDescription("");
-    setAttachmentFile(null);
+    setAttachmentFiles([]);
     setDecideError(null);
     if (outcome === "approved" && task.action === SERVICE_VISITS_ACTION && serviceContracts === null) {
       void listServiceContracts(true)
@@ -500,22 +502,36 @@ export function MyJobsPage({
     }
   }
 
-  async function downloadDocApprovalFile(task: ApprovalTask) {
+  async function downloadDocApprovalFile(task: ApprovalTask, attachment?: Attachment | null) {
     const docs = docApprovalByTask[task.id];
-    const attachment = docs?.attachment;
-    if (!attachment) {
+    const target = attachment ?? docs?.attachment ?? docs?.attachments?.[0] ?? null;
+    if (!target) {
       setError(`${docs?.label || "Document"} file is not attached yet`);
       return;
     }
-    const key = `${task.id}-doc`;
+    const key = `${task.id}-doc-${target.id}`;
     setDownloadingDocKey(key);
     setError(null);
     try {
-      await downloadAttachment(attachment.id, attachment.file_name, attachment);
+      await downloadAttachment(target.id, target.file_name, target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to download document");
     } finally {
       setDownloadingDocKey(null);
+    }
+  }
+
+  function openLocalAttachment(file: File, index: number) {
+    const key = `${file.name}-${index}`;
+    setOpeningLocalKey(key);
+    try {
+      const url = URL.createObjectURL(file);
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      window.alert(`Could not open ${file.name}.`);
+    } finally {
+      setOpeningLocalKey(null);
     }
   }
 
@@ -631,9 +647,9 @@ export function MyJobsPage({
       decision.outcome === "approved" &&
       action &&
       ATTACHMENT_ACTIONS.has(action) &&
-      !attachmentFile
+      attachmentFiles.length === 0
     ) {
-      setDecideError("Upload the required file to complete this task.");
+      setDecideError("Upload at least one file to complete this task.");
       return;
     }
 
@@ -650,6 +666,11 @@ export function MyJobsPage({
         file_name?: string;
         content_base64?: string;
         content_type?: string;
+        files?: Array<{
+          file_name: string;
+          content_base64: string;
+          content_type: string;
+        }>;
       } = {};
       if (decision.outcome === "approved" && action === FREIGHT_ACTION) {
         extras.freight = Number(Number(freightAmount).toFixed(2));
@@ -669,10 +690,23 @@ export function MyJobsPage({
       if (decision.outcome === "approved" && action === SERVICE_VISITS_ACTION && servicePlanPayload) {
         extras.service_plan = servicePlanPayload;
       }
-      if (decision.outcome === "approved" && action && ATTACHMENT_ACTIONS.has(action) && attachmentFile) {
-        extras.file_name = attachmentFile.name;
-        extras.content_type = attachmentFile.type || "application/octet-stream";
-        extras.content_base64 = await fileToBase64(attachmentFile);
+      if (
+        decision.outcome === "approved" &&
+        action &&
+        ATTACHMENT_ACTIONS.has(action) &&
+        attachmentFiles.length > 0
+      ) {
+        const encoded = await Promise.all(
+          attachmentFiles.map(async (file) => ({
+            file_name: file.name,
+            content_type: file.type || "application/octet-stream",
+            content_base64: await fileToBase64(file),
+          })),
+        );
+        extras.files = encoded;
+        extras.file_name = encoded[0]?.file_name;
+        extras.content_type = encoded[0]?.content_type;
+        extras.content_base64 = encoded[0]?.content_base64;
       }
       await decideMyJob(
         decision.task.id,
@@ -781,7 +815,6 @@ export function MyJobsPage({
                     : undefined;
                   const quoteDocKey = `${task.id}-quote`;
                   const poDocKey = `${task.id}-po`;
-                  const docKey = `${task.id}-doc`;
                   const me = (user?.id || "").toLowerCase();
                   const isAssignee =
                     Boolean(me) && (task.assigned_user_id || "").toLowerCase() === me;
@@ -902,24 +935,51 @@ export function MyJobsPage({
                               </Button>
                             ) : null}
                             {isDocApprovalTask(task) ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={!docApproval?.attachment || downloadingDocKey === docKey}
-                                title={
-                                  docApproval?.attachment
-                                    ? docApproval.attachment.file_name
-                                    : `${docApproval?.label || "Document"} file not attached yet`
-                                }
-                                className="cursor-pointer"
-                                onClick={() => void downloadDocApprovalFile(task)}
-                              >
-                                <Download className="size-3.5" />
-                                {downloadingDocKey === docKey
-                                  ? "File…"
-                                  : docApproval?.label || "File"}
-                              </Button>
+                              (docApproval?.attachments?.length ?? 0) > 1 ? (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {docApproval!.attachments.map((row) => {
+                                    const rowKey = `${task.id}-doc-${row.id}`;
+                                    return (
+                                      <Button
+                                        key={row.id}
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={downloadingDocKey === rowKey}
+                                        title={row.file_name}
+                                        className="cursor-pointer"
+                                        onClick={() => void downloadDocApprovalFile(task, row)}
+                                      >
+                                        <Download className="size-3.5" />
+                                        {downloadingDocKey === rowKey
+                                          ? "…"
+                                          : row.file_name.length > 18
+                                            ? `${row.file_name.slice(0, 16)}…`
+                                            : row.file_name}
+                                      </Button>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!docApproval?.attachment || downloadingDocKey?.startsWith(`${task.id}-doc`)}
+                                  title={
+                                    docApproval?.attachment
+                                      ? docApproval.attachment.file_name
+                                      : `${docApproval?.label || "Document"} file not attached yet`
+                                  }
+                                  className="cursor-pointer"
+                                  onClick={() => void downloadDocApprovalFile(task)}
+                                >
+                                  <Download className="size-3.5" />
+                                  {downloadingDocKey?.startsWith(`${task.id}-doc`)
+                                    ? "File…"
+                                    : docApproval?.label || "File"}
+                                </Button>
+                              )
                             ) : null}
                             {task.action && ATTACHMENT_ACTIONS.has(task.action) && !task.responded_at ? (
                               <>
@@ -1352,15 +1412,72 @@ export function MyJobsPage({
           ATTACHMENT_ACTIONS.has(decision.task.action) ? (
           <FinanceField
             label={
-              decision.task.action === "provide_boq_attachment" ? "BOQ file *" : "SOW file *"
+              decision.task.action === "provide_boq_attachment"
+                ? "BOQ files *"
+                : "SOW files *"
             }
             className="mb-3 space-y-2"
           >
             <Input
               type="file"
+              multiple
               className="h-9 cursor-pointer"
-              onChange={(e) => setAttachmentFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const selected = Array.from(e.target.files ?? []);
+                setAttachmentFiles((current) => {
+                  const keys = new Set(current.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
+                  const merged = [...current];
+                  for (const file of selected) {
+                    const key = `${file.name}:${file.size}:${file.lastModified}`;
+                    if (!keys.has(key)) merged.push(file);
+                  }
+                  return merged;
+                });
+                e.target.value = "";
+              }}
             />
+            <p className="text-[11px] text-muted-foreground">
+              Choose one or more files. Any business document format is allowed.
+            </p>
+            {attachmentFiles.length > 0 ? (
+              <ul className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+                {attachmentFiles.map((file, index) => {
+                  const key = `${file.name}-${index}`;
+                  return (
+                    <li key={key} className="flex min-w-0 items-center gap-1">
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground" title={file.name}>
+                        {file.name}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 cursor-pointer px-2"
+                        disabled={openingLocalKey === key}
+                        onClick={() => openLocalAttachment(file, index)}
+                      >
+                        <Eye className="size-3.5" />
+                        View
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() =>
+                          setAttachmentFiles((current) =>
+                            current.filter((_, fileIndex) => fileIndex !== index),
+                          )
+                        }
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </FinanceField>
         ) : null}
         {decision?.outcome === "rejected" ||

@@ -541,6 +541,13 @@ export function QuoteFormPage({
   async function importVendorQuote(file: File | undefined) {
     if (vendorImportRef.current) vendorImportRef.current.value = "";
     if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".msg") && !lower.endsWith(".eml")) {
+      setVendorImportNote(
+        "Vendor quotation must be an Outlook email export (.msg or .eml). Nested attachments stay inside that export.",
+      );
+      return;
+    }
     setImportingVendor(true);
     setVendorImportNote(null);
     try {
@@ -1067,14 +1074,14 @@ export function QuoteFormPage({
                 onClick={() => vendorImportRef.current?.click()}
               >
                 <FileInput className="size-3.5" />{" "}
-                {importingVendor ? "Reading quote…" : "Import from vendor quote"}
+                {importingVendor ? "Reading quote…" : "Import vendor quote (.msg/.eml)"}
               </Button>
               <input
                 ref={vendorImportRef}
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.xls,.csv,.txt"
+                accept=".msg,.eml,application/vnd.ms-outlook,message/rfc822"
                 className="hidden"
-                aria-label="Vendor quote file"
+                aria-label="Vendor quote Outlook export (.msg or .eml)"
                 onChange={(e) => void importVendorQuote(e.target.files?.[0])}
               />
               <Button

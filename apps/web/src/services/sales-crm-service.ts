@@ -151,11 +151,19 @@ export type BlueprintState = {
   po_validation?: PoValidation | null;
 };
 
+export type AttachmentUploadItem = {
+  file_name: string;
+  content_base64?: string;
+  content_type?: string;
+  file_path?: string;
+};
+
 export type BlueprintActionPayload = {
   file_name?: string;
   file_path?: string;
   content_base64?: string;
   content_type?: string;
+  files?: AttachmentUploadItem[];
   team_role?: string;
   assigned_user_id?: string;
   assigned_user_ids?: string[];
@@ -1933,6 +1941,7 @@ export async function decideMyJob(
     file_name?: string;
     content_base64?: string;
     content_type?: string;
+    files?: AttachmentUploadItem[];
   },
 ): Promise<ApprovalTask> {
   return unwrap(

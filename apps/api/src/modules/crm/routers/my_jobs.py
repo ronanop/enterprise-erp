@@ -110,5 +110,6 @@ def decide_my_job(
         content_base64=body.content_base64,
         content_type=body.content_type,
         file_path=body.file_path,
+        files=body.files,
     )
     return APIResponse(message="OK", data=row)

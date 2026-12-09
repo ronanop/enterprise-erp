@@ -428,6 +428,7 @@ class ApprovalTaskService:
         content_base64: str | None = None,
         content_type: str | None = None,
         file_path: str | None = None,
+        files: list | None = None,
     ) -> CrmApprovalTask:
         if decision not in {"approved", "rejected"}:
             raise ConflictException("decision must be 'approved' or 'rejected'")
@@ -452,8 +453,19 @@ class ApprovalTaskService:
             "provide_boq_attachment",
             "provide_sow_attachment",
         }:
-            if not file_name or not (content_base64 or file_path):
-                raise ConflictException("A file upload is required to complete this attachment task")
+            from modules.crm.service.attachment_service import iter_attachment_upload_items
+
+            upload_probe = {
+                "file_name": file_name,
+                "content_base64": content_base64,
+                "content_type": content_type,
+                "file_path": file_path,
+                "files": files,
+            }
+            if not iter_attachment_upload_items(upload_probe):
+                raise ConflictException(
+                    "At least one file upload is required to complete this attachment task"
+                )
 
         is_admin = self._is_crm_admin(ctx)
         # Company-access fan-out spans every CRM/ERP admin; always clear siblings
@@ -484,6 +496,7 @@ class ApprovalTaskService:
                 content_base64=content_base64,
                 content_type=content_type,
                 file_path=file_path,
+                files=files,
             )
         finally:
             if previous_actor is None:
@@ -627,6 +640,7 @@ class ApprovalTaskService:
         content_base64: str | None = None,
         content_type: str | None = None,
         file_path: str | None = None,
+        files: list | None = None,
     ) -> None:
         if task.action == "provide_freight":
             if decision != "approved":
@@ -794,6 +808,10 @@ class ApprovalTaskService:
             payload["content_type"] = content_type
         if file_path:
             payload["file_path"] = file_path
+        if files:
+            payload["files"] = [
+                row.model_dump() if hasattr(row, "model_dump") else row for row in files
+            ]
 
         if task.entity_type == "opportunity":
             from modules.crm.service.blueprint_service import OpportunityBlueprintService

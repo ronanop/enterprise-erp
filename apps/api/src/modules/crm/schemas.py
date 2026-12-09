@@ -2288,6 +2288,15 @@ class CrmMemberOption(BaseModel):
     user_id: UUID
 
 
+class AttachmentUploadItem(BaseModel):
+    """One file in a multi-attachment submit (My Jobs / blueprint)."""
+
+    file_name: str = Field(min_length=1, max_length=500)
+    content_base64: str | None = None
+    content_type: str | None = None
+    file_path: str | None = None
+
+
 class ApprovalTaskDecisionRequest(BaseModel):
     decision: str = Field(pattern="^(approved|rejected)$")
     remark: str | None = None
@@ -2301,6 +2310,7 @@ class ApprovalTaskDecisionRequest(BaseModel):
     content_base64: str | None = None
     content_type: str | None = None
     file_path: str | None = None
+    files: list[AttachmentUploadItem] | None = None
 
 
 class PoValidationStageResponse(BaseModel):
@@ -2397,6 +2407,7 @@ class BlueprintActionRequest(BaseModel):
     file_path: str | None = None
     content_base64: str | None = None
     content_type: str | None = None
+    files: list[AttachmentUploadItem] | None = None
     team_role: str | None = None
     remarks: str | None = None
     remark: str | None = None

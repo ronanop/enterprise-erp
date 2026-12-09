@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Paperclip } from "lucide-react";
+import { Eye, Paperclip, X } from "lucide-react";
 
 import { ApproverMultiSelect } from "@/components/crm/sales/approver-multi-select";
 import {
@@ -817,14 +817,20 @@ export function BlueprintActions({
       }
       const uploadList = isMultiFile ? files : file ? [file] : [];
       if (uploadList.length > 0) {
-        for (const upload of uploadList) {
-          await onAction(dispatchAction, {
-            ...payloadBase,
+        const encoded = await Promise.all(
+          uploadList.map(async (upload) => ({
             file_name: upload.name,
             content_type: upload.type || "application/octet-stream",
             content_base64: await fileToBase64(upload),
-          });
-        }
+          })),
+        );
+        await onAction(dispatchAction, {
+          ...payloadBase,
+          files: encoded,
+          file_name: encoded[0]?.file_name,
+          content_type: encoded[0]?.content_type,
+          content_base64: encoded[0]?.content_base64,
+        });
       } else {
         await onAction(dispatchAction, payloadBase);
       }
@@ -1113,15 +1119,49 @@ export function BlueprintActions({
                       </span>
                       {activeAction === "attach_oem_quote" ? (
                         <span className="w-full text-[11px] text-slate-500">
-                          Outlook export only: .msg (Windows) or .eml (Mac / New Outlook / web)
+                          Vendor quotation: Outlook export only (.msg / .eml). Nested mail
+                          attachments stay inside the export.
                         </span>
                       ) : null}
                     </div>
-                    {files.length > 1 ? (
-                      <ul className="space-y-0.5 text-[11px] text-slate-500">
-                        {files.map((f) => (
-                          <li key={f.name} className="truncate">
-                            {f.name}
+                    {files.length > 0 ? (
+                      <ul className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+                        {files.map((f, index) => (
+                          <li key={`${f.name}-${index}`} className="flex min-w-0 items-center gap-1">
+                            <span
+                              className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700"
+                              title={f.name}
+                            >
+                              {f.name}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 cursor-pointer px-2"
+                              onClick={() => {
+                                const url = URL.createObjectURL(f);
+                                window.open(url, "_blank", "noopener,noreferrer");
+                                window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                              }}
+                            >
+                              <Eye className="size-3.5" />
+                              View
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                              aria-label={`Remove ${f.name}`}
+                              onClick={() => {
+                                const next = files.filter((_, fileIndex) => fileIndex !== index);
+                                setFiles(next);
+                                setFile(next[0] ?? null);
+                              }}
+                            >
+                              <X className="size-3.5" />
+                            </Button>
                           </li>
                         ))}
                       </ul>

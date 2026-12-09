@@ -956,46 +956,51 @@ class LeadService:
         payload: dict | None = None,
     ) -> CrmLead:
         """Resume lead BOQ/SOW attachment after a My Jobs decision."""
-        from modules.crm.service.attachment_service import AttachmentService
+        from modules.crm.service.attachment_service import (
+            AttachmentService,
+            iter_attachment_upload_items,
+        )
 
         payload = payload or {}
         lead = self.get(ctx, lead_id)
         updates: dict = {}
         if action == "provide_boq_attachment":
-            if not payload.get("file_name") or not (
-                payload.get("content_base64") or payload.get("file_path")
-            ):
-                raise ConflictException("A BOQ file is required")
-            AttachmentService(self._db).create(
-                ctx,
-                entity_type="lead",
-                entity_id=lead.id,
-                file_name=payload["file_name"],
-                category="boq",
-                branch_id=lead.branch_id,
-                company_id=lead.company_id,
-                file_path=payload.get("file_path"),
-                content_base64=payload.get("content_base64"),
-                content_type=payload.get("content_type"),
-            )
+            uploads = iter_attachment_upload_items(payload)
+            if not uploads:
+                raise ConflictException("At least one BOQ file is required")
+            attachments = AttachmentService(self._db)
+            for item in uploads:
+                attachments.create(
+                    ctx,
+                    entity_type="lead",
+                    entity_id=lead.id,
+                    file_name=item["file_name"],
+                    category="boq",
+                    branch_id=lead.branch_id,
+                    company_id=lead.company_id,
+                    file_path=item.get("file_path"),
+                    content_base64=item.get("content_base64"),
+                    content_type=item.get("content_type"),
+                )
             updates["boq_attached"] = True
         elif action == "provide_sow_attachment":
-            if not payload.get("file_name") or not (
-                payload.get("content_base64") or payload.get("file_path")
-            ):
-                raise ConflictException("A SOW file is required")
-            AttachmentService(self._db).create(
-                ctx,
-                entity_type="lead",
-                entity_id=lead.id,
-                file_name=payload["file_name"],
-                category="sow",
-                branch_id=lead.branch_id,
-                company_id=lead.company_id,
-                file_path=payload.get("file_path"),
-                content_base64=payload.get("content_base64"),
-                content_type=payload.get("content_type"),
-            )
+            uploads = iter_attachment_upload_items(payload)
+            if not uploads:
+                raise ConflictException("At least one SOW file is required")
+            attachments = AttachmentService(self._db)
+            for item in uploads:
+                attachments.create(
+                    ctx,
+                    entity_type="lead",
+                    entity_id=lead.id,
+                    file_name=item["file_name"],
+                    category="sow",
+                    branch_id=lead.branch_id,
+                    company_id=lead.company_id,
+                    file_path=item.get("file_path"),
+                    content_base64=item.get("content_base64"),
+                    content_type=item.get("content_type"),
+                )
             updates["sow_attached"] = True
         elif action in {"reject_boq_attachment", "reject_sow_attachment"}:
             pass
