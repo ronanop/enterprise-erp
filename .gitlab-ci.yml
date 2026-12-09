@@ -1,0 +1,104 @@
+# Kapil/ERP — GitLab CI/CD (lint / test / build only; deploy later)
+# Do not copy HRMS deploy paths — keep ERP pipeline independent.
+stages:
+  - lint
+  - test
+  - build
+
+default:
+  interruptible: true
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_ROOT_USER_ACTION: ignore
+  NPM_CONFIG_FUND: "false"
+  NPM_CONFIG_AUDIT: "false"
+
+# ─── API ───────────────────────────────────────────────
+
+.api_base:
+  image: python:3.13-slim
+  before_script:
+    - cd apps/api
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
+    - pip install "pytest>=8.3.0,<9.0" "pytest-asyncio==1.2.0" "ruff==0.9.10"
+
+api:lint:
+  extends: .api_base
+  stage: lint
+  script:
+    - ruff check src
+    - ruff format --check src
+
+api:test:
+  extends: .api_base
+  stage: test
+  script:
+    - pytest -q --tb=short
+  artifacts:
+    when: on_failure
+    paths:
+      - apps/api/.pytest_cache/
+    expire_in: 3 days
+
+# ─── Web (Node 22 for ESLint 9 / Next) ─────────────────
+
+.web_base:
+  image: node:22-bookworm-slim
+  before_script:
+    - cd apps/web
+    - npm ci
+
+web:lint:
+  extends: .web_base
+  stage: lint
+  script:
+    - npm run lint
+    - npm run typecheck
+
+web:test:
+  extends: .web_base
+  stage: test
+  script:
+    - npm test
+
+# ─── Docker build + push to this project's registry ───
+# Uses host Docker via runner docker.sock (no DinD).
+# Images land under CI_REGISTRY_IMAGE (Kapil/ERP/...), not HRMS/test.
+
+.docker_host_build:
+  image: docker:24
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+    DOCKER_TLS_CERTDIR: ""
+    BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+  before_script:
+    - docker info
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+api:build:
+  extends: .docker_host_build
+  stage: build
+  script:
+    - IMAGE="${CI_REGISTRY_IMAGE}/api"
+    - docker build --provenance=false --sbom=false -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" -f apps/api/Dockerfile apps/api
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main-vm"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+web:build:
+  extends: .docker_host_build
+  stage: build
+  script:
+    - IMAGE="${CI_REGISTRY_IMAGE}/web"
+    - docker build --provenance=false --sbom=false -t "$IMAGE:$CI_COMMIT_SHORT_SHA" -t "$IMAGE:latest" -f apps/web/Dockerfile apps/web
+    - docker push "$IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$IMAGE:latest"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main-vm"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
