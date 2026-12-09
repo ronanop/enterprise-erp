@@ -1,7 +1,6 @@
 import type { Href } from "expo-router";
 import type { EssFaceStatus } from "@/types/api";
 import { env } from "@/utils/env";
-import { essService } from "@/services/ess-service";
 
 export type PostAuthDecision =
   | { kind: "force-change-password" }
@@ -13,10 +12,11 @@ const DEFAULT_NEXT = "/(tabs)/feed";
 
 /**
  * Decide where to send the user after login / unlock / password change.
- * Order: password → enroll (no selfie yet) → home.
+ * Order: password → home.
  *
- * Login never asks for a face match once a selfie is saved. Live face
- * capture is only required at attendance punch time.
+ * Forced face enroll is off while punch face-match is disabled. When
+ * re-enabling punch face match, restore the `!face.enrolled → face-enroll`
+ * branch below.
  */
 export function resolvePostAuthRoute(opts: {
   mustChangePassword?: boolean;
@@ -26,8 +26,6 @@ export function resolvePostAuthRoute(opts: {
   > | null;
   next?: string;
 }): PostAuthDecision {
-  const next = opts.next?.trim() || DEFAULT_NEXT;
-
   if (opts.mustChangePassword) {
     return { kind: "force-change-password" };
   }
@@ -36,36 +34,19 @@ export function resolvePostAuthRoute(opts: {
     return { kind: "home", href: HOME };
   }
 
-  const face = opts.face;
-  if (face && !face.enrolled) {
-    return { kind: "face-enroll", next };
-  }
+  // Punch no longer requires face match — skip forced enroll for now.
   return { kind: "home", href: HOME };
 }
 
-/** Fetch face status (best-effort) then resolve the post-auth destination. */
+/** Resolve the post-auth destination (async wrapper for callers). */
 export async function resolvePostAuthRouteAsync(opts: {
   mustChangePassword?: boolean;
   next?: string;
 }): Promise<PostAuthDecision> {
-  if (opts.mustChangePassword) {
-    return { kind: "force-change-password" };
-  }
-  if (env.useMock) {
-    return { kind: "home", href: HOME };
-  }
-  let face: EssFaceStatus | null = null;
-  try {
-    const res = await essService.faceStatus();
-    face = res.data ?? null;
-  } catch {
-    // Fail open to home if status is unreachable — punch still enforces enroll.
-    face = null;
-  }
   return resolvePostAuthRoute({
-    mustChangePassword: false,
-    face,
-    next: opts.next,
+    mustChangePassword: opts.mustChangePassword,
+    face: null,
+    next: opts.next ?? DEFAULT_NEXT,
   });
 }
 

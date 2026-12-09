@@ -457,12 +457,16 @@ export default function AttendanceScreen() {
     }
     setError(null);
     setSelfie(null);
+    const needFace = Boolean(
+      policy?.selfie_required || policy?.face_at_punch_required,
+    );
+    // Face match off → one-tap punch, then refresh attendance.
+    if (!needFace) {
+      void runPunch(null);
+      return;
+    }
     setPunchSheet(kind);
-    // Check-in and check-out both require a live face match when enrolled.
-    if (
-      Boolean(policy?.selfie_required || policy?.face_at_punch_required) &&
-      Boolean(policy?.face_enrolled)
-    ) {
+    if (needFace && Boolean(policy?.face_enrolled)) {
       setSelfieCameraOpen(true);
     }
   }
@@ -643,7 +647,7 @@ export default function AttendanceScreen() {
             style={{ width: "100%", marginTop: 8 }}
           />
           <Button
-            title="Check out with face match"
+            title="Check out"
             variant="secondary"
             icon={<IconLogout size={18} color={colors.primary} />}
             onPress={() => {

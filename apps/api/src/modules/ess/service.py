@@ -812,8 +812,9 @@ class EssService:
         secured = face_cfg.capture_security
         from modules.ess.review_demo import is_review_demo_employee
 
-        # Review demo users keep real face-match gates so QA can retest N times.
-        # Global store-review mode still relaxes geofence / face for other accounts.
+        # Face match at punch is temporarily disabled until the pipeline is stable.
+        # Re-enable selfie_required / face_at_punch_required when product turns it back on.
+        # Store-review mode still relaxes geofence for non–review-demo accounts.
         if settings.ess_store_review_mode and not is_review_demo_employee(emp):
             return EssPunchPolicyResponse(
                 geofence_required=False,
@@ -824,23 +825,17 @@ class EssService:
                 enrollment_required_message=None,
                 capture_security_enabled=False,
             )
-        enroll_msg = None
-        if not face_enrolled:
-            enroll_msg = (
-                "Upload a clear profile selfie first (Profile → tap photo). "
-                "Attendance requires face match against your enrolled selfie."
-            )
         return EssPunchPolicyResponse(
             geofence_required=(
                 False
                 if is_review_demo_employee(emp)
                 else bool(rule and rule.geofence_required)
             ),
-            selfie_required=True,
-            face_at_punch_required=True,
+            selfie_required=False,
+            face_at_punch_required=False,
             face_enrolled=face_enrolled,
             face_match_threshold=threshold,
-            enrollment_required_message=enroll_msg,
+            enrollment_required_message=None,
             capture_security_enabled=secured,
         )
 

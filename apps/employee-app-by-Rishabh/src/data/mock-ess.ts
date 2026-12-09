@@ -851,8 +851,8 @@ export const mockApi = {
     delay(
       ok<EssPunchPolicy>({
         geofence_required: false,
-        selfie_required: true,
-        face_at_punch_required: true,
+        selfie_required: false,
+        face_at_punch_required: false,
         face_enrolled: true,
         face_match_threshold: 0.40,
         enrollment_required_message: null,
