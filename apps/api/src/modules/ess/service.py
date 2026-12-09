@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
@@ -10,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from core.config import get_settings
 from core.exceptions import AppException, ConflictException, ForbiddenException, NotFoundException
@@ -794,20 +797,28 @@ class EssService:
         status: str,
         body: dict,
     ) -> None:
+        """Best-effort HRMS submit. Savepoint so outbound DB errors never poison ESS commit."""
         try:
             from modules.foundation.service.hrms_outbound_client import HrmsOutboundClient
 
-            HrmsOutboundClient(self._db).push_request(
-                tenant_id=ctx.tenant_id,
-                resource_type=resource_type,
-                local_id=local_id,
-                employee_id=employee_id,
-                document_number=document_number,
-                status=status,
-                body=body,
+            # Nested transaction: IntegrityError/flush fail rolls back only this block.
+            with self._db.begin_nested():
+                HrmsOutboundClient(self._db).push_request(
+                    tenant_id=ctx.tenant_id,
+                    resource_type=resource_type,
+                    local_id=local_id,
+                    employee_id=employee_id,
+                    document_number=document_number,
+                    status=status,
+                    body=body,
+                )
+        except Exception as exc:  # noqa: BLE001 — never block ESS submit on HRMS outage
+            logger.warning(
+                "ESS HRMS push skipped type=%s local=%s err=%s",
+                resource_type,
+                local_id,
+                exc,
             )
-        except Exception:  # noqa: BLE001 — never block ESS submit on HRMS outage
-            pass
 
     def list_attendance(
         self,

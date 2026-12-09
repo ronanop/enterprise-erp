@@ -34,6 +34,7 @@ from modules.foundation.hrms_contract import (
 from modules.foundation.models.hrms_realtime import HrmsRequestLink
 from modules.foundation.service.hrms_integration_settings_service import (
     HrmsIntegrationSettingsService,
+    _tls_verify_for_url,
 )
 from modules.foundation.service.setting_service import SettingService
 from modules.hr.models.attendance_correction import HrAttendanceCorrection
@@ -44,6 +45,12 @@ from modules.master_data.models.employee import MasterEmployee
 from modules.platform.encryption import decrypt_field
 
 logger = logging.getLogger(__name__)
+
+
+def _httpx_client(base_url: str, *, timeout: float = 25.0) -> httpx.Client:
+    """TLS verify off for lab/self-signed HRMS hosts (sslip.io / private LAN)."""
+    return httpx.Client(timeout=timeout, verify=_tls_verify_for_url(base_url))
+
 
 _REQUEST_TYPE_TO_OUTBOUND = {
     "leave": OUTBOUND_LEAVE,
@@ -127,6 +134,7 @@ class HrmsOutboundClient:
                 HrmsRequestLink.is_deleted.is_(False),
             ).limit(1)
         )
+        now = datetime.now(timezone.utc)
         if link is None:
             link = HrmsRequestLink(
                 id=uuid4(),
@@ -134,8 +142,12 @@ class HrmsOutboundClient:
                 resource_type=resource_type,
                 local_id=local_id,
                 version=1,
+                created_at=now,
+                updated_at=now,
             )
             self._db.add(link)
+        else:
+            link.updated_at = now
         link.employee_code = employee_code
         link.document_number = document_number
         if external_id:
@@ -187,7 +199,7 @@ class HrmsOutboundClient:
                 f"{view.base_url.rstrip('/')}/",
                 self._path(tenant_id, resource_type).lstrip("/"),
             )
-            with httpx.Client(timeout=25.0) as client:
+            with _httpx_client(view.base_url) as client:
                 resp = client.post(
                     url,
                     headers={
@@ -244,16 +256,24 @@ class HrmsOutboundClient:
                 code = self._employee_code(tenant_id, employee_id)
             except Exception:  # noqa: BLE001
                 code = ""
-            self._upsert_link(
-                tenant_id=tenant_id,
-                resource_type=resource_type,
-                local_id=local_id,
-                employee_code=code,
-                document_number=document_number,
-                external_id=None,
-                last_status=status,
-                last_error=str(exc)[:500],
-            )
+            try:
+                self._upsert_link(
+                    tenant_id=tenant_id,
+                    resource_type=resource_type,
+                    local_id=local_id,
+                    employee_code=code,
+                    document_number=document_number,
+                    external_id=None,
+                    last_status=status,
+                    last_error=str(exc)[:500],
+                )
+            except Exception as link_exc:  # noqa: BLE001
+                logger.warning(
+                    "HRMS outbound link upsert failed type=%s local=%s err=%s",
+                    resource_type,
+                    local_id,
+                    link_exc,
+                )
             return {"ok": False, "detail": str(exc)[:500]}
 
     def cancel_request(
@@ -298,7 +318,7 @@ class HrmsOutboundClient:
         path = self._path(tenant_id, resource_type).rstrip("/")
         url = urljoin(f"{view.base_url.rstrip('/')}/", f"{path.lstrip('/')}/{hrms_id}/cancel")
         try:
-            with httpx.Client(timeout=25.0) as client:
+            with _httpx_client(view.base_url) as client:
                 resp = client.post(
                     url,
                     headers={
@@ -366,7 +386,7 @@ class HrmsOutboundClient:
 
         while page <= 20:
             try:
-                with httpx.Client(timeout=25.0) as client:
+                with _httpx_client(view.base_url) as client:
                     resp = client.get(
                         url,
                         headers={"X-HRMS-Api-Key": view.api_key, "Accept": "application/json"},

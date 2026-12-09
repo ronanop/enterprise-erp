@@ -180,15 +180,19 @@ class HrmsWebhookService:
             or ""
         ).strip() or None
 
+        now = datetime.now(timezone.utc)
         row = existing or HrmsWebhookEvent(
             id=uuid4(),
             tenant_id=tenant_id,
             event_id=event_id,
             event_type=event_type,
             version=1,
+            created_at=now,
+            updated_at=now,
         )
         row.employee_code = employee_code
         row.payload_json = resource
+        row.updated_at = now
         if existing is None:
             self._db.add(row)
 
@@ -503,6 +507,7 @@ class HrmsWebhookService:
         if hasattr(row, "decided_at") and status in {"approved", "rejected", "cancelled"}:
             row.decided_at = datetime.now(timezone.utc)
         if link is None:
+            now = datetime.now(timezone.utc)
             link = HrmsRequestLink(
                 id=uuid4(),
                 tenant_id=tenant_id,
@@ -511,6 +516,8 @@ class HrmsWebhookService:
                 document_number=getattr(row, "document_number", None),
                 employee_code=code or None,
                 version=1,
+                created_at=now,
+                updated_at=now,
             )
             self._db.add(link)
         # Store HRMS id as external_id when we learn it; keep ERP UUID on local_id.
