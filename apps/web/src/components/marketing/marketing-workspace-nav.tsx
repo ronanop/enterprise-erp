@@ -47,8 +47,9 @@ export const MARKETING_NAV_GROUPS: readonly MarketingNavGroup[] = [
     label: "Workspace",
     items: [
       { title: "Overview", href: "/marketing", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/marketing/my-jobs", icon: ListTodo },
       { title: "Operations", href: "/marketing/operations", icon: Briefcase },
-      { title: "My Work", href: "/marketing/my-work", icon: ListTodo },
+      { title: "My Work", href: "/marketing/my-work", icon: Sparkles },
       { title: "Campaigns", href: "/marketing/campaigns", icon: Megaphone },
       { title: "Inbox", href: "/marketing/inbox", icon: Inbox },
       { title: "Tasks", href: "/marketing/tasks", icon: ClipboardList },

@@ -10,6 +10,7 @@ import {
   Headphones,
   Inbox,
   LayoutDashboard,
+  ListTodo,
   Ticket,
   UserCog,
   Wrench,
@@ -31,11 +32,14 @@ export type ServiceNavItem = {
   mailboxAccess?: boolean;
   fieldEngineerOnly?: boolean;
   headOnly?: boolean;
+  /** Visible even for field-engineer-only accounts (e.g. cross-module My Jobs). */
+  alwaysVisible?: boolean;
 };
 
 /** Service ITSM workspace panes (Service-management feature set on main shell). */
 export const SERVICE_NAV: readonly ServiceNavItem[] = [
   { title: "Overview", href: "/service", icon: LayoutDashboard },
+  { title: "My Jobs", href: "/service/my-jobs", icon: ListTodo, alwaysVisible: true },
   { title: "Request Tickets", href: "/service/service-request-tickets", icon: Ticket },
   { title: "Mailbox", href: "/service/mailbox", icon: Inbox, mailboxAccess: true },
   { title: "Approvals", href: "/service/approvals", icon: ClipboardCheck, headOnly: true },
@@ -65,6 +69,7 @@ function filterServiceNav(
   const feOnly = isServiceFieldEngineerOnly(opts.roleCodes, opts.permissions, opts.roleNames);
 
   return items.filter((item) => {
+    if (item.alwaysVisible) return true;
     if (item.fieldEngineerOnly) return isFe;
     if (item.headOnly) return !feOnly && canViewApprovals(opts.permissions);
     // Mailbox is a core Service pane from Service-management — visible to all non-FE-only users.

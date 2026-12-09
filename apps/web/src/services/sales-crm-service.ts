@@ -2066,7 +2066,7 @@ export function myJobEntityHref(entityType: string, entityId: string): string {
     case "ovf":
       return `/crm/ovf/${entityId}`;
     default:
-      return "/crm/my-jobs";
+      return "/crm/job-workspace";
   }
 }
 

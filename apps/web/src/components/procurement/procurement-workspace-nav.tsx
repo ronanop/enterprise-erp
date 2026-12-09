@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   History,
   LayoutDashboard,
+  ListTodo,
   MapPinned,
   Mail,
   Package,
@@ -41,6 +42,7 @@ type ProcurementNavItem = {
 
 export const PROCUREMENT_NAV = [
   { title: "Dashboard", href: "/procurement", icon: LayoutDashboard },
+  { title: "My Jobs", href: "/procurement/my-jobs", icon: ListTodo },
   { title: "SCM Queue", href: "/procurement/scm", icon: ClipboardList },
   { title: "Purchase Orders", href: "/procurement/orders", icon: ShoppingCart },
   { title: "GRNs", href: "/procurement/grns", icon: PackageCheck },

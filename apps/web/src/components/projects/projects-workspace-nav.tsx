@@ -34,6 +34,7 @@ export const PROJECTS_NAV_GROUPS: readonly ProjectsNavGroup[] = [
         title: "My Jobs",
         href: "/projects/my-jobs",
         children: [
+          { title: "Delivery steps", href: "/projects/project-jobs" },
           { title: "Completed Jobs", href: "/projects/completed-jobs" },
         ],
       },

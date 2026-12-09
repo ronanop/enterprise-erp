@@ -8,9 +8,11 @@ import {
 } from "@/services/projects-portal-service";
 import {
   getProcApprovalCapabilities,
+  listMyInvoiceGenerationTasks,
   listScmChargeApprovals,
   listScmFinalizeApprovals,
   listScmHoldApprovals,
+  type ProcInvoiceGenerationTask,
   type ScmChargeApproval,
   type ScmFinalizeApproval,
   type ScmHoldApproval,
@@ -105,7 +107,7 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
     const complex = Boolean(action && CRM_COMPLEX_ACTIONS.has(action));
     const base = myJobEntityHref(task.entity_type, task.entity_id);
     const href =
-      base === "/crm/my-jobs"
+      base === "/crm/my-jobs" || base === "/crm/job-workspace"
         ? base
         : `${base}${base.includes("?") ? "&" : "?"}from=my-jobs`;
     return {
@@ -114,7 +116,8 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
       reference: task.task_code,
       detail: [task.entity_type, task.team_role].filter(Boolean).join(" · ") || "Approval",
       status: task.status,
-      href: complex ? "/crm/my-jobs" : href,
+      // Complex CRM actions (freight, BOQ/SOW attach, …) need the CRM job workspace UI.
+      href: complex ? "/crm/job-workspace" : href,
       actionKind: complex ? ("crm_complex" as const) : ("crm_approve" as const),
       crmTaskId: task.id,
       crmAction: action,
@@ -229,11 +232,39 @@ function freightApprovalRows(
     }));
 }
 
+function invoiceGenerationRows(
+  tasks: ProcInvoiceGenerationTask[],
+): PlatformMyJobRow[] {
+  return tasks
+    .filter((task) => (task.status || "").toLowerCase() === "pending")
+    .map((task) => ({
+      id: `proc-inv-${task.id}`,
+      title: task.title || "Invoice generation",
+      reference: task.task_code || task.purchase_order_number || task.grn_number,
+      detail:
+        [task.customer_name, task.vendor_name, task.items_summary]
+          .filter(Boolean)
+          .join(" · ") || "Accounts invoice",
+      status: task.status,
+      href: "/procurement/my-jobs",
+      openMode: "invoice_generation_dialog" as const,
+      invoiceTaskId: task.id,
+      orderId: task.order_header_id,
+      receiptBatchId: task.receipt_batch_id,
+      showPoDownload: true,
+      actionKind: "proc_invoice" as const,
+      approveLabel: "Generate invoice",
+    }));
+}
+
 async function procurementRows(): Promise<PlatformMyJobRow[]> {
-  const [finalizeRows, holdRows, chargeRows, caps] = await Promise.all([
+  const [finalizeRows, holdRows, chargeRows, invoiceTasks, caps] = await Promise.all([
     listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
     listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
     listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
+    listMyInvoiceGenerationTasks("pending").catch(
+      () => [] as ProcInvoiceGenerationTask[],
+    ),
     getProcApprovalCapabilities().catch(() => ({
       is_module_admin: false,
       steps: [] as string[],
@@ -245,28 +276,20 @@ async function procurementRows(): Promise<PlatformMyJobRow[]> {
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
+    ...invoiceGenerationRows(invoiceTasks),
   ];
 }
 
-function shouldLoadModule(
-  moduleKey: string,
-  moduleKeys: string[],
-  adminModuleKeys: string[],
-  isErpAdmin: boolean,
-): boolean {
-  if (isErpAdmin) return true;
-  if (adminModuleKeys.includes(moduleKey)) return true;
-  return moduleKeys.includes(moduleKey);
-}
-
 /**
- * Load pending jobs for each module the user can access.
- * Only modules that return at least one job (or an error) are included.
+ * Load pending jobs across modules.
+ * Always attempts every source; APIs enforce access (401/403 → omit section).
+ * That way Procurement users still see CRM / Projects jobs they are assigned to
+ * without switching module shells.
  */
-export async function loadPlatformMyJobs(input: {
-  moduleKeys: string[];
-  adminModuleKeys: string[];
-  isErpAdmin: boolean;
+export async function loadPlatformMyJobs(_input?: {
+  moduleKeys?: string[];
+  adminModuleKeys?: string[];
+  isErpAdmin?: boolean;
 }): Promise<PlatformMyJobModuleSection[]> {
   const sections: PlatformMyJobModuleSection[] = [];
 
@@ -307,16 +330,6 @@ export async function loadPlatformMyJobs(input: {
 
   await Promise.all(
     loaders.map(async ({ key, run }) => {
-      if (
-        !shouldLoadModule(
-          key,
-          input.moduleKeys,
-          input.adminModuleKeys,
-          input.isErpAdmin,
-        )
-      ) {
-        return;
-      }
       const meta = MODULE_META[key];
       try {
         const jobs = await run();
