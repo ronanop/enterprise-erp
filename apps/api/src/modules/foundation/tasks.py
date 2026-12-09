@@ -281,15 +281,12 @@ def hrms_integration_sync() -> dict:
 
 @celery_app.task(
     name="foundation.hrms_attendance_sync",
-    expires=12,
-    soft_time_limit=45,
-    time_limit=60,
+    expires=40,
+    soft_time_limit=40,
+    time_limit=55,
 )
 def hrms_attendance_sync() -> dict:
-    """Near-realtime biometric attendance pull (every ~15s via Celery beat).
-
-    Idempotent upserts by employee+date. No hour window — must run each tick.
-    """
+    """Attendance GET reconcile (~45s). Webhooks are primary; this heals gaps."""
     from modules.foundation.service.hrms_integration_settings_service import (
         HrmsIntegrationSettingsService,
     )
@@ -321,6 +318,41 @@ def hrms_attendance_sync() -> dict:
             "fetched": fetched,
             "upserted": upserted,
             "skipped": skipped,
+            "errors": errors,
+        }
+    finally:
+        db.close()
+
+
+@celery_app.task(name="foundation.hrms_request_status_reconcile")
+@system_job("foundation.hrms_request_status_reconcile", window="hour")
+def hrms_request_status_reconcile() -> dict:
+    """Hourly GET of open leave/OD/WFH/correction statuses from HRMS (webhook safety net)."""
+    from modules.foundation.service.hrms_integration_settings_service import (
+        HrmsIntegrationSettingsService,
+    )
+    from modules.foundation.service.hrms_outbound_client import HrmsOutboundClient
+
+    db = SessionLocal()
+    try:
+        tenant_ids = HrmsIntegrationSettingsService.list_configured_tenant_ids(db)
+        updated = 0
+        checked = 0
+        errors: list[dict[str, str]] = []
+        for tenant_id in tenant_ids:
+            try:
+                result = HrmsOutboundClient(db).reconcile_open_statuses(tenant_id=tenant_id)
+                db.commit()
+                checked += int(result.get("checked") or 0)
+                updated += int(result.get("updated") or 0)
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                errors.append({"tenant_id": str(tenant_id), "error": str(exc)})
+        return {
+            "status": "ok",
+            "tenants": len(tenant_ids),
+            "checked": checked,
+            "updated": updated,
             "errors": errors,
         }
     finally:

@@ -10,6 +10,7 @@ from modules.foundation.routers.roles import permissions_router, roles_router
 from modules.foundation.routers.settings import router as settings_router
 from modules.foundation.routers.tenants import router as tenants_router
 from modules.foundation.routers.users import router as users_router
+from modules.foundation.routers.hrms_webhooks import router as hrms_webhooks_router
 from modules.foundation.routers.workflows import router as workflows_router
 
 foundation_router = APIRouter()
@@ -23,3 +24,4 @@ foundation_router.include_router(workflows_router)
 foundation_router.include_router(notifications_router)
 foundation_router.include_router(audit_router)
 foundation_router.include_router(settings_router)
+foundation_router.include_router(hrms_webhooks_router)

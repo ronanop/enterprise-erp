@@ -6,8 +6,10 @@ import { DateField } from "@/components/ui/DateField";
 import { TimeField } from "@/components/ui/TimeField";
 import { Button, Card, ErrorBox, Screen, TextField } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import {
   getCorrectionsSnapshot,
+  invalidateEssScopeWarm,
   invalidateEssScopes,
   markEssScopeWarm,
   setCorrectionsSnapshot,
@@ -24,6 +26,8 @@ import {
 } from "@/utils/datetime";
 
 type CorrectionField = "check_in" | "check_out";
+
+const CORRECTION_REALTIME_SCOPES = ["corrections", "attendance"];
 
 export default function CorrectionScreen() {
   const { me } = useAuth();
@@ -50,9 +54,12 @@ export default function CorrectionScreen() {
     }
   }, [employeeId]);
 
+  const [correctionFocused, setCorrectionFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      setCorrectionFocused(true);
       void (async () => {
         let savedAt: string | undefined;
         if (employeeId) {
@@ -80,9 +87,18 @@ export default function CorrectionScreen() {
       })();
       return () => {
         cancelled = true;
+        setCorrectionFocused(false);
+        if (employeeId) invalidateEssScopeWarm("corrections", employeeId);
       };
     }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: CORRECTION_REALTIME_SCOPES,
+    employeeId,
+    enabled: correctionFocused,
+    onRefresh: refresh,
+  });
 
   const target = useMemo(
     () => rows.find((r) => r.attendance_date === selectedDate) ?? null,

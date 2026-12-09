@@ -19,7 +19,8 @@ from modules.foundation.service.hrms_integration_settings_service import (
 from modules.master_data.models.employee import MasterEmployee
 
 # Serve DB snapshot unless force_refresh / miss / TTL. ESS GET must not hit HRMS every time.
-LEAVE_CACHE_TTL = timedelta(minutes=15)
+# Leave balances re-pulled from HRMS when older than this (app polls ~5s).
+LEAVE_CACHE_TTL = timedelta(seconds=5)
 PROFILE_CACHE_TTL = timedelta(hours=1)
 
 

@@ -11,6 +11,7 @@ import {
   TextField,
 } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import {
   type EssOnDutyRow,
   getOdSnapshot,
@@ -24,6 +25,8 @@ import { essService } from "@/services/ess-service";
 import { colors } from "@/theme/colors";
 import { formatDisplayDateDDMMYYYY, todayLocalDate } from "@/utils/datetime";
 import { leaveStatusColor, leaveStatusDisplay } from "@/utils/leave-status";
+
+const OD_REALTIME_SCOPES = ["od"];
 
 export default function OnDutyScreen() {
   const { me } = useAuth();
@@ -49,9 +52,12 @@ export default function OnDutyScreen() {
     }
   }, [employeeId]);
 
+  const [odFocused, setOdFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      setOdFocused(true);
       void (async () => {
         let savedAt: string | undefined;
         if (employeeId) {
@@ -77,9 +83,18 @@ export default function OnDutyScreen() {
       })();
       return () => {
         cancelled = true;
+        setOdFocused(false);
+        if (employeeId) invalidateEssScopeWarm("od", employeeId);
       };
     }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: OD_REALTIME_SCOPES,
+    employeeId,
+    enabled: odFocused,
+    onRefresh: refresh,
+  });
 
   async function onSubmit() {
     setLoading(true);

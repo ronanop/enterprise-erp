@@ -44,6 +44,7 @@ import {
   setLeaveSnapshot,
   shouldSkipEssRefetch,
 } from "@/lib/ess-snapshot-cache";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import {
   canonicalLeaveName,
   leaveFeatureRank,
@@ -65,6 +66,8 @@ import {
   formatLeaveRangeLine,
 } from "@/utils/datetime";
 import { leaveStatusDisplay } from "@/utils/leave-status";
+
+const LEAVE_REALTIME_SCOPES = ["leave", "home"];
 
 export default function LeaveScreen() {
   const router = useRouter();
@@ -111,7 +114,8 @@ export default function LeaveScreen() {
         row.leave_type_name || matched?.leave_type_name,
       );
     };
-    if (balances.length === 0 && hrmsBalances.length > 0) {
+    // Prefer live HRMS balances when present (poll / push refresh) over ERP snapshot.
+    if (hrmsBalances.length > 0) {
       // HRMS sometimes returns leave_type.id as leave_type_code with a null name.
       const usable = hrmsBalances.filter((row) => {
         const name = (row.leave_type_name || "").trim();
@@ -207,8 +211,9 @@ export default function LeaveScreen() {
       );
   }, []);
 
-  const refresh = useCallback(async () => {
-    setSectionLoading(true);
+  const refresh = useCallback(async (opts?: { quiet?: boolean }) => {
+    const quiet = Boolean(opts?.quiet);
+    if (!quiet) setSectionLoading(true);
     try {
       const [t, b, r] = await Promise.all([
         essService.leaveTypes(),
@@ -222,16 +227,15 @@ export default function LeaveScreen() {
       setBalances(nextBalances);
       setRequests(nextRequests);
       let nextHrms: HrmsLeaveBalance[] = [];
-      if (nextBalances.length === 0) {
-        try {
-          const res = await essService.hrmsProfile();
-          nextHrms = res.data?.leave_balances ?? [];
-          setHrmsBalances(nextHrms);
-        } catch {
-          setHrmsBalances([]);
-        }
-      } else {
-        setHrmsBalances([]);
+      // Quiet poll / push force-refreshes HRMS leave; initial load uses cached profile.
+      try {
+        const res = quiet
+          ? await essService.refreshHrmsProfile()
+          : await essService.hrmsProfile();
+        nextHrms = res.data?.leave_balances ?? [];
+        setHrmsBalances(nextHrms);
+      } catch {
+        if (nextBalances.length === 0) setHrmsBalances([]);
       }
       const employeeId = me?.employee_id;
       if (employeeId) {
@@ -244,7 +248,7 @@ export default function LeaveScreen() {
         markEssScopeWarm("leave", employeeId);
       }
     } finally {
-      setSectionLoading(false);
+      if (!quiet) setSectionLoading(false);
     }
     // Do not auto-select a leave type — Apply Leave step 1 must stay explicit.
   }, [filterVisibleTypes, me?.employee_id]);
@@ -254,9 +258,12 @@ export default function LeaveScreen() {
   const filterVisibleTypesRef = useRef(filterVisibleTypes);
   filterVisibleTypesRef.current = filterVisibleTypes;
 
+  const [leaveFocused, setLeaveFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      setLeaveFocused(true);
       (async () => {
         const employeeId = me?.employee_id;
         let cachedSavedAt: string | undefined;
@@ -269,34 +276,59 @@ export default function LeaveScreen() {
             setHrmsBalances(cached.hrmsBalances);
             cachedSavedAt = cached.savedAt;
           }
-          // While this visit is warm, do not refetch (no spam on the same page).
-          // Blur cleanup clears warm so Hub → other tab → Leave loads again.
+          // Soft TTL still skips the first network hit if snapshot is fresh.
           if (shouldSkipEssRefetch("leave", employeeId, cachedSavedAt)) {
             if (!cancelled) setSectionLoading(false);
-            return;
+          } else {
+            try {
+              if (!cancelled) await refreshRef.current();
+            } catch (err) {
+              if (!cancelled) {
+                setSectionLoading(false);
+                setError(
+                  err instanceof ApiClientError
+                    ? err.message
+                    : "Failed to load leave",
+                );
+              }
+            }
           }
-        }
-        try {
-          if (!cancelled) await refreshRef.current();
-        } catch (err) {
-          if (!cancelled) {
-            setSectionLoading(false);
-            setError(
-              err instanceof ApiClientError
-                ? err.message
-                : "Failed to load leave",
-            );
+        } else {
+          try {
+            if (!cancelled) await refreshRef.current();
+          } catch (err) {
+            if (!cancelled) {
+              setSectionLoading(false);
+              setError(
+                err instanceof ApiClientError
+                  ? err.message
+                  : "Failed to load leave",
+              );
+            }
           }
         }
       })();
+
       return () => {
         cancelled = true;
+        setLeaveFocused(false);
         // Drop session-warm only when leaving the screen (deps are stable).
         const employeeId = me?.employee_id;
         if (employeeId) invalidateEssScopeWarm("leave", employeeId);
       };
     }, [me?.employee_id]),
   );
+
+  const quietLeaveRefresh = useCallback(() => {
+    void refreshRef.current({ quiet: true }).catch(() => undefined);
+  }, []);
+
+  useHrmsRealtimeRefresh({
+    scopes: LEAVE_REALTIME_SCOPES,
+    employeeId: me?.employee_id,
+    enabled: leaveFocused,
+    onRefresh: quietLeaveRefresh,
+  });
 
   useEffect(() => {
     if (!startDate || !endDate) return;

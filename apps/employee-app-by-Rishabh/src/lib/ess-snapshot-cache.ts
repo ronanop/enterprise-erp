@@ -34,14 +34,14 @@ export type EssWarmScope =
 
 /** Soft TTL: session-warm still skips network only while snapshot is fresh. */
 export const ESS_SCOPE_TTL_MS: Record<EssWarmScope, number> = {
-  home: 30 * 1000,
-  leave: 5 * 60 * 1000,
-  // Biometric / HRMS punches can land within ~15–60s; keep attendance fresher.
-  attendance: 30 * 1000,
+  home: 20 * 1000,
+  // Push + webhook primary; light poll fallback while screens are open.
+  leave: 20 * 1000,
+  attendance: 20 * 1000,
   feed: 2 * 60 * 1000,
-  od: 5 * 60 * 1000,
-  wfh: 5 * 60 * 1000,
-  corrections: 5 * 60 * 1000,
+  od: 20 * 1000,
+  wfh: 20 * 1000,
+  corrections: 20 * 1000,
   personal: 10 * 60 * 1000,
 };
 

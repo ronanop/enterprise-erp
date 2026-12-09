@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router";
 import { SubHeader } from "@/components/AppHeader";
 import { Button, Card, ErrorBox, Screen, TextField } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import {
   getWfhSnapshot,
   invalidateEssScopeWarm,
@@ -17,6 +18,8 @@ import type { EssWfhRequest } from "@/types/api";
 import { colors, radii } from "@/theme/colors";
 import { formatDisplayDateDDMMYYYY, todayLocalDate } from "@/utils/datetime";
 import { leaveStatusColor, leaveStatusDisplay } from "@/utils/leave-status";
+
+const WFH_REALTIME_SCOPES = ["wfh"];
 
 const PORTIONS = [
   { id: "full_day", label: "Full day" },
@@ -46,9 +49,12 @@ export default function WfhScreen() {
     }
   }, [employeeId]);
 
+  const [wfhFocused, setWfhFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      setWfhFocused(true);
       void (async () => {
         let savedAt: string | undefined;
         if (employeeId) {
@@ -74,9 +80,18 @@ export default function WfhScreen() {
       })();
       return () => {
         cancelled = true;
+        setWfhFocused(false);
+        if (employeeId) invalidateEssScopeWarm("wfh", employeeId);
       };
     }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: WFH_REALTIME_SCOPES,
+    employeeId,
+    enabled: wfhFocused,
+    onRefresh: refresh,
+  });
 
   async function onSubmit() {
     setLoading(true);

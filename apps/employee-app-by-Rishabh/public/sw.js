@@ -1,6 +1,6 @@
 /* iConnect+ ESS — service worker (Android Chrome installable PWA + Web Push). */
 
-const CACHE = "iconnect-ess-shell-v1";
+const CACHE = "iconnect-ess-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -63,15 +63,36 @@ self.addEventListener("push", (event) => {
     }
   }
   const href = typeof payload.data.href === "string" ? payload.data.href : "/";
+  const data = { ...payload.data, href };
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      data: { ...payload.data, href },
-      tag: String(payload.data.tag || payload.data.event_id || "ess"),
-      renotify: true,
-    }),
+    (async () => {
+      // Wake open PWA tabs so attendance/leave UI refreshes without waiting for poll.
+      try {
+        const clients = await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        for (const client of clients) {
+          client.postMessage({
+            type: "hrms_ess_refresh",
+            source: data.source || "hrms_webhook",
+            scope: data.scope,
+            href,
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+      await self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data,
+        tag: String(data.tag || data.event_id || "ess"),
+        renotify: true,
+      });
+    })(),
   );
 });
 

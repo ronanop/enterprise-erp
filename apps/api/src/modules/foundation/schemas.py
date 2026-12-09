@@ -182,22 +182,38 @@ class HrmsUserSyncResultResponse(BaseModel):
 class HrmsIntegrationSettingsResponse(BaseModel):
     base_url: str
     employees_path: str
-    attendance_path: str = "/api/v1/hr/integration/attendance"
+    attendance_path: str = "/api/v1/hrms/integration/attendance"
     page_size: int
     has_api_key: bool
     api_key_masked: str
     # Full key for ERP-admin curl preview (this endpoint is admin-gated).
     api_key: str = ""
+    webhook_enabled: bool = True
+    has_webhook_secret: bool = False
+    webhook_secret_masked: str = ""
+    outbound_enabled: bool = True
+    leave_requests_path: str = "/api/v1/hrms/integration/leave-requests"
+    on_duty_requests_path: str = "/api/v1/hrms/integration/on-duty-requests"
+    wfh_requests_path: str = "/api/v1/hrms/integration/wfh-requests"
+    attendance_corrections_path: str = "/api/v1/hrms/integration/attendance-corrections"
+    webhook_url_hint: str = "/api/v1/hrms/webhooks/events"
 
 
 class HrmsIntegrationSettingsUpsertRequest(BaseModel):
     base_url: str = Field(max_length=500)
-    employees_path: str = Field(default="/api/v1/hr/integration/employees", max_length=300)
+    employees_path: str = Field(default="/api/v1/hrms/integration/employees", max_length=300)
     attendance_path: str = Field(
-        default="/api/v1/hr/integration/attendance", max_length=300
+        default="/api/v1/hrms/integration/attendance", max_length=300
     )
     page_size: int = Field(default=100, ge=1, le=500)
     api_key: str | None = Field(default=None, max_length=500)
+    webhook_enabled: bool | None = None
+    webhook_secret: str | None = Field(default=None, max_length=500)
+    outbound_enabled: bool | None = None
+    leave_requests_path: str | None = Field(default=None, max_length=300)
+    on_duty_requests_path: str | None = Field(default=None, max_length=300)
+    wfh_requests_path: str | None = Field(default=None, max_length=300)
+    attendance_corrections_path: str | None = Field(default=None, max_length=300)
 
 
 class HrmsIntegrationTestSample(BaseModel):

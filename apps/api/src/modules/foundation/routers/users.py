@@ -32,6 +32,7 @@ from modules.foundation.schemas import (
 )
 from modules.foundation.service.hrms_integration_settings_service import (
     HrmsIntegrationSettingsService,
+    HrmsIntegrationSettingsView,
 )
 from modules.foundation.service.hrms_user_profile_service import HrmsUserProfileService
 from modules.foundation.service.module_access_service import ModuleAccessService
@@ -40,6 +41,27 @@ from modules.foundation.service.user_service import UserService
 from shared.schemas import APIResponse
 
 router = APIRouter(prefix="/users", tags=["Users"])
+
+
+def _hrms_settings_response(view: HrmsIntegrationSettingsView) -> HrmsIntegrationSettingsResponse:
+    return HrmsIntegrationSettingsResponse(
+        base_url=view.base_url,
+        employees_path=view.employees_path,
+        attendance_path=view.attendance_path,
+        page_size=view.page_size,
+        has_api_key=view.has_api_key,
+        api_key_masked=view.api_key_masked,
+        api_key=view.api_key,
+        webhook_enabled=view.webhook_enabled,
+        has_webhook_secret=view.has_webhook_secret,
+        webhook_secret_masked=view.webhook_secret_masked,
+        outbound_enabled=view.outbound_enabled,
+        leave_requests_path=view.leave_requests_path,
+        on_duty_requests_path=view.on_duty_requests_path,
+        wfh_requests_path=view.wfh_requests_path,
+        attendance_corrections_path=view.attendance_corrections_path,
+        webhook_url_hint=view.webhook_url_hint,
+    )
 
 
 def _default_month_bounds() -> tuple[date, date]:
@@ -180,15 +202,7 @@ def get_hrms_integration_settings(
     view = HrmsIntegrationSettingsService(db).get(ctx.tenant_id)
     return APIResponse(
         message="HRMS integration settings",
-        data=HrmsIntegrationSettingsResponse(
-            base_url=view.base_url,
-            employees_path=view.employees_path,
-            attendance_path=view.attendance_path,
-            page_size=view.page_size,
-            has_api_key=view.has_api_key,
-            api_key_masked=view.api_key_masked,
-            api_key=view.api_key,
-        ),
+        data=_hrms_settings_response(view),
     )
 
 
@@ -210,19 +224,18 @@ def upsert_hrms_integration_settings(
         attendance_path=body.attendance_path,
         page_size=body.page_size,
         api_key=body.api_key,
+        webhook_enabled=body.webhook_enabled,
+        webhook_secret=body.webhook_secret,
+        outbound_enabled=body.outbound_enabled,
+        leave_requests_path=body.leave_requests_path,
+        on_duty_requests_path=body.on_duty_requests_path,
+        wfh_requests_path=body.wfh_requests_path,
+        attendance_corrections_path=body.attendance_corrections_path,
     )
     db.commit()
     return APIResponse(
         message="HRMS integration settings saved",
-        data=HrmsIntegrationSettingsResponse(
-            base_url=view.base_url,
-            employees_path=view.employees_path,
-            attendance_path=view.attendance_path,
-            page_size=view.page_size,
-            has_api_key=view.has_api_key,
-            api_key_masked=view.api_key_masked,
-            api_key=view.api_key,
-        ),
+        data=_hrms_settings_response(view),
     )
 
 

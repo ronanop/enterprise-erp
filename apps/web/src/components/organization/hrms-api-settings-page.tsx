@@ -22,9 +22,13 @@ import {
   type HrmsIntegrationTestResult,
 } from "@/services/hrms-integration-service";
 
-const DEFAULT_BASE_URL = "https://hrms-api-prod.172.16.200.157.sslip.io";
-const DEFAULT_PATH = "/api/v1/hr/integration/employees";
-const DEFAULT_ATTENDANCE_PATH = "/api/v1/hr/integration/attendance";
+const DEFAULT_BASE_URL = "https://api.iconnectplus.in";
+const DEFAULT_PATH = "/api/v1/hrms/integration/employees";
+const DEFAULT_ATTENDANCE_PATH = "/api/v1/hrms/integration/attendance";
+const DEFAULT_LEAVE_PATH = "/api/v1/hrms/integration/leave-requests";
+const DEFAULT_OD_PATH = "/api/v1/hrms/integration/on-duty-requests";
+const DEFAULT_WFH_PATH = "/api/v1/hrms/integration/wfh-requests";
+const DEFAULT_CORRECTION_PATH = "/api/v1/hrms/integration/attendance-corrections";
 
 export function HrmsApiSettingsPage() {
   const { user, loading: authLoading } = useAuthUser();
@@ -45,6 +49,16 @@ export function HrmsApiSettingsPage() {
   const [savedApiKey, setSavedApiKey] = useState("");
   const [hasApiKey, setHasApiKey] = useState(false);
   const [apiKeyMasked, setApiKeyMasked] = useState("");
+  const [webhookEnabled, setWebhookEnabled] = useState(true);
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [hasWebhookSecret, setHasWebhookSecret] = useState(false);
+  const [webhookSecretMasked, setWebhookSecretMasked] = useState("");
+  const [outboundEnabled, setOutboundEnabled] = useState(true);
+  const [leavePath, setLeavePath] = useState(DEFAULT_LEAVE_PATH);
+  const [odPath, setOdPath] = useState(DEFAULT_OD_PATH);
+  const [wfhPath, setWfhPath] = useState(DEFAULT_WFH_PATH);
+  const [correctionPath, setCorrectionPath] = useState(DEFAULT_CORRECTION_PATH);
+  const [webhookUrlHint, setWebhookUrlHint] = useState("/api/v1/hrms/webhooks/events");
 
   const [testResult, setTestResult] = useState<HrmsIntegrationTestResult | null>(null);
   const [syncResult, setSyncResult] = useState<HrmsIntegrationSyncResult | null>(null);
@@ -58,6 +72,16 @@ export function HrmsApiSettingsPage() {
     setApiKeyMasked(settings.api_key_masked || "");
     setSavedApiKey(settings.api_key || "");
     setApiKey("");
+    setWebhookEnabled(settings.webhook_enabled ?? true);
+    setHasWebhookSecret(Boolean(settings.has_webhook_secret));
+    setWebhookSecretMasked(settings.webhook_secret_masked || "");
+    setWebhookSecret("");
+    setOutboundEnabled(settings.outbound_enabled ?? true);
+    setLeavePath(settings.leave_requests_path || DEFAULT_LEAVE_PATH);
+    setOdPath(settings.on_duty_requests_path || DEFAULT_OD_PATH);
+    setWfhPath(settings.wfh_requests_path || DEFAULT_WFH_PATH);
+    setCorrectionPath(settings.attendance_corrections_path || DEFAULT_CORRECTION_PATH);
+    setWebhookUrlHint(settings.webhook_url_hint || "/api/v1/hrms/webhooks/events");
   }, []);
 
   const load = useCallback(async () => {
@@ -90,6 +114,13 @@ export function HrmsApiSettingsPage() {
         attendance_path: attendancePath.trim() || DEFAULT_ATTENDANCE_PATH,
         page_size: pageSize,
         api_key: apiKey.trim() || null,
+        webhook_enabled: webhookEnabled,
+        webhook_secret: webhookSecret.trim() || null,
+        outbound_enabled: outboundEnabled,
+        leave_requests_path: leavePath.trim() || DEFAULT_LEAVE_PATH,
+        on_duty_requests_path: odPath.trim() || DEFAULT_OD_PATH,
+        wfh_requests_path: wfhPath.trim() || DEFAULT_WFH_PATH,
+        attendance_corrections_path: correctionPath.trim() || DEFAULT_CORRECTION_PATH,
       });
       applySettings(saved);
       setNotice("API settings saved.");
@@ -183,7 +214,7 @@ export function HrmsApiSettingsPage() {
     <WorkspacePage>
       <PageHeader
         title="HRMS API settings"
-        description="Connect remote HRMS to sync employees, leave balances, and biometric attendance into ERP/ESS. Each business day gets attendance rows automatically; biometric punches auto-sync about every 15 seconds; full employee sync runs hourly."
+        description="Connect remote HRMS for GET backfill, inbound HMAC webhooks, and ESS→HRMS submit. Paths prefer /api/v1/hrms/integration/*. Attendance GET reconciles ~every 30s until webhooks are healthy; full employee sync is hourly."
         backHref="/organization/users"
         backLabel="Users"
         actions={
@@ -311,6 +342,103 @@ export function HrmsApiSettingsPage() {
             <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">
               {curlExample}
             </pre>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-border/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-foreground">Inbound webhooks</p>
+                <p className="text-xs text-muted-foreground">
+                  HRMS POSTs signed events to{" "}
+                  <span className="font-mono">{webhookUrlHint}</span>
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 cursor-pointer"
+                  checked={webhookEnabled}
+                  onChange={(e) => setWebhookEnabled(e.target.checked)}
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="hrms-webhook-secret">Webhook HMAC secret</Label>
+              <Input
+                id="hrms-webhook-secret"
+                type="password"
+                autoComplete="off"
+                value={webhookSecret}
+                onChange={(e) => setWebhookSecret(e.target.value)}
+                placeholder={
+                  hasWebhookSecret ? `Saved · ${webhookSecretMasked}` : "shared secret with HRMS"
+                }
+                className="h-10 font-mono text-sm transition-colors duration-200"
+              />
+              <p className="text-xs text-muted-foreground">
+                Header <span className="font-mono">X-HRMS-Signature</span> = HMAC-SHA256 of raw body.
+                Leave blank to keep the saved secret.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-border/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-foreground">Outbound submit (ESS → HRMS)</p>
+                <p className="text-xs text-muted-foreground">
+                  Leave / OD / WFH / correction creates push to HRMS with Idempotency-Key.
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4 cursor-pointer"
+                  checked={outboundEnabled}
+                  onChange={(e) => setOutboundEnabled(e.target.checked)}
+                />
+                Enabled
+              </label>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="hrms-leave-path">Leave requests path</Label>
+                <Input
+                  id="hrms-leave-path"
+                  value={leavePath}
+                  onChange={(e) => setLeavePath(e.target.value)}
+                  className="h-10 font-mono text-sm transition-colors duration-200"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hrms-od-path">On-duty path</Label>
+                <Input
+                  id="hrms-od-path"
+                  value={odPath}
+                  onChange={(e) => setOdPath(e.target.value)}
+                  className="h-10 font-mono text-sm transition-colors duration-200"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hrms-wfh-path">WFH path</Label>
+                <Input
+                  id="hrms-wfh-path"
+                  value={wfhPath}
+                  onChange={(e) => setWfhPath(e.target.value)}
+                  className="h-10 font-mono text-sm transition-colors duration-200"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hrms-correction-path">Corrections path</Label>
+                <Input
+                  id="hrms-correction-path"
+                  value={correctionPath}
+                  onChange={(e) => setCorrectionPath(e.target.value)}
+                  className="h-10 font-mono text-sm transition-colors duration-200"
+                />
+              </div>
+            </div>
           </div>
 
           <Button

@@ -55,6 +55,7 @@ import {
   shouldSkipEssRefetch,
 } from "@/lib/ess-snapshot-cache";
 import { formatFaceMatchError } from "@/lib/face-match-copy";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import { isReviewDemoUser } from "@/lib/review-demo";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
@@ -76,6 +77,8 @@ import {
   hoursBetween,
   todayLocalDate,
 } from "@/utils/datetime";
+
+const ATTENDANCE_REALTIME_SCOPES = ["attendance", "home"];
 
 /** Full-day goal — matches HR attendance_rule.full_day_hours default. */
 const DAILY_GOAL_H = 8.5;
@@ -213,13 +216,20 @@ export default function AttendanceScreen() {
   );
 
   const refresh = useCallback(
-    async (cursor = monthCursor, opts?: { signalCancelled?: () => boolean }) => {
+    async (
+      cursor = monthCursor,
+      opts?: { signalCancelled?: () => boolean; quiet?: boolean },
+    ) => {
       const cancelled = () => opts?.signalCancelled?.() === true;
+      const quiet = Boolean(opts?.quiet);
       const bounds = monthBounds(cursor);
 
       // Keep existing UI painted — only the section boxes show skeletons.
-      setMonthLoading(true);
-      setPunchesLoading(true);
+      // Quiet polls (5s auto-refresh) skip skeleton flicker.
+      if (!quiet) {
+        setMonthLoading(true);
+        setPunchesLoading(true);
+      }
 
       const todayReq = essService.attendance(todayStr, todayStr);
       const monthReq = essService.attendance(bounds.from, bounds.to);
@@ -297,12 +307,15 @@ export default function AttendanceScreen() {
     [me?.employee_id, monthCursor, todayStr],
   );
 
+  const [attendanceFocused, setAttendanceFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       const isCancelled = () => cancelled;
       const employeeId = me?.employee_id;
       const bounds = monthBounds(monthCursor);
+      setAttendanceFocused(true);
 
       void (async () => {
         let savedAt: string | undefined;
@@ -333,7 +346,7 @@ export default function AttendanceScreen() {
           }
         }
 
-        // Same month session-warm + soft TTL — skip refetch on tab focus.
+        // Same month session-warm + soft TTL — skip initial refetch on tab focus.
         if (
           employeeId &&
           shouldSkipEssRefetch(
@@ -344,28 +357,39 @@ export default function AttendanceScreen() {
           )
         ) {
           if (!cancelled) setError(null);
-          return;
-        }
-
-        try {
-          await refresh(monthCursor, { signalCancelled: isCancelled });
-          if (!cancelled) setError(null);
-        } catch (err) {
-          if (!cancelled) {
-            setError(
-              err instanceof ApiClientError
-                ? err.message
-                : "Failed to load attendance",
-            );
+        } else {
+          try {
+            await refresh(monthCursor, { signalCancelled: isCancelled });
+            if (!cancelled) setError(null);
+          } catch (err) {
+            if (!cancelled) {
+              setError(
+                err instanceof ApiClientError
+                  ? err.message
+                  : "Failed to load attendance",
+              );
+            }
           }
         }
       })();
 
       return () => {
         cancelled = true;
+        setAttendanceFocused(false);
       };
     }, [me?.employee_id, monthCursor, refresh, todayStr]),
   );
+
+  const quietAttendanceRefresh = useCallback(() => {
+    void refresh(monthCursor, { quiet: true }).catch(() => undefined);
+  }, [monthCursor, refresh]);
+
+  useHrmsRealtimeRefresh({
+    scopes: ATTENDANCE_REALTIME_SCOPES,
+    employeeId: me?.employee_id,
+    enabled: attendanceFocused,
+    onRefresh: quietAttendanceRefresh,
+  });
 
   const today = todayRow;
   const done = Boolean(today?.check_out_at);

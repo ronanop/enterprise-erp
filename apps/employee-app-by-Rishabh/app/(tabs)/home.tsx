@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import { Card, ErrorBox, Screen } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import {
   getHomeSnapshot,
   markEssScopeWarm,
@@ -36,6 +37,7 @@ import {
 } from "@/utils/datetime";
 
 const DAILY_GOAL_H = 8.5;
+const HOME_REALTIME_SCOPES = ["home", "attendance"];
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -81,9 +83,12 @@ export default function HomeScreen() {
     }
   }, [applyAttendance, me?.employee_id]);
 
+  const [homeFocused, setHomeFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
+      setHomeFocused(true);
       (async () => {
         const employeeId = me?.employee_id;
         let savedAt: string | undefined;
@@ -102,9 +107,17 @@ export default function HomeScreen() {
       })();
       return () => {
         cancelled = true;
+        setHomeFocused(false);
       };
     }, [applyAttendance, load, me?.employee_id]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: HOME_REALTIME_SCOPES,
+    employeeId: me?.employee_id,
+    enabled: homeFocused,
+    onRefresh: load,
+  });
 
   const punchDone = Boolean(today?.check_out_at);
   const punchedIn = Boolean(today?.check_in_at) && !punchDone;

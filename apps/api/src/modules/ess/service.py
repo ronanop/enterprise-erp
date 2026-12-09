@@ -735,6 +735,31 @@ class EssService:
             reason=body.reason,
         )
         submitted = self._leave_requests.submit(ctx, row.id)
+        leave_type_code = None
+        try:
+            from modules.hr.models.leave_type import HrLeaveType
+
+            lt = self._db.get(HrLeaveType, body.leave_type_id)
+            if lt is not None and not getattr(lt, "is_deleted", False):
+                leave_type_code = (getattr(lt, "leave_type_code", None) or "").strip() or None
+        except Exception:  # noqa: BLE001
+            leave_type_code = None
+        self._push_hrms_request(
+            ctx,
+            resource_type="leave_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "leave_type_code": leave_type_code,
+                "leave_type_id": str(body.leave_type_id),
+                "start_date": body.start_date.isoformat(),
+                "end_date": body.end_date.isoformat(),
+                "days_count": float(body.days_count),
+                "reason": body.reason,
+            },
+        )
         return _leave_request_response(submitted)
 
     def get_leave_request(self, ctx: TenantContext, request_id: UUID) -> EssLeaveRequestResponse:
@@ -747,7 +772,42 @@ class EssService:
     def cancel_leave_request(self, ctx: TenantContext, request_id: UUID) -> EssLeaveRequestResponse:
         emp = self.resolve_employee(ctx)
         row = self._leave_requests.cancel(ctx, request_id, employee_id=emp.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="leave_requests",
+            local_id=row.id,
+            employee_id=emp.id,
+            document_number=getattr(row, "document_number", None),
+            status="cancelled",
+            body={"action": "cancel"},
+        )
         return _leave_request_response(row)
+
+    def _push_hrms_request(
+        self,
+        ctx: TenantContext,
+        *,
+        resource_type: str,
+        local_id: UUID,
+        employee_id: UUID,
+        document_number: str | None,
+        status: str,
+        body: dict,
+    ) -> None:
+        try:
+            from modules.foundation.service.hrms_outbound_client import HrmsOutboundClient
+
+            HrmsOutboundClient(self._db).push_request(
+                tenant_id=ctx.tenant_id,
+                resource_type=resource_type,
+                local_id=local_id,
+                employee_id=employee_id,
+                document_number=document_number,
+                status=status,
+                body=body,
+            )
+        except Exception:  # noqa: BLE001 — never block ESS submit on HRMS outage
+            pass
 
     def list_attendance(
         self,
@@ -1572,7 +1632,24 @@ class EssService:
             reason=reason,
             status="draft",
         )
-        return svc.submit(ctx, row.id)
+        submitted = svc.submit(ctx, row.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="on_duty_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "duty_date": duty_date.isoformat(),
+                "end_date": end_date.isoformat() if end_date else None,
+                "portion": portion,
+                "duty_location": duty_location,
+                "purpose": purpose,
+                "reason": reason,
+            },
+        )
+        return submitted
 
     def list_wfh(self, ctx: TenantContext):
         from modules.hr.service.wfh_service import WfhRequestService
@@ -1605,7 +1682,22 @@ class EssService:
             reason=reason,
             status="draft",
         )
-        return svc.submit(ctx, row.id)
+        submitted = svc.submit(ctx, row.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="wfh_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "wfh_date": wfh_date.isoformat(),
+                "end_date": end_date.isoformat() if end_date else None,
+                "portion": portion,
+                "reason": reason,
+            },
+        )
+        return submitted
 
     def manager_approve_team_wfh(self, ctx: TenantContext, row_id: UUID):
         from modules.hr.service.wfh_service import WfhRequestService
@@ -1734,6 +1826,22 @@ class EssService:
         )
         if submit:
             row = self._corrections.submit(ctx, row.id)
+            self._push_hrms_request(
+                ctx,
+                resource_type="attendance_corrections",
+                local_id=row.id,
+                employee_id=emp.id,
+                document_number=getattr(row, "document_number", None),
+                status=getattr(row, "status", "submitted"),
+                body={
+                    "attendance_date": attendance_date.isoformat(),
+                    "field_name": field_name,
+                    "new_value": new_value,
+                    "old_value": old_value,
+                    "reason": reason or "Miss punch / attendance correction",
+                    "attendance_id": str(attendance_id) if attendance_id else None,
+                },
+            )
         return row
 
     def get_bank(self, ctx: TenantContext) -> EssBankResponse:
