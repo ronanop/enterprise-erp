@@ -44,34 +44,43 @@ export const adminLoginAccounts: AdminLoginAccount[] = [
     kind: "platform",
   },
   {
-    email: "tenant.admin@example.com",
-    displayName: "Tenant Admin",
+    email: "connectplus@cachedigitech.com",
+    displayName: "Connect Plus",
     href: "/admin",
     kind: "tenant",
   },
 ];
 
-/**
- * Service workflow demo team - mirrors production roles after SSO assignment:
- * ERP admin → Service Head (module admin); Head → Service Engineers (module members).
- */
+/** Service workflow demo team — head, engineers, and status-only contacts. */
 export const serviceTeamLoginAccounts: ServiceTeamLoginAccount[] = [
   {
     email: "service.head@example.com",
-    displayName: "Service Head",
-    role: "Assigns tickets · sees all",
+    displayName: "NOC TL",
+    role: "Can assign tickets · sees all (assign optional)",
     href: "/service/service-request-tickets",
   },
   {
     email: "service.engineer1@example.com",
     displayName: "Service Engineer 1",
-    role: "Works assigned tickets",
+    role: "Can open and work tickets",
     href: "/service/service-request-tickets",
   },
   {
     email: "service.engineer2@example.com",
     displayName: "Service Engineer 2",
-    role: "Works assigned tickets",
+    role: "Can open and work tickets",
+    href: "/service/service-request-tickets",
+  },
+  {
+    email: "service.contact1@example.com",
+    displayName: "Service Contact 1",
+    role: "Status only (stakeholder)",
+    href: "/service/service-request-tickets",
+  },
+  {
+    email: "service.contact2@example.com",
+    displayName: "Service Contact 2",
+    role: "Status only (stakeholder)",
     href: "/service/service-request-tickets",
   },
 ];

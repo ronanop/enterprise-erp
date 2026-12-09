@@ -179,11 +179,22 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DataError)
     async def data_error_handler(_: Request, exc: DataError) -> JSONResponse:
         logger.warning("database data error (invalid input): %s", exc)
+        # Surface a short, safe DB hint (column/value type) so CRM forms can be fixed.
+        detail = "One or more field values are out of range or invalid for storage"
+        try:
+            orig = getattr(exc, "orig", None)
+            raw = str(getattr(orig, "diag", None) and getattr(orig.diag, "message_primary", None) or orig or "")
+            raw = " ".join(raw.split())
+            if raw:
+                # Keep response compact; full exception stays in server logs.
+                detail = f"{detail} ({raw[:180]})"
+        except Exception:  # noqa: BLE001
+            pass
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=ErrorResponse(
                 message="Validation error",
-                errors=["One or more field values are out of range or invalid for storage"],
+                errors=[detail],
             ).model_dump(),
         )
 

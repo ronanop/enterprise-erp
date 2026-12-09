@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -10,14 +10,23 @@ import {
 import { useRouter } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import {
+  IconAlert,
+  IconBookOpen,
   IconBriefcase,
+  IconChart,
   IconChevronRight,
+  IconDoor,
   IconEdit,
+  IconFileText,
   IconFingerprint,
+  IconHelp,
   IconLogout,
   IconMail,
   IconPhone,
+  IconQr,
+  IconShield,
   IconUser,
+  IconWallet,
 } from "@/components/icons";
 import { FaceMatchLab } from "@/components/profile/FaceMatchLab";
 import {
@@ -32,7 +41,6 @@ import {
   Button,
   Card,
   ErrorBox,
-  FieldRow,
   Screen,
 } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
@@ -46,39 +54,104 @@ import { resolveFeedMediaUri } from "@/lib/feed-media";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import { colors } from "@/theme/colors";
-import { RADIUS_CARD, RADIUS_FULL, tokens } from "@/theme/tokens";
+import { RADIUS_CARD, RADIUS_FULL } from "@/theme/tokens";
 import { env } from "@/utils/env";
 
-const PROFESSIONAL_LINKS = [
-  { label: "Personal Information", href: "/(tabs)/profile/personal" as const },
-  { label: "Emergency Contact", href: "/(tabs)/profile/emergency" as const },
-  { label: "Bank Details", href: "/(tabs)/profile/bank" as const },
-  { label: "Education & Skills", href: "/(tabs)/profile/education" as const },
-  { label: "Company Assets", href: "/assets" as const },
-  { label: "Meeting rooms", href: "/rooms" as const },
-  { label: "Help & tickets", href: "/support" as const },
-  { label: "My Training", href: "/training" as const },
-  { label: "Performance", href: "/performance" as const },
-  { label: "Separation", href: "/separation" as const },
-  { label: "My Documents", href: "/documents" as const },
-  { label: "Security Settings", href: "/(tabs)/profile/security" as const },
+type MenuIcon = (props: { size?: number; color?: string }) => ReactElement;
+
+type MenuItem = {
+  label: string;
+  href: string;
+  Icon: MenuIcon;
+  passEmail?: boolean;
+  destructive?: boolean;
+};
+
+type MenuGroup = {
+  title: string;
+  items: MenuItem[];
+};
+
+/** Native settings-style grouped menu (iOS / Android). */
+const MENU_GROUPS: MenuGroup[] = [
   {
-    label: "Change password",
-    href: "/(tabs)/profile/change-password" as const,
+    title: "Profile",
+    items: [
+      {
+        label: "Personal Information",
+        href: "/(tabs)/profile/personal",
+        Icon: IconUser,
+      },
+      {
+        label: "Emergency Contact",
+        href: "/(tabs)/profile/emergency",
+        Icon: IconPhone,
+      },
+      {
+        label: "Bank Details",
+        href: "/(tabs)/profile/bank",
+        Icon: IconWallet,
+      },
+      {
+        label: "Education & Skills",
+        href: "/(tabs)/profile/education",
+        Icon: IconBookOpen,
+      },
+    ],
   },
   {
-    label: "Forgot / reset password",
-    href: "/forgot-password" as const,
-    passEmail: true,
+    title: "Workplace",
+    items: [
+      { label: "Company Assets", href: "/assets", Icon: IconBriefcase },
+      { label: "Meeting rooms", href: "/rooms", Icon: IconDoor },
+      { label: "Help & tickets", href: "/support", Icon: IconHelp },
+      { label: "My Documents", href: "/documents", Icon: IconFileText },
+    ],
   },
-  { label: "Policies", href: "/compliance" as const },
-  { label: "Privacy Policy", href: "/privacy" as const },
-  { label: "Terms of Use", href: "/terms" as const },
   {
-    label: "Request account / data deletion",
-    href: "/data-deletion" as const,
+    title: "Growth",
+    items: [
+      { label: "My Training", href: "/training", Icon: IconBookOpen },
+      { label: "Performance", href: "/performance", Icon: IconChart },
+      { label: "Separation", href: "/separation", Icon: IconLogout },
+    ],
   },
-] as const;
+  {
+    title: "Account",
+    items: [
+      {
+        label: "Security Settings",
+        href: "/(tabs)/profile/security",
+        Icon: IconShield,
+      },
+      {
+        label: "Change password",
+        href: "/(tabs)/profile/change-password",
+        Icon: IconFingerprint,
+      },
+      {
+        label: "Forgot / reset password",
+        href: "/forgot-password",
+        Icon: IconMail,
+        passEmail: true,
+      },
+    ],
+  },
+  {
+    title: "Legal",
+    items: [
+      { label: "Policies", href: "/compliance", Icon: IconFileText },
+      { label: "Privacy Policy", href: "/privacy", Icon: IconShield },
+      { label: "Terms of Use", href: "/terms", Icon: IconFileText },
+      {
+        label: "Request account / data deletion",
+        href: "/data-deletion",
+        Icon: IconAlert,
+        destructive: true,
+      },
+    ],
+  },
+];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -204,7 +277,9 @@ export default function ProfileScreen() {
       scroll
       tabClearance
       animateEntrance={false}
-      header={<AppHeader title="Profile" name={me?.display_name} />}
+      header={
+        <AppHeader title="Profile" name={me?.display_name} showAvatar={false} />
+      }
       contentStyle={styles.content}
     >
       {!me ? <AlertBox>Failed to load profile</AlertBox> : null}
@@ -229,6 +304,7 @@ export default function ProfileScreen() {
                   size="xl"
                   ring
                   uri={photoUri}
+                  style={styles.heroAvatar}
                 />
               </Pressable>
               <Pressable
@@ -251,97 +327,150 @@ export default function ProfileScreen() {
                 )}
               </Pressable>
             </View>
-            <Text style={styles.photoHint}>Tap to update selfie</Text>
-            <Text style={styles.name}>{me.display_name}</Text>
-            <View style={styles.metaRow}>
-              <Text style={styles.designation} numberOfLines={1}>
-                {me.designation || "-"}
+
+            <View style={styles.heroDetails}>
+              <Text style={styles.name} numberOfLines={2}>
+                {me.display_name}
               </Text>
-              <View style={styles.roleChip}>
-                <Text style={styles.roleChipText}>
-                  {(
-                    me.ess_role ||
-                    me.role_codes?.[0] ||
-                    (me.is_manager ? "Manager" : "Employee")
-                  ).toString()}
+              <Text style={styles.designation} numberOfLines={2}>
+                {me.designation || "—"}
+              </Text>
+              <Text style={styles.idText} numberOfLines={1}>
+                Employee ID: {me.employee_code || "—"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View iConnect+ Profile"
+                onPress={() =>
+                  router.push({
+                    pathname: "/feed-profile/[employeeId]",
+                    params: { employeeId: me.employee_id },
+                  } as never)
+                }
+                style={({ pressed }) => [
+                  styles.iconnectBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={styles.iconnectBtnText}>
+                  View iConnect+ Profile
                 </Text>
-              </View>
+                <IconChevronRight size={16} color={colors.primary} />
+              </Pressable>
             </View>
-            <View style={styles.idPill}>
-              <Text style={styles.idText}>ID: {me.employee_code}</Text>
-            </View>
+
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="View iConnect+ Profile"
-              onPress={() =>
-                router.push({
-                  pathname: "/feed-profile/[employeeId]",
-                  params: { employeeId: me.employee_id },
-                } as never)
-              }
+              accessibilityLabel="Open digital ID card"
+              onPress={() => router.push("/(tabs)/profile/digital-id" as never)}
               style={({ pressed }) => [
-                styles.iconnectBtn,
+                styles.qrBtn,
                 pressed ? styles.pressed : null,
               ]}
+              hitSlop={6}
             >
-              <Text style={styles.iconnectBtnText}>View iConnect+ Profile</Text>
+              <IconQr size={18} color={colors.primary} />
+              <Text style={styles.qrBtnText}>ID</Text>
             </Pressable>
+          </View>
+
+          <View style={styles.contactStrip}>
+            <View style={styles.contactChip}>
+              <View style={styles.contactChipIcon}>
+                <IconMail size={14} color={colors.primary} />
+              </View>
+              <Text style={styles.contactChipText} numberOfLines={1}>
+                {me.email || "—"}
+              </Text>
+            </View>
+            <View style={styles.contactChipDivider} />
+            <View style={styles.contactChip}>
+              <View style={styles.contactChipIcon}>
+                <IconPhone size={14} color={colors.primary} />
+              </View>
+              <Text style={styles.contactChipText} numberOfLines={1}>
+                {me.mobile || "—"}
+              </Text>
+            </View>
           </View>
 
           {isReviewDemoUser(me.email) ? (
             <FaceMatchLab context="profile" />
           ) : null}
 
-          <View style={tokens.cardFlush}>
-            <ContactRow
-              icon={<IconBriefcase size={16} color={colors.primary} />}
-              label="Designation"
-              value={me.designation || "-"}
-            />
-            <ContactRow
-              icon={<IconMail size={16} color={colors.primary} />}
-              label="Email"
-              value={me.email}
-            />
-            <ContactRow
-              icon={<IconPhone size={16} color={colors.primary} />}
-              label="Phone"
-              value={me.mobile}
-              last
-            />
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Professional Details</Text>
-            <View style={tokens.cardFlush}>
-              {PROFESSIONAL_LINKS.map((item) => (
-                <Pressable
-                  key={item.label}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.label}
-                  onPress={() => {
-                    if ("passEmail" in item && item.passEmail && me.email) {
-                      router.push({
-                        pathname: "/forgot-password",
-                        params: { email: me.email },
-                      });
-                      return;
-                    }
-                    router.push(item.href as never);
-                  }}
-                  style={({ pressed }) => [
-                    styles.professionalRow,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <View style={tokens.iconTile}>
-                    <IconUser size={16} color={colors.primary} />
-                  </View>
-                  <Text style={styles.professionalLabel}>{item.label}</Text>
-                  <IconChevronRight size={18} color={colors.outlineVariant} />
-                </Pressable>
-              ))}
-            </View>
+          <View style={styles.menuStack}>
+            {MENU_GROUPS.map((group) => (
+              <View key={group.title} style={styles.menuGroup}>
+                <Text style={styles.menuGroupTitle}>{group.title}</Text>
+                <View style={styles.menuCard}>
+                  {group.items.map((item, index) => {
+                    const Icon = item.Icon;
+                    const isLast = index === group.items.length - 1;
+                    return (
+                      <Pressable
+                        key={item.label}
+                        accessibilityRole="button"
+                        accessibilityLabel={item.label}
+                        onPress={() => {
+                          if (item.passEmail && me.email) {
+                            router.push({
+                              pathname: "/forgot-password",
+                              params: { email: me.email },
+                            });
+                            return;
+                          }
+                          router.push(item.href as never);
+                        }}
+                        style={({ pressed }) => [
+                          styles.menuRow,
+                          pressed ? styles.menuRowPressed : null,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.menuIconWell,
+                            item.destructive
+                              ? styles.menuIconWellDanger
+                              : null,
+                          ]}
+                        >
+                          <Icon
+                            size={15}
+                            color={
+                              item.destructive
+                                ? colors.error
+                                : colors.primary
+                            }
+                          />
+                        </View>
+                        <View
+                          style={[
+                            styles.menuRowBody,
+                            isLast ? styles.menuRowBodyLast : null,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.menuLabel,
+                              item.destructive
+                                ? styles.menuLabelDanger
+                                : null,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.label}
+                          </Text>
+                          <IconChevronRight
+                            size={16}
+                            color={colors.outlineVariant}
+                          />
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
           </View>
 
           <View style={styles.section}>
@@ -395,13 +524,6 @@ export default function ProfileScreen() {
               </Text>
             </View>
           ) : null}
-
-          <View style={tokens.cardFlush}>
-            <Text style={styles.employmentLabel}>Employment</Text>
-            <FieldRow label="Joined" value={me.date_of_joining} />
-            <FieldRow label="Designation" value={me.designation} />
-            <FieldRow label="Status" value={me.status} />
-          </View>
         </>
       ) : null}
 
@@ -458,30 +580,6 @@ export default function ProfileScreen() {
   );
 }
 
-function ContactRow({
-  icon,
-  label,
-  value,
-  last = false,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  last?: boolean;
-}) {
-  return (
-    <View style={[styles.contactRow, last ? styles.contactRowLast : null]}>
-      <View style={styles.contactIcon}>{icon}</View>
-      <View style={styles.contactCopy}>
-        <Text style={styles.contactLabel}>{label}</Text>
-        <Text style={styles.contactValue} numberOfLines={1}>
-          {value || "-"}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
 function SecuritySummary({
   title,
   subtitle,
@@ -532,37 +630,158 @@ function SecuritySummary({
 const styles = StyleSheet.create({
   content: { paddingTop: 16, gap: 14 },
   pressed: { opacity: 0.75 },
-  hero: { alignItems: "center", paddingTop: 2, paddingBottom: 2 },
-  avatarWrap: { position: "relative" },
+  hero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    paddingVertical: 8,
+  },
+  avatarWrap: {
+    position: "relative",
+    flexShrink: 0,
+    width: 84,
+    height: 84,
+  },
+  heroAvatar: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+  },
   editBadge: {
     position: "absolute",
-    right: 2,
-    bottom: 2,
-    width: 30,
-    height: 30,
+    right: -1,
+    bottom: -1,
+    width: 28,
+    height: 28,
     borderRadius: RADIUS_FULL,
     backgroundColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 2,
-    borderColor: colors.surfaceLowest,
+    borderColor: colors.background,
     ...Platform.select({
       web: { cursor: "pointer" } as object,
       default: {},
     }),
   },
-  photoHint: {
-    marginTop: 10,
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.primary,
+  heroDetails: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+    gap: 3,
+    paddingVertical: 2,
   },
   name: {
-    marginTop: 8,
-    fontSize: 26,
+    fontSize: 17,
     fontWeight: "700",
-    letterSpacing: -0.5,
+    letterSpacing: -0.2,
+    lineHeight: 22,
     color: colors.onSurface,
+  },
+  designation: {
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 17,
+    color: colors.onSurfaceVariant,
+  },
+  idText: {
+    marginTop: 1,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.15,
+    color: colors.primary,
+    fontVariant: ["tabular-nums"],
+  },
+  iconnectBtn: {
+    marginTop: 8,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(11,87,208,0.2)",
+    backgroundColor: colors.primaryMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+        transitionProperty: "opacity",
+        transitionDuration: "150ms",
+      } as object,
+      default: {},
+    }),
+  },
+  iconnectBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.primary,
+  },
+  qrBtn: {
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3,
+    width: 44,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: colors.primaryMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(11,87,208,0.18)",
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+        transitionProperty: "opacity",
+        transitionDuration: "150ms",
+      } as object,
+      default: {},
+    }),
+  },
+  qrBtnText: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    color: colors.primary,
+  },
+  contactStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    gap: 12,
+    paddingVertical: 2,
+    maxWidth: "100%",
+  },
+  contactChip: {
+    flexShrink: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  contactChipIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primaryMuted,
+    flexShrink: 0,
+  },
+  contactChipText: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.onSurface,
+    letterSpacing: -0.1,
+  },
+  contactChipDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 20,
+    backgroundColor: "rgba(200,206,220,0.7)",
+    flexShrink: 0,
   },
   guideBackdrop: {
     flex: 1,
@@ -592,85 +811,6 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
     marginBottom: 4,
   },
-  metaRow: {
-    marginTop: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    maxWidth: "100%",
-    paddingHorizontal: 8,
-  },
-  designation: {
-    flexShrink: 1,
-    fontSize: 14,
-    color: colors.onSurfaceVariant,
-    textAlign: "center",
-  },
-  roleChip: {
-    borderRadius: RADIUS_FULL,
-    backgroundColor: colors.primaryMuted,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  roleChipText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: colors.primary,
-    textTransform: "capitalize",
-  },
-  idPill: {
-    marginTop: 10,
-    borderRadius: RADIUS_FULL,
-    backgroundColor: colors.primaryMuted,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  idText: { fontSize: 12, fontWeight: "700", color: colors.primary },
-  iconnectBtn: {
-    marginTop: 12,
-    borderRadius: RADIUS_FULL,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceLowest,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  iconnectBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
-  contactRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(200,206,220,0.45)",
-  },
-  contactRowLast: { borderBottomWidth: 0 },
-  contactIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.primaryMuted,
-  },
-  contactCopy: { flex: 1, minWidth: 0, gap: 1 },
-  contactLabel: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: colors.onSurfaceVariant,
-    letterSpacing: 0.2,
-  },
-  contactValue: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.onSurface,
-  },
   section: { gap: 8 },
   sectionHeading: {
     fontSize: 16,
@@ -678,16 +818,83 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     color: colors.onSurface,
   },
-  professionalRow: {
+  menuStack: {
+    gap: 18,
+  },
+  menuGroup: {
+    gap: 6,
+  },
+  menuGroupTitle: {
+    paddingHorizontal: 4,
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    color: colors.onSurfaceVariant,
+  },
+  menuCard: {
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: colors.surfaceLowest,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(200,206,220,0.5)",
+    borderCurve: "continuous",
+  },
+  menuRow: {
     flexDirection: "row",
     alignItems: "center",
+    minHeight: 48,
+    paddingLeft: 12,
     gap: 12,
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+        transitionProperty: "background-color",
+        transitionDuration: "150ms",
+      } as object,
+      default: {},
+    }),
+  },
+  menuRowPressed: {
+    backgroundColor: colors.surfaceLow,
+  },
+  menuIconWell: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primaryMuted,
+    flexShrink: 0,
+  },
+  menuIconWellDanger: {
+    backgroundColor: colors.errorContainer,
+  },
+  menuRowBody: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 48,
+    paddingRight: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: "rgba(200,206,220,0.45)",
-    paddingHorizontal: 14,
-    paddingVertical: 11,
   },
-  professionalLabel: { flex: 1, fontSize: 14, fontWeight: "500", color: colors.onSurface },
+  menuRowBodyLast: {
+    borderBottomWidth: 0,
+  },
+  menuLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    fontWeight: "500",
+    letterSpacing: -0.1,
+    color: colors.onSurface,
+  },
+  menuLabelDanger: {
+    color: colors.error,
+  },
   securityHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   manage: { fontSize: 14, fontWeight: "600", color: colors.primary },
   securityCard: { padding: 8, gap: 6 },
@@ -763,16 +970,6 @@ const styles = StyleSheet.create({
   adminTitle: { fontSize: 14, fontWeight: "600", color: colors.primary },
   adminCopy: { fontSize: 14, lineHeight: 20, color: colors.onSurfaceVariant },
   adminMeta: { marginTop: 4, fontSize: 12, color: colors.onSurfaceVariant },
-  employmentLabel: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 4,
-    fontSize: 11,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    color: colors.onSurfaceVariant,
-  },
   version: {
     paddingBottom: 8,
     textAlign: "center",

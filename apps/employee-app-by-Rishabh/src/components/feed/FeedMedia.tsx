@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Image,
+  Pressable,
   StyleSheet,
   View,
   type ImageStyle,
@@ -14,15 +15,20 @@ import { resolveFeedMediaUri } from "@/lib/feed-media";
 import { colors } from "@/theme/colors";
 import type { EssFeedMediaItem } from "@/types/api";
 
+const DOUBLE_TAP_MS = 280;
+
 type Props = {
   item: EssFeedMediaItem;
   aspectStyle: { aspectRatio: number };
   style?: StyleProp<ViewStyle>;
+  /** Instagram-style double tap (like). */
+  onDoubleTap?: () => void;
 };
 
-export function FeedMedia({ item, aspectStyle, style }: Props) {
+export function FeedMedia({ item, aspectStyle, style, onDoubleTap }: Props) {
   const [uri, setUri] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const lastTap = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,40 +50,64 @@ export function FeedMedia({ item, aspectStyle, style }: Props) {
     };
   }, [item.id, item.url]);
 
+  function handlePress() {
+    if (!onDoubleTap) return;
+    const now = Date.now();
+    if (now - lastTap.current < DOUBLE_TAP_MS) {
+      lastTap.current = 0;
+      onDoubleTap();
+      return;
+    }
+    lastTap.current = now;
+  }
+
+  const shell = (child: ReactNode) =>
+    onDoubleTap ? (
+      <Pressable
+        onPress={handlePress}
+        accessibilityRole="imagebutton"
+        accessibilityLabel="Double tap to like"
+        style={style}
+      >
+        {child}
+      </Pressable>
+    ) : (
+      <View style={style}>{child}</View>
+    );
+
   if (error) {
-    return <View style={[styles.box, aspectStyle, styles.fallback, style]} />;
+    return shell(
+      <View style={[styles.box, aspectStyle, styles.fallback]} />,
+    );
   }
 
   if (!uri) {
-    return (
-      <View style={[styles.box, aspectStyle, styles.fallback, style]}>
+    return shell(
+      <View style={[styles.box, aspectStyle, styles.fallback]}>
         <ActivityIndicator color={colors.primary} />
-      </View>
+      </View>,
     );
   }
 
   if (item.media_type === "video") {
-    return (
+    return shell(
       <FeedVideo
         uri={uri}
         processing={item.processing_status !== "ready"}
         aspectStyle={aspectStyle}
-        style={style}
-      />
+      />,
     );
   }
 
   const imageStyle: StyleProp<ImageStyle> = [styles.box, aspectStyle];
 
-  return (
-    <View style={style}>
-      <Image
-        source={{ uri }}
-        style={imageStyle}
-        resizeMode="cover"
-        accessibilityLabel="Feed photo"
-      />
-    </View>
+  return shell(
+    <Image
+      source={{ uri }}
+      style={imageStyle}
+      resizeMode="cover"
+      accessibilityLabel="Feed photo"
+    />,
   );
 }
 
@@ -85,12 +115,10 @@ function FeedVideo({
   uri,
   processing,
   aspectStyle,
-  style,
 }: {
   uri: string;
   processing: boolean;
   aspectStyle: { aspectRatio: number };
-  style?: StyleProp<ViewStyle>;
 }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
@@ -98,7 +126,7 @@ function FeedVideo({
   });
 
   return (
-    <View style={[styles.box, aspectStyle, style]}>
+    <View style={[styles.box, aspectStyle]}>
       <VideoView
         style={StyleSheet.absoluteFill}
         player={player}

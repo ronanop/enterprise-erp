@@ -2,12 +2,16 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import or_, true, select
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLead
 from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.foundation.domain.value_objects import TenantContext
+
+
+def _escape_like(raw: str) -> str:
+    return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class LeadRepository(CrmScopedRepository):
@@ -26,6 +30,11 @@ class LeadRepository(CrmScopedRepository):
         company_account_id: UUID | None = None,
         owner_employee_id: UUID | None = None,
         created_by: UUID | None = None,
+        *,
+        accessible_account_ids: list[UUID] | None = None,
+        q: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         stmt = select(CrmLead).where(
             (CrmLead.company_id == company_id if company_id is not None else true()),
@@ -38,10 +47,44 @@ class LeadRepository(CrmScopedRepository):
             stmt = stmt.where(CrmLead.company_account_id == company_account_id)
         if owner_employee_id is not None:
             stmt = stmt.where(CrmLead.owner_employee_id == owner_employee_id)
-        if created_by is not None:
+        # Visibility: own rows and/or every lead on accounts the user can access.
+        if created_by is not None and accessible_account_ids is not None:
+            if accessible_account_ids:
+                stmt = stmt.where(
+                    or_(
+                        CrmLead.created_by == created_by,
+                        CrmLead.company_account_id.in_(accessible_account_ids),
+                    )
+                )
+            else:
+                stmt = stmt.where(CrmLead.created_by == created_by)
+        elif created_by is not None:
             stmt = stmt.where(CrmLead.created_by == created_by)
+        elif accessible_account_ids is not None:
+            if not accessible_account_ids:
+                return []
+            stmt = stmt.where(CrmLead.company_account_id.in_(accessible_account_ids))
+        needle = (q or "").strip()
+        if needle:
+            pattern = f"%{_escape_like(needle)}%"
+            stmt = stmt.where(
+                or_(
+                    CrmLead.lead_code.ilike(pattern, escape="\\"),
+                    CrmLead.first_name.ilike(pattern, escape="\\"),
+                    CrmLead.last_name.ilike(pattern, escape="\\"),
+                    CrmLead.mobile.ilike(pattern, escape="\\"),
+                    CrmLead.email.ilike(pattern, escape="\\"),
+                    CrmLead.company_name.ilike(pattern, escape="\\"),
+                    CrmLead.project_title.ilike(pattern, escape="\\"),
+                    CrmLead.dr_number.ilike(pattern, escape="\\"),
+                )
+            )
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmLead.created_at.desc())
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def list_by_ids(

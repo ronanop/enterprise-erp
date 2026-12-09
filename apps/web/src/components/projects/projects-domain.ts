@@ -18,7 +18,7 @@ export const PROJECT_TYPES: Choice[] = [
 ];
 
 export const PROJECT_STATUSES: Choice[] = [
-  choice("draft", "Draft"),
+  choice("draft", "Incomplete"),
   choice("submitted", "Submitted"),
   choice("approved", "Approved"),
   choice("in_progress", "In Progress"),
@@ -27,6 +27,13 @@ export const PROJECT_STATUSES: Choice[] = [
   choice("cancelled", "Cancelled"),
   choice("closed", "Closed"),
 ];
+
+/** Badge text for project header — draft shows as Incomplete. */
+export function projectStatusBadgeValue(status: string | null | undefined): string {
+  const key = (status || "").trim().toLowerCase();
+  if (!key || key === "draft") return "incomplete";
+  return key;
+}
 
 export const BILLING_TYPES: Choice[] = [
   choice("fixed_price", "Fixed Price"),
@@ -269,6 +276,7 @@ export const SITE_WORKFLOW_STAGES: Choice[] = [
   choice("intake", "Intake & RFAI"),
   choice("survey", "Survey"),
   choice("scm", "SCM / Logistics"),
+  choice("iut", "IUT"),
   choice("onsite_delivery", "Onsite Delivery"),
   choice("material_handover", "Material Handover"),
   choice("installation", "Installation & Configuration"),

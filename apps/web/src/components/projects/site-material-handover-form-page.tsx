@@ -4,6 +4,17 @@ import { useCallback, useMemo, useRef } from "react";
 import { Package } from "lucide-react";
 
 import {
+  emptyTypeQtyLine,
+  linesFromMaterial,
+  serializeTypeQtyLines,
+} from "@/components/projects/material-type-qty-lines";
+import {
+  CABLE_TYPES,
+  INDUSTRIAL_SOCKET_TYPES,
+  LUG_TYPES,
+  deliveryIncludesRack,
+} from "@/components/projects/projects-domain";
+import {
   dateIfAnswered,
   orNull,
   ProjectsRecordForm,
@@ -34,10 +45,15 @@ import {
 import { useSiteStageFormReadOnlyMeta } from "@/components/projects/site-stage-form-read-only-context";
 import { SiteStageExportButton } from "@/components/projects/site-stage-export-button";
 
+const EMPTY_LINES = serializeTypeQtyLines([emptyTypeQtyLine()]);
+
 const EMPTY: FormValues = {
   ...INTAKE_SUMMARY_EMPTY,
   delivery_type: "",
   stage_assignee_label: "",
+  cable_lines: EMPTY_LINES,
+  socket_lines: EMPTY_LINES,
+  lug_lines: EMPTY_LINES,
   im_material: "",
   im_material_date: "",
   material_handover_done: "",
@@ -54,6 +70,10 @@ function asBool(v: string | undefined): boolean {
 
 function dateOrEmpty(v: string | null | undefined): string {
   return v ? String(v).slice(0, 10) : "";
+}
+
+function isRack(values: FormValues): boolean {
+  return deliveryIncludesRack(values.delivery_type);
 }
 
 export function SiteMaterialHandoverFormPage({ projectId }: { projectId: string }) {
@@ -78,6 +98,15 @@ export function SiteMaterialHandoverFormPage({ projectId }: { projectId: string 
       }),
       delivery_type: site.delivery_type ?? "",
       stage_assignee_label: owner.stage_assignee_label,
+      cable_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.cable_lines, CABLE_TYPES),
+      ),
+      socket_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.industrial_socket_lines, INDUSTRIAL_SOCKET_TYPES),
+      ),
+      lug_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.lug_lines, LUG_TYPES),
+      ),
       im_material: yesNoFromBoolDate(site.im_material, site.im_material_date),
       im_material_date: dateOrEmpty(site.im_material_date),
       material_handover_done: yesNoFromBoolDate(
@@ -133,6 +162,39 @@ export function SiteMaterialHandoverFormPage({ projectId }: { projectId: string 
         icon: Package,
         fields: [
           {
+            name: "cable_lines",
+            label: "Cable",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: CABLE_TYPES,
+            visibleWhen: isRack,
+          },
+          {
+            name: "socket_lines",
+            label: "Industrial Socket",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: INDUSTRIAL_SOCKET_TYPES,
+            visibleWhen: isRack,
+          },
+          {
+            name: "lug_lines",
+            label: "Lugs",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: LUG_TYPES,
+            visibleWhen: isRack,
+          },
+          {
             name: "im_material",
             label: "IM Material",
             type: "yesno",
@@ -181,7 +243,7 @@ export function SiteMaterialHandoverFormPage({ projectId }: { projectId: string 
   return (
     <ProjectsRecordForm
       title="Material Handover"
-      description="Step 5 - IM material and WH → site handover."
+      description="Step 6 - IM material and WH → site handover."
       backHref={
         stageFormMeta.readOnly
           ? (stageFormMeta.backHref ?? `/projects/projects/${projectId}`)

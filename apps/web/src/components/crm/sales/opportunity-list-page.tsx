@@ -20,10 +20,27 @@ import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
+import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/services/api-client";
-import { formatInr, listOpportunities, type Opportunity } from "@/services/sales-crm-service";
+import {
+  formatInr,
+  listOpportunitiesPaged,
+  type Opportunity,
+} from "@/services/sales-crm-service";
 
 type SortKey = "opportunity_name" | "current_stage" | "expected_revenue" | "created_at" | "status";
+
+const PAGE_SIZE = 100;
+const SEARCH_DEBOUNCE_MS = 250;
+
+function useDebouncedValue(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(handle);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 function formatCreatedDate(iso: string | null | undefined): string {
   if (!iso) return "-";
@@ -31,6 +48,7 @@ function formatCreatedDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
 export function OpportunityListPage({
   companyAccountId,
   embedded,
@@ -39,30 +57,36 @@ export function OpportunityListPage({
   embedded?: boolean;
 } = {}) {
   const [rows, setRows] = useState<Opportunity[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
   const { sortBy, sortDir, onSort } = useTableSort<SortKey>("created_at", "desc");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await listOpportunities(
-        companyAccountId ? { company_account_id: companyAccountId } : undefined,
-      );
-      setRows(
-        companyAccountId
-          ? data.filter((row) => row.company_account_id === companyAccountId)
-          : data,
-      );
+      const result = await listOpportunitiesPaged({
+        company_account_id: companyAccountId,
+        q: debouncedQuery,
+        page: 1,
+        pageSize: PAGE_SIZE,
+      });
+      setRows(result.rows);
+      setHasMore(result.hasMore);
+      setPage(1);
     } catch (err) {
       setRows([]);
+      setHasMore(false);
       setError(err instanceof ApiClientError ? err.message : "Failed to load opportunities");
     } finally {
       setLoading(false);
     }
-  }, [companyAccountId]);
+  }, [companyAccountId, debouncedQuery]);
 
   useEffect(() => {
     void load();
@@ -72,26 +96,36 @@ export function OpportunityListPage({
     if (!embedded) setCrmSidebarFocus("opportunities");
   }, [embedded]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        r.opportunity_name.toLowerCase().includes(q) ||
-        r.opportunity_code.toLowerCase().includes(q),
-    );
-  }, [rows, query]);
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const next = page + 1;
+      const result = await listOpportunitiesPaged({
+        company_account_id: companyAccountId,
+        q: debouncedQuery,
+        page: next,
+        pageSize: PAGE_SIZE,
+      });
+      setRows((prev) => [...prev, ...result.rows]);
+      setHasMore(result.hasMore);
+      setPage(next);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load more opportunities");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const sorted = useMemo(
     () =>
-      sortRows(filtered, sortBy, sortDir, {
+      sortRows(rows, sortBy, sortDir, {
         opportunity_name: (r) => r.opportunity_name,
         current_stage: (r) => r.current_stage,
         expected_revenue: (r) => r.expected_revenue,
         created_at: (r) => r.created_at,
         status: (r) => r.status,
       }),
-    [filtered, sortBy, sortDir],
+    [rows, sortBy, sortDir],
   );
 
   return (
@@ -146,7 +180,14 @@ export function OpportunityListPage({
                   <tr key={row.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                     <CrmSerialTd index={index} />
                     <td className="px-4 py-2.5 font-medium text-foreground">
-                      <Link href={`/crm/opportunities/${row.id}`} className="cursor-pointer hover:underline">
+                      <Link
+                        href={
+                          companyAccountId
+                            ? `/crm/opportunities/${row.id}?company=${encodeURIComponent(companyAccountId)}`
+                            : `/crm/opportunities/${row.id}`
+                        }
+                        className="cursor-pointer hover:underline"
+                      >
                         {row.opportunity_name}
                       </Link>
                       <span className="mt-0.5 block text-[11px] font-normal text-muted-foreground">
@@ -182,6 +223,20 @@ export function OpportunityListPage({
             </tbody>
           </table>
         </div>
+        {hasMore && !loading ? (
+          <div className="flex justify-center border-t border-border/60 px-4 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="cursor-pointer transition-opacity duration-200 hover:opacity-90"
+              disabled={loadingMore}
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        ) : null}
       </CrmListPanel>
     </CrmPage>
   );

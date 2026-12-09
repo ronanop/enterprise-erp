@@ -90,11 +90,14 @@ cd apps/employee-app-by-Rishabh
 npm run update:production -- --message "Hub + login keyboard fix"
 ```
 
+Always publishes **both** `android` and `ios` (`--platform all`) on the `production` channel / runtime. Do **not** pass `--platform ios` alone — that leaves Play installs stuck on the embedded bundle.
+
 Rules:
 
 - **Cannot** change native code / new native modules via OTA.
 - If you bump `expo.version` (e.g. `1.0.0` → `1.0.1`), you need a **new store binary** first; OTA only targets that runtime.
 - First production build **after** adding `expo-updates` must be a store binary so installed apps include the updates client.
+- Android Play binary uses the **same** `useEasUpdates` hook as iOS — UI/JS hotfixes do not need a Play review after users install a `1.0.1+` store build.
 
 ---
 

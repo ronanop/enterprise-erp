@@ -28,7 +28,6 @@ export default function AdminLoginPage() {
   const nextPath = safeReturnPath(searchParams.get("next"));
 
   const [userId, setUserId] = useState("");
-  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -77,6 +76,26 @@ export default function AdminLoginPage() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const idValue = String(data.get("username") ?? "").trim();
+    const passwordValue = String(data.get("password") ?? "");
+    const otpValue = String(data.get("otp") ?? otp).trim();
+    if (!idValue) {
+      setError("Enter your admin email.");
+      return;
+    }
+    if (mfaRequired) {
+      if (otpValue.length !== 6) {
+        setError("Enter the 6-digit authenticator code.");
+        return;
+      }
+    } else if (!passwordValue) {
+      setError("Enter your password.");
+      return;
+    }
+    setUserId(idValue);
+    setOtp(otpValue);
     setError(null);
     setSubmitting(true);
     try {
@@ -85,15 +104,15 @@ export default function AdminLoginPage() {
           method: "POST",
           auth: false,
           body: {
-            email: userId.trim(),
-            user_id: userId.trim(),
-            otp: otp.trim(),
+            email: idValue,
+            user_id: idValue,
+            otp: otpValue,
           },
         });
         await finishSignIn();
         return;
       }
-      const res = await authService.login(userId.trim(), password);
+      const res = await authService.login(idValue, passwordValue);
       if (res.data?.mfa_required) {
         setMfaRequired(true);
         return;
@@ -125,7 +144,13 @@ export default function AdminLoginPage() {
         </Link>
       }
     >
-      <form className="space-y-5" onSubmit={(e) => void onSubmit(e)} noValidate>
+      <form
+        method="post"
+        action="/admin-login"
+        className="space-y-5"
+        onSubmit={(e) => void onSubmit(e)}
+        noValidate
+      >
         <AuthFormError message={error} />
 
         <div className="space-y-1.5">
@@ -138,9 +163,9 @@ export default function AdminLoginPage() {
             autoComplete="username"
             autoFocus
             required
-            value={userId}
+            defaultValue=""
             disabled={mfaRequired || submitting}
-            onChange={(e) => setUserId(e.target.value)}
+            onInput={(e) => setUserId((e.target as HTMLInputElement).value)}
             placeholder="admin@example.com"
             className="h-11 transition-colors duration-200"
           />
@@ -153,6 +178,7 @@ export default function AdminLoginPage() {
             </Label>
             <Input
               id="admin-login-otp"
+              name="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -188,9 +214,8 @@ export default function AdminLoginPage() {
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 required
-                value={password}
+                defaultValue=""
                 disabled={submitting}
-                onChange={(e) => setPassword(e.target.value)}
                 className="h-11 pr-11 transition-colors duration-200"
               />
               <button
@@ -207,8 +232,8 @@ export default function AdminLoginPage() {
 
         <Button
           type="submit"
-          className="mt-1 h-11 w-full cursor-pointer gap-2 font-medium transition-colors duration-200"
-          disabled={submitting || !userId.trim() || (mfaRequired ? otp.length !== 6 : !password)}
+          className="mt-1 h-11 w-full cursor-pointer gap-2 font-medium transition-colors duration-200 disabled:pointer-events-auto"
+          disabled={submitting}
         >
           <ShieldCheck className="size-4" />
           {submitting ? "Signing in…" : mfaRequired ? "Verify" : "Sign in to admin"}

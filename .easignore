@@ -67,6 +67,7 @@ docker/nginx/certs/
 
 # --- EAS extras: do not upload the rest of the monorepo ---
 .git/
+var/
 apps/api/
 apps/web/
 apps/iconnectplus-web/
@@ -79,6 +80,8 @@ mcp-server/
 presentations/
 scripts/
 voice-agent/
+.agents/
+.github/
 .cursor/
 **/dist/
 **/.expo/
@@ -86,3 +89,5 @@ voice-agent/
 **/ios/
 apps/employee-app-by-Rishabh/docs/
 apps/employee-app-by-Rishabh/.expo/
+apps/employee-app-by-Rishabh/dist/
+apps/employee-app-by-Rishabh/node_modules/

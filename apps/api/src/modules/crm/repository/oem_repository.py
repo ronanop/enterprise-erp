@@ -28,11 +28,19 @@ class OemRepository(CrmScopedRepository):
         stmt = self.apply_crm_filter(stmt, CrmOem, ctx)
         return self.db.scalar(stmt)
 
-    def list_oems(self, ctx: TenantContext, company_id: UUID | None):
+    def list_oems(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        active_only: bool = False,
+    ):
         stmt = select(CrmOem).where(
             (CrmOem.company_id == company_id if company_id is not None else true()),
             CrmOem.is_deleted.is_(False),
         )
+        if active_only:
+            stmt = stmt.where(func.lower(CrmOem.status) == "active")
         stmt = self.apply_crm_filter(stmt, CrmOem, ctx)
         stmt = stmt.order_by(CrmOem.oem_name.asc())
         return list(self.db.scalars(stmt).all())
@@ -61,3 +69,14 @@ class OemRepository(CrmScopedRepository):
         row.version = int(row.version or 1) + 1
         self.db.flush()
         return row
+
+    def soft_delete(self, ctx: TenantContext, row_id: UUID) -> bool:
+        row = self.get(ctx, row_id)
+        if row is None:
+            return False
+        row.is_deleted = True
+        row.updated_at = utcnow()
+        row.updated_by = ctx.user_id
+        row.version = int(row.version or 1) + 1
+        self.db.flush()
+        return True

@@ -117,8 +117,8 @@ class AttendanceService:
         self._scope.validate_branch_access(ctx, branch_id)
         self._master.get_employee(ctx, employee_id)
         action = (punch_action or "").strip().lower()
-        if action not in {"check_in", "check_out"}:
-            raise ValueError("punch_action must be check_in or check_out")
+        if action not in {"check_in", "check_out", "punch"}:
+            raise ValueError("punch_action must be check_in, check_out, or punch")
         platform = (client_platform or "").strip().lower() or None
         if platform is not None and platform not in {"ios", "android", "web"}:
             platform = "web" if platform in {"pwa", "browser"} else None

@@ -4,9 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { PhoneCall } from "lucide-react";
 
 import { CrmSection } from "@/components/crm/crm-ui";
-import { FinanceField } from "@/components/finance/journals/finance-form-field";
+import { FinanceField, FinanceSelect } from "@/components/finance/journals/finance-form-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   formatPresalesCallByProduct,
   isPresalesCallReadyForProducts,
@@ -19,7 +18,9 @@ import {
 import { parseLeadProductTypes } from "@/lib/crm/lead-product-options";
 import { ApiClientError } from "@/services/api-client";
 import {
+  listCrmApprovalUsers,
   updateSalesLead,
+  type CrmApprovalUser,
   type SalesLead,
 } from "@/services/sales-crm-service";
 
@@ -41,6 +42,7 @@ function seedMapFromLead(lead: SalesLead): PresalesCallByProduct {
       seeded[productType] = fromJson[productType] ?? {
         aligned: null,
         contact_name: "",
+        contact_user_id: "",
       };
     }
     return seeded;
@@ -48,7 +50,10 @@ function seedMapFromLead(lead: SalesLead): PresalesCallByProduct {
   // Legacy single-field leads: apply the same answer to every product type.
   if (lead.presales_call_aligned == null && !lead.presales_call_contact_name) {
     return Object.fromEntries(
-      productTypes.map((productType) => [productType, { aligned: null, contact_name: "" }]),
+      productTypes.map((productType) => [
+        productType,
+        { aligned: null, contact_name: "", contact_user_id: "" },
+      ]),
     );
   }
   const legacy: PresalesCallProductEntry = {
@@ -59,8 +64,16 @@ function seedMapFromLead(lead: SalesLead): PresalesCallByProduct {
           ? false
           : null,
     contact_name: lead.presales_call_contact_name ?? "",
+    contact_user_id: "",
   };
   return Object.fromEntries(productTypes.map((productType) => [productType, { ...legacy }]));
+}
+
+function userLabel(user: CrmApprovalUser): string {
+  const name = (user.display_name || "").trim();
+  const email = (user.email || "").trim();
+  if (name && email) return `${name} (${email})`;
+  return name || email || user.id;
 }
 
 export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSectionProps) {
@@ -69,12 +82,32 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
     [lead.product_type],
   );
   const [byProduct, setByProduct] = useState<PresalesCallByProduct>(() => seedMapFromLead(lead));
+  const [users, setUsers] = useState<CrmApprovalUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setByProduct(seedMapFromLead(lead));
   }, [lead.id, lead.presales_call_by_product, lead.presales_call_aligned, lead.presales_call_contact_name, lead.product_type]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setUsersLoading(true);
+    void listCrmApprovalUsers()
+      .then((rows) => {
+        if (!cancelled) setUsers(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setUsers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setUsersLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!needsPresalesCallGate(lead)) return null;
 
@@ -88,6 +121,7 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
       [productType]: {
         aligned: prev[productType]?.aligned ?? null,
         contact_name: prev[productType]?.contact_name ?? "",
+        contact_user_id: prev[productType]?.contact_user_id ?? "",
         ...patch,
       },
     }));
@@ -106,8 +140,12 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
         setError(`Select Yes or No for ${productType}.`);
         return;
       }
-      if (entry.aligned === true && !entry.contact_name.trim()) {
-        setError(`Enter the PreSales contact person for ${productType}.`);
+      if (entry.aligned === true && !entry.contact_user_id.trim() && !entry.contact_name.trim()) {
+        setError(`Select the PreSales contact person for ${productType}.`);
+        return;
+      }
+      if (entry.aligned === true && !entry.contact_user_id.trim()) {
+        setError(`Select a user from the list for ${productType} (free-text contacts are no longer accepted).`);
         return;
       }
     }
@@ -133,7 +171,7 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
     <CrmSection title="PreSales Call Alignment" icon={PhoneCall}>
       <p className="mb-3 text-sm text-muted-foreground">
         Confirm the PreSales call for each selected product type before BOQ and SOW attachment is
-        routed to My Jobs.
+        routed to My Jobs for the selected contact only.
       </p>
       {productTypes.length === 0 ? (
         <p className="text-sm text-amber-700">
@@ -176,12 +214,14 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
                                 setProductEntry(productType, {
                                   aligned: null,
                                   contact_name: option.value ? "" : entry.contact_name,
+                                  contact_user_id: option.value ? "" : entry.contact_user_id,
                                 });
                                 return;
                               }
                               setProductEntry(productType, {
                                 aligned: option.value,
                                 contact_name: option.value ? entry.contact_name : "",
+                                contact_user_id: option.value ? entry.contact_user_id : "",
                               });
                             }}
                           />
@@ -192,14 +232,35 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
                   </div>
                 </FinanceField>
                 <FinanceField label="PreSales contact person *">
-                  <Input
-                    value={entry.contact_name}
-                    onChange={(event) =>
-                      setProductEntry(productType, { contact_name: event.target.value })
-                    }
-                    placeholder={`${productType} contact person`}
-                    disabled={!canEdit || saving || entry.aligned !== true}
-                  />
+                  <FinanceSelect
+                    value={entry.contact_user_id}
+                    onChange={(event) => {
+                      const selectedId = event.target.value;
+                      const selected = users.find((user) => user.id === selectedId);
+                      setProductEntry(productType, {
+                        contact_user_id: selectedId,
+                        contact_name: selected
+                          ? (selected.display_name || selected.email || "").trim()
+                          : "",
+                      });
+                    }}
+                    disabled={!canEdit || saving || usersLoading || entry.aligned !== true}
+                  >
+                    <option value="">
+                      {usersLoading ? "Loading users…" : `Select ${productType} contact…`}
+                    </option>
+                    {entry.contact_user_id &&
+                    !users.some((user) => user.id === entry.contact_user_id) ? (
+                      <option value={entry.contact_user_id}>
+                        {entry.contact_name || entry.contact_user_id}
+                      </option>
+                    ) : null}
+                    {users.map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {userLabel(user)}
+                      </option>
+                    ))}
+                  </FinanceSelect>
                 </FinanceField>
               </div>
             </div>
@@ -209,11 +270,12 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
       {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
       {ready ? (
         <p className="mt-3 text-sm text-emerald-700">
-          Call aligned for all product types — BOQ / SOW attachment can proceed in My Jobs.
+          Call aligned for all product types — BOQ / SOW attachment My Jobs go to the selected
+          PreSales contacts only.
         </p>
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">
-          Save Yes with a contact person for every product type to unlock BOQ and SOW.
+          Save Yes and select a contact user for every product type to unlock BOQ and SOW.
         </p>
       )}
       {canEdit ? (

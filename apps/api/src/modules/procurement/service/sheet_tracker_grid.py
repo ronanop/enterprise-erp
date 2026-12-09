@@ -121,6 +121,86 @@ def extract_sheet_table(raw: bytes) -> dict[str, Any]:
     return {"columns": columns, "rows": rows}
 
 
+def infer_program_code_from_tracker_label(*labels: str | None) -> str | None:
+    """Guess H-Cloud / uDNS / DRA from tracker name or file name."""
+    blob = " ".join((label or "").casefold() for label in labels)
+    if not blob.strip():
+        return None
+    if "h-cloud" in blob or "hcloud" in blob or "h cloud" in blob:
+        return "H-Cloud"
+    if "udns" in blob or "u-dns" in blob or "u dns" in blob:
+        return "uDNS"
+    if "oracle dra" in blob or re.search(r"(^|[^a-z])dra([^a-z]|$)", blob):
+        return "DRA"
+    return None
+
+
+def ensure_project_identity_columns(
+    columns: list[dict[str, str]],
+    rows: list[dict[str, str]],
+    *,
+    default_program: str | None = None,
+) -> dict[str, Any]:
+    """Ensure Project Code + Project Name columns exist and are filled per Site.
+
+    Project Code  → program (H-Cloud / uDNS / DRA)
+    Project Name  → ``{Project Code} - {Site}``
+    """
+    columns = [{"id": str(c["id"]), "label": str(c["label"])} for c in columns]
+    used_ids = {c["id"] for c in columns}
+    by_label = {c["label"].strip().casefold(): c["id"] for c in columns}
+
+    def _ensure(label: str) -> str:
+        key = label.casefold()
+        if key in by_label:
+            return by_label[key]
+        cid = _slug(label, used_ids)
+        columns.append({"id": cid, "label": label})
+        by_label[key] = cid
+        return cid
+
+    program_col = _ensure("Project Code")
+    name_col = _ensure("Project Name")
+    site_col = (
+        by_label.get("site")
+        or by_label.get("site name")
+        or by_label.get("location")
+    )
+
+    filled = 0
+    out_rows: list[dict[str, str]] = []
+    for raw in rows:
+        row = {str(k): "" if v is None else str(v) for k, v in dict(raw).items()}
+        for col in columns:
+            row.setdefault(col["id"], "")
+        program = (row.get(program_col) or "").strip() or (default_program or "").strip()
+        if program:
+            row[program_col] = program
+        site = (row.get(site_col) or "").strip() if site_col else ""
+        existing_name = (row.get(name_col) or "").strip()
+        if program and site:
+            desired = f"{program} - {site}"
+            if not existing_name or existing_name.casefold() == site.casefold():
+                row[name_col] = desired
+                filled += 1
+            elif not existing_name:
+                row[name_col] = desired
+                filled += 1
+        elif program and not existing_name:
+            row[name_col] = program
+            filled += 1
+        out_rows.append(row)
+
+    return {
+        "columns": columns,
+        "rows": out_rows,
+        "program_column_id": program_col,
+        "name_column_id": name_col,
+        "filled_rows": filled,
+        "default_program": default_program,
+    }
+
+
 def _row_key(columns: list[dict[str, str]], row: dict[str, str]) -> str:
     if not columns:
         return ""

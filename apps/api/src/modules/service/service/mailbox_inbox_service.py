@@ -1,4 +1,4 @@
-"""Read support mailbox messages for Service Head / Engineer inbox UI."""
+"""Read support mailbox messages for NOC TL / Engineer inbox UI."""
 
 from __future__ import annotations
 
@@ -11,12 +11,24 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from modules.foundation.adapters.graph_email_adapter import GraphEmailAdapter
 from modules.foundation.adapters.mailapi_adapter import MailApiAdapter
-from modules.service.email_inbound_schemas import MailboxMessageDetail, MailboxMessageItem, MailboxMessagesResult
+from modules.service.email_inbound_schemas import (
+    InboundEmailPayload,
+    MailboxMessageDetail,
+    MailboxMessageItem,
+    MailboxMessagesResult,
+)
 from modules.service.models import SvcEmailIngestLog
 from modules.service.models.service_request import SvcServiceRequest
 from modules.service.service.email_to_ticket_service import EmailToTicketService
-from modules.service.service.mailbox_ticket_classifier import classify_mailbox_message, resolved_subject_patterns
+from modules.service.service.mailbox_ticket_classifier import (
+    classify_mailbox_message,
+    resolved_subject_patterns,
+    should_auto_create_ticket,
+)
 from shared.email_utils import parse_email_address, strip_html
+
+# Cap per inbox list so Mailbox stays responsive while still creating tickets on sight.
+_MAX_AUTO_CREATE_PER_LIST = 15
 
 
 def _message_id_keys(*values: str | None) -> list[str]:
@@ -184,8 +196,13 @@ class MailboxInboxService:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def _mailbox_source_ready(self) -> bool:
-        return bool(settings.mailapi_configured or settings.graph_mail_configured)
+    def _mailbox_source_ready(self) -> None:
+        if settings.mailapi_configured or settings.graph_mail_configured:
+            return
+        raise RuntimeError(
+            "Mailbox not configured. Set MAILAPI_ENABLED/BASE_URL/API_KEY (preferred) "
+            "or MICROSOFT_* / AZURE_* + GRAPH_MAILBOX_EMAIL."
+        )
 
     def _list_via_graph(self, *, top: int) -> MailboxMessagesResult:
         graph = GraphEmailAdapter()
@@ -196,9 +213,9 @@ class MailboxInboxService:
     def _offline_result(self, warning: str) -> MailboxMessagesResult:
         """Return HTTP-friendly empty inbox when live mailbox cannot be reached."""
         mailbox = (
-            settings.mailapi_mailbox
-            or settings.resolved_graph_mailbox()
+            settings.resolved_graph_mailbox()
             or settings.resolved_support_mailbox()
+            or settings.mailapi_mailbox
             or "support-mailbox"
         )
         return MailboxMessagesResult(
@@ -210,11 +227,17 @@ class MailboxInboxService:
         )
 
     def list_messages(self, *, top: int = 50) -> MailboxMessagesResult:
-        if not self._mailbox_source_ready():
-            return self._offline_result(
-                "Mailbox not configured. Set MAILAPI_ENABLED/BASE_URL/API_KEY "
-                "(preferred) or MICROSOFT_* / AZURE_* + GRAPH_MAILBOX_EMAIL."
-            )
+        """List inbox — prefer Microsoft Graph (techbank) when configured."""
+        self._mailbox_source_ready()
+
+        if settings.graph_mail_configured:
+            try:
+                return self._list_via_graph(top=top)
+            except Exception as graph_exc:
+                if not settings.mailapi_configured:
+                    return self._offline_result(f"Graph mailbox read failed: {graph_exc}")
+                # Fall through to MailAPI only when Graph fails and MailAPI is set.
+
         if settings.mailapi_configured:
             adapter = MailApiAdapter()
             if not adapter.ping():
@@ -233,18 +256,23 @@ class MailboxInboxService:
             parsed = [_parse_mailapi_list_item(msg) for msg in raw_messages if msg.get("id")]
             return self._enrich(mailbox=mailbox, parsed=parsed)
 
-        try:
-            return self._list_via_graph(top=top)
-        except Exception as exc:
-            return self._offline_result(f"Graph mailbox read failed: {exc}")
+        return self._offline_result(
+            "Mailbox not configured. Set AZURE_* / MICROSOFT_* + GRAPH_MAILBOX_EMAIL."
+        )
 
     def get_message(self, graph_id: str) -> MailboxMessageDetail:
-        if not self._mailbox_source_ready():
-            raise RuntimeError(
-                "Mailbox not configured. Set MAILAPI_ENABLED/BASE_URL/API_KEY "
-                "(preferred) or MICROSOFT_* / AZURE_* + GRAPH_MAILBOX_EMAIL."
-            )
-        if settings.mailapi_configured:
+        self._mailbox_source_ready()
+        row: dict | None = None
+
+        if settings.graph_mail_configured:
+            try:
+                msg = GraphEmailAdapter().get_message(graph_id)
+                row = _parse_graph_message(msg)
+            except Exception:
+                if not settings.mailapi_configured:
+                    raise
+
+        if row is None and settings.mailapi_configured:
             adapter = MailApiAdapter()
             if not adapter.ping():
                 raise RuntimeError(
@@ -261,10 +289,9 @@ class MailboxInboxService:
                 if msg is None:
                     raise RuntimeError("Message not found in mailbox list.")
                 row = _parse_mailapi_list_item(msg)
-        else:
-            adapter = GraphEmailAdapter()
-            msg = adapter.get_message(graph_id)
-            row = _parse_graph_message(msg)
+
+        if row is None:
+            raise RuntimeError("Message not found (Graph / MailAPI unavailable).")
 
         logs = self._db.scalars(
             select(SvcEmailIngestLog).where(
@@ -307,19 +334,78 @@ class MailboxInboxService:
             **ticket_data,
         )
 
-    def _enrich(self, *, mailbox: str, parsed: list[dict]) -> MailboxMessagesResult:
+    def _load_ingest_map(self, parsed: list[dict]) -> dict[str, SvcEmailIngestLog]:
         lookup_keys: set[str] = set()
         for row in parsed:
             lookup_keys.update(_message_id_keys(row["message_id"], row.get("internet_message_id")))
-
         ingest_by_message: dict[str, SvcEmailIngestLog] = {}
-        if lookup_keys:
-            logs = self._db.scalars(
-                select(SvcEmailIngestLog).where(SvcEmailIngestLog.message_id.in_(lookup_keys))
-            ).all()
-            for log in logs:
-                for key in _message_id_keys(log.message_id):
-                    ingest_by_message.setdefault(key, log)
+        if not lookup_keys:
+            return ingest_by_message
+        logs = self._db.scalars(
+            select(SvcEmailIngestLog).where(SvcEmailIngestLog.message_id.in_(lookup_keys))
+        ).all()
+        for log in logs:
+            for key in _message_id_keys(log.message_id):
+                ingest_by_message.setdefault(key, log)
+        return ingest_by_message
+
+    def _auto_create_tickets_for_listed(self, parsed: list[dict]) -> int:
+        """When Mailbox shows a mail with 'ticket' in subject, create Request Ticket immediately."""
+        if not settings.email_ticket_enabled:
+            return 0
+
+        ingest_by_message = self._load_ingest_map(parsed)
+        service = EmailToTicketService(self._db)
+        created = 0
+        source = "graph" if settings.graph_mail_configured else "mailapi"
+
+        for row in parsed:
+            if created >= _MAX_AUTO_CREATE_PER_LIST:
+                break
+            subject = row.get("subject") or ""
+            from_addr = (row.get("from_address") or "").strip()
+            if not from_addr:
+                continue
+            if not should_auto_create_ticket(subject=subject, from_address=from_addr):
+                continue
+            log = _find_ingest_log(
+                ingest_by_message,
+                message_id=row["message_id"],
+                internet_message_id=row.get("internet_message_id"),
+            )
+            if log and log.request_id:
+                continue
+
+            body_text = row.get("body_text") or row.get("body_preview") or subject
+            body_html = row.get("body_html")
+            payload = InboundEmailPayload(
+                message_id=row["message_id"],
+                from_address=from_addr,
+                from_name=row.get("from_name"),
+                to_address=settings.resolved_support_mailbox() or settings.resolved_graph_mailbox() or None,
+                subject=subject,
+                body_text=body_text if isinstance(body_text, str) else None,
+                body_html=body_html if isinstance(body_html, str) else None,
+                received_at=row.get("received_at"),
+            )
+            try:
+                with self._db.begin_nested():
+                    result = service.process(payload, source=f"{source}-mailbox-list")
+                    if result.status in ("processed", "duplicate") and result.ticket_id:
+                        created += 1
+                        self._db.flush()
+                # Refresh map so duplicates in same batch see the new log.
+                ingest_by_message = self._load_ingest_map(parsed)
+            except Exception:
+                # Nested rollback isolates failure; continue remaining messages.
+                ingest_by_message = self._load_ingest_map(parsed)
+        return created
+
+    def _enrich(self, *, mailbox: str, parsed: list[dict]) -> MailboxMessagesResult:
+        # Create tickets as soon as eligible mails appear in the Mailbox list.
+        self._auto_create_tickets_for_listed(parsed)
+
+        ingest_by_message = self._load_ingest_map(parsed)
 
         ticket_ids = [log.request_id for log in ingest_by_message.values() if log.request_id]
         tickets_by_id: dict[UUID, SvcServiceRequest] = {}

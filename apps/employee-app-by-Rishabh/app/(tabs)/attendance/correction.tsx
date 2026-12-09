@@ -2,7 +2,19 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SubHeader } from "@/components/AppHeader";
+import { DateField } from "@/components/ui/DateField";
+import { TimeField } from "@/components/ui/TimeField";
 import { Button, Card, ErrorBox, Screen, TextField } from "@/components/ui";
+import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
+import {
+  getCorrectionsSnapshot,
+  invalidateEssScopeWarm,
+  invalidateEssScopes,
+  markEssScopeWarm,
+  setCorrectionsSnapshot,
+  shouldSkipEssRefetch,
+} from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import type { EssAttendance } from "@/types/api";
@@ -15,7 +27,11 @@ import {
 
 type CorrectionField = "check_in" | "check_out";
 
+const CORRECTION_REALTIME_SCOPES = ["corrections", "attendance"];
+
 export default function CorrectionScreen() {
+  const { me } = useAuth();
+  const employeeId = me?.employee_id;
   const params = useLocalSearchParams<{ date?: string }>();
   const [rows, setRows] = useState<EssAttendance[]>([]);
   const [selectedDate, setSelectedDate] = useState(
@@ -28,20 +44,61 @@ export default function CorrectionScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const refresh = useCallback(async () => {
+    const att = await essService.attendance();
+    const next = att.data ?? [];
+    setRows(next);
+    if (employeeId) {
+      await setCorrectionsSnapshot(employeeId, { attendance: next });
+      markEssScopeWarm("corrections", employeeId);
+    }
+  }, [employeeId]);
+
+  const [correctionFocused, setCorrectionFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
-      essService
-        .attendance()
-        .then((att) => setRows(att.data ?? []))
-        .catch((err) =>
-          setError(
-            err instanceof ApiClientError
-              ? err.message
-              : "Failed to load attendance",
-          ),
-        );
-    }, []),
+      let cancelled = false;
+      setCorrectionFocused(true);
+      void (async () => {
+        let savedAt: string | undefined;
+        if (employeeId) {
+          const cached = await getCorrectionsSnapshot(employeeId);
+          if (!cancelled && cached) {
+            setRows(cached.attendance);
+            savedAt = cached.savedAt;
+          }
+          if (shouldSkipEssRefetch("corrections", employeeId, savedAt)) {
+            return;
+          }
+        }
+        try {
+          if (!cancelled) await refresh();
+          if (!cancelled) setError(null);
+        } catch (err) {
+          if (!cancelled) {
+            setError(
+              err instanceof ApiClientError
+                ? err.message
+                : "Failed to load attendance",
+            );
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+        setCorrectionFocused(false);
+        if (employeeId) invalidateEssScopeWarm("corrections", employeeId);
+      };
+    }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: CORRECTION_REALTIME_SCOPES,
+    employeeId,
+    enabled: correctionFocused,
+    onRefresh: refresh,
+  });
 
   const target = useMemo(
     () => rows.find((r) => r.attendance_date === selectedDate) ?? null,
@@ -76,6 +133,9 @@ export default function CorrectionScreen() {
       });
       setMessage("Correction submitted for approval");
       setReason("");
+      if (employeeId) {
+        invalidateEssScopes(employeeId, ["corrections", "attendance", "home"]);
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Submit failed");
     } finally {
@@ -115,11 +175,11 @@ export default function CorrectionScreen() {
             </Pressable>
           ))}
         </View>
-        <TextField
-          label="Date (YYYY-MM-DD)"
+        <DateField
+          label="Date"
           value={selectedDate}
-          onChangeText={setSelectedDate}
-          autoCapitalize="none"
+          onChange={setSelectedDate}
+          maximumDate={todayLocalDate()}
         />
         {target ? (
           <Text style={styles.hint}>
@@ -147,13 +207,7 @@ export default function CorrectionScreen() {
             </Pressable>
           ))}
         </View>
-        <TextField
-          label="Time (HH:MM)"
-          value={time}
-          onChangeText={setTime}
-          autoCapitalize="none"
-          placeholder="18:30"
-        />
+        <TimeField label="Time" value={time} onChange={setTime} />
         <TextField label="Reason" value={reason} onChangeText={setReason} />
         <Button
           title="Submit correction"

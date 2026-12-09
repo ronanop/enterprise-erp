@@ -7,6 +7,7 @@ from modules.crm.models.call_log import CrmCallLog
 from modules.crm.models.campaign import CrmCampaign
 from modules.crm.models.campaign_member import CrmCampaignMember
 from modules.crm.models.company import CrmCompany
+from modules.crm.models.company_access import CrmCompanyAccess, CrmCompanyAccessRequest
 from modules.crm.models.company_gst import CrmCompanyGst
 from modules.crm.models.contact import CrmContact
 from modules.crm.models.customer_expense import CrmCustomerExpense
@@ -30,6 +31,7 @@ from modules.crm.models.pipeline import CrmPipeline
 from modules.crm.models.product import CrmProduct
 from modules.crm.models.quote import CrmQuote, CrmQuoteLine, CrmQuoteRevisionSnapshot
 from modules.crm.models.saved_report import CrmSavedReport
+from modules.crm.models.sales_target import CrmSalesTarget
 from modules.crm.models.state_history import CrmStateHistory
 from modules.crm.models.task import CrmTask
 from modules.crm.models.tenant_settings import CrmTenantSettings
@@ -43,6 +45,8 @@ __all__ = [
     "CrmCampaign",
     "CrmCampaignMember",
     "CrmCompany",
+    "CrmCompanyAccess",
+    "CrmCompanyAccessRequest",
     "CrmCompanyGst",
     "CrmContact",
     "CrmCustomerExpense",
@@ -71,6 +75,7 @@ __all__ = [
     "CrmQuoteLine",
     "CrmQuoteRevisionSnapshot",
     "CrmSavedReport",
+    "CrmSalesTarget",
     "CrmStateHistory",
     "CrmTask",
     "CrmTenantSettings",

@@ -68,22 +68,32 @@ let activeApiUrl = normalizeApiBase(
 );
 let resolveInFlight: Promise<string> | null = null;
 
+function isPrivateHttpUrl(url: string): boolean {
+  return /https?:\/\/(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?\b/i.test(
+    url,
+  );
+}
+
 function candidateApiUrls(): string[] {
   const sameOrigin = browserSameOriginApi();
   const primary = normalizeApiBase(PRIMARY_API_URL);
   const fallback = normalizeApiBase(FALLBACK_API_URL);
-  // Prefer primary / same-origin before any stored fallback so we re-sync to VM when up.
+  // Prefer same-origin / primary before any stored fallback so we re-sync to VM when up.
   const ordered = [sameOrigin, primary, activeApiUrl, fallback].filter(Boolean) as string[];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const url of ordered) {
     if (!url || seen.has(url)) continue;
-    // Skip private-IP candidates in the browser when same-origin works.
-    if (
-      typeof window !== "undefined" &&
-      /172\.\d+\.\d+\.\d+|192\.168\.|10\.\d+\./.test(url) &&
-      sameOrigin
-    ) {
+    // Never drop the current page's same-origin API — LAN hosts are private IPs
+    // (e.g. http://172.x.x.x:3000/api/v1). Skipping them forced failover to
+    // 127.0.0.1 which only works on the machine running the API.
+    if (sameOrigin && url === sameOrigin) {
+      seen.add(url);
+      out.push(url);
+      continue;
+    }
+    // Skip other private-IP candidates when same-origin is available (avoid IP leak / wrong host).
+    if (typeof window !== "undefined" && sameOrigin && isPrivateHttpUrl(url)) {
       continue;
     }
     seen.add(url);

@@ -43,7 +43,9 @@ export function FeedPostMenu({
     if (action === "download") {
       setBusy(true);
       try {
-        const media = [...post.media].sort((a, b) => a.sort_order - b.sort_order);
+        const media = [...(post.media ?? [])].sort(
+          (a, b) => a.sort_order - b.sort_order,
+        );
         const first = media[0];
         if (!first?.url) {
           setMessage("No media available to download.");

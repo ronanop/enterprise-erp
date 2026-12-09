@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   Bell,
   Check,
@@ -60,6 +61,7 @@ type StageKey =
   | "assignment"
   | "survey"
   | "scm"
+  | "iut"
   | "onsite_delivery"
   | "material_handover"
   | "onsite"
@@ -72,6 +74,7 @@ const STAGE_ICONS: Record<string, typeof MapPin> = {
   assignment: Users,
   survey: MapPin,
   scm: Package,
+  iut: ArrowLeftRight,
   onsite_delivery: MapPinned,
   material_handover: Package,
   onsite: MapPinned,
@@ -90,6 +93,10 @@ const STAGE_FORM_LINKS: Partial<
   scm: {
     href: (id) => `/projects/projects/${id}/scm`,
     label: "Open SCM form",
+  },
+  iut: {
+    href: (id) => `/projects/projects/${id}/iut`,
+    label: "Open IUT form",
   },
   onsite_delivery: {
     href: (id) => `/projects/projects/${id}/onsite-delivery`,
@@ -562,7 +569,7 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
               ) : (
                 <tr>
                   <td colSpan={5} className="px-3 py-3 text-xs text-muted-foreground">
-                    No checkpoints for this delivery type.
+                    No checkpoints recorded yet.
                   </td>
                 </tr>
               )}

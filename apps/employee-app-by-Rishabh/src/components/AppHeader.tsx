@@ -47,10 +47,13 @@ export function AppHeader({
   title = "Employee Portal",
   name,
   unreadCount = 0,
+  showAvatar = true,
 }: {
   title?: string;
   name?: string | null;
   unreadCount?: number;
+  /** Hide leading avatar (e.g. Profile tab already shows the photo). */
+  showAvatar?: boolean;
 }) {
   const router = useRouter();
   const photoUri = useMyProfilePhotoUri();
@@ -58,14 +61,16 @@ export function AppHeader({
   return (
     <View style={styles.header}>
       <View style={styles.left}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open profile"
-          onPress={() => router.push("/(tabs)/profile")}
-          style={({ pressed }) => [pressed && styles.pressed]}
-        >
-          <Avatar name={name ?? ""} size="sm" ring uri={photoUri} />
-        </Pressable>
+        {showAvatar ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+            onPress={() => router.push("/(tabs)/profile")}
+            style={({ pressed }) => [pressed && styles.pressed]}
+          >
+            <Avatar name={name ?? ""} size="sm" ring uri={photoUri} />
+          </Pressable>
+        ) : null}
         <Text style={styles.brandTitle} numberOfLines={1}>
           {title}
         </Text>
@@ -155,9 +160,9 @@ const styles = StyleSheet.create({
   leftTight: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
   brandTitle: {
     flex: 1,
-    fontSize: 17,
-    fontWeight: "700",
-    letterSpacing: -0.35,
+    fontSize: 20,
+    fontWeight: "500",
+    letterSpacing: -0.3,
     color: colors.onSurface,
   },
   backBtn: {

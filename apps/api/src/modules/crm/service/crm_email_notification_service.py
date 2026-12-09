@@ -56,6 +56,29 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + _SIGNATURE_HTML
         + _SHELL_CLOSE,
     ),
+    "crm.email.admin.company_access_requested": (
+        "CRM admin — company access requested",
+        "Company access requested – {{company_name}}",
+        _SHELL_OPEN
+        + "<p>Dear Admin,</p>"
+        + "<p><strong>{{requester_name}}</strong> requested access to company account "
+        + "<strong>{{company_name}}</strong>.</p>"
+        + "<p><strong>Note:</strong> {{note}}</p>"
+        + '<p><a href="{{record_url}}">Open My Jobs</a></p>'
+        + _SIGNATURE_HTML
+        + _SHELL_CLOSE,
+    ),
+    "crm.email.assignee.company_access_granted": (
+        "CRM — company access granted",
+        "You now have access to {{company_name}}",
+        _SHELL_OPEN
+        + "<p>Hello {{recipient_name}},</p>"
+        + "<p>You have been granted <strong>{{member_role}}</strong> access to company account "
+        + "<strong>{{company_name}}</strong>.</p>"
+        + '<p><a href="{{record_url}}">Open company</a></p>'
+        + _SIGNATURE_HTML
+        + _SHELL_CLOSE,
+    ),
     "crm.email.admin.deal_won": (
         "CRM admin — deal won",
         "Deal Won Notification – {{customer_name}}",
@@ -647,6 +670,63 @@ class CrmEmailNotificationService:
             created_by=created_by,
         )
 
+    def notify_company_access_granted(
+        self,
+        *,
+        tenant_id: UUID,
+        recipient_user_id: UUID | None,
+        company_account_id: UUID,
+        company_name: str,
+        member_role: str,
+        granted_by: UUID | None,
+    ) -> bool:
+        user = self._get_user(tenant_id, recipient_user_id)
+        role_label = (member_role or "sales").replace("_", " ").title()
+        return self._send(
+            tenant_id=tenant_id,
+            template_code="crm.email.assignee.company_access_granted",
+            event_type="crm.email.assignee.company_access_granted",
+            recipient_user_id=recipient_user_id,
+            payload={
+                "recipient_name": _user_label(user),
+                "company_name": company_name or "—",
+                "member_role": role_label,
+                "record_url": _frontend_url(f"/crm/companies/{company_account_id}"),
+            },
+            created_by=granted_by,
+        )
+
+    def notify_admins_company_access_requested(
+        self,
+        *,
+        tenant_id: UUID,
+        company_account_id: UUID,
+        company_name: str,
+        requester_name: str,
+        note: str | None,
+        created_by: UUID | None,
+    ) -> int:
+        del company_account_id  # reserved for deep-link to company when permitted
+        payload = {
+            "company_name": company_name or "—",
+            "requester_name": requester_name or "—",
+            "note": (note or "").strip() or "—",
+            "record_url": _frontend_url("/crm/my-jobs"),
+        }
+        sent = 0
+        for admin_id in self._admin_ids(tenant_id):
+            if self._send(
+                tenant_id=tenant_id,
+                template_code="crm.email.admin.company_access_requested",
+                event_type="crm.email.admin.company_access_requested",
+                recipient_user_id=admin_id,
+                payload=payload,
+                created_by=created_by,
+                exclude_user_ids={created_by} if created_by else None,
+            ):
+                sent += 1
+        return sent
+
 
 def entity_record_url(entity_type: str, entity_id: UUID) -> str:
     return {
@@ -654,4 +734,5 @@ def entity_record_url(entity_type: str, entity_id: UUID) -> str:
         "lead": _frontend_url(f"/crm/leads/{entity_id}"),
         "quote": _frontend_url(f"/crm/quotes/{entity_id}"),
         "ovf": _frontend_url(f"/crm/ovf/{entity_id}"),
+        "company_access_request": _frontend_url("/crm/my-jobs"),
     }.get(entity_type, _frontend_url("/crm/my-jobs"))

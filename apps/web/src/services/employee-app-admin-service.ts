@@ -281,6 +281,76 @@ export async function loadEssAdminDeviceTokens(query?: {
   );
 }
 
+export type EssAdminFeatureMapRow = {
+  area: string;
+  flag_key: string | null;
+  mobile: string[];
+  admin_href: string;
+  admin_label: string;
+  enabled: boolean;
+};
+
+export type EssAdminAppVersionPolicy = {
+  min_version: string;
+  latest_version: string;
+  min_ios_build: string;
+  min_android_version_code: string;
+  min_web_build: string;
+  force_web_update: boolean;
+  ios_store_url: string;
+  android_store_url: string;
+  message: string;
+  package_ios: string;
+  package_android: string;
+  source: string;
+  note: string;
+};
+
+export type EssAdminAppSettings = {
+  feature_map: EssAdminFeatureMapRow[];
+  feature_flags: Record<string, boolean>;
+  active_device_tokens: number;
+  app_version: EssAdminAppVersionPolicy;
+};
+
+export type EssAdminTestNotificationResult = {
+  user_id: string;
+  user_email: string | null;
+  title: string;
+  body: string;
+  tokens_considered: number;
+  tokens_sent: number;
+  results: {
+    token_id: string;
+    platform: string;
+    token_suffix: string;
+    ok: boolean;
+    skipped?: boolean;
+    provider?: string;
+    detail?: string;
+    provider_response?: unknown;
+  }[];
+  message: string;
+};
+
+export async function loadEssAdminAppSettings(): Promise<EssAdminAppSettings> {
+  return unwrap(await apiClient<EssAdminAppSettings>(`${BASE}/app-settings`));
+}
+
+export async function sendEssAdminTestNotification(payload: {
+  user_id?: string;
+  email?: string;
+  title?: string;
+  body?: string;
+}): Promise<EssAdminTestNotificationResult> {
+  return unwrap(
+    await apiClient<EssAdminTestNotificationResult>(`${BASE}/notifications/test`, {
+      method: "POST",
+      body: payload,
+    }),
+  );
+}
+
 export async function loadEssAdminIntegration(): Promise<EssAdminIntegration> {
   return unwrap(await apiClient<EssAdminIntegration>(`${BASE}/integration`));
 }

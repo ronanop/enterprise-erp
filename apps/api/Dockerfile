@@ -52,8 +52,12 @@ ENV ASSET_STORAGE_BACKEND=s3
 
 # start-period must cover Alembic on boot; Coolify rolling updates keep the
 # previous container until this check passes (or remove the new one on failure).
-HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=30 \
-    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/v1/health' % os.environ.get('API_PORT','8000'), timeout=4)" || exit 1
+# API containers probe /health; worker/beat (same image) skip HTTP — they do not
+# listen on 8000, so a shared API probe marks them unhealthy forever.
+# Role is written by entrypoint to /tmp/container_role (HEALTHCHECK is a separate process).
+# start-period covers Alembic + first-boot AuraFace (~250MB) download into /app/var
+HEALTHCHECK --interval=10s --timeout=5s --start-period=600s --retries=30 \
+    CMD python -c "import os,urllib.request,pathlib; role=pathlib.Path('/tmp/container_role').read_text().strip() if pathlib.Path('/tmp/container_role').exists() else 'api'; raise SystemExit(0) if role!='api' else urllib.request.urlopen('http://127.0.0.1:%s/api/v1/health'%os.environ.get('API_PORT','8000'),timeout=4)"
 
 EXPOSE 8000
 

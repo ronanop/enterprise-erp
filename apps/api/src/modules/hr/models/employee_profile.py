@@ -57,6 +57,16 @@ class HrEmployeeProfile(Base, *HrTransactionMixin):
     profile_photo_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # iConnect+ social avatar (posts / comments / public profile) — not attendance selfie.
+    social_photo_storage_uri: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+    social_photo_content_type: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
+    social_photo_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     face_embedding: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
     face_embedding_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

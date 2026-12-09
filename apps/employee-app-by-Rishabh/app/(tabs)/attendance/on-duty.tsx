@@ -2,26 +2,36 @@ import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { SubHeader } from "@/components/AppHeader";
-import { Button, Card, ErrorBox, Screen, TextField } from "@/components/ui";
+import { DateField } from "@/components/ui/DateField";
+import {
+  Button,
+  Card,
+  ErrorBox,
+  Screen,
+  TextField,
+} from "@/components/ui";
+import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
+import {
+  type EssOnDutyRow,
+  getOdSnapshot,
+  invalidateEssScopeWarm,
+  markEssScopeWarm,
+  setOdSnapshot,
+  shouldSkipEssRefetch,
+} from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import { colors } from "@/theme/colors";
 import { formatDisplayDateDDMMYYYY, todayLocalDate } from "@/utils/datetime";
 import { leaveStatusColor, leaveStatusDisplay } from "@/utils/leave-status";
 
-type OnDutyRow = {
-  id: string;
-  duty_date: string;
-  end_date: string | null;
-  portion: string;
-  duty_location: string | null;
-  purpose: string | null;
-  reason: string | null;
-  status: string;
-};
+const OD_REALTIME_SCOPES = ["od"];
 
 export default function OnDutyScreen() {
-  const [rows, setRows] = useState<OnDutyRow[]>([]);
+  const { me } = useAuth();
+  const employeeId = me?.employee_id;
+  const [rows, setRows] = useState<EssOnDutyRow[]>([]);
   const [dutyDate, setDutyDate] = useState(todayLocalDate());
   const [endDate, setEndDate] = useState("");
   const [portion, setPortion] = useState("full_day");
@@ -34,20 +44,57 @@ export default function OnDutyScreen() {
 
   const refresh = useCallback(async () => {
     const list = await essService.listOnDuty();
-    setRows((list.data as OnDutyRow[]) ?? []);
-  }, []);
+    const next = (list.data as EssOnDutyRow[]) ?? [];
+    setRows(next);
+    if (employeeId) {
+      await setOdSnapshot(employeeId, { rows: next });
+      markEssScopeWarm("od", employeeId);
+    }
+  }, [employeeId]);
+
+  const [odFocused, setOdFocused] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      refresh().catch((err) =>
-        setError(
-          err instanceof ApiClientError
-            ? err.message
-            : "Failed to load On Duty",
-        ),
-      );
-    }, [refresh]),
+      let cancelled = false;
+      setOdFocused(true);
+      void (async () => {
+        let savedAt: string | undefined;
+        if (employeeId) {
+          const cached = await getOdSnapshot(employeeId);
+          if (!cancelled && cached) {
+            setRows(cached.rows);
+            savedAt = cached.savedAt;
+          }
+          if (shouldSkipEssRefetch("od", employeeId, savedAt)) return;
+        }
+        try {
+          if (!cancelled) await refresh();
+          if (!cancelled) setError(null);
+        } catch (err) {
+          if (!cancelled) {
+            setError(
+              err instanceof ApiClientError
+                ? err.message
+                : "Failed to load On Duty",
+            );
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+        setOdFocused(false);
+        if (employeeId) invalidateEssScopeWarm("od", employeeId);
+      };
+    }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: OD_REALTIME_SCOPES,
+    employeeId,
+    enabled: odFocused,
+    onRefresh: refresh,
+  });
 
   async function onSubmit() {
     setLoading(true);
@@ -66,6 +113,7 @@ export default function OnDutyScreen() {
       setPurpose("");
       setReason("");
       setLocation("");
+      if (employeeId) invalidateEssScopeWarm("od", employeeId);
       await refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Submit failed");
@@ -84,17 +132,18 @@ export default function OnDutyScreen() {
       ) : null}
 
       <Card style={styles.form}>
-        <TextField
-          label="Duty date (YYYY-MM-DD)"
+        <DateField
+          label="Duty date"
           value={dutyDate}
-          onChangeText={setDutyDate}
-          autoCapitalize="none"
+          onChange={setDutyDate}
         />
-        <TextField
-          label="End date optional"
+        <DateField
+          label="End date (optional)"
           value={endDate}
-          onChangeText={setEndDate}
-          autoCapitalize="none"
+          onChange={setEndDate}
+          optional
+          placeholder="Same as duty date"
+          minimumDate={dutyDate || undefined}
         />
         <TextField
           label="Portion (full_day / first_half / second_half)"

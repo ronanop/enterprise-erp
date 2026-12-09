@@ -38,7 +38,10 @@ def is_placeholder_email(email: str | None) -> bool:
     local, _, domain = raw.partition("@")
     if raw in _PLACEHOLDER_EMAILS or local in _PLACEHOLDER_EMAILS:
         return True
-    return domain == "cleared.local"
+    # Seed / demo logins must never count as HRMS-synced people.
+    if domain in {"example.com", "example.net", "example.org", "cleared.local"}:
+        return True
+    return False
 
 
 def login_email_for_employee(employee: EmployeeRead) -> str | None:
@@ -57,12 +60,14 @@ def login_email_for_employee(employee: EmployeeRead) -> str | None:
 
 
 def is_onboarded_employee(employee: EmployeeRead) -> bool:
-    return (
-        not employee.is_deleted
-        and employee.status in ONBOARDED_STATUSES
-        and is_valid_employee_code(employee.employee_code)
-        and login_email_for_employee(employee) is not None
-    )
+    if employee.is_deleted or employee.status not in ONBOARDED_STATUSES:
+        return False
+    if not is_valid_employee_code(employee.employee_code):
+        return False
+    # Demo seed employees (marketing/service fixtures) stay out of Organization Users.
+    if is_placeholder_email(employee.email):
+        return False
+    return login_email_for_employee(employee) is not None
 
 
 class HrmsUserDirectory:

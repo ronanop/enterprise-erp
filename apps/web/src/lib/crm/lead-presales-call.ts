@@ -2,7 +2,10 @@
 
 export type PresalesCallProductEntry = {
   aligned: boolean | null;
+  /** Display name of the selected CRM user (or legacy free-text). */
   contact_name: string;
+  /** SecUser id for My Jobs routing when Call aligned is Yes. */
+  contact_user_id: string;
 };
 
 export type PresalesCallByProduct = Record<string, PresalesCallProductEntry>;
@@ -19,7 +22,7 @@ export function parsePresalesCallByProduct(
       const product = key.trim();
       if (!product) continue;
       if (!value || typeof value !== "object" || Array.isArray(value)) {
-        out[product] = { aligned: null, contact_name: "" };
+        out[product] = emptyPresalesEntry();
         continue;
       }
       const row = value as Record<string, unknown>;
@@ -29,6 +32,7 @@ export function parsePresalesCallByProduct(
       out[product] = {
         aligned,
         contact_name: String(row.contact_name ?? "").trim(),
+        contact_user_id: String(row.contact_user_id ?? "").trim(),
       };
     }
     return out;
@@ -42,7 +46,7 @@ export function formatPresalesCallByProduct(map: PresalesCallByProduct): string 
 }
 
 export function emptyPresalesEntry(): PresalesCallProductEntry {
-  return { aligned: null, contact_name: "" };
+  return { aligned: null, contact_name: "", contact_user_id: "" };
 }
 
 /** Seed rows for each selected product type, preserving saved answers. */
@@ -56,6 +60,11 @@ export function presalesRowsForProductTypes(
   }));
 }
 
+function entryHasContact(entry: PresalesCallProductEntry | undefined): boolean {
+  if (!entry) return false;
+  return Boolean(entry.contact_user_id.trim() || entry.contact_name.trim());
+}
+
 export function isPresalesCallReadyForProducts(
   productTypes: readonly string[],
   map: PresalesCallByProduct,
@@ -63,7 +72,7 @@ export function isPresalesCallReadyForProducts(
   if (productTypes.length === 0) return false;
   return productTypes.every((productType) => {
     const entry = map[productType];
-    return Boolean(entry?.aligned === true && entry.contact_name.trim());
+    return Boolean(entry?.aligned === true && entryHasContact(entry));
   });
 }
 
@@ -76,8 +85,8 @@ export function summarizePresalesCall(map: PresalesCallByProduct): {
   const allYes = entries.every((entry) => entry.aligned === true);
   const anyNo = entries.some((entry) => entry.aligned === false);
   const contacts = entries
-    .filter((entry) => entry.aligned === true && entry.contact_name.trim())
-    .map((entry) => entry.contact_name.trim());
+    .filter((entry) => entry.aligned === true && entryHasContact(entry))
+    .map((entry) => entry.contact_name.trim() || entry.contact_user_id.trim());
   return {
     aligned: allYes ? true : anyNo ? false : null,
     contact_name: contacts.length > 0 ? contacts.join("; ") : null,

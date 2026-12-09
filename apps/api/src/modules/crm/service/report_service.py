@@ -12,13 +12,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, ForbiddenException, NotFoundException, ValidationException
 from modules.crm.models.saved_report import CrmSavedReport
-from modules.crm.repository.base import utcnow
+from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.crm.repository.lead_repository import LeadRepository
 from modules.crm.service.activity_service import FollowupService, MeetingService
 from modules.crm.service.attachment_service import AttachmentService
-from modules.crm.service.company_service import CompanyService
 from modules.crm.service.contact_service import ContactService
-from modules.crm.service.crm_module_admin import CrmModuleAdminService
 from modules.crm.service.crm_scope_validator import CrmScopeValidator
 from modules.crm.service.kyc_record_service import KycRecordService
 from modules.crm.service.lead_service import LeadService
@@ -31,7 +29,32 @@ from modules.crm.service.quote_service import QuoteService
 from modules.crm.service import report_catalog
 from modules.crm.service.selling_entity_service import SellingEntityService
 from modules.foundation.domain.value_objects import TenantContext
+from modules.foundation.repository.user_repository import UserRepository
 from modules.master_data.repository.employee_repository import EmployeeRepository
+
+_EMPLOYEE_NAME_COLUMNS = frozenset(
+    {
+        "owner_employee_id",
+        "presales_owner_id",
+        "assign_to_id",
+        "account_owner_id",
+        "organizer_employee_id",
+        "tagged_employee_id",
+        "owner_id",
+    }
+)
+_USER_NAME_COLUMNS = frozenset({"created_by", "updated_by"})
+
+
+def _row_get(row, key: str, default=None):
+    """Read a report field from ORM models, dict payloads, or SimpleNamespace."""
+    if row is None:
+        return default
+    if isinstance(row, dict):
+        return row[key] if key in row else default
+    if isinstance(row, _ReportRow):
+        return row.__getattr__(key)
+    return getattr(row, key, default)
 
 
 class _ReportRow:
@@ -54,18 +77,29 @@ class _ReportRow:
             return False
         return True
 
+    @staticmethod
+    def _source_get(source, key: str):
+        if source is None:
+            return None, False
+        if isinstance(source, dict):
+            if key in source:
+                return source.get(key), True
+            return None, False
+        if hasattr(source, key):
+            return getattr(source, key), True
+        return None, False
+
     def __getattr__(self, key: str):
         found = False
         last = None
         for source in self._sources:
-            if source is None:
+            value, has_key = self._source_get(source, key)
+            if not has_key:
                 continue
-            if hasattr(source, key):
-                found = True
-                value = getattr(source, key)
-                if self._present(value):
-                    return value
-                last = value
+            found = True
+            if self._present(value):
+                return value
+            last = value
         if found:
             return last
         return None
@@ -77,7 +111,6 @@ class CRMReportService:
         self._leads = LeadService(db)
         self._opportunities = OpportunityService(db)
         self._scope = CrmScopeValidator(db)
-        self._crm_admin = CrmModuleAdminService(db)
         self._visibility = CrmRecordVisibility(db)
         self._employees = EmployeeRepository(db)
 
@@ -100,14 +133,21 @@ class CRMReportService:
         return report_catalog.list_columns(module_key)
 
     def list_saved(self, ctx: TenantContext, company_id: UUID | None = None) -> list[CrmSavedReport]:
+        """List the current user's saved reports (owner-scoped personal library).
+
+        Company filter is optional: when list scope is tenant/multi-company
+        (``cid is None``), do not compare ``company_id == None`` — that hid every
+        saved report after create for CRM admins and multi-entity users.
+        """
+        if ctx.user_id is None:
+            return []
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         stmt = select(CrmSavedReport).where(
-            CrmSavedReport.tenant_id == ctx.tenant_id,
-            CrmSavedReport.company_id == cid,
             CrmSavedReport.is_deleted.is_(False),
+            CrmSavedReport.owner_user_id == ctx.user_id,
         )
-        if not self._crm_admin.is_admin(ctx):
-            stmt = stmt.where(CrmSavedReport.owner_user_id == ctx.user_id)
+        stmt = CrmScopedRepository.apply_crm_filter(stmt, CrmSavedReport, ctx)
+        stmt = CrmScopedRepository.apply_optional_company_filter(stmt, CrmSavedReport, cid)
         stmt = stmt.order_by(CrmSavedReport.updated_at.desc())
         return list(self._db.scalars(stmt).all())
 
@@ -120,8 +160,8 @@ class CRMReportService:
         )
         if row is None or row.tenant_id != ctx.tenant_id:
             raise NotFoundException("Saved report not found")
-        self._scope.resolve_list_company_id(ctx, row.company_id)
-        if not self._crm_admin.is_admin(ctx) and row.owner_user_id != ctx.user_id:
+        self._scope.validate_company_access(ctx, row.company_id)
+        if ctx.user_id is None or row.owner_user_id != ctx.user_id:
             raise ForbiddenException("You can only access your own saved reports")
         return row
 
@@ -132,6 +172,7 @@ class CRMReportService:
         report_name: str,
         primary_module: str,
         columns: list[str],
+        filters: list | None = None,
         folder_name: str | None = None,
         description: str | None = None,
         company_id: UUID | None = None,
@@ -142,6 +183,7 @@ class CRMReportService:
         definition = {
             "columns": valid_cols,
             "column_labels": {k: labels[k] for k in valid_cols},
+            "filters": self._normalize_filters(primary_module, filters),
         }
         code = self._next_report_code(cid)
         if ctx.user_id is None:
@@ -167,21 +209,23 @@ class CRMReportService:
 
     def update_saved(self, ctx: TenantContext, report_id: UUID, **fields) -> CrmSavedReport:
         row = self.get_saved(ctx, report_id)
-        if not self._crm_admin.is_admin(ctx) and row.owner_user_id != ctx.user_id:
-            raise ForbiddenException("You can only update your own saved reports")
 
         version = fields.pop("version", None)
         if version is not None and int(row.version or 1) != int(version):
             raise ConflictException("Report was modified by another user")
 
         columns = fields.pop("columns", None)
-        if columns is not None:
-            valid_cols = report_catalog.validate_columns(row.primary_module, columns)
-            labels = {c["key"]: c["label"] for c in report_catalog.list_columns(row.primary_module)}
-            row.definition_json = {
-                "columns": valid_cols,
-                "column_labels": {k: labels[k] for k in valid_cols},
-            }
+        filters = fields.pop("filters", None)
+        if columns is not None or filters is not None:
+            current = dict(row.definition_json or {})
+            if columns is not None:
+                valid_cols = report_catalog.validate_columns(row.primary_module, columns)
+                labels = {c["key"]: c["label"] for c in report_catalog.list_columns(row.primary_module)}
+                current["columns"] = valid_cols
+                current["column_labels"] = {k: labels[k] for k in valid_cols}
+            if filters is not None:
+                current["filters"] = self._normalize_filters(row.primary_module, filters)
+            row.definition_json = current
 
         if "report_name" in fields and fields["report_name"] is not None:
             row.report_name = str(fields["report_name"]).strip()
@@ -200,8 +244,6 @@ class CRMReportService:
 
     def delete_saved(self, ctx: TenantContext, report_id: UUID) -> None:
         row = self.get_saved(ctx, report_id)
-        if not self._crm_admin.is_admin(ctx) and row.owner_user_id != ctx.user_id:
-            raise ForbiddenException("You can only delete your own saved reports")
         row.is_deleted = True
         row.deleted_at = utcnow()
         row.deleted_by = ctx.user_id
@@ -219,12 +261,14 @@ class CRMReportService:
     ) -> CrmSavedReport:
         src = self.get_saved(ctx, report_id)
         cols = list((src.definition_json or {}).get("columns") or [])
+        filters = list((src.definition_json or {}).get("filters") or [])
         name = (report_name or "").strip() or f"{src.report_name} (Copy)"
         return self.create_saved(
             ctx,
             report_name=name,
             primary_module=src.primary_module,
             columns=cols,
+            filters=filters,
             folder_name=src.folder_name,
             description=src.description,
             company_id=src.company_id,
@@ -236,6 +280,7 @@ class CRMReportService:
         *,
         primary_module: str,
         columns: list[str],
+        filters: list | None = None,
         company_id: UUID | None = None,
         preview_limit: int | None = None,
     ) -> dict:
@@ -250,8 +295,11 @@ class CRMReportService:
         col_meta.sort(key=lambda c: order.get(c["key"], 999))
 
         rows = self._load_module_rows(ctx, primary_module, cid)
-        rows = self._apply_non_admin_scope(ctx, rows)
-        projected = [self._row_to_dict(row, valid_cols) for row in rows]
+        rows = self._apply_non_admin_scope(ctx, primary_module, rows)
+        rows = self._apply_filters(primary_module, rows, filters)
+        name_map = self._employee_name_map(ctx, rows, valid_cols)
+        name_map.update(self._user_name_map(ctx, rows, valid_cols))
+        projected = [self._row_to_dict(row, valid_cols, name_map=name_map) for row in rows]
         record_count = len(projected)
         if preview_limit is not None and preview_limit >= 0:
             projected = projected[:preview_limit]
@@ -273,13 +321,161 @@ class CRMReportService:
     ) -> dict:
         row = self.get_saved(ctx, report_id)
         cols = list((row.definition_json or {}).get("columns") or [])
+        filters = list((row.definition_json or {}).get("filters") or [])
         return self.run(
             ctx,
             primary_module=row.primary_module,
             columns=cols,
+            filters=filters,
             company_id=row.company_id,
             preview_limit=preview_limit,
         )
+
+    @staticmethod
+    def _normalize_filters(primary_module: str, filters: list | None) -> list[dict]:
+        """Allow status/stage/date filters for quotes + OVF only (no company filter)."""
+        if not filters:
+            return []
+        allowed_by_module = {
+            "quotes": {"quote_stage", "approval_status", "created_at", "updated_at"},
+            "ovf": {"blueprint_state", "approval_status", "created_at", "updated_at", "shared_to_scm"},
+        }
+        allowed = allowed_by_module.get(primary_module)
+        if not allowed:
+            return []
+        out: list[dict] = []
+        for raw in filters:
+            if hasattr(raw, "model_dump"):
+                item = raw.model_dump()
+            elif isinstance(raw, dict):
+                item = raw
+            else:
+                continue
+            field = str(item.get("field") or "").strip()
+            if field not in allowed:
+                continue
+            op = str(item.get("op") or "eq").strip().lower()
+            if op not in {"eq", "in", "gte", "lte"}:
+                continue
+            value = item.get("value")
+            out.append({"field": field, "op": op, "value": value})
+        return out
+
+    def _apply_filters(self, primary_module: str, rows: list, filters: list | None) -> list:
+        normalized = self._normalize_filters(primary_module, filters)
+        if not normalized:
+            return rows
+
+        def parse_dt(raw) -> datetime | None:
+            if raw is None:
+                return None
+            if isinstance(raw, datetime):
+                return raw
+            if isinstance(raw, date):
+                return datetime.combine(raw, time.min)
+            text = str(raw).strip()
+            if not text:
+                return None
+            try:
+                return datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+
+        def matches(row, spec: dict) -> bool:
+            field = spec["field"]
+            op = spec["op"]
+            expected = spec.get("value")
+            actual = _row_get(row, field)
+            if op in {"gte", "lte"}:
+                left = parse_dt(actual)
+                right = parse_dt(expected)
+                if left is None or right is None:
+                    return False
+                # Compare timezone-naive for report filters.
+                if left.tzinfo is not None:
+                    left = left.replace(tzinfo=None)
+                if right.tzinfo is not None:
+                    right = right.replace(tzinfo=None)
+                return left >= right if op == "gte" else left <= right
+            if op == "in":
+                values = expected if isinstance(expected, list) else [expected]
+                needle = {str(v).strip().lower() for v in values if v is not None and str(v).strip()}
+                return str(actual or "").strip().lower() in needle
+            # eq
+            if isinstance(expected, bool) or field in {"shared_to_scm", "deal_won", "locked"}:
+                return bool(actual) is bool(expected if not isinstance(expected, str)
+                                            else expected.strip().lower() in {"1", "true", "yes"})
+            return str(actual or "").strip().lower() == str(expected or "").strip().lower()
+
+        return [row for row in rows if all(matches(row, spec) for spec in normalized)]
+
+    def _employee_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
+        needed = _EMPLOYEE_NAME_COLUMNS.intersection(columns)
+        if not needed:
+            return {}
+        ids: set[UUID] = set()
+        for row in rows:
+            for key in needed:
+                raw = _row_get(row, key)
+                if raw is None:
+                    continue
+                try:
+                    ids.add(raw if isinstance(raw, UUID) else UUID(str(raw)))
+                except ValueError:
+                    continue
+        if not ids:
+            return {}
+        out: dict[str, str] = {}
+        for emp_id in ids:
+            emp = self._employees.get_by_id(ctx, emp_id)
+            if emp is None:
+                continue
+            label = " ".join(
+                part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+            ).strip()
+            if not label:
+                label = getattr(emp, "employee_code", None) or str(emp_id)
+            out[str(emp_id)] = label
+        return out
+
+    def _user_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
+        """Resolve audit user ids (created_by / updated_by) to employee or user names."""
+        needed = _USER_NAME_COLUMNS.intersection(columns)
+        if not needed:
+            return {}
+        ids: set[UUID] = set()
+        for row in rows:
+            for key in needed:
+                raw = _row_get(row, key)
+                if raw is None:
+                    continue
+                try:
+                    ids.add(raw if isinstance(raw, UUID) else UUID(str(raw)))
+                except ValueError:
+                    continue
+        if not ids:
+            return {}
+
+        users = UserRepository(self._db)
+        out: dict[str, str] = {}
+        for user_id in ids:
+            label = ""
+            emp = self._employees.get_by_user_id(ctx, user_id)
+            if emp is not None:
+                label = " ".join(
+                    part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
+                ).strip()
+                if not label:
+                    label = getattr(emp, "employee_code", None) or ""
+            if not label:
+                user = users.get_by_id(ctx.tenant_id, user_id)
+                if user is not None:
+                    label = (getattr(user, "display_name", None) or "").strip() or (
+                        getattr(user, "email", None) or ""
+                    )
+            if label:
+                out[str(user_id)] = label
+        return out
 
     def _next_report_code(self, company_id: UUID) -> str:
         count = self._db.scalar(
@@ -295,32 +491,61 @@ class CRMReportService:
         emp = self._employees.get_by_user_id(ctx, ctx.user_id)
         return emp.id if emp is not None else None
 
-    def _apply_non_admin_scope(self, ctx: TenantContext, rows: list) -> list:
-        """Defense-in-depth: keep only creator-owned rows for non-admins.
+    def _apply_non_admin_scope(self, ctx: TenantContext, module_key: str, rows: list) -> list:
+        """Defense-in-depth for shared master catalogs only.
 
-        Primary module loaders already apply creator scope; this catches
-        modules that still list shared masters (products, OEMs, etc.).
+        Transactional CRM modules already apply owner/grant/creator visibility in
+        their loaders — re-filtering by created_by alone would hide granted rows.
         """
         if self._visibility.is_admin(ctx):
+            return rows
+        visibility_scoped = {
+            "companies",
+            "leads",
+            "opportunities",
+            "quotes",
+            "ovf",
+            "contacts",
+            "meetings",
+            "customer_followups",
+            "kyc",
+            "oem_quotes",
+            "boq",
+            "sow",
+            "purchase_orders",
+            "distributors",
+            "end_customers",
+        }
+        if module_key in visibility_scoped:
             return rows
         if ctx.user_id is None:
             return []
         filtered: list = []
         for row in rows:
-            created_by = getattr(row, "created_by", None)
+            created_by = _row_get(row, "created_by")
             if created_by is not None and created_by == ctx.user_id:
                 filtered.append(row)
                 continue
-            # Derived report rows (distributors / end customers) have no creator -
-            # they already came from creator-scoped leads.
-            if created_by is None and not hasattr(row, "owner_employee_id"):
+            # Shared masters without a creator stay visible when already listed.
+            if created_by is None and _row_get(row, "owner_employee_id") is None:
                 filtered.append(row)
                 continue
         return filtered
 
+    def _list_companies_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
+        """Return ORM company rows (not annotated API dicts) for report projection."""
+        from modules.crm.repository.company_repository import CompanyRepository
+
+        allowed = self._visibility.company_account_ids_for_user(ctx, company_id)
+        return list(
+            CompanyRepository(self._db).list_companies(
+                ctx, company_id, account_ids=allowed
+            )
+        )
+
     def _load_module_rows(self, ctx: TenantContext, module_key: str, company_id: UUID) -> list:
         if module_key == "companies":
-            return CompanyService(self._db).list(ctx, company_id)
+            return self._list_companies_for_report(ctx, company_id)
         if module_key == "leads":
             return self._enrich_leads_with_company(ctx, company_id)
         if module_key == "opportunities":
@@ -334,7 +559,7 @@ class CRMReportService:
         if module_key == "products":
             return ProductService(self._db).list(ctx, company_id)
         if module_key == "meetings":
-            return MeetingService(self._db).list(ctx, company_id)
+            return self._enrich_meetings_with_company(ctx, company_id)
         if module_key == "customer_followups":
             return FollowupService(self._db).list(ctx, company_id)
         if module_key == "oem":
@@ -360,20 +585,37 @@ class CRMReportService:
         return []
 
     def _companies_by_id(self, ctx: TenantContext, company_id: UUID) -> dict[str, object]:
-        return {str(c.id): c for c in CompanyService(self._db).list(ctx, company_id)}
+        return {str(c.id): c for c in self._list_companies_for_report(ctx, company_id)}
+
+    def _enrich_meetings_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
+        meetings = MeetingService(self._db).list(ctx, company_id)
+        companies = self._companies_by_id(ctx, company_id)
+        rows: list = []
+        for meeting in meetings:
+            account_id = _row_get(meeting, "company_account_id")
+            account = companies.get(str(account_id)) if account_id else None
+            rows.append(
+                _ReportRow(
+                    meeting,
+                    SimpleNamespace(
+                        company_account_name=_row_get(account, "customer_name") if account else None,
+                    ),
+                )
+            )
+        return rows
 
     def _enrich_leads_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
         leads = self._leads.list(ctx, company_id)
         companies = self._companies_by_id(ctx, company_id)
         rows: list = []
         for lead in leads:
-            account_id = getattr(lead, "company_account_id", None)
+            account_id = _row_get(lead, "company_account_id")
             account = companies.get(str(account_id)) if account_id else None
             rows.append(
                 _ReportRow(
                     lead,
                     SimpleNamespace(
-                        company_account_name=getattr(account, "customer_name", None) if account else None,
+                        company_account_name=_row_get(account, "customer_name") if account else None,
                     ),
                 )
             )
@@ -396,12 +638,12 @@ class CRMReportService:
         rows: list = []
         for opp in opps:
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
-            account_id = getattr(opp, "company_account_id", None) or (
-                getattr(lead, "company_account_id", None) if lead is not None else None
+            account_id = _row_get(opp, "company_account_id") or (
+                _row_get(lead, "company_account_id") if lead is not None else None
             )
             account = companies.get(str(account_id)) if account_id else None
             extras = SimpleNamespace(
-                company_account_name=getattr(account, "customer_name", None) if account else None,
+                company_account_name=_row_get(account, "customer_name") if account else None,
             )
             if lead is not None:
                 # Prefer opportunity values when both exist (e.g. product_type);
@@ -469,5 +711,14 @@ class CRMReportService:
             return value.isoformat()
         return value
 
-    def _row_to_dict(self, row, columns: list[str]) -> dict:
-        return {key: self._format_value(getattr(row, key, None)) for key in columns}
+    def _row_to_dict(self, row, columns: list[str], *, name_map: dict[str, str] | None = None) -> dict:
+        resolve_keys = _EMPLOYEE_NAME_COLUMNS | _USER_NAME_COLUMNS
+        out: dict = {}
+        for key in columns:
+            value = _row_get(row, key)
+            if key in resolve_keys and value is not None and name_map:
+                label = name_map.get(str(value))
+                out[key] = label if label else self._format_value(value)
+            else:
+                out[key] = self._format_value(value)
+        return out

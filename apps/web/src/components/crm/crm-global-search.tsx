@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Building2,
   Factory,
   FileText,
+  Hash,
   Loader2,
   Package,
   Receipt,
@@ -23,28 +25,15 @@ import { useAuthUser } from "@/hooks/use-auth-user";
 import { canManageModuleUsers } from "@/lib/module-access";
 import { cn } from "@/lib/utils";
 import {
-  fullName,
-  listCompanies,
-  listContacts,
-  listOems,
-  listOpportunities,
-  listOvfs,
-  listProducts,
-  listQuotes,
-  listSalesLeads,
-  type Company,
-  type Contact,
-  type Oem,
-  type Opportunity,
-  type Ovf,
-  type Product,
-  type Quote,
-  type SalesLead,
+  searchCrmGlobal,
+  type CrmGlobalSearchHit,
+  type CrmGlobalSearchResult,
 } from "@/services/sales-crm-service";
 
 type CrmSearchKind =
   | "pane"
   | "company"
+  | "code"
   | "lead"
   | "opportunity"
   | "quote"
@@ -61,20 +50,10 @@ type CrmSearchHit = {
   href: string;
 };
 
-type CrmSearchIndex = {
-  companies: Company[];
-  leads: SalesLead[];
-  opportunities: Opportunity[];
-  quotes: Quote[];
-  ovfs: Ovf[];
-  contacts: Contact[];
-  products: Product[];
-  oems: Oem[];
-};
-
 const KIND_META: Record<CrmSearchKind, { label: string; icon: LucideIcon }> = {
   pane: { label: "Workspace", icon: Search },
   company: { label: "Companies", icon: Building2 },
+  code: { label: "Codes", icon: Hash },
   lead: { label: "Leads", icon: UserPlus },
   opportunity: { label: "Opportunities", icon: Target },
   quote: { label: "Quotes", icon: FileText },
@@ -87,6 +66,7 @@ const KIND_META: Record<CrmSearchKind, { label: string; icon: LucideIcon }> = {
 const KIND_ORDER: CrmSearchKind[] = [
   "pane",
   "company",
+  "code",
   "lead",
   "opportunity",
   "quote",
@@ -96,224 +76,72 @@ const KIND_ORDER: CrmSearchKind[] = [
   "oem",
 ];
 
-const PER_KIND = 5;
-const MAX_TOTAL = 24;
+const PER_KIND = 4;
+const MAX_TOTAL = 20;
 
-let cachedIndex: CrmSearchIndex | null = null;
-let cacheInFlight: Promise<CrmSearchIndex> | null = null;
-
-async function loadCrmSearchIndex(): Promise<CrmSearchIndex> {
-  if (cachedIndex) return cachedIndex;
-  if (!cacheInFlight) {
-    cacheInFlight = Promise.all([
-      listCompanies().catch(() => [] as Company[]),
-      listSalesLeads().catch(() => [] as SalesLead[]),
-      listOpportunities().catch(() => [] as Opportunity[]),
-      listQuotes().catch(() => [] as Quote[]),
-      listOvfs().catch(() => [] as Ovf[]),
-      listContacts().catch(() => [] as Contact[]),
-      listProducts().catch(() => [] as Product[]),
-      listOems().catch(() => [] as Oem[]),
-    ]).then(([companies, leads, opportunities, quotes, ovfs, contacts, products, oems]) => {
-      cachedIndex = {
-        companies,
-        leads,
-        opportunities,
-        quotes,
-        ovfs,
-        contacts,
-        products,
-        oems,
-      };
-      return cachedIndex;
-    });
-  }
-  try {
-    return await cacheInFlight;
-  } finally {
-    cacheInFlight = null;
-  }
-}
-
-function haystack(...parts: Array<string | null | undefined>): string {
-  return parts
+function matchesPane(q: string, ...parts: Array<string | null | undefined>): boolean {
+  const hay = parts
     .filter((p): p is string => Boolean(p && String(p).trim()))
     .join(" ")
     .toLowerCase();
+  return hay.includes(q);
 }
 
-function matches(q: string, ...parts: Array<string | null | undefined>): boolean {
-  return haystack(...parts).includes(q);
+function mapApiHit(hit: CrmGlobalSearchHit): CrmSearchHit | null {
+  const kind = hit.kind as CrmSearchKind;
+  if (!KIND_META[kind]) return null;
+  return {
+    id: hit.id,
+    kind,
+    title: hit.title,
+    subtitle: hit.subtitle,
+    href: hit.href,
+  };
 }
 
-function buildHits(
-  index: CrmSearchIndex,
-  rawQuery: string,
-  includeAdminPanes: boolean,
-): CrmSearchHit[] {
+function flattenApiResult(data: CrmGlobalSearchResult): CrmSearchHit[] {
+  const buckets: CrmGlobalSearchHit[][] = [
+    data.companies,
+    data.codes,
+    data.leads,
+    data.opportunities,
+    data.quotes,
+    data.ovfs,
+    data.contacts,
+    data.products,
+    data.oems,
+  ];
+  const out: CrmSearchHit[] = [];
+  const perKind = new Map<CrmSearchKind, number>();
+  for (const list of buckets) {
+    for (const raw of list) {
+      const hit = mapApiHit(raw);
+      if (!hit) continue;
+      const used = perKind.get(hit.kind) ?? 0;
+      if (used >= PER_KIND) continue;
+      perKind.set(hit.kind, used + 1);
+      out.push(hit);
+      if (out.length >= MAX_TOTAL) return out;
+    }
+  }
+  return out;
+}
+
+function buildPaneHits(rawQuery: string, includeAdminPanes: boolean): CrmSearchHit[] {
   const q = rawQuery.trim().toLowerCase();
   if (q.length < 2) return [];
-
-  const buckets: Record<CrmSearchKind, CrmSearchHit[]> = {
-    pane: [],
-    company: [],
-    lead: [],
-    opportunity: [],
-    quote: [],
-    ovf: [],
-    contact: [],
-    product: [],
-    oem: [],
-  };
-
+  const out: CrmSearchHit[] = [];
   for (const pane of CRM_NAV) {
     if (!includeAdminPanes && CRM_ADMIN_ONLY_HREFS.has(pane.href)) continue;
-    if (!matches(q, pane.title, pane.href)) continue;
-    buckets.pane.push({
+    if (!matchesPane(q, pane.title, pane.href)) continue;
+    out.push({
       id: `pane-${pane.href}`,
       kind: "pane",
       title: pane.title,
       subtitle: "CRM workspace",
       href: pane.href,
     });
-  }
-
-  for (const row of index.companies) {
-    if (
-      !matches(
-        q,
-        row.customer_name,
-        row.account_number,
-        row.customer_email,
-        row.phone,
-        row.billing_city,
-        row.industry,
-      )
-    ) {
-      continue;
-    }
-    buckets.company.push({
-      id: row.id,
-      kind: "company",
-      title: row.customer_name,
-      subtitle: [row.account_number, row.industry].filter(Boolean).join(" · ") || "Company",
-      href: `/crm/companies/${row.id}`,
-    });
-  }
-
-  for (const row of index.leads) {
-    const name = fullName(row);
-    if (
-      !matches(
-        q,
-        name,
-        row.lead_code,
-        row.mobile,
-        row.email,
-        row.project_title,
-        row.entity_name,
-        row.end_customer_name,
-      )
-    ) {
-      continue;
-    }
-    buckets.lead.push({
-      id: row.id,
-      kind: "lead",
-      title: name || row.lead_code,
-      subtitle: [row.lead_code, row.mobile].filter(Boolean).join(" · "),
-      href: `/crm/leads/${row.id}`,
-    });
-  }
-
-  for (const row of index.opportunities) {
-    if (
-      !matches(
-        q,
-        row.opportunity_name,
-        row.opportunity_code,
-        row.project_title,
-        row.current_stage,
-        row.status,
-      )
-    ) {
-      continue;
-    }
-    buckets.opportunity.push({
-      id: row.id,
-      kind: "opportunity",
-      title: row.opportunity_name,
-      subtitle: [row.opportunity_code, row.current_stage.replaceAll("_", " ")].filter(Boolean).join(" · "),
-      href: `/crm/opportunities/${row.id}`,
-    });
-  }
-
-  for (const row of index.quotes) {
-    if (!matches(q, row.quote_no, row.subject, row.account_name, row.project_title, row.entity_name)) {
-      continue;
-    }
-    buckets.quote.push({
-      id: row.id,
-      kind: "quote",
-      title: row.quote_no,
-      subtitle: [row.subject, row.account_name].filter(Boolean).join(" · ") || row.quote_stage,
-      href: `/crm/quotes/${row.id}`,
-    });
-  }
-
-  for (const row of index.ovfs) {
-    if (!matches(q, row.ovf_no, row.po_number, row.customer_name, row.quote_name)) continue;
-    buckets.ovf.push({
-      id: row.id,
-      kind: "ovf",
-      title: row.ovf_no,
-      subtitle: [row.po_number, row.customer_name].filter(Boolean).join(" · ") || "OVF",
-      href: `/crm/ovf/${row.id}`,
-    });
-  }
-
-  for (const row of index.contacts) {
-    const name = fullName(row);
-    if (!matches(q, name, row.email, row.phone, row.mobile, row.title)) continue;
-    buckets.contact.push({
-      id: row.id,
-      kind: "contact",
-      title: name,
-      subtitle: [row.email, row.phone].filter(Boolean).join(" · ") || "Contact",
-      href: row.company_account_id
-        ? `/crm/companies/${row.company_account_id}/contacts`
-        : "/crm/contacts",
-    });
-  }
-
-  for (const row of index.products) {
-    if (!matches(q, row.product_name, row.product_code, row.product_type, row.hsn_sac)) continue;
-    buckets.product.push({
-      id: row.id,
-      kind: "product",
-      title: row.product_name,
-      subtitle: [row.product_code, row.product_type].filter(Boolean).join(" · "),
-      href: "/crm/products",
-    });
-  }
-
-  for (const row of index.oems) {
-    if (!matches(q, row.oem_name, row.oem_code, row.contact_person, row.contact_email)) continue;
-    buckets.oem.push({
-      id: row.id,
-      kind: "oem",
-      title: row.oem_name,
-      subtitle: [row.oem_code, row.contact_person].filter(Boolean).join(" · ") || "OEM",
-      href: "/crm/oem",
-    });
-  }
-
-  const out: CrmSearchHit[] = [];
-  for (const kind of KIND_ORDER) {
-    for (const hit of buckets[kind].slice(0, PER_KIND)) {
-      out.push(hit);
-      if (out.length >= MAX_TOTAL) return out;
-    }
+    if (out.length >= PER_KIND) break;
   }
   return out;
 }
@@ -329,44 +157,41 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
   const [loading, setLoading] = useState(false);
   const [hits, setHits] = useState<CrmSearchHit[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [indexReady, setIndexReady] = useState(Boolean(cachedIndex));
-
-  const ensureIndex = useCallback(async () => {
-    if (cachedIndex) {
-      setIndexReady(true);
-      return cachedIndex;
-    }
-    setLoading(true);
-    try {
-      const index = await loadCrmSearchIndex();
-      setIndexReady(true);
-      return index;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) {
       setHits([]);
+      setLoading(false);
       return;
     }
     let cancelled = false;
+    setLoading(true);
     const timer = window.setTimeout(() => {
       void (async () => {
-        const index = await ensureIndex();
-        if (cancelled) return;
-        setHits(buildHits(index, q, includeAdminPanes));
-        setActiveIndex(0);
-        setOpen(true);
+        try {
+          const panes = buildPaneHits(q, includeAdminPanes);
+          const data = await searchCrmGlobal(q, { limitPerKind: PER_KIND });
+          if (cancelled) return;
+          const apiHits = flattenApiResult(data);
+          setHits([...panes, ...apiHits].slice(0, MAX_TOTAL));
+          setActiveIndex(0);
+          setOpen(true);
+        } catch {
+          if (cancelled) return;
+          setHits(buildPaneHits(q, includeAdminPanes));
+          setActiveIndex(0);
+          setOpen(true);
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
       })();
     }, 220);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, ensureIndex, includeAdminPanes]);
+  }, [query, includeAdminPanes]);
 
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
@@ -400,7 +225,17 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
     router.push(hit.href);
   }
 
+  function goToGlobalResults() {
+    const q = query.trim();
+    if (q.length < 2) return;
+    setOpen(false);
+    setHits([]);
+    router.push(`/crm/search?q=${encodeURIComponent(q)}`);
+  }
+
   const showPanel = open && query.trim().length >= 2;
+  const resultsHref =
+    query.trim().length >= 2 ? `/crm/search?q=${encodeURIComponent(query.trim())}` : "/crm/search";
 
   return (
     <div ref={rootRef} className={cn("relative min-w-0 flex-1", className)}>
@@ -415,30 +250,28 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
             setQuery(e.target.value);
             setOpen(true);
           }}
-          onFocus={() => {
-            setOpen(true);
-            if (!indexReady) void ensureIndex();
-          }}
+          onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
-            if (!showPanel || flatHits.length === 0) {
-              if (e.key === "Escape") setOpen(false);
+            if (e.key === "Escape") {
+              setOpen(false);
               return;
             }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              // Enter always opens the categorized global results page.
+              goToGlobalResults();
+              return;
+            }
+            if (!showPanel || flatHits.length === 0) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setActiveIndex((i) => (i + 1) % flatHits.length);
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActiveIndex((i) => (i - 1 + flatHits.length) % flatHits.length);
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              const hit = flatHits[activeIndex];
-              if (hit) goTo(hit);
-            } else if (e.key === "Escape") {
-              setOpen(false);
             }
           }}
-          placeholder="Search CRM…"
+          placeholder="Search CRM… (Enter for all results)"
           aria-label="Search CRM"
           aria-autocomplete="list"
           aria-controls={listId}
@@ -460,23 +293,38 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
           className="absolute top-[calc(100%+6px)] left-1/2 z-50 w-[min(100vw-2rem,36rem)] -translate-x-1/2 overflow-hidden rounded-2xl border border-border/70 bg-card/95 shadow-2xl backdrop-blur-2xl animate-in fade-in-0 zoom-in-95 duration-150"
         >
           {flatHits.length === 0 && !loading ? (
-            <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-              No CRM matches for “{query.trim()}”.
-            </p>
+            <div className="px-3 py-4 text-center">
+              <p className="text-xs text-muted-foreground">
+                No quick matches for “{query.trim()}”.
+              </p>
+              <button
+                type="button"
+                onClick={goToGlobalResults}
+                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary/10"
+              >
+                Search all CRM
+                <ArrowRight className="size-3.5" aria-hidden />
+              </button>
+            </div>
           ) : (
             <div className="erp-scroll max-h-[min(70vh,28rem)] overflow-y-auto p-1.5">
               {grouped.map((group) => {
                 const meta = KIND_META[group.kind];
                 const Icon = meta.icon;
                 return (
-                  <div key={group.kind} className="border-b border-border/40 last:border-0 pb-1 mb-1 last:pb-0 last:mb-0">
+                  <div
+                    key={group.kind}
+                    className="mb-1 border-b border-border/40 pb-1 last:mb-0 last:border-0 last:pb-0"
+                  >
                     <p className="flex items-center gap-1.5 px-3 pt-2 pb-1 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
                       <Icon className="size-3" aria-hidden />
                       {meta.label}
                     </p>
                     <ul className="space-y-0.5">
                       {group.hits.map((hit) => {
-                        const flatIndex = flatHits.findIndex((h) => h.id === hit.id && h.kind === hit.kind);
+                        const flatIndex = flatHits.findIndex(
+                          (h) => h.id === hit.id && h.kind === hit.kind,
+                        );
                         const active = flatIndex === activeIndex;
                         return (
                           <li key={`${hit.kind}-${hit.id}`} role="option" aria-selected={active}>
@@ -484,7 +332,9 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
                               href={hit.href}
                               className={cn(
                                 "flex cursor-pointer flex-col gap-0.5 rounded-xl px-3 py-2 transition-all duration-150 active:scale-[0.99]",
-                                active ? "bg-primary/10 text-primary" : "hover:bg-muted/50 text-foreground",
+                                active
+                                  ? "bg-primary/10 text-primary"
+                                  : "text-foreground hover:bg-muted/50",
                               )}
                               onMouseEnter={() => setActiveIndex(flatIndex)}
                               onClick={(e) => {
@@ -492,9 +342,7 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
                                 goTo(hit);
                               }}
                             >
-                              <span className="truncate text-sm font-medium">
-                                {hit.title}
-                              </span>
+                              <span className="truncate text-sm font-medium">{hit.title}</span>
                               <span className="truncate text-[11px] text-muted-foreground">
                                 {hit.subtitle}
                               </span>
@@ -506,6 +354,19 @@ export function CrmGlobalSearch({ className }: { className?: string }) {
                   </div>
                 );
               })}
+              <div className="sticky bottom-0 border-t border-border/50 bg-card/95 p-1.5 backdrop-blur-sm">
+                <Link
+                  href={resultsHref}
+                  className="flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary/10"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    goToGlobalResults();
+                  }}
+                >
+                  <span>View all results for “{query.trim()}”</span>
+                  <ArrowRight className="size-3.5 shrink-0" aria-hidden />
+                </Link>
+              </div>
             </div>
           )}
         </div>

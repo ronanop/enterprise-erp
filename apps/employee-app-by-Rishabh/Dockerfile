@@ -2,8 +2,17 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
+# Coolify injects many build-args (often NODE_ENV=production). Keep npm ci
+# on an explicit development NODE_ENV so expo export still gets tooling, and
+# retry once for flaky registry / OOM on shared build hosts.
+ENV NPM_CONFIG_FETCH_RETRIES=5
+ENV NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000
+ENV NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000
+
 COPY package.json package-lock.json ./
-RUN npm ci --legacy-peer-deps --no-audit --no-fund
+RUN NODE_ENV=development npm ci --legacy-peer-deps --no-audit --no-fund --include=dev \
+  || (npm cache clean --force \
+      && NODE_ENV=development npm ci --legacy-peer-deps --no-audit --no-fund --include=dev)
 
 COPY . .
 

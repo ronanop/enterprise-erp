@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { isRunningInExpoGo } from "expo";
+import { emitHrmsEssRefresh, invalidateWarmForHrmsScope } from "@/lib/hrms-realtime";
 import { essService } from "@/services/ess-service";
 import { env } from "@/utils/env";
+import { useAuth } from "@/context/auth-context";
 
 /**
  * Remote Android push was removed from Expo Go in SDK 53+ and throws in SDK 57.
@@ -42,6 +44,8 @@ async function ensureAlertChannel() {
 
 export function usePushRegistration(enabled: boolean) {
   const [registered, setRegistered] = useState(false);
+  const { me } = useAuth();
+  const employeeId = me?.employee_id;
 
   const register = useCallback(async () => {
     if (!enabled || !canRegisterRemotePush()) return;
@@ -85,6 +89,45 @@ export function usePushRegistration(enabled: boolean) {
   useEffect(() => {
     void register();
   }, [register]);
+
+  useEffect(() => {
+    if (!enabled || !canRegisterRemotePush()) return;
+    let receivedSub: { remove: () => void } | null = null;
+    let responseSub: { remove: () => void } | null = null;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const Notifications = await import("expo-notifications");
+        if (cancelled) return;
+        const onPayload = (data: Record<string, unknown> | undefined) => {
+          if (!data || data.source !== "hrms_webhook") return;
+          const scope = typeof data.scope === "string" ? data.scope : undefined;
+          invalidateWarmForHrmsScope(employeeId, scope);
+          emitHrmsEssRefresh({
+            source: "hrms_webhook",
+            scope,
+          });
+        };
+        receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+          onPayload(notification.request.content.data as Record<string, unknown> | undefined);
+        });
+        responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+          onPayload(
+            response.notification.request.content.data as Record<string, unknown> | undefined,
+          );
+        });
+      } catch {
+        // Expo Go / missing native module — poll fallback still applies.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      receivedSub?.remove();
+      responseSub?.remove();
+    };
+  }, [enabled, employeeId]);
 
   return { registered };
 }

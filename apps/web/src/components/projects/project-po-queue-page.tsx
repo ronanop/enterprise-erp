@@ -43,6 +43,10 @@ type CloudGroup = {
   poCount: number;
   circleCount: number;
   siteCount: number;
+  /** Excel / SCM Project Code (H-Cloud, uDNS, DRA). */
+  programCode: string | null;
+  /** Display project names under this cloud (Code - Site). */
+  projectNames: string[];
   /** Newest shared/created timestamp among lines — used for newest-first sort. */
   latestAt: string;
   /** Representative handoff used to create one project for this cloud. */
@@ -91,6 +95,8 @@ function buildCloudGroups(rows: PoQueueRow[]): CloudGroup[] {
         poCount: 0,
         circleCount: 0,
         siteCount: 0,
+        programCode: null,
+        projectNames: [],
         latestAt: rowTimestamp(row),
         createHandoffId: row.handoff_id,
       };
@@ -116,9 +122,34 @@ function buildCloudGroups(rows: PoQueueRow[]): CloudGroup[] {
         .map((r) => (r.customer_po_number || r.company_po_number || "").trim())
         .filter(Boolean),
     );
+    const programCodes = [
+      ...new Set(
+        cloud.rows
+          .map((r) => (r.program_code || "").trim())
+          .filter(Boolean),
+      ),
+    ];
+    const projectNames = [
+      ...new Set(
+        cloud.rows
+          .map((r) => {
+            const code = (r.program_code || "").trim();
+            const site = (r.site_name || "").trim();
+            const named = (r.project_name || "").trim();
+            if (named && code && named.toLowerCase() !== site.toLowerCase()) {
+              return named;
+            }
+            if (code && site) return `${code} - ${site}`;
+            return named || site || "";
+          })
+          .filter(Boolean),
+      ),
+    ];
     cloud.circleCount = circles.size;
     cloud.siteCount = sites.size;
     cloud.poCount = pos.size || cloud.rows.length;
+    cloud.programCode = programCodes[0] || null;
+    cloud.projectNames = projectNames;
     cloud.rows.sort((a, b) => {
       const byTime = rowTimestamp(b).localeCompare(rowTimestamp(a));
       if (byTime !== 0) return byTime;
@@ -144,6 +175,7 @@ function matchesQuery(row: PoQueueRow, query: string): boolean {
     row.company_po_number,
     row.document_number,
     row.customer_name,
+    row.program_code,
     row.project_name,
     row.site_name,
     row.circle_name,
@@ -405,6 +437,7 @@ export function ProjectPoQueuePage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-foreground">{cloud.name}</p>
                     <p className="text-xs text-muted-foreground">
+                      {cloud.programCode ? `${cloud.programCode} · ` : ""}
                       {cloud.poCount} PO{cloud.poCount === 1 ? "" : "s"} · {cloud.circleCount}{" "}
                       circle{cloud.circleCount === 1 ? "" : "s"} · {cloud.siteCount} site
                       {cloud.siteCount === 1 ? "" : "s"}
@@ -433,28 +466,52 @@ export function ProjectPoQueuePage() {
             }}
           />
           <div className="border-b border-border/70 bg-muted/20 px-3 py-3 sm:px-4">
-            <div className="flex max-w-md flex-col gap-1.5">
-              <label
-                htmlFor="cloud-project-manager"
-                className="text-xs font-medium text-foreground"
-              >
-                Project Manager
-              </label>
-              <FinanceSelect
-                id="cloud-project-manager"
-                value={selectedPmId}
-                className="h-8"
-                aria-label="Select project manager"
-                disabled={rfaiBusy || Boolean(creatingCloudKey)}
-                onChange={(event) => setSelectedPmId(event.target.value)}
-              >
-                <option value="">Select project manager…</option>
-                {pmOptions.map((pm) => (
-                  <option key={pm.id} value={pm.id}>
-                    {pm.label || pm.id}
-                  </option>
-                ))}
-              </FinanceSelect>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Project Code
+                </p>
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {selectedCloud.programCode || "—"}
+                </p>
+              </div>
+              <div className="min-w-0 space-y-1 sm:col-span-1 lg:col-span-1">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Project Name
+                </p>
+                <p className="truncate text-sm font-medium text-foreground" title={selectedCloud.projectNames.join(", ")}>
+                  {selectedCloud.projectNames[0]
+                    || (selectedCloud.programCode
+                      ? `${selectedCloud.programCode} - ${(selectedCloud.rows[0]?.site_name || selectedCloud.name).trim()}`
+                      : "—")}
+                  {selectedCloud.projectNames.length > 1
+                    ? ` (+${selectedCloud.projectNames.length - 1} more)`
+                    : ""}
+                </p>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2 lg:col-span-1">
+                <label
+                  htmlFor="cloud-project-manager"
+                  className="text-xs font-medium text-foreground"
+                >
+                  Project Manager
+                </label>
+                <FinanceSelect
+                  id="cloud-project-manager"
+                  value={selectedPmId}
+                  className="h-8"
+                  aria-label="Select project manager"
+                  disabled={rfaiBusy || Boolean(creatingCloudKey)}
+                  onChange={(event) => setSelectedPmId(event.target.value)}
+                >
+                  <option value="">Select project manager…</option>
+                  {pmOptions.map((pm) => (
+                    <option key={pm.id} value={pm.id}>
+                      {pm.label || pm.id}
+                    </option>
+                  ))}
+                </FinanceSelect>
+              </div>
             </div>
           </div>
           {rfaiOpen ? (

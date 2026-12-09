@@ -2,12 +2,16 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import or_, true, select
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmCompany
 from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.foundation.domain.value_objects import TenantContext
+
+
+def _escape_like(raw: str) -> str:
+    return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class CompanyRepository(CrmScopedRepository):
@@ -25,6 +29,9 @@ class CompanyRepository(CrmScopedRepository):
         company_id: UUID | None,
         *,
         account_ids: list[UUID] | None = None,
+        q: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         stmt = select(CrmCompany).where(
             (CrmCompany.company_id == company_id if company_id is not None else true()),
@@ -34,8 +41,24 @@ class CompanyRepository(CrmScopedRepository):
             if not account_ids:
                 return []
             stmt = stmt.where(CrmCompany.id.in_(account_ids))
+        needle = (q or "").strip()
+        if needle:
+            pattern = f"%{_escape_like(needle)}%"
+            stmt = stmt.where(
+                or_(
+                    CrmCompany.customer_name.ilike(pattern, escape="\\"),
+                    CrmCompany.customer_email.ilike(pattern, escape="\\"),
+                    CrmCompany.phone.ilike(pattern, escape="\\"),
+                    CrmCompany.account_number.ilike(pattern, escape="\\"),
+                    CrmCompany.customer_id_ext.ilike(pattern, escape="\\"),
+                )
+            )
         stmt = self.apply_crm_filter(stmt, CrmCompany, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmCompany.created_at.desc())
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def create(self, ctx: TenantContext, **fields) -> CrmCompany:

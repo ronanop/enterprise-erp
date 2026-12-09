@@ -1,10 +1,139 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
+
+import {
+  emptyTypeQtyLine,
+  parseTypeQtyLines,
+  resolvedMaterialType,
+  serializeTypeQtyLines,
+  type TypeQtyLineDraft,
+} from "@/components/projects/material-type-qty-lines";
+import { MATERIAL_TYPE_OTHERS } from "@/components/projects/projects-domain";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { CloudPoLine, SiteInstallation } from "@/services/projects-portal-service";
+import type {
+  CloudPoDeliveryWave,
+  CloudPoLine,
+  SiteInstallation,
+} from "@/services/projects-portal-service";
 
-export type CloudPoDeliveryMode = "scm" | "onsite" | "install";
+export type IutMaterialBundle = {
+  cable: string;
+  socket: string;
+  lug: string;
+  defaultSite?: string;
+};
+
+type IutMaterialKind = "cable" | "socket" | "lug";
+
+const IUT_MATERIAL_LABEL: Record<IutMaterialKind, string> = {
+  cable: "Cable",
+  socket: "Industrial Socket",
+  lug: "Lugs",
+};
+
+function materialScmCap(line: TypeQtyLineDraft): number {
+  if (!line.date.trim()) return 0;
+  const n = Number(line.quantity);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+}
+
+function materialTotalQty(line: TypeQtyLineDraft): number {
+  const n = Number(line.quantity);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+}
+
+function materialIutSplit(line: TypeQtyLineDraft): {
+  oldQty: number;
+  newQty: number;
+  oldSite: string;
+} {
+  const cap = materialScmCap(line);
+  const oldSite =
+    (line.iut_original_site_name.trim() || line.site_name.trim() || "").trim();
+  let newQty = Number(line.iut_quantity);
+  if (!Number.isFinite(newQty)) newQty = 0;
+  newQty = Math.max(0, Math.trunc(newQty));
+  if (cap > 0) newQty = Math.min(newQty, cap);
+  return {
+    oldQty: Math.max(0, cap - newQty),
+    newQty,
+    oldSite,
+  };
+}
+
+function activeMaterialRows(
+  raw: string | undefined,
+): Array<{ line: TypeQtyLineDraft; index: number }> {
+  return parseTypeQtyLines(raw)
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => {
+      const type = resolvedMaterialType(line);
+      const n = Number(line.quantity);
+      return (
+        Boolean(type) &&
+        type !== MATERIAL_TYPE_OTHERS &&
+        Number.isFinite(n) &&
+        n >= 1
+      );
+    });
+}
+
+export type CloudPoDeliveryMode = "scm" | "iut" | "onsite" | "install";
+
+export type CloudPoWaveDraft = {
+  wave_no: number;
+  scm_quantity: string;
+  delivery_date: string;
+  onsite_quantity: string;
+  /** Delivered at IUT new site for this wave. */
+  onsite_iut_quantity: string;
+  onsite_delivery_date: string;
+  installed_quantity: string;
+  installed_iut_quantity: string;
+  installed_date: string;
+  /** "" | "true" | "false" — per-wave MO (synced across lines for the same wave_no). */
+  mo_request: string;
+  mo_request_date: string;
+};
+
+type WaveSiteLeg = "original" | "iut";
+
+function waveOnsiteTotal(wave: CloudPoWaveDraft): number {
+  return qtyNumber(wave.onsite_quantity) + qtyNumber(wave.onsite_iut_quantity);
+}
+
+function waveInstalledTotal(wave: CloudPoWaveDraft): number {
+  return (
+    qtyNumber(wave.installed_quantity) + qtyNumber(wave.installed_iut_quantity)
+  );
+}
+
+/** Allocate line-level IUT qty across waves (earliest waves first). */
+export function allocateWaveIutShares(
+  line: CloudPoDeliveryDraft,
+): Map<number, { oldShare: number; newShare: number }> {
+  const split = iutSiteQtySplit(line);
+  const map = new Map<number, { oldShare: number; newShare: number }>();
+  let remNew = split.hasIut ? split.newQty : 0;
+  const waves = [...(line.delivery_waves || [])]
+    .filter((wave) => qtyNumber(wave.scm_quantity) > 0)
+    .sort((a, b) => a.wave_no - b.wave_no);
+  for (const wave of waves) {
+    const scm = qtyNumber(wave.scm_quantity);
+    if (!split.hasIut) {
+      map.set(wave.wave_no, { oldShare: scm, newShare: 0 });
+      continue;
+    }
+    const newShare = Math.min(scm, remNew);
+    const oldShare = scm - newShare;
+    remNew -= newShare;
+    map.set(wave.wave_no, { oldShare, newShare });
+  }
+  return map;
+}
 
 export type CloudPoDeliveryDraft = {
   project_name: string;
@@ -20,6 +149,14 @@ export type CloudPoDeliveryDraft = {
   delivery_date: string;
   onsite_delivery_date: string;
   installed_date: string;
+  delivery_waves: CloudPoWaveDraft[];
+  /** "" | "true" | "false" — Inter-Unit Transfer answer for this PO line. */
+  iut_done: string;
+  iut_yes_at: string;
+  iut_new_site_name: string;
+  iut_original_site_name: string;
+  /** Qty transferred to the new site (string draft for inputs). */
+  iut_quantity: string;
 };
 
 function qtyNumber(value: string | number | null | undefined): number {
@@ -37,6 +174,270 @@ function todayIsoDate(): string {
 
 export function remainingQty(quantity: number, delivered: number): number {
   return Math.max(0, quantity - delivered);
+}
+
+function emptyWave(waveNo = 1): CloudPoWaveDraft {
+  return {
+    wave_no: waveNo,
+    scm_quantity: "0",
+    delivery_date: "",
+    onsite_quantity: "0",
+    onsite_iut_quantity: "0",
+    onsite_delivery_date: "",
+    installed_quantity: "0",
+    installed_iut_quantity: "0",
+    installed_date: "",
+    mo_request: "",
+    mo_request_date: "",
+  };
+}
+
+function moFromStored(value: boolean | null | undefined): string {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  return "";
+}
+
+function renumberWaves(waves: CloudPoWaveDraft[]): CloudPoWaveDraft[] {
+  return waves.map((wave, index) => ({ ...wave, wave_no: index + 1 }));
+}
+
+function waveHasProgress(wave: CloudPoWaveDraft): boolean {
+  return waveOnsiteTotal(wave) > 0 || waveInstalledTotal(wave) > 0;
+}
+
+function stampWaveDate(
+  wave: CloudPoWaveDraft,
+  qty: number,
+  threshold: number,
+  dateKey: "delivery_date" | "onsite_delivery_date" | "installed_date",
+  previousQty: number,
+): CloudPoWaveDraft {
+  if (threshold > 0 && qty >= threshold) {
+    const newlyCompleted = previousQty < threshold;
+    if (newlyCompleted || !wave[dateKey].trim()) {
+      return { ...wave, [dateKey]: todayIsoDate() };
+    }
+    return wave;
+  }
+  if (qty > 0 && dateKey === "delivery_date") {
+    if (!wave.delivery_date.trim() || previousQty <= 0) {
+      return { ...wave, delivery_date: todayIsoDate() };
+    }
+    return wave;
+  }
+  return { ...wave, [dateKey]: "" };
+}
+
+/**
+ * Keep waves aligned with cumulative SCM delivered qty.
+ * Increases after a wave already has onsite/install progress become a new wave.
+ */
+function syncWavesToScmDelivered(
+  waves: CloudPoWaveDraft[],
+  newDelivered: number,
+): CloudPoWaveDraft[] {
+  let next = renumberWaves(
+    waves.filter(
+      (wave) =>
+        qtyNumber(wave.scm_quantity) > 0 ||
+        waveOnsiteTotal(wave) > 0 ||
+        waveInstalledTotal(wave) > 0,
+    ),
+  );
+  const currentSum = next.reduce((sum, wave) => sum + qtyNumber(wave.scm_quantity), 0);
+
+  if (newDelivered <= 0) {
+    // Keep waves that already have onsite/install progress; zero SCM-only drafts.
+    return renumberWaves(
+      next
+        .map((wave) => {
+          if (waveHasProgress(wave)) {
+            const scm = Math.max(
+              waveOnsiteTotal(wave),
+              waveInstalledTotal(wave),
+              qtyNumber(wave.scm_quantity),
+            );
+            return { ...wave, scm_quantity: String(scm) };
+          }
+          return { ...wave, scm_quantity: "0", delivery_date: "" };
+        })
+        .filter(
+          (wave) =>
+            qtyNumber(wave.scm_quantity) > 0 ||
+            waveOnsiteTotal(wave) > 0 ||
+            waveInstalledTotal(wave) > 0,
+        ),
+    );
+  }
+
+  if (next.length === 0) {
+    const wave = stampWaveDate(
+      { ...emptyWave(1), scm_quantity: String(newDelivered) },
+      newDelivered,
+      newDelivered,
+      "delivery_date",
+      0,
+    );
+    return [wave];
+  }
+
+  if (newDelivered > currentSum) {
+    const delta = newDelivered - currentSum;
+    const last = next[next.length - 1];
+    if (!waveHasProgress(last)) {
+      const previous = qtyNumber(last.scm_quantity);
+      const scm = previous + delta;
+      const updated = stampWaveDate(
+        { ...last, scm_quantity: String(scm) },
+        scm,
+        scm,
+        "delivery_date",
+        previous,
+      );
+      return renumberWaves([...next.slice(0, -1), updated]);
+    }
+    const wave = stampWaveDate(
+      { ...emptyWave(next.length + 1), scm_quantity: String(delta) },
+      delta,
+      delta,
+      "delivery_date",
+      0,
+    );
+    return renumberWaves([...next, wave]);
+  }
+
+  if (newDelivered < currentSum) {
+    let need = currentSum - newDelivered;
+    for (let i = next.length - 1; i >= 0 && need > 0; i -= 1) {
+      const wave = next[i];
+      const scm = qtyNumber(wave.scm_quantity);
+      const floor = Math.max(waveOnsiteTotal(wave), waveInstalledTotal(wave));
+      const reducible = Math.max(0, scm - floor);
+      const take = Math.min(reducible, need);
+      if (take <= 0) continue;
+      const updatedScm = scm - take;
+      need -= take;
+      next[i] = stampWaveDate(
+        { ...wave, scm_quantity: String(updatedScm) },
+        updatedScm,
+        updatedScm,
+        "delivery_date",
+        scm,
+      );
+    }
+    next = renumberWaves(
+      next.filter(
+        (wave) =>
+          qtyNumber(wave.scm_quantity) > 0 ||
+          waveOnsiteTotal(wave) > 0 ||
+          waveInstalledTotal(wave) > 0,
+      ),
+    );
+  }
+
+  return next;
+}
+
+function aggregatesFromWaves(waves: CloudPoWaveDraft[]): {
+  delivered: number;
+  onsite: number;
+  installed: number;
+  delivery_date: string;
+  onsite_delivery_date: string;
+  installed_date: string;
+} {
+  const delivered = waves.reduce((sum, w) => sum + qtyNumber(w.scm_quantity), 0);
+  const onsite = waves.reduce((sum, w) => sum + waveOnsiteTotal(w), 0);
+  const installed = waves.reduce((sum, w) => sum + waveInstalledTotal(w), 0);
+  const delivery_date =
+    [...waves].reverse().find((w) => w.delivery_date.trim())?.delivery_date || "";
+  const onsite_delivery_date =
+    [...waves].reverse().find((w) => w.onsite_delivery_date.trim())
+      ?.onsite_delivery_date || "";
+  const installed_date =
+    [...waves].reverse().find((w) => w.installed_date.trim())?.installed_date ||
+    "";
+  return {
+    delivered,
+    onsite,
+    installed,
+    delivery_date,
+    onsite_delivery_date,
+    installed_date,
+  };
+}
+
+function applyAggregates(line: CloudPoDeliveryDraft): CloudPoDeliveryDraft {
+  const agg = aggregatesFromWaves(line.delivery_waves);
+  return {
+    ...line,
+    delivered_quantity: String(agg.delivered),
+    onsite_delivered_quantity: String(agg.onsite),
+    installed_quantity: String(agg.installed),
+    delivery_date: agg.delivery_date,
+    onsite_delivery_date: agg.onsite_delivery_date,
+    installed_date: agg.installed_date,
+  };
+}
+
+function wavesFromStored(
+  line: CloudPoLine,
+  delivered: number,
+  onsite: number,
+  installed: number,
+): CloudPoWaveDraft[] {
+  const raw = Array.isArray(line.delivery_waves) ? line.delivery_waves : [];
+  if (raw.length > 0) {
+    return renumberWaves(
+      raw.map((wave, index) => ({
+        wave_no: wave.wave_no || index + 1,
+        scm_quantity: String(qtyNumber(wave.scm_quantity)),
+        delivery_date: wave.delivery_date
+          ? String(wave.delivery_date).slice(0, 10)
+          : "",
+        onsite_quantity: String(qtyNumber(wave.onsite_quantity)),
+        onsite_iut_quantity: String(qtyNumber(wave.onsite_iut_quantity)),
+        onsite_delivery_date: wave.onsite_delivery_date
+          ? String(wave.onsite_delivery_date).slice(0, 10)
+          : "",
+        installed_quantity: String(qtyNumber(wave.installed_quantity)),
+        installed_iut_quantity: String(qtyNumber(wave.installed_iut_quantity)),
+        installed_date: wave.installed_date
+          ? String(wave.installed_date).slice(0, 10)
+          : "",
+        mo_request: moFromStored(wave.mo_request),
+        mo_request_date: wave.mo_request_date
+          ? String(wave.mo_request_date).slice(0, 10)
+          : "",
+      })),
+    );
+  }
+  if (delivered > 0 || onsite > 0 || installed > 0) {
+    const scm = Math.max(delivered, onsite, installed);
+    return [
+      {
+        wave_no: 1,
+        scm_quantity: String(scm),
+        delivery_date: line.delivery_date
+          ? String(line.delivery_date).slice(0, 10)
+          : "",
+        onsite_quantity: String(Math.min(Math.max(onsite, installed), scm)),
+        onsite_iut_quantity: "0",
+        onsite_delivery_date: line.onsite_delivery_date
+          ? String(line.onsite_delivery_date).slice(0, 10)
+          : "",
+        installed_quantity: String(Math.min(installed, Math.max(onsite, installed))),
+        installed_iut_quantity: "0",
+        installed_date: line.installed_date
+          ? String(line.installed_date).slice(0, 10)
+          : "",
+        mo_request: "",
+        mo_request_date: "",
+      },
+    ];
+  }
+  return [];
 }
 
 export function cloudPoLinesFullyDelivered(lines: CloudPoDeliveryDraft[]): boolean {
@@ -80,28 +481,131 @@ function emptyDraft(): CloudPoDeliveryDraft {
     delivery_date: "",
     onsite_delivery_date: "",
     installed_date: "",
+    delivery_waves: [],
+    iut_done: "",
+    iut_yes_at: "",
+    iut_new_site_name: "",
+    iut_original_site_name: "",
+    iut_quantity: "",
   };
 }
 
-/**
- * Stamp a delivery date when remaining hits 0; clear when qty remains.
- * Re-stamps to today only when the line newly becomes fully delivered.
- */
-function withStampedDate(
-  line: CloudPoDeliveryDraft,
-  delivered: number,
-  qty: number,
-  dateKey: "delivery_date" | "onsite_delivery_date" | "installed_date",
-  previousDelivered: number,
-): CloudPoDeliveryDraft {
-  if (qty > 0 && delivered >= qty) {
-    const newlyCompleted = previousDelivered < qty;
-    if (newlyCompleted || !line[dateKey].trim()) {
-      return { ...line, [dateKey]: todayIsoDate() };
-    }
-    return line;
+function iutFromStored(value: boolean | null | undefined): string {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  return "";
+}
+
+function lineTotalQty(line: Pick<CloudPoDeliveryDraft, "quantity" | "delivered_quantity">): number {
+  const qty = qtyNumber(line.quantity);
+  if (qty > 0) return qty;
+  return qtyNumber(line.delivered_quantity);
+}
+
+/** SCM-delivered qty — IUT transfer cannot exceed this. */
+function lineScmDeliveredQty(
+  line: Pick<CloudPoDeliveryDraft, "delivered_quantity" | "delivery_waves">,
+): number {
+  const delivered = qtyNumber(line.delivered_quantity);
+  if (delivered > 0) return delivered;
+  const waves = line.delivery_waves || [];
+  return waves.reduce((sum, wave) => sum + qtyNumber(wave.scm_quantity), 0);
+}
+
+/** Cap for IUT qty input / validation (SCM delivered only). */
+function lineIutCapQty(
+  line: Pick<CloudPoDeliveryDraft, "delivered_quantity" | "delivery_waves">,
+): number {
+  return lineScmDeliveredQty(line);
+}
+
+/** Old/new site qty split after a partial (or full) IUT Yes. */
+export function iutSiteQtySplit(line: CloudPoDeliveryDraft): {
+  hasIut: boolean;
+  oldSite: string;
+  oldQty: number;
+  newSite: string;
+  newQty: number;
+  total: number;
+} {
+  const total = lineIutCapQty(line);
+  const newSite = line.iut_new_site_name.trim();
+  const hasIut = line.iut_done === "true" && Boolean(newSite);
+  const oldSite =
+    (line.iut_original_site_name.trim() || line.site_name.trim() || "").trim();
+  if (!hasIut) {
+    return {
+      hasIut: false,
+      oldSite: line.site_name.trim() || oldSite,
+      oldQty: total,
+      newSite: "",
+      newQty: 0,
+      total,
+    };
   }
-  return { ...line, [dateKey]: "" };
+  let newQty = qtyNumber(line.iut_quantity);
+  if (total > 0) newQty = Math.min(newQty, total);
+  const oldQty = Math.max(0, total - newQty);
+  return { hasIut: true, oldSite, oldQty, newSite, newQty, total };
+}
+
+/** Every PO line must answer IUT Yes/No; Yes needs new site + transfer qty. */
+export function cloudPoLinesIutFullyAnswered(lines: CloudPoDeliveryDraft[]): boolean {
+  if (lines.length === 0) return true;
+  return lines.every((line) => {
+    if (line.iut_done === "true") {
+      if (!line.iut_new_site_name.trim()) return false;
+      const cap = lineIutCapQty(line);
+      const iutQty = qtyNumber(line.iut_quantity);
+      if (iutQty < 1) return false;
+      if (cap > 0 && iutQty > cap) return false;
+      if (cap <= 0) return false;
+      return true;
+    }
+    return line.iut_done === "false";
+  });
+}
+
+/** True when every line answered No (IUT skip). */
+export function cloudPoLinesIutAllNo(lines: CloudPoDeliveryDraft[]): boolean {
+  if (lines.length === 0) return true;
+  return lines.every((line) => line.iut_done === "false");
+}
+
+/** Site-level MO derived from per-wave MO (all SCM waves must have MO Yes). */
+export function aggregateSiteMoFromDrafts(lines: CloudPoDeliveryDraft[]): {
+  mo_request: boolean;
+  mo_request_date: string | null;
+} {
+  const waveMos = new Map<number, { mo: string; date: string }>();
+  for (const line of lines) {
+    for (const wave of line.delivery_waves || []) {
+      if (qtyNumber(wave.scm_quantity) <= 0) continue;
+      const prev = waveMos.get(wave.wave_no);
+      if (!prev || (prev.mo === "" && wave.mo_request)) {
+        waveMos.set(wave.wave_no, {
+          mo: wave.mo_request,
+          date: wave.mo_request_date,
+        });
+      }
+    }
+  }
+  if (waveMos.size === 0) {
+    return { mo_request: false, mo_request_date: null };
+  }
+  const entries = [...waveMos.values()];
+  const allYes = entries.every((e) => e.mo === "true");
+  const latestDate =
+    [...entries]
+      .reverse()
+      .find((e) => e.mo === "true" && e.date.trim())
+      ?.date.trim() || null;
+  return { mo_request: allYes, mo_request_date: allYes ? latestDate : null };
+}
+
+/** True when every SCM wave has MO Request = Yes. */
+export function cloudPoWavesMoComplete(lines: CloudPoDeliveryDraft[]): boolean {
+  return aggregateSiteMoFromDrafts(lines).mo_request;
 }
 
 /** Build editable drafts from stored cloud PO lines (or synthesize from legacy qty). */
@@ -115,34 +619,72 @@ export function draftsFromCloudPoLines(
     | "site_name"
     | "circle"
     | "cloud_name"
+    | "mo_request"
+    | "mo_request_date"
   >,
 ): CloudPoDeliveryDraft[] {
+  const legacyMo = moFromStored(site.mo_request);
+  const legacyMoDate = site.mo_request_date
+    ? String(site.mo_request_date).slice(0, 10)
+    : "";
   const raw = Array.isArray(site.cloud_po_lines) ? site.cloud_po_lines : [];
   if (raw.length > 0) {
-    return raw.map((line) => ({
-      project_name: line.project_name?.trim() || "",
-      circle_name: line.circle_name?.trim() || "",
-      site_name: line.site_name?.trim() || "",
-      line_type: line.line_type?.trim() || "",
-      quantity: line.quantity != null ? String(line.quantity) : "",
-      delivered_quantity:
-        line.delivered_quantity != null ? String(line.delivered_quantity) : "0",
-      onsite_delivered_quantity:
+    return raw.map((line) => {
+      const quantity = line.quantity != null ? String(line.quantity) : "";
+      const delivered =
+        line.delivered_quantity != null ? qtyNumber(line.delivered_quantity) : 0;
+      const onsite =
         line.onsite_delivered_quantity != null
-          ? String(line.onsite_delivered_quantity)
-          : "0",
-      installed_quantity:
-        line.installed_quantity != null ? String(line.installed_quantity) : "0",
-      customer_po_number: line.customer_po_number?.trim() || "",
-      document_date: line.document_date ? String(line.document_date).slice(0, 10) : "",
-      delivery_date: line.delivery_date ? String(line.delivery_date).slice(0, 10) : "",
-      onsite_delivery_date: line.onsite_delivery_date
-        ? String(line.onsite_delivery_date).slice(0, 10)
-        : "",
-      installed_date: line.installed_date
-        ? String(line.installed_date).slice(0, 10)
-        : "",
-    }));
+          ? qtyNumber(line.onsite_delivered_quantity)
+          : 0;
+      const installed =
+        line.installed_quantity != null ? qtyNumber(line.installed_quantity) : 0;
+      let waves = wavesFromStored(line, delivered, onsite, installed);
+      // Seed Wave 1 MO from legacy site-level fields when wave MO is empty.
+      if (legacyMo && waves[0] && !waves[0].mo_request) {
+        waves = waves.map((wave, index) =>
+          index === 0
+            ? {
+              ...wave,
+              mo_request: legacyMo,
+              mo_request_date: legacyMoDate || wave.mo_request_date,
+            }
+            : wave,
+        );
+      }
+      return applyAggregates({
+        project_name: line.project_name?.trim() || "",
+        circle_name: line.circle_name?.trim() || "",
+        site_name: line.site_name?.trim() || "",
+        line_type: line.line_type?.trim() || "",
+        quantity,
+        delivered_quantity: String(delivered),
+        onsite_delivered_quantity: String(onsite),
+        installed_quantity: String(installed),
+        customer_po_number: line.customer_po_number?.trim() || "",
+        document_date: line.document_date
+          ? String(line.document_date).slice(0, 10)
+          : "",
+        delivery_date: line.delivery_date
+          ? String(line.delivery_date).slice(0, 10)
+          : "",
+        onsite_delivery_date: line.onsite_delivery_date
+          ? String(line.onsite_delivery_date).slice(0, 10)
+          : "",
+        installed_date: line.installed_date
+          ? String(line.installed_date).slice(0, 10)
+          : "",
+        delivery_waves: waves,
+        iut_done: iutFromStored(line.iut_done),
+        iut_yes_at: line.iut_yes_at ? String(line.iut_yes_at) : "",
+        iut_new_site_name: line.iut_new_site_name?.trim() || "",
+        iut_original_site_name: line.iut_original_site_name?.trim() || "",
+        iut_quantity:
+          line.iut_quantity != null && line.iut_quantity !== undefined
+            ? String(qtyNumber(line.iut_quantity) || "")
+            : "",
+      });
+    });
   }
 
   const synthesized: CloudPoDeliveryDraft[] = [];
@@ -173,6 +715,57 @@ export function serializeCloudPoDeliveryDrafts(lines: CloudPoDeliveryDraft[]): s
   return JSON.stringify(lines);
 }
 
+function parseWaveDraft(item: unknown, index: number): CloudPoWaveDraft {
+  if (!item || typeof item !== "object") return emptyWave(index + 1);
+  const row = item as Record<string, unknown>;
+  return {
+    wave_no:
+      typeof row.wave_no === "number" && Number.isFinite(row.wave_no)
+        ? Math.max(1, Math.trunc(row.wave_no))
+        : index + 1,
+    scm_quantity:
+      row.scm_quantity == null || row.scm_quantity === ""
+        ? "0"
+        : String(row.scm_quantity),
+    delivery_date:
+      typeof row.delivery_date === "string" ? row.delivery_date.slice(0, 10) : "",
+    onsite_quantity:
+      row.onsite_quantity == null || row.onsite_quantity === ""
+        ? "0"
+        : String(row.onsite_quantity),
+    onsite_iut_quantity:
+      row.onsite_iut_quantity == null || row.onsite_iut_quantity === ""
+        ? "0"
+        : String(row.onsite_iut_quantity),
+    onsite_delivery_date:
+      typeof row.onsite_delivery_date === "string"
+        ? row.onsite_delivery_date.slice(0, 10)
+        : "",
+    installed_quantity:
+      row.installed_quantity == null || row.installed_quantity === ""
+        ? "0"
+        : String(row.installed_quantity),
+    installed_iut_quantity:
+      row.installed_iut_quantity == null || row.installed_iut_quantity === ""
+        ? "0"
+        : String(row.installed_iut_quantity),
+    installed_date:
+      typeof row.installed_date === "string"
+        ? row.installed_date.slice(0, 10)
+        : "",
+    mo_request:
+      row.mo_request === true || row.mo_request === "true"
+        ? "true"
+        : row.mo_request === false || row.mo_request === "false"
+          ? "false"
+          : "",
+    mo_request_date:
+      typeof row.mo_request_date === "string"
+        ? row.mo_request_date.slice(0, 10)
+        : "",
+  };
+}
+
 export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeliveryDraft[] {
   if (!raw?.trim()) return [];
   try {
@@ -181,25 +774,55 @@ export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeli
     return parsed.map((item) => {
       if (!item || typeof item !== "object") return emptyDraft();
       const row = item as Record<string, unknown>;
-      return {
+      const delivered =
+        row.delivered_quantity == null || row.delivered_quantity === ""
+          ? 0
+          : qtyNumber(String(row.delivered_quantity));
+      const onsite =
+        row.onsite_delivered_quantity == null || row.onsite_delivered_quantity === ""
+          ? 0
+          : qtyNumber(String(row.onsite_delivered_quantity));
+      const installed =
+        row.installed_quantity == null || row.installed_quantity === ""
+          ? 0
+          : qtyNumber(String(row.installed_quantity));
+      let waves = Array.isArray(row.delivery_waves)
+        ? renumberWaves(row.delivery_waves.map(parseWaveDraft))
+        : [];
+      if (waves.length === 0 && (delivered > 0 || onsite > 0 || installed > 0)) {
+        waves = syncWavesToScmDelivered([], Math.max(delivered, onsite, installed));
+        if (waves[0]) {
+          waves[0] = {
+            ...waves[0],
+            onsite_quantity: String(Math.min(Math.max(onsite, installed), qtyNumber(waves[0].scm_quantity))),
+            onsite_delivery_date:
+              typeof row.onsite_delivery_date === "string"
+                ? row.onsite_delivery_date.slice(0, 10)
+                : "",
+            installed_quantity: String(
+              Math.min(installed, Math.max(onsite, installed)),
+            ),
+            installed_date:
+              typeof row.installed_date === "string"
+                ? row.installed_date.slice(0, 10)
+                : "",
+            delivery_date:
+              typeof row.delivery_date === "string"
+                ? row.delivery_date.slice(0, 10)
+                : waves[0].delivery_date,
+          };
+        }
+      }
+      return applyAggregates({
         project_name: typeof row.project_name === "string" ? row.project_name : "",
         circle_name: typeof row.circle_name === "string" ? row.circle_name : "",
         site_name: typeof row.site_name === "string" ? row.site_name : "",
         line_type: typeof row.line_type === "string" ? row.line_type : "",
         quantity:
           row.quantity == null || row.quantity === "" ? "" : String(row.quantity),
-        delivered_quantity:
-          row.delivered_quantity == null || row.delivered_quantity === ""
-            ? "0"
-            : String(row.delivered_quantity),
-        onsite_delivered_quantity:
-          row.onsite_delivered_quantity == null || row.onsite_delivered_quantity === ""
-            ? "0"
-            : String(row.onsite_delivered_quantity),
-        installed_quantity:
-          row.installed_quantity == null || row.installed_quantity === ""
-            ? "0"
-            : String(row.installed_quantity),
+        delivered_quantity: String(delivered),
+        onsite_delivered_quantity: String(onsite),
+        installed_quantity: String(installed),
         customer_po_number:
           typeof row.customer_po_number === "string" ? row.customer_po_number : "",
         document_date:
@@ -212,7 +835,25 @@ export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeli
             : "",
         installed_date:
           typeof row.installed_date === "string" ? row.installed_date.slice(0, 10) : "",
-      };
+        delivery_waves: waves,
+        iut_done:
+          row.iut_done === true || row.iut_done === "true"
+            ? "true"
+            : row.iut_done === false || row.iut_done === "false"
+              ? "false"
+              : "",
+        iut_yes_at: typeof row.iut_yes_at === "string" ? row.iut_yes_at : "",
+        iut_new_site_name:
+          typeof row.iut_new_site_name === "string" ? row.iut_new_site_name : "",
+        iut_original_site_name:
+          typeof row.iut_original_site_name === "string"
+            ? row.iut_original_site_name
+            : "",
+        iut_quantity:
+          row.iut_quantity == null || row.iut_quantity === ""
+            ? ""
+            : String(qtyNumber(String(row.iut_quantity))),
+      });
     });
   } catch {
     return [];
@@ -222,63 +863,220 @@ export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeli
 export function draftsToCloudPoLines(lines: CloudPoDeliveryDraft[]): CloudPoLine[] {
   return lines.map((line) => {
     const quantity = qtyNumber(line.quantity);
-    const delivered = Math.min(
-      qtyNumber(line.delivered_quantity),
-      quantity || qtyNumber(line.delivered_quantity),
+    let waves = renumberWaves(
+      (line.delivery_waves || []).filter(
+        (wave) =>
+          qtyNumber(wave.scm_quantity) > 0 ||
+          waveOnsiteTotal(wave) > 0 ||
+          waveInstalledTotal(wave) > 0,
+      ),
     );
-    const stamped = withStampedDate(
-      { ...line, delivered_quantity: String(delivered) },
-      delivered,
-      quantity,
-      "delivery_date",
-      delivered,
-    );
-    // Cap at original qty; also cannot exceed what SCM has shipped so far.
-    const onsiteCap =
-      delivered > 0 ? Math.min(quantity || delivered, delivered) : quantity;
-    const onsiteDelivered = Math.min(
-      qtyNumber(line.onsite_delivered_quantity),
-      onsiteCap || qtyNumber(line.onsite_delivered_quantity),
-    );
-    const onsiteStamped = withStampedDate(
-      { ...stamped, onsite_delivered_quantity: String(onsiteDelivered) },
-      onsiteDelivered,
-      quantity,
-      "onsite_delivery_date",
-      onsiteDelivered,
-    );
-    // Installed cannot exceed what is on site (or full qty once onsite catches up).
-    const installCap =
-      onsiteDelivered > 0
-        ? Math.min(quantity || onsiteDelivered, onsiteDelivered)
-        : 0;
-    const installed = Math.min(
-      qtyNumber(line.installed_quantity),
-      installCap || qtyNumber(line.installed_quantity),
-    );
-    const installStamped = withStampedDate(
-      { ...onsiteStamped, installed_quantity: String(installed) },
-      installed,
-      quantity,
-      "installed_date",
-      installed,
-    );
+
+    // Prefer explicit waves; otherwise derive from cumulative delivered.
+    if (waves.length === 0) {
+      const delivered = Math.min(
+        qtyNumber(line.delivered_quantity),
+        quantity || qtyNumber(line.delivered_quantity),
+      );
+      waves = syncWavesToScmDelivered([], delivered);
+    }
+
+    if (quantity > 0) {
+      const waveSum = waves.reduce((sum, wave) => sum + qtyNumber(wave.scm_quantity), 0);
+      if (waveSum > quantity) {
+        waves = syncWavesToScmDelivered(waves, quantity);
+      }
+    }
+
+    waves = waves.map((wave) => {
+      const scm = qtyNumber(wave.scm_quantity);
+      let onsiteIut = Math.min(qtyNumber(wave.onsite_iut_quantity), scm);
+      let onsiteOrig = Math.min(qtyNumber(wave.onsite_quantity), scm - onsiteIut);
+      let installedIut = Math.min(qtyNumber(wave.installed_iut_quantity), onsiteIut);
+      let installedOrig = Math.min(qtyNumber(wave.installed_quantity), onsiteOrig);
+      const onsite = onsiteOrig + onsiteIut;
+      const installed = installedOrig + installedIut;
+      let next: CloudPoWaveDraft = {
+        ...wave,
+        scm_quantity: String(scm),
+        onsite_quantity: String(onsiteOrig),
+        onsite_iut_quantity: String(onsiteIut),
+        installed_quantity: String(installedOrig),
+        installed_iut_quantity: String(installedIut),
+      };
+      if (scm > 0 && !next.delivery_date.trim()) {
+        next = { ...next, delivery_date: todayIsoDate() };
+      }
+      if (scm > 0 && onsite >= scm) {
+        if (!next.onsite_delivery_date.trim()) {
+          next = { ...next, onsite_delivery_date: todayIsoDate() };
+        }
+      } else if (onsite <= 0) {
+        next = { ...next, onsite_delivery_date: "" };
+      }
+      if (onsite > 0 && installed >= onsite) {
+        if (!next.installed_date.trim()) {
+          next = { ...next, installed_date: todayIsoDate() };
+        }
+      } else if (installed <= 0) {
+        next = { ...next, installed_date: "" };
+      }
+      return next;
+    });
+
+    const agg = aggregatesFromWaves(waves);
+    const deliveryWaves: CloudPoDeliveryWave[] = waves.map((wave) => ({
+      wave_no: wave.wave_no,
+      scm_quantity: qtyNumber(wave.scm_quantity),
+      delivery_date: wave.delivery_date.trim() || null,
+      onsite_quantity: qtyNumber(wave.onsite_quantity),
+      onsite_iut_quantity: qtyNumber(wave.onsite_iut_quantity),
+      onsite_delivery_date: wave.onsite_delivery_date.trim() || null,
+      installed_quantity: qtyNumber(wave.installed_quantity),
+      installed_iut_quantity: qtyNumber(wave.installed_iut_quantity),
+      installed_date: wave.installed_date.trim() || null,
+      mo_request:
+        wave.mo_request === "true"
+          ? true
+          : wave.mo_request === "false"
+            ? false
+            : null,
+      mo_request_date: wave.mo_request_date.trim() || null,
+    }));
+
+    const iutYes = line.iut_done === "true";
+    const iutNo = line.iut_done === "false";
+    const originalSite =
+      line.iut_original_site_name.trim() || line.site_name.trim() || null;
+    const newSite = line.iut_new_site_name.trim() || null;
+    const iutCap = agg.delivered > 0 ? agg.delivered : 0;
+    let iutQty = qtyNumber(line.iut_quantity);
+    if (iutYes && iutCap > 0) iutQty = Math.min(Math.max(iutQty, 0), iutCap);
+    else if (iutYes) iutQty = 0;
+
     return {
       project_name: line.project_name.trim() || null,
       circle_name: line.circle_name.trim() || null,
-      site_name: line.site_name.trim() || null,
+      // Keep line site on the original; IUT new site is tracked separately.
+      site_name: iutYes ? originalSite : line.site_name.trim() || null,
       line_type: line.line_type.trim() || null,
       quantity: quantity > 0 ? quantity : null,
-      delivered_quantity: delivered,
-      onsite_delivered_quantity: onsiteDelivered,
-      installed_quantity: installed,
+      delivered_quantity: agg.delivered,
+      onsite_delivered_quantity: agg.onsite,
+      installed_quantity: agg.installed,
       customer_po_number: line.customer_po_number.trim() || null,
       document_date: line.document_date.trim() || null,
-      delivery_date: stamped.delivery_date.trim() || null,
-      onsite_delivery_date: onsiteStamped.onsite_delivery_date.trim() || null,
-      installed_date: installStamped.installed_date.trim() || null,
+      delivery_date: agg.delivery_date.trim() || null,
+      onsite_delivery_date: agg.onsite_delivery_date.trim() || null,
+      installed_date: agg.installed_date.trim() || null,
+      delivery_waves: deliveryWaves.length > 0 ? deliveryWaves : null,
+      iut_done: iutYes ? true : iutNo ? false : null,
+      iut_yes_at: iutYes
+        ? line.iut_yes_at.trim() || new Date().toISOString()
+        : null,
+      iut_new_site_name: iutYes ? newSite : null,
+      iut_original_site_name: iutYes ? originalSite : null,
+      iut_quantity: iutYes && iutQty > 0 ? iutQty : null,
     };
   });
+}
+
+type WaveRow = {
+  lineIndex: number;
+  waveIndex: number;
+  line: CloudPoDeliveryDraft;
+  wave: CloudPoWaveDraft;
+};
+
+type WavePanelGroup = {
+  waveNo: number;
+  rows: WaveRow[];
+  totalPoQty: number;
+  prevScm: number;
+  prevOnsite: number;
+  prevInstalled: number;
+  thisScm: number;
+  thisOnsite: number;
+  thisInstalled: number;
+  remainingPoAfterPrev: number;
+  mo_request: string;
+  mo_request_date: string;
+};
+
+function buildWavePanelGroups(lines: CloudPoDeliveryDraft[]): WavePanelGroup[] {
+  // Wave panels follow SCM arrivals (scm_quantity > 0).
+  // Install qty input stays capped/disabled until that wave has onsite qty.
+  const allWaveNos = new Set<number>();
+  for (const line of lines) {
+    for (const wave of line.delivery_waves || []) {
+      if (qtyNumber(wave.scm_quantity) > 0) allWaveNos.add(wave.wave_no);
+    }
+  }
+  const sorted = [...allWaveNos].sort((a, b) => a - b);
+  const totalPoQty = lines.reduce((sum, line) => sum + qtyNumber(line.quantity), 0);
+
+  return sorted.map((waveNo) => {
+    const rows: WaveRow[] = [];
+    let thisScm = 0;
+    let thisOnsite = 0;
+    let thisInstalled = 0;
+    let prevScm = 0;
+    let prevOnsite = 0;
+    let prevInstalled = 0;
+
+    let mo_request = "";
+    let mo_request_date = "";
+
+    lines.forEach((line, lineIndex) => {
+      (line.delivery_waves || []).forEach((wave, waveIndex) => {
+        const scm = qtyNumber(wave.scm_quantity);
+        const onsite = waveOnsiteTotal(wave);
+        const installed = waveInstalledTotal(wave);
+        if (wave.wave_no < waveNo) {
+          prevScm += scm;
+          prevOnsite += onsite;
+          prevInstalled += installed;
+          return;
+        }
+        if (wave.wave_no !== waveNo) return;
+        if (scm <= 0) return;
+        rows.push({ lineIndex, waveIndex, line, wave });
+        thisScm += scm;
+        thisOnsite += onsite;
+        thisInstalled += installed;
+        if (!mo_request && wave.mo_request) {
+          mo_request = wave.mo_request;
+          mo_request_date = wave.mo_request_date;
+        }
+      });
+    });
+
+    return {
+      waveNo,
+      rows,
+      totalPoQty,
+      prevScm,
+      prevOnsite,
+      prevInstalled,
+      thisScm,
+      thisOnsite,
+      thisInstalled,
+      remainingPoAfterPrev: Math.max(0, totalPoQty - prevScm),
+      mo_request,
+      mo_request_date,
+    };
+  });
+}
+
+function WaveSummaryChip({ label, value }: { label: string; value: number | string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/80 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+      <span className="font-medium uppercase tracking-wide text-[10px] text-muted-foreground/80">
+        {label}
+      </span>
+      <span className="font-semibold text-foreground">{value}</span>
+    </span>
+  );
 }
 
 export function CloudPoDeliveryLinesEditor({
@@ -287,6 +1085,8 @@ export function CloudPoDeliveryLinesEditor({
   disabled,
   readOnlyDelivered = false,
   mode = "scm",
+  materials,
+  onMaterialsChange,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -295,128 +1095,1135 @@ export function CloudPoDeliveryLinesEditor({
   readOnlyDelivered?: boolean;
   /** SCM edits warehouse delivery; onsite edits site receipt; install edits installed qty. */
   mode?: CloudPoDeliveryMode;
+  /** IUT mode: Cable / Socket / Lugs rows in the same table. */
+  materials?: IutMaterialBundle;
+  onMaterialsChange?: (next: IutMaterialBundle) => void;
 }) {
   const lines = parseCloudPoDeliveryDrafts(value);
+  const isIut = mode === "iut";
   const isOnsite = mode === "onsite";
   const isInstall = mode === "install";
-  const visibleLines =
-    isOnsite || isInstall
-      ? lines
-          .map((line, index) => ({ line, index }))
-          .filter(({ line }) => qtyNumber(line.quantity) > 0)
-      : lines.map((line, index) => ({ line, index }));
 
-  function updateQty(sourceIndex: number, nextValue: string) {
+  const scmRows = lines.map((line, index) => ({ line, index }));
+  const defaultMaterialSite = (materials?.defaultSite || "").trim();
+  const materialGroups: Array<{
+    kind: IutMaterialKind;
+    category: string;
+    rows: Array<{ line: TypeQtyLineDraft; index: number }>;
+  }> = isIut
+      ? [
+        {
+          kind: "cable",
+          category: IUT_MATERIAL_LABEL.cable,
+          rows: activeMaterialRows(materials?.cable),
+        },
+        {
+          kind: "socket",
+          category: IUT_MATERIAL_LABEL.socket,
+          rows: activeMaterialRows(materials?.socket),
+        },
+        {
+          kind: "lug",
+          category: IUT_MATERIAL_LABEL.lug,
+          rows: activeMaterialRows(materials?.lug),
+        },
+      ]
+      : [];
+  const materialRowCount = materialGroups.reduce(
+    (sum, group) => sum + group.rows.length,
+    0,
+  );
+
+  const waveGroups =
+    isOnsite || isInstall ? buildWavePanelGroups(lines) : [];
+
+  const latestWaveNo =
+    waveGroups.length > 0 ? waveGroups[waveGroups.length - 1].waveNo : null;
+
+  const [openWaves, setOpenWaves] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    if (latestWaveNo == null) return;
+    setOpenWaves((prev) => {
+      if (prev[latestWaveNo]) return prev;
+      return { ...prev, [latestWaveNo]: true };
+    });
+  }, [latestWaveNo]);
+
+  function toggleWave(waveNo: number) {
+    setOpenWaves((prev) => ({
+      ...prev,
+      [waveNo]: !(prev[waveNo] ?? waveNo === latestWaveNo),
+    }));
+  }
+
+  function isWaveOpen(waveNo: number): boolean {
+    return openWaves[waveNo] ?? waveNo === latestWaveNo;
+  }
+
+  function commit(next: CloudPoDeliveryDraft[]) {
+    onChange(serializeCloudPoDeliveryDrafts(next.map(applyAggregates)));
+  }
+
+  function updateScmQty(sourceIndex: number, nextValue: string) {
     if (disabled || readOnlyDelivered) return;
     const next = lines.map((line, i) => {
       if (i !== sourceIndex) return line;
+      const qty = qtyNumber(line.quantity);
+      const raw = nextValue.trim();
+      let n = raw === "" ? 0 : Number(raw);
+      if (raw !== "" && !Number.isFinite(n)) return line;
+      n = Math.max(0, Math.trunc(n));
+      if (qty > 0) n = Math.min(n, qty);
+      const waves = syncWavesToScmDelivered(line.delivery_waves || [], n);
+      // Cap onsite/install per wave after SCM shrink.
+      const cappedWaves = waves.map((wave) => {
+        const scm = qtyNumber(wave.scm_quantity);
+        let onsiteIut = Math.min(qtyNumber(wave.onsite_iut_quantity), scm);
+        let onsiteOrig = Math.min(qtyNumber(wave.onsite_quantity), scm - onsiteIut);
+        let installedIut = Math.min(qtyNumber(wave.installed_iut_quantity), onsiteIut);
+        let installedOrig = Math.min(qtyNumber(wave.installed_quantity), onsiteOrig);
+        return {
+          ...wave,
+          scm_quantity: String(scm),
+          onsite_quantity: String(onsiteOrig),
+          onsite_iut_quantity: String(onsiteIut),
+          installed_quantity: String(installedOrig),
+          installed_iut_quantity: String(installedIut),
+        };
+      });
+      return applyAggregates({
+        ...line,
+        delivered_quantity: String(n),
+        delivery_waves: cappedWaves,
+      });
+    });
+    commit(next);
+  }
 
-      if (isInstall) {
-        const fullQty = qtyNumber(line.quantity);
-        const onsite = qtyNumber(line.onsite_delivered_quantity);
-        const inputMax =
-          onsite > 0 ? Math.min(fullQty || onsite, onsite) : 0;
-        const previous = qtyNumber(line.installed_quantity);
-        const raw = nextValue.trim();
+  function updateWaveQty(
+    lineIndex: number,
+    waveIndex: number,
+    nextValue: string,
+    field: "onsite" | "install",
+    siteLeg: WaveSiteLeg = "original",
+  ) {
+    if (disabled || readOnlyDelivered) return;
+    const next = lines.map((line, i) => {
+      if (i !== lineIndex) return line;
+      const waves = [...(line.delivery_waves || [])];
+      const wave = waves[waveIndex];
+      if (!wave) return line;
+      const shares = allocateWaveIutShares(line).get(wave.wave_no) || {
+        oldShare: qtyNumber(wave.scm_quantity),
+        newShare: 0,
+      };
+      const siteCap =
+        siteLeg === "iut"
+          ? shares.newShare
+          : shares.oldShare ||
+          (shares.newShare === 0 ? qtyNumber(wave.scm_quantity) : 0);
+      const raw = nextValue.trim();
+      const onsiteKey = siteLeg === "iut" ? "onsite_iut_quantity" : "onsite_quantity";
+      const installedKey =
+        siteLeg === "iut" ? "installed_iut_quantity" : "installed_quantity";
+
+      if (field === "onsite") {
+        const previous = qtyNumber(wave[onsiteKey]);
         if (raw === "") {
-          return withStampedDate(
-            { ...line, installed_quantity: "" },
+          waves[waveIndex] = stampWaveDate(
+            {
+              ...wave,
+              [onsiteKey]: "",
+              [installedKey]: "0",
+            },
             0,
-            fullQty,
+            siteCap,
+            "onsite_delivery_date",
+            previous,
+          );
+        } else {
+          let n = Number(raw);
+          if (!Number.isFinite(n)) return line;
+          n = Math.max(0, Math.trunc(n));
+          n = Math.min(n, siteCap);
+          const installed = Math.min(qtyNumber(wave[installedKey]), n);
+          waves[waveIndex] = stampWaveDate(
+            {
+              ...wave,
+              [onsiteKey]: String(n),
+              [installedKey]: String(installed),
+            },
+            n,
+            siteCap,
+            "onsite_delivery_date",
+            previous,
+          );
+        }
+      } else {
+        const onsite = qtyNumber(wave[onsiteKey]);
+        const inputMax = onsite > 0 ? onsite : 0;
+        const previous = qtyNumber(wave[installedKey]);
+        if (raw === "") {
+          waves[waveIndex] = stampWaveDate(
+            { ...wave, [installedKey]: "" },
+            0,
+            inputMax,
+            "installed_date",
+            previous,
+          );
+        } else {
+          let n = Number(raw);
+          if (!Number.isFinite(n)) return line;
+          n = Math.max(0, Math.trunc(n));
+          n = Math.min(n, inputMax);
+          waves[waveIndex] = stampWaveDate(
+            { ...wave, [installedKey]: String(n) },
+            n,
+            inputMax,
             "installed_date",
             previous,
           );
         }
-        let n = Number(raw);
-        if (!Number.isFinite(n)) return line;
-        n = Math.max(0, Math.trunc(n));
-        if (inputMax > 0) n = Math.min(n, inputMax);
-        else n = 0;
-        return withStampedDate(
-          { ...line, installed_quantity: String(n) },
-          n,
-          fullQty,
-          "installed_date",
-          previous,
-        );
       }
 
-      if (isOnsite) {
-        const fullQty = qtyNumber(line.quantity);
-        const scmDelivered = qtyNumber(line.delivered_quantity);
-        const inputMax =
-          scmDelivered > 0 ? Math.min(fullQty || scmDelivered, scmDelivered) : 0;
-        const previousDelivered = qtyNumber(line.onsite_delivered_quantity);
-        const raw = nextValue.trim();
-        if (raw === "") {
-          return withStampedDate(
-            {
-              ...line,
-              onsite_delivered_quantity: "",
-              installed_quantity: String(
-                Math.min(qtyNumber(line.installed_quantity), 0),
-              ),
-            },
-            0,
-            fullQty,
-            "onsite_delivery_date",
-            previousDelivered,
-          );
+      return applyAggregates({ ...line, delivery_waves: renumberWaves(waves) });
+    });
+    commit(next);
+  }
+
+  function updateWaveMo(
+    waveNo: number,
+    nextMo: string,
+    nextDate?: string,
+  ) {
+    if (disabled || readOnlyDelivered || !isOnsite) return;
+    const stampedDate =
+      nextMo === "true"
+        ? (nextDate?.trim() || todayIsoDate())
+        : nextMo === "false"
+          ? (nextDate?.trim() || todayIsoDate())
+          : "";
+    const next = lines.map((line) => {
+      const waves = (line.delivery_waves || []).map((wave) => {
+        if (wave.wave_no !== waveNo || qtyNumber(wave.scm_quantity) <= 0) {
+          return wave;
         }
-        let n = Number(raw);
-        if (!Number.isFinite(n)) return line;
-        n = Math.max(0, Math.trunc(n));
-        if (inputMax > 0) n = Math.min(n, inputMax);
-        else n = 0;
-        const cappedInstalled = Math.min(qtyNumber(line.installed_quantity), n);
-        return withStampedDate(
-          {
-            ...line,
-            onsite_delivered_quantity: String(n),
-            installed_quantity: String(cappedInstalled),
-          },
-          n,
-          fullQty,
-          "onsite_delivery_date",
-          previousDelivered,
-        );
-      }
+        return {
+          ...wave,
+          mo_request: nextMo,
+          mo_request_date: stampedDate,
+        };
+      });
+      return applyAggregates({ ...line, delivery_waves: waves });
+    });
+    commit(next);
+  }
 
-      const qty = qtyNumber(line.quantity);
-      const previousDelivered = qtyNumber(line.delivered_quantity);
-      const raw = nextValue.trim();
-      if (raw === "") {
-        return withStampedDate(
-          { ...line, delivered_quantity: "" },
-          0,
-          qty,
-          "delivery_date",
-          previousDelivered,
-        );
+  function updateIutAnswer(lineIndex: number, nextDone: string) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    const next = lines.map((line, i) => {
+      if (i !== lineIndex) return line;
+      if (nextDone === "true") {
+        const original =
+          line.iut_original_site_name.trim() || line.site_name.trim();
+        return {
+          ...line,
+          iut_done: "true",
+          iut_yes_at: line.iut_yes_at.trim() || new Date().toISOString(),
+          iut_original_site_name: original,
+          site_name: original || line.site_name,
+        };
       }
+      if (nextDone === "false") {
+        return {
+          ...line,
+          iut_done: "false",
+          iut_yes_at: "",
+          iut_new_site_name: "",
+          iut_quantity: "",
+          site_name: line.iut_original_site_name.trim() || line.site_name,
+          iut_original_site_name: "",
+        };
+      }
+      return { ...line, iut_done: "" };
+    });
+    commit(next);
+  }
+
+  function updateIutNewSite(lineIndex: number, nextSite: string) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    const next = lines.map((line, i) => {
+      if (i !== lineIndex) return line;
+      return { ...line, iut_new_site_name: nextSite };
+    });
+    commit(next);
+  }
+
+  function updateIutQuantity(lineIndex: number, nextValue: string) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    const next = lines.map((line, i) => {
+      if (i !== lineIndex) return line;
+      const cap = lineIutCapQty(line);
+      const raw = nextValue.trim();
+      if (raw === "") return { ...line, iut_quantity: "" };
       let n = Number(raw);
       if (!Number.isFinite(n)) return line;
       n = Math.max(0, Math.trunc(n));
-      if (qty > 0) n = Math.min(n, qty);
-      const cappedOnsite = Math.min(qtyNumber(line.onsite_delivered_quantity), n);
-      const cappedInstalled = Math.min(qtyNumber(line.installed_quantity), cappedOnsite);
-      return withStampedDate(
-        {
-          ...line,
-          delivered_quantity: String(n),
-          onsite_delivered_quantity: String(cappedOnsite),
-          installed_quantity: String(cappedInstalled),
-        },
-        n,
-        qty,
-        "delivery_date",
-        previousDelivered,
-      );
+      if (cap > 0) n = Math.min(n, cap);
+      else n = 0;
+      return { ...line, iut_quantity: String(n) };
     });
-    onChange(serializeCloudPoDeliveryDrafts(next));
+    commit(next);
   }
 
-  if (visibleLines.length === 0) {
+  function commitMaterials(
+    kind: IutMaterialKind,
+    updater: (drafts: TypeQtyLineDraft[]) => TypeQtyLineDraft[],
+  ) {
+    if (!materials || !onMaterialsChange) return;
+    const key = kind === "cable" ? "cable" : kind === "socket" ? "socket" : "lug";
+    const current = parseTypeQtyLines(materials[key]);
+    const nextDrafts = updater(current);
+    onMaterialsChange({
+      ...materials,
+      [key]: serializeTypeQtyLines(
+        nextDrafts.length > 0 ? nextDrafts : [emptyTypeQtyLine()],
+      ),
+    });
+  }
+
+  function updateMaterialIutAnswer(
+    kind: IutMaterialKind,
+    lineIndex: number,
+    nextDone: "true" | "false" | "",
+  ) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    commitMaterials(kind, (drafts) =>
+      drafts.map((line, i) => {
+        if (i !== lineIndex) return line;
+        const original =
+          line.iut_original_site_name.trim() ||
+          line.site_name.trim() ||
+          defaultMaterialSite;
+        if (nextDone === "true") {
+          return {
+            ...line,
+            iut_done: "true",
+            iut_yes_at: line.iut_yes_at.trim() || new Date().toISOString(),
+            iut_original_site_name: original,
+            site_name: original || line.site_name,
+          };
+        }
+        if (nextDone === "false") {
+          return {
+            ...line,
+            iut_done: "false",
+            iut_yes_at: "",
+            iut_new_site_name: "",
+            iut_quantity: "",
+            site_name: line.iut_original_site_name.trim() || line.site_name || defaultMaterialSite,
+            iut_original_site_name: "",
+          };
+        }
+        return { ...line, iut_done: "" };
+      }),
+    );
+  }
+
+  function updateMaterialIutNewSite(
+    kind: IutMaterialKind,
+    lineIndex: number,
+    nextSite: string,
+  ) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    commitMaterials(kind, (drafts) =>
+      drafts.map((line, i) =>
+        i === lineIndex ? { ...line, iut_new_site_name: nextSite } : line,
+      ),
+    );
+  }
+
+  function updateMaterialIutQuantity(
+    kind: IutMaterialKind,
+    lineIndex: number,
+    nextValue: string,
+  ) {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    commitMaterials(kind, (drafts) =>
+      drafts.map((line, i) => {
+        if (i !== lineIndex) return line;
+        const cap = materialScmCap(line);
+        const raw = nextValue.trim();
+        if (raw === "") return { ...line, iut_quantity: "" };
+        let n = Number(raw);
+        if (!Number.isFinite(n)) return line;
+        n = Math.max(0, Math.trunc(n));
+        if (cap > 0) n = Math.min(n, cap);
+        else n = 0;
+        return { ...line, iut_quantity: String(n) };
+      }),
+    );
+  }
+
+  function markAllIutNo() {
+    if (disabled || readOnlyDelivered || !isIut) return;
+    const next = lines.map((line) => ({
+      ...line,
+      iut_done: "false",
+      iut_yes_at: "",
+      iut_new_site_name: "",
+      iut_quantity: "",
+      site_name: line.iut_original_site_name.trim() || line.site_name,
+      iut_original_site_name: "",
+    }));
+    commit(next);
+    if (materials && onMaterialsChange) {
+      const clearMaterial = (raw: string) =>
+        serializeTypeQtyLines(
+          parseTypeQtyLines(raw).map((line) => ({
+            ...line,
+            iut_done: "false",
+            iut_yes_at: "",
+            iut_new_site_name: "",
+            iut_quantity: "",
+            site_name:
+              line.iut_original_site_name.trim() ||
+              line.site_name.trim() ||
+              defaultMaterialSite,
+            iut_original_site_name: "",
+          })),
+        );
+      onMaterialsChange({
+        ...materials,
+        cable: clearMaterial(materials.cable),
+        socket: clearMaterial(materials.socket),
+        lug: clearMaterial(materials.lug),
+      });
+    }
+  }
+
+  if (isIut) {
+    if (scmRows.length === 0 && materialRowCount === 0) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          No type / quantity lines for IUT yet.
+        </p>
+      );
+    }
+    return (
+      <div className="space-y-3">
+        {!disabled && !readOnlyDelivered ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={markAllIutNo}
+              className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border/80 bg-card px-3 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted"
+            >
+              Mark all No (skip IUT)
+            </button>
+            <p className="text-xs text-muted-foreground">
+              Yes requires a transfer qty (at most SCM qty) and new site.
+              Remaining of SCM qty stays on the original site. Cable / socket /
+              lugs use the same IUT columns. All No skips IUT.
+            </p>
+          </div>
+        ) : null}
+        <div className="erp-scroll overflow-x-auto rounded-lg border border-border/70">
+          <table className="w-full min-w-[1040px] text-left text-[13px]">
+            <thead className="border-b border-border/70 bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">Type</th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">Qty</th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  SCM qty
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  Current site
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">IUT</th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  IUT qty
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  New site
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  Remaining
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                  Yes date
+                </th>
+                <th className="whitespace-nowrap px-3 py-2 font-semibold">PO</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scmRows.map(({ line, index }) => {
+                const qty = lineTotalQty(line);
+                const scmQty = lineScmDeliveredQty(line);
+                const iutCap = lineIutCapQty(line);
+                const split = iutSiteQtySplit(line);
+                const currentSite =
+                  line.iut_done === "true"
+                    ? line.iut_original_site_name || line.site_name
+                    : line.site_name;
+                const yesDate = line.iut_yes_at
+                  ? String(line.iut_yes_at).slice(0, 10)
+                  : "—";
+                return (
+                  <tr
+                    key={`iut-po-${line.line_type}-${index}`}
+                    className="border-b border-border/40 last:border-0"
+                  >
+                    <td className="whitespace-nowrap px-3 py-2 font-medium">
+                      {line.line_type || "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                      {qty > 0 ? qty : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                      {scmQty > 0 ? scmQty : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {currentSite || "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {readOnlyDelivered || disabled ? (
+                        <span>
+                          {line.iut_done === "true"
+                            ? "Yes"
+                            : line.iut_done === "false"
+                              ? "No"
+                              : "—"}
+                        </span>
+                      ) : (
+                        <div className="flex items-center gap-3 text-sm">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="radio"
+                              name={`iut-line-${index}`}
+                              className="cursor-pointer"
+                              checked={line.iut_done === "true"}
+                              onChange={() => updateIutAnswer(index, "true")}
+                            />
+                            <span>Yes</span>
+                          </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="radio"
+                              name={`iut-line-${index}`}
+                              className="cursor-pointer"
+                              checked={line.iut_done === "false"}
+                              onChange={() => updateIutAnswer(index, "false")}
+                            />
+                            <span>No</span>
+                          </label>
+                        </div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {line.iut_done === "true" ? (
+                        readOnlyDelivered || disabled ? (
+                          <span className="tabular-nums font-medium">
+                            {split.newQty > 0 ? split.newQty : "—"}
+                          </span>
+                        ) : (
+                          <Input
+                            type="number"
+                            min={1}
+                            max={iutCap > 0 ? iutCap : undefined}
+                            step={1}
+                            className="h-8 w-20 cursor-pointer"
+                            value={line.iut_quantity}
+                            placeholder="Qty"
+                            onChange={(e) =>
+                              updateIutQuantity(index, e.target.value)
+                            }
+                            aria-label={`IUT quantity for ${line.line_type || "line"}`}
+                          />
+                        )
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      {line.iut_done === "true" ? (
+                        readOnlyDelivered || disabled ? (
+                          <span className="font-medium text-foreground">
+                            {line.iut_new_site_name || "—"}
+                          </span>
+                        ) : (
+                          <Input
+                            type="text"
+                            className="h-8 w-40 cursor-pointer"
+                            value={line.iut_new_site_name}
+                            placeholder="New site name"
+                            onChange={(e) =>
+                              updateIutNewSite(index, e.target.value)
+                            }
+                            aria-label={`New IUT site for ${line.line_type || "line"}`}
+                          />
+                        )
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                      {line.iut_done === "true" && iutCap > 0
+                        ? `${split.oldQty} @ ${split.oldSite || "old site"}`
+                        : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                      {line.iut_done === "true" ? yesDate : "—"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                      {line.customer_po_number || "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+              {materialGroups.flatMap((group) =>
+                group.rows.map(({ line, index }) => {
+                  const qty = materialTotalQty(line);
+                  const scmQty = materialScmCap(line);
+                  const split = materialIutSplit(line);
+                  const currentSite =
+                    line.iut_done === "true"
+                      ? line.iut_original_site_name ||
+                      line.site_name ||
+                      defaultMaterialSite
+                      : line.site_name || defaultMaterialSite;
+                  const yesDate = line.iut_yes_at
+                    ? String(line.iut_yes_at).slice(0, 10)
+                    : "—";
+                  const typeLabel = `${group.category} · ${resolvedMaterialType(line)}`;
+                  return (
+                    <tr
+                      key={`iut-${group.kind}-${index}-${typeLabel}`}
+                      className="border-b border-border/40 last:border-0"
+                    >
+                      <td className="whitespace-nowrap px-3 py-2 font-medium">
+                        {typeLabel}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                        {qty > 0 ? qty : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                        {scmQty > 0 ? scmQty : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        {currentSite || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {readOnlyDelivered || disabled ? (
+                          <span>
+                            {line.iut_done === "true"
+                              ? "Yes"
+                              : line.iut_done === "false"
+                                ? "No"
+                                : "—"}
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-3 text-sm">
+                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="radio"
+                                name={`iut-${group.kind}-${index}`}
+                                className="cursor-pointer"
+                                checked={line.iut_done === "true"}
+                                onChange={() =>
+                                  updateMaterialIutAnswer(group.kind, index, "true")
+                                }
+                              />
+                              <span>Yes</span>
+                            </label>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="radio"
+                                name={`iut-${group.kind}-${index}`}
+                                className="cursor-pointer"
+                                checked={line.iut_done === "false"}
+                                onChange={() =>
+                                  updateMaterialIutAnswer(group.kind, index, "false")
+                                }
+                              />
+                              <span>No</span>
+                            </label>
+                          </div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {line.iut_done === "true" ? (
+                          readOnlyDelivered || disabled ? (
+                            <span className="tabular-nums font-medium">
+                              {split.newQty > 0 ? split.newQty : "—"}
+                            </span>
+                          ) : (
+                            <Input
+                              type="number"
+                              min={1}
+                              max={scmQty > 0 ? scmQty : undefined}
+                              step={1}
+                              className="h-8 w-20 cursor-pointer"
+                              value={line.iut_quantity}
+                              placeholder="Qty"
+                              onChange={(e) =>
+                                updateMaterialIutQuantity(
+                                  group.kind,
+                                  index,
+                                  e.target.value,
+                                )
+                              }
+                              aria-label={`IUT quantity for ${typeLabel}`}
+                            />
+                          )
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {line.iut_done === "true" ? (
+                          readOnlyDelivered || disabled ? (
+                            <span className="font-medium text-foreground">
+                              {line.iut_new_site_name || "—"}
+                            </span>
+                          ) : (
+                            <Input
+                              type="text"
+                              className="h-8 w-40 cursor-pointer"
+                              value={line.iut_new_site_name}
+                              placeholder="New site name"
+                              onChange={(e) =>
+                                updateMaterialIutNewSite(
+                                  group.kind,
+                                  index,
+                                  e.target.value,
+                                )
+                              }
+                              aria-label={`New IUT site for ${typeLabel}`}
+                            />
+                          )
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                        {line.iut_done === "true" && scmQty > 0
+                          ? `${split.oldQty} @ ${split.oldSite || "old site"}`
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                        {line.iut_done === "true" ? yesDate : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                        —
+                      </td>
+                    </tr>
+                  );
+                }),
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  if (isOnsite || isInstall) {
+    if (waveGroups.length === 0) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {isInstall
+            ? "No SCM / onsite arrivals to install yet."
+            : "No SCM deliveries to receive on site yet."}
+        </p>
+      );
+    }
+
+    return (
+      <div className="space-y-3">
+        {waveGroups.map((group) => {
+          const open = isWaveOpen(group.waveNo);
+          const panelId = `cloud-po-wave-${mode}-${group.waveNo}`;
+          return (
+            <div
+              key={group.waveNo}
+              className="overflow-hidden rounded-lg border border-border/70 bg-card"
+            >
+              <button
+                type="button"
+                onClick={() => toggleWave(group.waveNo)}
+                className="flex w-full cursor-pointer items-start gap-3 px-3 py-2.5 text-left transition-colors duration-200 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={open}
+                aria-controls={panelId}
+              >
+                <ChevronDown
+                  className={cn(
+                    "mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+                    open ? "rotate-0" : "-rotate-90",
+                  )}
+                  aria-hidden
+                />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-sm font-semibold text-foreground">
+                      Wave {group.waveNo}
+                    </span>
+                    {group.waveNo === latestWaveNo ? (
+                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Latest
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <WaveSummaryChip label="PO total" value={group.totalPoQty || "—"} />
+                    {group.waveNo > 1 ? (
+                      <>
+                        <WaveSummaryChip label="Prev SCM" value={group.prevScm} />
+                        <WaveSummaryChip label="Prev onsite" value={group.prevOnsite} />
+                        {isInstall ? (
+                          <WaveSummaryChip
+                            label="Prev installed"
+                            value={group.prevInstalled}
+                          />
+                        ) : null}
+                        <WaveSummaryChip
+                          label="PO left"
+                          value={group.remainingPoAfterPrev}
+                        />
+                      </>
+                    ) : null}
+                    <WaveSummaryChip label="This SCM" value={group.thisScm} />
+                    <WaveSummaryChip label="This onsite" value={group.thisOnsite} />
+                    {isInstall ? (
+                      <WaveSummaryChip
+                        label="This installed"
+                        value={group.thisInstalled}
+                      />
+                    ) : null}
+                    {isOnsite ? (
+                      <WaveSummaryChip
+                        label="MO"
+                        value={
+                          group.mo_request === "true"
+                            ? "Yes"
+                            : group.mo_request === "false"
+                              ? "No"
+                              : "—"
+                        }
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </button>
+
+              {open ? (
+                <div id={panelId} className="border-t border-border/70">
+                  {isOnsite ? (
+                    <div
+                      className="flex flex-wrap items-end gap-4 border-b border-border/60 bg-muted/20 px-3 py-3"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          MO Request
+                          <span className="ml-2 font-normal normal-case tracking-normal text-muted-foreground/80">
+                            (this wave · {group.thisScm} qty from SCM)
+                          </span>
+                        </p>
+                        <div className="flex items-center gap-3 text-sm">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="radio"
+                              name={`mo-wave-${group.waveNo}`}
+                              className="cursor-pointer"
+                              checked={group.mo_request === "true"}
+                              disabled={disabled || readOnlyDelivered}
+                              onChange={() => updateWaveMo(group.waveNo, "true")}
+                            />
+                            <span>Yes</span>
+                          </label>
+                          <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="radio"
+                              name={`mo-wave-${group.waveNo}`}
+                              className="cursor-pointer"
+                              checked={group.mo_request === "false"}
+                              disabled={disabled || readOnlyDelivered}
+                              onChange={() => updateWaveMo(group.waveNo, "false")}
+                            />
+                            <span>No</span>
+                          </label>
+                        </div>
+                      </div>
+                      {group.mo_request === "true" || group.mo_request === "false" ? (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            MO Request Date
+                          </p>
+                          <Input
+                            type="date"
+                            className="h-8 w-40 cursor-pointer"
+                            max={todayIsoDate()}
+                            value={group.mo_request_date}
+                            disabled={disabled || readOnlyDelivered}
+                            onChange={(e) =>
+                              updateWaveMo(
+                                group.waveNo,
+                                group.mo_request,
+                                e.target.value,
+                              )
+                            }
+                            aria-label={`MO request date for wave ${group.waveNo}`}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="erp-scroll overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-left text-[13px]">
+                      <thead className="border-b border-border/70 bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <tr>
+                          <th className="whitespace-nowrap px-3 py-2 font-semibold">Type</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-semibold">Site</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-semibold">PO Qty</th>
+                          {isInstall ? (
+                            <>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Onsite
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Installed
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Remaining
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Install Date
+                              </th>
+                            </>
+                          ) : (
+                            <>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                SCM Qty
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Delivered
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Remaining
+                              </th>
+                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                Delivery Date
+                              </th>
+                            </>
+                          )}
+                          <th className="whitespace-nowrap px-3 py-2 font-semibold">PO</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.rows.flatMap(({ lineIndex, waveIndex, line, wave }) => {
+                          const fullQty = qtyNumber(line.quantity);
+                          const split = iutSiteQtySplit(line);
+                          const shares = allocateWaveIutShares(line).get(wave.wave_no) || {
+                            oldShare: qtyNumber(wave.scm_quantity),
+                            newShare: 0,
+                          };
+                          const legs: Array<{
+                            leg: WaveSiteLeg;
+                            siteLabel: string;
+                            siteShare: number;
+                            onsiteValue: string;
+                            installedValue: string;
+                            showIutBadge?: boolean;
+                          }> = [];
+                          if (!split.hasIut || shares.newShare <= 0) {
+                            legs.push({
+                              leg: "original",
+                              siteLabel: line.site_name.trim() || split.oldSite || "—",
+                              siteShare: shares.oldShare || qtyNumber(wave.scm_quantity),
+                              onsiteValue: wave.onsite_quantity,
+                              installedValue: wave.installed_quantity,
+                            });
+                          } else {
+                            if (shares.oldShare > 0) {
+                              legs.push({
+                                leg: "original",
+                                siteLabel: split.oldSite || line.site_name.trim() || "Original",
+                                siteShare: shares.oldShare,
+                                onsiteValue: wave.onsite_quantity,
+                                installedValue: wave.installed_quantity,
+                              });
+                            }
+                            legs.push({
+                              leg: "iut",
+                              siteLabel: split.newSite || "IUT site",
+                              siteShare: shares.newShare,
+                              onsiteValue: wave.onsite_iut_quantity,
+                              installedValue: wave.installed_iut_quantity,
+                              showIutBadge: true,
+                            });
+                          }
+
+                          return legs.map((legRow) => {
+                            const key = `${line.line_type}-${lineIndex}-w${wave.wave_no}-${legRow.leg}`;
+                            const siteCell = (
+                              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                {legRow.siteLabel}
+                                {legRow.showIutBadge ? (
+                                  <span className="rounded-md border border-amber-200 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                                    IUT
+                                  </span>
+                                ) : null}
+                              </span>
+                            );
+
+                            if (isInstall) {
+                              const onsiteQty = qtyNumber(legRow.onsiteValue);
+                              const installedQty = qtyNumber(legRow.installedValue);
+                              const remaining = remainingQty(onsiteQty, installedQty);
+                              const inputMax = onsiteQty;
+                              return (
+                                <tr
+                                  key={key}
+                                  className="border-b border-border/40 last:border-0"
+                                >
+                                  <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                    {line.line_type || "—"}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2">
+                                    {siteCell}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                                    {fullQty > 0 ? fullQty : "—"}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                    {onsiteQty > 0 ? onsiteQty : "—"}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2">
+                                    {readOnlyDelivered || disabled ? (
+                                      <span className="tabular-nums">{installedQty}</span>
+                                    ) : (
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        max={inputMax > 0 ? inputMax : undefined}
+                                        step={1}
+                                        value={legRow.installedValue}
+                                        className="h-8 w-24 cursor-pointer"
+                                        disabled={inputMax <= 0}
+                                        onChange={(e) =>
+                                          updateWaveQty(
+                                            lineIndex,
+                                            waveIndex,
+                                            e.target.value,
+                                            "install",
+                                            legRow.leg,
+                                          )
+                                        }
+                                        aria-label={`Installed quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
+                                      />
+                                    )}
+                                  </td>
+                                  <td
+                                    className={cn(
+                                      "whitespace-nowrap px-3 py-2 tabular-nums",
+                                      remaining > 0
+                                        ? "font-medium text-amber-700"
+                                        : "text-emerald-700",
+                                    )}
+                                  >
+                                    {onsiteQty > 0 ? remaining : "—"}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                    {wave.installed_date || "—"}
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                                    {line.customer_po_number || "—"}
+                                  </td>
+                                </tr>
+                              );
+                            }
+
+                            const scmQty = legRow.siteShare;
+                            const onsiteQty = qtyNumber(legRow.onsiteValue);
+                            const remaining = remainingQty(scmQty, onsiteQty);
+                            return (
+                              <tr
+                                key={key}
+                                className="border-b border-border/40 last:border-0"
+                              >
+                                <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                  {line.line_type || "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2">
+                                  {siteCell}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                                  {fullQty > 0 ? fullQty : "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                  {scmQty > 0 ? scmQty : "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2">
+                                  {readOnlyDelivered || disabled ? (
+                                    <span className="tabular-nums">{onsiteQty}</span>
+                                  ) : (
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={scmQty > 0 ? scmQty : undefined}
+                                      step={1}
+                                      value={legRow.onsiteValue}
+                                      className="h-8 w-24 cursor-pointer"
+                                      disabled={scmQty <= 0}
+                                      onChange={(e) =>
+                                        updateWaveQty(
+                                          lineIndex,
+                                          waveIndex,
+                                          e.target.value,
+                                          "onsite",
+                                          legRow.leg,
+                                        )
+                                      }
+                                      aria-label={`Onsite delivered quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
+                                    />
+                                  )}
+                                </td>
+                                <td
+                                  className={cn(
+                                    "whitespace-nowrap px-3 py-2 tabular-nums",
+                                    remaining > 0
+                                      ? "font-medium text-amber-700"
+                                      : "text-emerald-700",
+                                  )}
+                                >
+                                  {scmQty > 0 ? remaining : "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                  {wave.onsite_delivery_date || "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                                  {line.customer_po_number || "—"}
+                                </td>
+                              </tr>
+                            );
+                          });
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (scmRows.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         No type / quantity lines for this project yet.
@@ -431,100 +2238,21 @@ export function CloudPoDeliveryLinesEditor({
           <tr>
             <th className="whitespace-nowrap px-3 py-2 font-semibold">Type</th>
             <th className="whitespace-nowrap px-3 py-2 font-semibold">Qty</th>
-            {isOnsite ? (
-              <th className="whitespace-nowrap px-3 py-2 font-semibold">SCM Qty</th>
-            ) : null}
-            {isInstall ? (
-              <>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Onsite</th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Installed</th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Remaining</th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Install Date</th>
-              </>
-            ) : (
-              <>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Delivered</th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Remaining</th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">Delivery Date</th>
-              </>
-            )}
+            <th className="whitespace-nowrap px-3 py-2 font-semibold">Delivered</th>
+            <th className="whitespace-nowrap px-3 py-2 font-semibold">Remaining</th>
+            <th className="whitespace-nowrap px-3 py-2 font-semibold">Waves</th>
+            <th className="whitespace-nowrap px-3 py-2 font-semibold">Delivery Date</th>
             <th className="whitespace-nowrap px-3 py-2 font-semibold">PO</th>
           </tr>
         </thead>
         <tbody>
-          {visibleLines.map(({ line, index }) => {
-            const fullQty = qtyNumber(line.quantity);
-            const scmDelivered = qtyNumber(line.delivered_quantity);
-            const onsiteQty = qtyNumber(line.onsite_delivered_quantity);
-            const installedQty = qtyNumber(line.installed_quantity);
-            const qty = fullQty;
-
-            if (isInstall) {
-              const remaining = remainingQty(qty, installedQty);
-              const inputMax =
-                onsiteQty > 0 ? Math.min(fullQty || onsiteQty, onsiteQty) : 0;
-              return (
-                <tr
-                  key={`${line.line_type}-${index}`}
-                  className="border-b border-border/40 last:border-0"
-                >
-                  <td className="whitespace-nowrap px-3 py-2 font-medium">
-                    {line.line_type || "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                    {qty > 0 ? qty : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                    {onsiteQty > 0 ? onsiteQty : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2">
-                    {readOnlyDelivered || disabled ? (
-                      <span className="tabular-nums">{installedQty}</span>
-                    ) : (
-                      <Input
-                        type="number"
-                        min={0}
-                        max={inputMax > 0 ? inputMax : undefined}
-                        step={1}
-                        value={line.installed_quantity}
-                        className="h-8 w-24 cursor-pointer"
-                        disabled={inputMax <= 0}
-                        onChange={(e) => updateQty(index, e.target.value)}
-                        aria-label={`Installed quantity for ${line.line_type || "line"}`}
-                      />
-                    )}
-                  </td>
-                  <td
-                    className={cn(
-                      "whitespace-nowrap px-3 py-2 tabular-nums",
-                      remaining > 0 ? "font-medium text-amber-700" : "text-emerald-700",
-                    )}
-                  >
-                    {qty > 0 ? remaining : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                    {line.installed_date || "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
-                    {line.customer_po_number || "—"}
-                  </td>
-                </tr>
-              );
-            }
-
-            const delivered = isOnsite ? onsiteQty : scmDelivered;
+          {scmRows.map(({ line, index }) => {
+            const qty = qtyNumber(line.quantity);
+            const delivered = qtyNumber(line.delivered_quantity);
             const remaining = remainingQty(qty, delivered);
-            const inputMax = isOnsite
-              ? scmDelivered > 0
-                ? Math.min(fullQty || scmDelivered, scmDelivered)
-                : 0
-              : fullQty;
-            const deliveredValue = isOnsite
-              ? line.onsite_delivered_quantity
-              : line.delivered_quantity;
-            const deliveryDate = isOnsite
-              ? line.onsite_delivery_date
-              : line.delivery_date;
+            const waveCount = (line.delivery_waves || []).filter(
+              (wave) => qtyNumber(wave.scm_quantity) > 0,
+            ).length;
             return (
               <tr
                 key={`${line.line_type}-${index}`}
@@ -536,11 +2264,6 @@ export function CloudPoDeliveryLinesEditor({
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                   {qty > 0 ? qty : "—"}
                 </td>
-                {isOnsite ? (
-                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                    {scmDelivered > 0 ? scmDelivered : "—"}
-                  </td>
-                ) : null}
                 <td className="whitespace-nowrap px-3 py-2">
                   {readOnlyDelivered || disabled ? (
                     <span className="tabular-nums">{delivered}</span>
@@ -548,13 +2271,12 @@ export function CloudPoDeliveryLinesEditor({
                     <Input
                       type="number"
                       min={0}
-                      max={inputMax > 0 ? inputMax : undefined}
+                      max={qty > 0 ? qty : undefined}
                       step={1}
-                      value={deliveredValue}
+                      value={line.delivered_quantity}
                       className="h-8 w-24 cursor-pointer"
-                      disabled={isOnsite && inputMax <= 0}
-                      onChange={(e) => updateQty(index, e.target.value)}
-                      aria-label={`${isOnsite ? "Onsite" : "SCM"} delivered quantity for ${line.line_type || "line"}`}
+                      onChange={(e) => updateScmQty(index, e.target.value)}
+                      aria-label={`SCM delivered quantity for ${line.line_type || "line"}`}
                     />
                   )}
                 </td>
@@ -567,7 +2289,10 @@ export function CloudPoDeliveryLinesEditor({
                   {qty > 0 ? remaining : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                  {deliveryDate || "—"}
+                  {waveCount > 0 ? waveCount : "—"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                  {line.delivery_date || "—"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
                   {line.customer_po_number || "—"}

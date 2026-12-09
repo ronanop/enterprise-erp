@@ -26,6 +26,7 @@ class EssMeResponse(BaseModel):
     date_of_joining: date
     status: str
     display_name: str
+    company_name: str | None = None
     department_name: str | None = None
     manager_name: str | None = None
     date_of_birth: date | None = None
@@ -40,6 +41,8 @@ class EssMeResponse(BaseModel):
     admin_use_web_portal: bool = False
     has_profile_photo: bool = False
     profile_photo_updated_at: datetime | None = None
+    has_social_photo: bool = False
+    social_photo_updated_at: datetime | None = None
 
 
 class EssFaceCaptureProof(BaseModel):
@@ -53,7 +56,7 @@ class EssFaceCaptureProof(BaseModel):
 
 
 class EssProfilePhotoUploadBody(BaseModel):
-    """Front-camera selfie used as the employee profile photo."""
+    """Front-camera selfie used as the attendance enrollment photo."""
 
     image_base64: str = Field(min_length=32)
     file_name: str | None = Field(default="selfie.jpg", max_length=200)
@@ -61,6 +64,13 @@ class EssProfilePhotoUploadBody(BaseModel):
     nonce: str | None = Field(default=None, max_length=128)
     session_token: str | None = Field(default=None, max_length=128)
     image_base64_prev: str | None = Field(default=None, min_length=32)
+
+
+class EssSocialPhotoUploadBody(BaseModel):
+    """iConnect+ social avatar (gallery / camera) — not used for attendance match."""
+
+    image_base64: str = Field(min_length=32)
+    file_name: str | None = Field(default="avatar.jpg", max_length=200)
 
 
 class EssFaceCheckBody(BaseModel):
@@ -179,7 +189,7 @@ class EssPunchPolicyResponse(BaseModel):
     selfie_required: bool = False
     face_at_punch_required: bool = False
     face_enrolled: bool = False
-    face_match_threshold: float = 0.80
+    face_match_threshold: float = 0.40
     enrollment_required_message: str | None = None
     capture_security_enabled: bool = True
 
@@ -735,6 +745,9 @@ class EssFeedCommentItem(BaseModel):
     post_id: UUID
     author_employee_id: UUID
     author_name: str
+    author_has_profile_photo: bool = False
+    author_profile_photo_url: str | None = None
+    author_profile_photo_updated_at: datetime | None = None
     body: str
     is_edited: bool
     created_at: datetime

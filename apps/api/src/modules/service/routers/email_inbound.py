@@ -104,19 +104,23 @@ def list_mailbox_messages(
     top: Annotated[int, Query(ge=1, le=50)] = 50,
     poll: Annotated[bool, Query()] = False,
 ):
-    """Recent inbox mail for Service Head / Engineer (MailAPI or Graph).
+    """Recent inbox mail for NOC TL / Engineer (MailAPI or Graph).
 
     Pass poll=true to auto-create tickets from subjects containing \"ticket\"
     before returning the inbox (no separate POST needed).
     """
     _ = ctx
+    if not settings.mailapi_configured and not settings.graph_mail_configured:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Mailbox not configured. Set MAILAPI_ENABLED/BASE_URL/API_KEY "
+                "or MICROSOFT_* / AZURE_* + GRAPH_MAILBOX_EMAIL."
+            ),
+        )
 
     poll_summary: str | None = None
-    if (
-        poll
-        and settings.email_ticket_enabled
-        and (settings.mailapi_configured or settings.graph_mail_configured)
-    ):
+    if poll and settings.email_ticket_enabled:
         from modules.service.tasks import poll_support_mailbox
 
         poll_result = poll_support_mailbox()
@@ -133,13 +137,20 @@ def list_mailbox_messages(
 
     try:
         result = MailboxInboxService(db).list_messages(top=top)
+        # Persist tickets created while listing (get_db does not auto-commit).
+        db.commit()
     except RuntimeError as exc:
-        result = MailboxInboxService(db)._offline_result(str(exc))
+        db.rollback()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        result = MailboxInboxService(db)._offline_result(
-            f"Mailbox unavailable: {exc}. "
-            "Configure MAILAPI_* or Graph credentials, then Refresh."
-        )
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Mailbox unavailable: {exc}. "
+                "MailAPI at MAILAPI_BASE_URL must be running for the configured MAILAPI_MAILBOX."
+            ),
+        ) from exc
     result.poll_summary = poll_summary
     return APIResponse(message="OK", data=result)
 
@@ -171,7 +182,7 @@ def email_automation_status(
     ctx: Annotated[TenantContext, Depends(require_permission("service.request:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Email automation status — service head / manager only."""
+    """Email automation status — NOC TL / manager only."""
     recent = db.scalar(
         select(func.count()).select_from(SvcEmailIngestLog).where(
             SvcEmailIngestLog.tenant_id == ctx.tenant_id,

@@ -20,6 +20,9 @@ apps/api/var/recruitment-bg-docs/*
 !apps/api/var/recruitment-bg-docs/.gitkeep
 apps/api/var/recruitment-job-evidence/*
 !apps/api/var/recruitment-job-evidence/.gitkeep
+# ESS face ONNX weights (YuNet + AuraFace) — bootstrap at container start
+apps/api/var/face-models/*
+!apps/api/var/face-models/.gitkeep
 # Misplaced local uploads (cwd drift) — never commit
 apps/api/src/var/
 apps/api/var/*.jsonl
@@ -87,3 +90,6 @@ docker/nginx/certs/
 
 .pgdata/
 .env1
+docs/Complete Project Master_Updated_Anurag.xlsx
+docs/Copy of H-Cloud -H2 2025-26 Dell Order tracker_updated 23_Oct_2026 (1).xlsx
+Book1.xlsx

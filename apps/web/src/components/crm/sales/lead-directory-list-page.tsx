@@ -282,7 +282,7 @@ export function LeadDirectoryListPage({
                   <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
                     No {meta.title.toLowerCase()} records yet
                     {kind === "oem"
-                      ? " - add them from a lead form (choose New OEM)."
+                      ? " - CRM admins can add them under OEM Settings."
                       : " - add them when creating a lead."}
                   </td>
                 </tr>

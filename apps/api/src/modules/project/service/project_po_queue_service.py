@@ -29,15 +29,75 @@ _ELIGIBLE_PO_STATUSES = frozenset(
 )
 
 _SHEET_COL_ALIASES: dict[str, tuple[str, ...]] = {
-    "project": ("project", "wave", "project name", "project_name"),
+    # Excel "Project Code" (H-Cloud / uDNS / DRA) — dashboard filter key.
+    "program_code": ("project code", "program code", "program_code"),
+    # Excel "Project Name" preferred; legacy "Project" / wave still maps here.
+    "project": ("project name", "project_name", "project", "wave"),
     "circle": ("circle",),
-    "site": ("site", "site name", "site_name"),
-    "cloud": ("cloud", "cloud name", "cloud_name"),
+    "site": ("site", "site name", "site_name", "location"),
+    "cloud": ("cloud", "cloud name", "cloud_name", "cloud / site code", "cloud/site code"),
     "type": ("type", "line type", "line_type", "item type"),
     "qty": ("qty", "quantity", "qty.", "qnty"),
     "po": ("po", "customer po", "customer_po", "po number", "po no", "po_no"),
     "po_date": ("po date", "po_date", "document date", "document_date"),
 }
+
+_KNOWN_PROGRAM_CODES = frozenset(
+    {
+        "h-cloud",
+        "hcloud",
+        "udns",
+        "u-dns",
+        "dra",
+        "oracle dra",
+        "oracle-dra",
+    }
+)
+
+
+def _normalize_program_code(value: str | None) -> str | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    key = text.casefold().replace("_", "-")
+    if key in {"hcloud", "h-cloud"}:
+        return "H-Cloud"
+    if key in {"udns", "u-dns"}:
+        return "uDNS"
+    if key in {"dra", "oracle dra", "oracle-dra"}:
+        return "DRA"
+    return text[:80]
+
+
+def _infer_program_code(*candidates: str | None) -> str | None:
+    for raw in candidates:
+        text = (raw or "").strip()
+        if not text:
+            continue
+        direct = _normalize_program_code(text)
+        if direct and text.casefold().replace("_", "-") in _KNOWN_PROGRAM_CODES:
+            return direct
+        # "H-Cloud - Manesar" → H-Cloud
+        head = text.split("-", 1)[0].strip() if " - " in text or text.count("-") >= 1 else text
+        if " - " in text:
+            head = text.split(" - ", 1)[0].strip()
+        inferred = _normalize_program_code(head)
+        if inferred and head.casefold().replace("_", "-") in _KNOWN_PROGRAM_CODES:
+            return inferred
+    return None
+
+
+def _program_from_tracker_label(*labels: str | None) -> str | None:
+    blob = " ".join((label or "").casefold() for label in labels)
+    if not blob.strip():
+        return None
+    if "h-cloud" in blob or "hcloud" in blob or "h cloud" in blob:
+        return "H-Cloud"
+    if "udns" in blob or "u-dns" in blob or "u dns" in blob:
+        return "uDNS"
+    if "oracle dra" in blob or " dra " in f" {blob} ":
+        return "DRA"
+    return None
 
 
 def _sheet_tracker_marker(tracker_id: UUID) -> str:
@@ -509,8 +569,20 @@ class ProjectPoQueueService:
         site_name = sites[0] if sites else cloud
         circle_name = circles[0] if circles else None
         application = types[0] if types else None
+        program_code = (
+            _normalize_program_code(getattr(row, "program_code", None))
+            or _infer_program_code(
+                getattr(row, "program_code", None),
+                row.project_name,
+                *(sibling.project_name for sibling in siblings),
+            )
+            or "H-Cloud"
+        )
+        project_title = (row.project_name or "").strip()
+        if not project_title or project_title.casefold() == cloud.casefold():
+            project_title = f"{program_code} - {site_name}"
         description = (
-            f"Cloud project · {cloud}"
+            f"Cloud project · {program_code} · {cloud}"
             + (f" · {len(pos)} PO(s): {', '.join(pos[:12])}" if pos else "")
             + (f" · +{len(pos) - 12} more" if len(pos) > 12 else "")
         )[:2000]
@@ -539,7 +611,8 @@ class ProjectPoQueueService:
             "branch_id": row.branch_id,
             "company_id": row.company_id,
             "po_queue_handoff_id": row.id,
-            "project_name": cloud[:255],
+            "program_code": program_code,
+            "project_name": project_title[:255],
             "customer_id": prefill.customer_id,
             "description": description,
             "currency_code": prefill.currency_code or "INR",
@@ -579,9 +652,14 @@ class ProjectPoQueueService:
         names are case-insensitive unique — re-uploads update in place.
         """
         col_map = _map_sheet_columns(columns)
-        if "project" not in col_map and "cloud" not in col_map:
+        if (
+            "project" not in col_map
+            and "cloud" not in col_map
+            and "program_code" not in col_map
+        ):
             return {"created": 0, "updated": 0, "removed": 0, "skipped": len(rows)}
 
+        tracker_default_program = _program_from_tracker_label(tracker_name, file_name)
         marker = _sheet_tracker_marker(tracker_id)
         consumed_pos = self._consumed_customer_po_numbers(
             ctx, company_id, exclude_seed_marker=marker
@@ -591,6 +669,9 @@ class ProjectPoQueueService:
         filtered_old_po = 0
 
         for raw in rows:
+            program_raw = (
+                _clip(str(raw.get(col_map.get("program_code", ""), "") or ""), 80) or ""
+            )
             project = _clip(str(raw.get(col_map.get("project", ""), "") or ""), 255) or ""
             circle = _clip(str(raw.get(col_map.get("circle", ""), "") or ""), 255) or ""
             site = _clip(str(raw.get(col_map.get("site", ""), "") or ""), 255) or ""
@@ -604,7 +685,7 @@ class ProjectPoQueueService:
                 str(raw.get(col_map.get("po_date", ""), "") or "") if "po_date" in col_map else ""
             )
 
-            if not project and not site and not po:
+            if not project and not site and not po and not program_raw:
                 continue
 
             if po and po.casefold() in consumed_pos:
@@ -616,8 +697,23 @@ class ProjectPoQueueService:
                 cloud_canonical[cloud_key] = cloud_raw or "Unassigned"
             cloud = cloud_canonical[cloud_key]
 
+            program_code = (
+                _normalize_program_code(program_raw)
+                or _infer_program_code(project, site)
+                or tracker_default_program
+            )
             if not project:
-                project = site or po or "Untitled project"
+                if program_code and site:
+                    project = f"{program_code} - {site}"
+                else:
+                    project = site or po or program_code or "Untitled project"
+            elif (
+                program_code
+                and site
+                and project.casefold() == site.casefold()
+            ):
+                # Legacy rows used Site as Project — normalize to Code - Site.
+                project = f"{program_code} - {site}"
 
             key = _line_key(
                 cloud=cloud,
@@ -639,9 +735,12 @@ class ProjectPoQueueService:
                     or po_date > existing_line["document_date"]
                 ):
                     existing_line["document_date"] = po_date
+                if program_code and not existing_line.get("program_code"):
+                    existing_line["program_code"] = program_code
                 continue
             lines[key] = {
                 "cloud_name": cloud,
+                "program_code": program_code,
                 "project_name": project,
                 "circle_name": circle or None,
                 "site_name": site or None,
@@ -679,6 +778,7 @@ class ProjectPoQueueService:
             remarks = (
                 f"{marker}\n"
                 f"Source: {source_label}\n"
+                f"Project Code: {item.get('program_code') or '-'}\n"
                 f"Cloud: {item['cloud_name']}\n"
                 f"Project: {item['project_name']}\n"
                 f"Circle: {item['circle_name'] or '-'}\n"
@@ -694,6 +794,7 @@ class ProjectPoQueueService:
                 "is_seed": True,
                 "seed_marker": marker,
                 "shared_at": shared_at,
+                "program_code": item.get("program_code"),
                 "project_name": item["project_name"],
                 "circle_name": item["circle_name"],
                 "site_name": item["site_name"],
@@ -827,6 +928,7 @@ class ProjectPoQueueService:
             company_id=handoff.company_id,
             created_at=handoff.created_at,
             shared_at=handoff.shared_at,
+            program_code=getattr(handoff, "program_code", None),
             project_name=handoff.project_name,
             circle_name=handoff.circle_name,
             site_name=handoff.site_name,
@@ -843,10 +945,22 @@ class ProjectPoQueueService:
         customer_po = (handoff.customer_po_number or "").strip() or None
         company_po = (handoff.company_po_number or "").strip() or None
         cloud = (getattr(handoff, "cloud_name", None) or "").strip() or None
-        # Cloud-wise create: project name is the unique cloud, not a tracker wave/PO.
-        project_title = cloud or (handoff.project_name or "").strip() or None
+        program_code = (
+            _normalize_program_code(getattr(handoff, "program_code", None))
+            or _infer_program_code(handoff.project_name)
+            or ("H-Cloud" if cloud else None)
+        )
+        # Prefer tracker Project Name; else Program - Site; else cloud.
+        project_title = (handoff.project_name or "").strip() or None
+        if not project_title:
+            site = (handoff.site_name or "").strip()
+            if program_code and site:
+                project_title = f"{program_code} - {site}"
+            else:
+                project_title = cloud or site or None
         description = (
-            f"Cloud project · {cloud or handoff.project_name or handoff.site_name or 'site'}"
+            f"Cloud project · {program_code or cloud or handoff.site_name or 'site'}"
+            + (f" · {cloud}" if cloud and program_code else "")
             + (f" · Customer PO {customer_po}" if customer_po and not cloud else "")
         )
         return ProjectPoPrefillResponse(
@@ -867,7 +981,9 @@ class ProjectPoQueueService:
             crm_opportunity_id=None,
             circle_name=handoff.circle_name,
             entity_state=handoff.circle_name,
+            program_code=program_code,
             project_title=project_title,
+            cloud_name=cloud,
             rack_quantity=handoff.rack_quantity,
             server_quantity=handoff.server_quantity,
             server_type=handoff.server_type or (getattr(handoff, "line_type", None)),
@@ -913,6 +1029,7 @@ class ProjectPoQueueService:
             company_id=order.company_id,
             created_at=None,
             shared_at=shared_at,
+            program_code=getattr(handoff, "program_code", None),
             project_name=handoff.project_name,
             circle_name=handoff.circle_name,
             site_name=handoff.site_name,
@@ -937,6 +1054,7 @@ class ProjectPoQueueService:
             is_seed=bool(row.is_seed),
             challan_id=row.challan_id,
             shared_at=row.shared_at,
+            program_code=getattr(row, "program_code", None),
             project_name=row.project_name,
             circle_name=row.circle_name,
             site_name=row.site_name,

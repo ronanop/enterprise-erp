@@ -180,10 +180,13 @@ class ModuleAccessService:
         existing = self._modules.get_assignment(ctx.tenant_id, user_id, key)
         if existing is None:
             raise NotFoundException("User has no access to this module")
+        # Drop the module assignment entirely (admin or member) so sibling
+        # modules like Incident Tickets stay independent of Service.
         if (existing.role or MODULE_ROLE_MEMBER) == MODULE_ROLE_ADMIN:
             self._set_admin(ctx, user, key, grant=False)
-        else:
-            self._members.remove_member(ctx, key, user_id)
+        leftover = self._modules.get_assignment(ctx.tenant_id, user_id, key)
+        if leftover is not None:
+            self._modules.delete_assignment(leftover)
         self._revoke_asset_domain(ctx, user_id, key)
         return self._users.get_user(ctx.tenant_id, user_id)
 

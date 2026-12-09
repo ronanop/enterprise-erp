@@ -10,8 +10,8 @@ type PhotoSource = {
 };
 
 /**
- * Authenticated blob/file URI for any same-company employee's enrolled selfie.
- * Used on iConnect+ profiles, feed cards, and story tray (not just "me").
+ * Authenticated blob/file URI for a same-company employee's iConnect+ social avatar.
+ * Used on feed profiles, post cards, comments, and story tray — never attendance selfie.
  */
 export function useEmployeeProfilePhotoUri(source: PhotoSource): string | null {
   const [uri, setUri] = useState<string | null>(null);

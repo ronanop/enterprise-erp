@@ -250,7 +250,9 @@ class LeadResponse(OrmModel):
     presales_call_aligned: bool | None = None
     presales_call_contact_name: str | None = None
     presales_call_by_product: str | None = None
+    custom_fields: dict[str, Any] | None = None
     version: int
+    created_at: datetime | None = None
 
 
 class OpportunityCreate(BaseModel):
@@ -317,9 +319,12 @@ class OpportunityResponse(OrmModel):
     owner_employee_id: UUID
     status: str
     current_stage: str
+    document_date: date | None = None
+    expected_close_date: date | None = None
     expected_revenue: Decimal
     probability_percent: Decimal
     forecast_amount: Decimal | None
+    deal_won_amount: Decimal | None = None
     customer_id: UUID | None
     sales_quotation_id: UUID | None
     sales_order_id: UUID | None
@@ -329,7 +334,9 @@ class OpportunityResponse(OrmModel):
     sow_attached: bool = False
     boq_approved: bool = False
     sow_approved: bool = False
+    sow_skipped: bool = False
     oem_quote_attached: bool = False
+    oem_quotation_received: bool = False
     customer_po_attached: bool = False
     customer_po_approved: bool = False
     po_finance_status: str = "not_required"
@@ -368,6 +375,11 @@ class OpportunityResponse(OrmModel):
     lease_interest_rate_pct: Decimal | None = None
     lease_tenure_months: int | None = None
     lease_monthly_rental: Decimal | None = None
+    notes: str | None = None
+    custom_fields: dict[str, Any] | None = None
+    won_at: datetime | None = None
+    lost_at: datetime | None = None
+    lost_reason: str | None = None
     version: int
     created_at: datetime | None = None
 
@@ -1005,6 +1017,42 @@ class CompanyResponse(OrmModel):
     custom_fields: dict[str, Any] = Field(default_factory=dict)
     version: int
     created_at: datetime | None = None
+    updated_at: datetime | None = None
+    has_access: bool = True
+    access_request_status: str | None = None
+
+
+class CompanyAccessGrantRequest(BaseModel):
+    user_id: UUID
+    member_role: str = Field(default="sales", pattern="^(sales|isr|other)$")
+
+
+class CompanyAccessGrantResponse(BaseModel):
+    id: UUID
+    company_account_id: UUID
+    user_id: UUID
+    display_name: str | None = None
+    email: str = ""
+    member_role: str | None = None
+    source: str
+    granted_by: UUID | None = None
+    granted_at: datetime | None = None
+
+
+class CompanyAccessRequestCreate(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CompanyAccessRequestResponse(BaseModel):
+    id: UUID
+    company_account_id: UUID
+    company_name: str | None = None
+    requested_by: UUID
+    status: str
+    note: str | None = None
+    decided_by: UUID | None = None
+    decided_at: datetime | None = None
+    decision_remark: str | None = None
 
 
 class ContactCreate(BaseModel):
@@ -1082,12 +1130,12 @@ class LeadCreateFromCompany(BaseModel):
     """Body for POST /crm/companies/{id}/leads - the only sales-lead entry point."""
 
     branch_id: UUID
-    first_name: str | None = None
-    last_name: str | None = None
-    salutation: str | None = None
-    designation: str = Field(min_length=1)
-    mobile: str | None = None
-    email: str | None = None
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    salutation: str | None = Field(default=None, max_length=20)
+    designation: str = Field(min_length=1, max_length=100)
+    mobile: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
     lead_source_id: UUID
     partner_names: str | None = None
     marketing_event_id: UUID | None = None
@@ -1099,24 +1147,24 @@ class LeadCreateFromCompany(BaseModel):
     expected_closure_date: date | None = None
     product_type: str | None = None
     sub_product_category: str = Field(min_length=1)
-    sub_product: str | None = None
-    sub_product_other: str | None = None
-    engagement_score: int | None = None
-    portal_link: str | None = None
-    project_title: str | None = None
-    requirement_type: str | None = None
-    purchase_model: str | None = None
-    dr_number: str | None = None
-    new_dr_number: str | None = None
+    sub_product: str | None = Field(default=None, max_length=100)
+    sub_product_other: str | None = Field(default=None, max_length=100)
+    engagement_score: int | None = Field(default=None, ge=0, le=32767)
+    portal_link: str | None = Field(default=None, max_length=500)
+    project_title: str | None = Field(default=None, max_length=255)
+    requirement_type: str | None = Field(default=None, max_length=100)
+    purchase_model: str | None = Field(default=None, max_length=100)
+    dr_number: str | None = Field(default=None, max_length=100)
+    new_dr_number: str | None = Field(default=None, max_length=100)
     deal_type: str | None = None
-    industry: str | None = None
-    territory: str | None = None
-    region: str | None = None
-    street: str | None = None
-    city: str | None = None
-    state: str | None = None
-    zip: str | None = None
-    country: str | None = None
+    industry: str | None = Field(default=None, max_length=100)
+    territory: str | None = Field(default=None, max_length=100)
+    region: str | None = Field(default=None, max_length=100)
+    street: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
+    zip: str | None = Field(default=None, max_length=30)
+    country: str | None = Field(default=None, max_length=100)
     oem_name: str | None = None
     oem_contact_person: str | None = None
     oem_contact_number: str | None = None
@@ -1125,23 +1173,92 @@ class LeadCreateFromCompany(BaseModel):
     distributor_contact: str | None = None
     distributor_contact_person: str | None = None
     distributor_contact_email: str | None = None
-    distributor_department: str | None = None
-    end_customer_name: str | None = None
-    end_customer_location: str | None = None
-    sale_type: str | None = None
-    entity_name: str | None = None
-    entity_email: str | None = None
+    distributor_department: str | None = Field(default=None, max_length=150)
+    end_customer_name: str | None = Field(default=None, max_length=255)
+    end_customer_location: str | None = Field(default=None, max_length=255)
+    sale_type: str | None = Field(default=None, max_length=30)
+    entity_name: str | None = Field(default=None, max_length=255)
+    entity_email: str | None = Field(default=None, max_length=255)
     entity_address: str | None = None
-    entity_gst: str | None = None
-    entity_contact: str | None = None
+    entity_gst: str | None = Field(default=None, max_length=30)
+    entity_contact: str | None = Field(default=None, max_length=100)
     requires_boq: bool = False
     requires_sow: bool = False
     notes: str | None = None
     presales_owner_id: UUID | None = None
     presales_call_aligned: bool | None = None
-    presales_call_contact_name: str | None = None
+    presales_call_contact_name: str | None = Field(default=None, max_length=150)
     presales_call_by_product: str | None = None
     custom_fields: dict[str, Any] | None = None
+
+    @field_validator(
+        "marketing_event_id",
+        "owner_employee_id",
+        "assign_to_id",
+        "presales_owner_id",
+        "assigned_date",
+        "expected_closure_date",
+        mode="before",
+    )
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        """CRM forms often send '' for cleared UUID/date selects — treat as null."""
+        if value == "" or value is None:
+            return None
+        return value
+
+    @field_validator(
+        "first_name",
+        "last_name",
+        "salutation",
+        "mobile",
+        "email",
+        "partner_names",
+        "product_type",
+        "sub_product",
+        "sub_product_other",
+        "portal_link",
+        "project_title",
+        "requirement_type",
+        "purchase_model",
+        "dr_number",
+        "new_dr_number",
+        "deal_type",
+        "industry",
+        "territory",
+        "region",
+        "street",
+        "city",
+        "state",
+        "zip",
+        "country",
+        "oem_name",
+        "oem_contact_person",
+        "oem_contact_number",
+        "oem_contact_email",
+        "distributor_name",
+        "distributor_contact",
+        "distributor_contact_person",
+        "distributor_contact_email",
+        "distributor_department",
+        "end_customer_name",
+        "end_customer_location",
+        "sale_type",
+        "entity_name",
+        "entity_email",
+        "entity_address",
+        "entity_gst",
+        "entity_contact",
+        "notes",
+        "presales_call_contact_name",
+        "presales_call_by_product",
+        mode="before",
+    )
+    @classmethod
+    def _blank_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
 
 
 class LeadLostRequest(BaseModel):
@@ -1712,6 +1829,7 @@ class OvfResponse(OrmModel):
     freight_medium: str | None = None
     freight_weight_kg: Decimal | None = None
     freight_insurance: bool = False
+    custom_fields: dict[str, Any] | None = None
     version: int
     created_at: datetime | None = None
 
@@ -2086,7 +2204,7 @@ class AttachmentCreate(BaseModel):
     entity_id: UUID
     branch_id: UUID
     company_id: UUID | None = None
-    file_name: str = Field(min_length=1, max_length=255)
+    file_name: str = Field(min_length=1, max_length=500)
     category: str = Field(default="other", max_length=50)
     source: str = Field(default="upload", pattern="^(upload|link|google_drive|onedrive|dropbox|box)$")
     file_path: str | None = Field(default=None, max_length=1000)
@@ -2170,6 +2288,15 @@ class CrmMemberOption(BaseModel):
     user_id: UUID
 
 
+class AttachmentUploadItem(BaseModel):
+    """One file in a multi-attachment submit (My Jobs / blueprint)."""
+
+    file_name: str = Field(min_length=1, max_length=500)
+    content_base64: str | None = None
+    content_type: str | None = None
+    file_path: str | None = None
+
+
 class ApprovalTaskDecisionRequest(BaseModel):
     decision: str = Field(pattern="^(approved|rejected)$")
     remark: str | None = None
@@ -2183,6 +2310,7 @@ class ApprovalTaskDecisionRequest(BaseModel):
     content_base64: str | None = None
     content_type: str | None = None
     file_path: str | None = None
+    files: list[AttachmentUploadItem] | None = None
 
 
 class PoValidationStageResponse(BaseModel):
@@ -2279,6 +2407,7 @@ class BlueprintActionRequest(BaseModel):
     file_path: str | None = None
     content_base64: str | None = None
     content_type: str | None = None
+    files: list[AttachmentUploadItem] | None = None
     team_role: str | None = None
     remarks: str | None = None
     remark: str | None = None
@@ -2339,10 +2468,19 @@ class KycRecordResponse(OrmModel):
 # --- Custom / saved reports ---
 
 
+class ReportFilterSpec(BaseModel):
+    """Saved-report filter. Company/account filters are intentionally unsupported."""
+
+    field: str
+    op: str = "eq"  # eq | in | gte | lte
+    value: str | list[str] | None = None
+
+
 class SavedReportCreate(BaseModel):
     report_name: str
     primary_module: str
     columns: list[str]
+    filters: list[ReportFilterSpec] | None = None
     folder_name: str | None = None
     description: str | None = None
     company_id: UUID | None = None
@@ -2351,6 +2489,7 @@ class SavedReportCreate(BaseModel):
 class SavedReportUpdate(BaseModel):
     report_name: str | None = None
     columns: list[str] | None = None
+    filters: list[ReportFilterSpec] | None = None
     folder_name: str | None = None
     description: str | None = None
     version: int | None = None
@@ -2379,6 +2518,7 @@ class SavedReportResponse(OrmModel):
 class ReportRunRequest(BaseModel):
     primary_module: str
     columns: list[str]
+    filters: list[ReportFilterSpec] | None = None
     company_id: UUID | None = None
     preview_limit: int | None = None
 
@@ -2389,3 +2529,67 @@ class ReportRunResponse(BaseModel):
     record_count: int
     primary_module: str
     module_label: str
+
+
+class SalesTargetUpsert(BaseModel):
+    employee_id: UUID
+    fiscal_year: int
+    quarter: str
+    target_amount: Decimal
+    notes: str | None = None
+    company_id: UUID | None = None
+
+
+class SalesTargetBulkUpsert(BaseModel):
+    items: list[SalesTargetUpsert]
+
+
+class SalesTargetResponse(BaseModel):
+    id: UUID
+    employee_id: UUID
+    employee_name: str | None = None
+    employee_code: str | None = None
+    fiscal_year: int
+    quarter: str
+    target_amount: Decimal
+    notes: str | None = None
+    company_id: UUID
+    version: int
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class SalesTargetComparisonRow(BaseModel):
+    employee_id: UUID
+    employee_name: str | None = None
+    employee_code: str | None = None
+    fiscal_year: int
+    quarter: str
+    target_amount: Decimal
+    achieved_amount: Decimal
+    pipeline_amount: Decimal
+    committed_amount: Decimal
+    target_id: UUID | None = None
+
+
+class GlobalSearchHit(BaseModel):
+    id: str
+    kind: str
+    title: str
+    subtitle: str
+    href: str
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class GlobalSearchResponse(BaseModel):
+    query: str
+    companies: list[GlobalSearchHit] = Field(default_factory=list)
+    codes: list[GlobalSearchHit] = Field(default_factory=list)
+    leads: list[GlobalSearchHit] = Field(default_factory=list)
+    opportunities: list[GlobalSearchHit] = Field(default_factory=list)
+    quotes: list[GlobalSearchHit] = Field(default_factory=list)
+    ovfs: list[GlobalSearchHit] = Field(default_factory=list)
+    contacts: list[GlobalSearchHit] = Field(default_factory=list)
+    products: list[GlobalSearchHit] = Field(default_factory=list)
+    oems: list[GlobalSearchHit] = Field(default_factory=list)
+    totals: dict[str, int] = Field(default_factory=dict)

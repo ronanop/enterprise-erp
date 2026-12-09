@@ -22,7 +22,7 @@ class HrAttendancePunchEvent(Base, *HrTransactionMixin):
     __tablename__ = "hr_attendance_punch_event"
     __table_args__ = (
         CheckConstraint(
-            "punch_action IN ('check_in','check_out')",
+            "punch_action IN ('check_in','check_out','punch')",
             name="ck_hr_att_punch_action",
         ),
         CheckConstraint(

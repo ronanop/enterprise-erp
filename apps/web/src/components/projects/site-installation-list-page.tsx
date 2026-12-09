@@ -43,6 +43,12 @@ const STAGE_META: Record<
     description: "Material movement - quantities and warehouse delivery dates.",
     empty: "No sites in SCM / Logistics.",
   },
+  iut: {
+    title: "IUT",
+    description:
+      "Inter-Unit Transfer - per PO line Yes/No and new site name before Onsite Delivery.",
+    empty: "No sites in IUT.",
+  },
   onsite_delivery: {
     title: "Onsite Delivery",
     description: "MO request and server / rack / PDU on-site delivery.",
@@ -81,7 +87,7 @@ export function SiteInstallationListPage({ stage }: { stage?: string }) {
     : {
       title: "All Sites",
       description:
-        "Site installation register across Intake → Survey → SCM → Onsite Delivery → Material Handover → Installation → Acceptance.",
+        "Site installation register across Intake → Survey → SCM → IUT → Onsite Delivery → Material Handover → Installation → Acceptance.",
       empty: "No site installations yet. Create a project to seed the workflow.",
     };
 

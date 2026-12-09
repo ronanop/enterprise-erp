@@ -3,7 +3,12 @@ set -e
 
 cd /app
 
-echo "entrypoint: role=${1:-api} environment=${ENVIRONMENT:-unknown}"
+ROLE="${1:-api}"
+export CONTAINER_ROLE="$ROLE"
+# HEALTHCHECK runs in a separate process and does not see shell exports —
+# persist role for the image health probe (api vs worker/beat).
+printf '%s' "$ROLE" > /tmp/container_role
+echo "entrypoint: role=${ROLE} environment=${ENVIRONMENT:-unknown}"
 
 # Coolify / production preflight — fail fast with clear messages
 if [ -z "${DATABASE_URL:-}" ]; then
@@ -44,7 +49,7 @@ if [ -z "${CELERY_BROKER_URL:-}" ]; then
   export CELERY_BROKER_URL="amqp://${RABBITMQ_USER:-erp}:${RABBITMQ_PASSWORD:-erp_change_me}@rabbitmq:5672//"
 fi
 
-# ESS face models (YuNet + SFace) — download once into /app/var (persisted volume).
+# ESS face models (YuNet + AuraFace-v1) — download once into /app/var (persisted volume).
 if [ "${BOOTSTRAP_FACE_MODELS:-true}" = "true" ]; then
   echo "Ensuring ESS face models under /app/var/face-models…"
   if ! python scripts/bootstrap_face_models.py; then
@@ -77,9 +82,18 @@ if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
       echo "ERROR: could not widen alembic_version.version_num." >&2
       exit 1
     fi
+    # If a multi-head stamp was later linearized, ancestor+descendant rows
+    # crash ``upgrade heads`` with "overlaps with other requested revisions".
+    echo "Healing overlapping alembic_version rows (if any)…"
+    if ! python -m scripts.heal_alembic_version_overlap; then
+      echo "ERROR: could not heal alembic_version overlap." >&2
+      exit 1
+    fi
     echo "Running Alembic migrations (connect_timeout=10)…"
-    if ! alembic upgrade head; then
-      echo "ERROR: alembic upgrade head failed." >&2
+    # ``heads`` (plural) upgrades every branch tip — survives accidental
+    # divergent migrations until a merge revision lands.
+    if ! alembic upgrade heads; then
+      echo "ERROR: alembic upgrade heads failed." >&2
       echo "Most common Coolify cause: RDS security group does not allow this EC2 on port 5432." >&2
       echo "Also verify DATABASE_URL user/password/db name and sslmode=require." >&2
       echo "If you see StringDataRightTruncation on alembic_version, re-run widen_alembic_version." >&2
@@ -92,9 +106,12 @@ fi
 PORT="${PORT:-${API_PORT:-8000}}"
 export API_PORT="$PORT"
 
-case "${1:-api}" in
+case "${ROLE}" in
   api)
     echo "Starting uvicorn on 0.0.0.0:${PORT}"
+    if [ "${UVICORN_RELOAD:-false}" = "true" ]; then
+      exec uvicorn main:app --reload --reload-dir src --host "${API_HOST:-0.0.0.0}" --port "$PORT" --app-dir src
+    fi
     exec uvicorn main:app --host "${API_HOST:-0.0.0.0}" --port "$PORT" --app-dir src
     ;;
   worker)
@@ -104,7 +121,7 @@ case "${1:-api}" in
     exec celery -A workers.celery_app beat -l "${CELERY_LOG_LEVEL:-info}"
     ;;
   migrate)
-    alembic upgrade head
+    alembic upgrade heads
     ;;
   *)
     exec "$@"

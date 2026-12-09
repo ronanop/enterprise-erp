@@ -3,12 +3,23 @@ import { StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { SubHeader } from "@/components/AppHeader";
 import { Button, Card, ErrorBox, Screen, TextField } from "@/components/ui";
+import { useAuth } from "@/context/auth-context";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
+import {
+  getWfhSnapshot,
+  invalidateEssScopeWarm,
+  markEssScopeWarm,
+  setWfhSnapshot,
+  shouldSkipEssRefetch,
+} from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import type { EssWfhRequest } from "@/types/api";
 import { colors, radii } from "@/theme/colors";
 import { formatDisplayDateDDMMYYYY, todayLocalDate } from "@/utils/datetime";
 import { leaveStatusColor, leaveStatusDisplay } from "@/utils/leave-status";
+
+const WFH_REALTIME_SCOPES = ["wfh"];
 
 const PORTIONS = [
   { id: "full_day", label: "Full day" },
@@ -17,6 +28,8 @@ const PORTIONS = [
 ];
 
 export default function WfhScreen() {
+  const { me } = useAuth();
+  const employeeId = me?.employee_id;
   const [rows, setRows] = useState<EssWfhRequest[]>([]);
   const [wfhDate, setWfhDate] = useState(todayLocalDate());
   const [endDate, setEndDate] = useState("");
@@ -28,18 +41,57 @@ export default function WfhScreen() {
 
   const refresh = useCallback(async () => {
     const list = await essService.listWfh();
-    setRows(list.data ?? []);
-  }, []);
+    const next = list.data ?? [];
+    setRows(next);
+    if (employeeId) {
+      await setWfhSnapshot(employeeId, { rows: next });
+      markEssScopeWarm("wfh", employeeId);
+    }
+  }, [employeeId]);
+
+  const [wfhFocused, setWfhFocused] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      refresh().catch((err) =>
-        setError(
-          err instanceof ApiClientError ? err.message : "Failed to load WFH",
-        ),
-      );
-    }, [refresh]),
+      let cancelled = false;
+      setWfhFocused(true);
+      void (async () => {
+        let savedAt: string | undefined;
+        if (employeeId) {
+          const cached = await getWfhSnapshot(employeeId);
+          if (!cancelled && cached) {
+            setRows(cached.rows);
+            savedAt = cached.savedAt;
+          }
+          if (shouldSkipEssRefetch("wfh", employeeId, savedAt)) return;
+        }
+        try {
+          if (!cancelled) await refresh();
+          if (!cancelled) setError(null);
+        } catch (err) {
+          if (!cancelled) {
+            setError(
+              err instanceof ApiClientError
+                ? err.message
+                : "Failed to load WFH",
+            );
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+        setWfhFocused(false);
+        if (employeeId) invalidateEssScopeWarm("wfh", employeeId);
+      };
+    }, [employeeId, refresh]),
   );
+
+  useHrmsRealtimeRefresh({
+    scopes: WFH_REALTIME_SCOPES,
+    employeeId,
+    enabled: wfhFocused,
+    onRefresh: refresh,
+  });
 
   async function onSubmit() {
     setLoading(true);
@@ -54,6 +106,7 @@ export default function WfhScreen() {
       });
       setMessage("WFH request submitted for manager approval");
       setReason("");
+      if (employeeId) invalidateEssScopeWarm("wfh", employeeId);
       await refresh();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Submit failed");

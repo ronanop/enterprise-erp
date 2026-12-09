@@ -73,8 +73,16 @@ def _parse_presales_by_product(raw: str | None) -> dict[str, dict]:
         out[product] = {
             "aligned": aligned,
             "contact_name": str(value.get("contact_name") or "").strip(),
+            "contact_user_id": str(value.get("contact_user_id") or "").strip(),
         }
     return out
+
+
+def _presales_entry_has_contact(entry: dict) -> bool:
+    return bool(
+        str(entry.get("contact_user_id") or "").strip()
+        or str(entry.get("contact_name") or "").strip()
+    )
 
 
 def _presales_ready_from_map(product_types: list[str], by_product: dict[str, dict]) -> bool:
@@ -84,9 +92,54 @@ def _presales_ready_from_map(product_types: list[str], by_product: dict[str, dic
         entry = by_product.get(product) or {}
         if entry.get("aligned") is not True:
             return False
-        if not str(entry.get("contact_name") or "").strip():
+        if not _presales_entry_has_contact(entry):
             return False
     return True
+
+
+def _presales_contact_user_ids(
+    lead: "CrmLead",
+    *,
+    action: str,
+) -> list[UUID]:
+    """My Jobs assignees from PreSales contact users for BOQ/SOW routing."""
+    by_product = _parse_presales_by_product(getattr(lead, "presales_call_by_product", None))
+    product_types = _lead_product_types(lead)
+    if not by_product or not product_types:
+        return []
+
+    def collect(*, services_only: bool | None) -> list[UUID]:
+        ids: list[UUID] = []
+        seen: set[UUID] = set()
+        for product in product_types:
+            entry = by_product.get(product) or {}
+            if entry.get("aligned") is not True:
+                continue
+            raw_uid = str(entry.get("contact_user_id") or "").strip()
+            if not raw_uid:
+                continue
+            is_services = product.strip().lower() == "services"
+            if services_only is True and not is_services:
+                continue
+            if services_only is False and is_services:
+                continue
+            try:
+                uid = UUID(raw_uid)
+            except ValueError:
+                continue
+            if uid in seen:
+                continue
+            seen.add(uid)
+            ids.append(uid)
+        return ids
+
+    if action == "provide_sow_attachment":
+        ids = collect(services_only=True)
+        return ids or collect(services_only=None)
+    if action == "provide_boq_attachment":
+        ids = collect(services_only=False)
+        return ids or collect(services_only=None)
+    return collect(services_only=None)
 
 
 class LeadSourceService:
@@ -137,51 +190,54 @@ class LeadService:
         ctx: TenantContext,
         company_id: UUID | None = None,
         company_account_id: UUID | None = None,
+        *,
+        q: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
+        # List stays read-only/fast. Convert heal belongs on get/convert/jobs, not directory browse.
+        # Inside an accessible sales account: full account data (owner / grant / CSR parity).
+        if company_account_id is not None and not self._visibility.is_admin(ctx):
+            if not self._visibility.can_access_company_account_id(ctx, company_account_id):
+                return []
+            return self._repo.list_leads(
+                ctx,
+                cid,
+                company_account_id,
+                q=q,
+                offset=offset,
+                limit=limit,
+            )
+
         created_by: UUID | None = None
+        accessible_account_ids: list[UUID] | None = None
         if self._visibility.requires_creator_scope(ctx):
             created_by = self._visibility.current_user_id(ctx)
             if created_by is None:
                 return []
-        rows = self._repo.list_leads(
-            ctx, cid, company_account_id, created_by=created_by
+            accessible_account_ids = self._visibility.company_account_ids_for_user(ctx, cid) or []
+        return self._repo.list_leads(
+            ctx,
+            cid,
+            company_account_id,
+            created_by=created_by,
+            accessible_account_ids=accessible_account_ids,
+            q=q,
+            offset=offset,
+            limit=limit,
         )
-        # Convert any open sales leads that already have required BOQ/SOW attached
-        # (covers cases where My Jobs finished before auto-convert was deployed).
-        convert_ids: list[UUID] = []
-        for lead in rows:
-            if lead.company_account_id is None or lead.blueprint_state != "open":
-                continue
-            # Heal orphan opportunities first (partial convert left lead open).
-            if self._find_existing_convert_opportunity(lead) is not None:
-                convert_ids.append(lead.id)
-                continue
-            if (
-                self._presales_call_ready(lead)
-                and (bool(lead.requires_boq) or bool(lead.requires_sow))
-                and not self._lead_docs_pending(lead)
-            ):
-                convert_ids.append(lead.id)
-        converted_ids: set[UUID] = set()
-        for lead_id in convert_ids:
-            try:
-                # convert() itself heals existing opps; maybe_auto_convert covers docs-ready.
-                self.convert(ctx, lead_id)
-                converted_ids.add(lead_id)
-            except Exception:
-                # Failed convert must not poison this request's session.
-                self._db.rollback()
-                continue
-        if converted_ids:
-            rows = self._repo.list_leads(
-                ctx, cid, company_account_id, created_by=created_by
-            )
-            rows = [lead for lead in rows if lead.id not in converted_ids]
-        return rows
 
     def get(self, ctx: TenantContext, lead_id: UUID) -> CrmLead:
         row = self._repo.get(ctx, lead_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            row = self._db.scalar(
+                select(CrmLead).where(
+                    CrmLead.id == lead_id,
+                    CrmLead.tenant_id == ctx.tenant_id,
+                    CrmLead.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Lead not found")
         self._visibility.ensure_lead_access(ctx, row)
@@ -195,7 +251,7 @@ class LeadService:
             return None
 
     def _ensure_lead_owner_or_admin(self, ctx: TenantContext, lead: CrmLead) -> None:
-        """Backward-compatible alias - visibility is creator-based for non-admins."""
+        """Backward-compatible alias - account access (owner/grant) or creator."""
         self._visibility.ensure_lead_access(ctx, lead)
     def _ensure_display_snapshot(self, ctx: TenantContext, lead: CrmLead) -> None:
         """Backfill blank address/entity fields from the linked company account."""
@@ -488,8 +544,9 @@ class LeadService:
             raise ConflictException("Lost leads cannot be edited")
         if lead.blueprint_state not in ("open", "converted"):
             raise ConflictException("Only open or converted sales leads can be edited")
-        # Edits stay allowed while waiting on PreSales call / lead BOQ/SOW.
-        if not self._should_lock_for_docs(lead):
+        # Converted leads stay editable from "Edit opportunity". Open leads stay
+        # editable while waiting on PreSales call / lead BOQ/SOW; otherwise respect lock.
+        if lead.blueprint_state != "converted" and not self._should_lock_for_docs(lead):
             sales_blueprint_engine.assert_not_locked(lead)
         if version is not None and int(lead.version or 1) != int(version):
             raise ConflictException("Lead was modified by another user; refresh and try again")
@@ -521,15 +578,26 @@ class LeadService:
             for product in product_types:
                 entry = by_product.get(product) or {}
                 aligned = entry.get("aligned")
-                contact = str(entry.get("contact_name") or "").strip()
+                contact_name = str(entry.get("contact_name") or "").strip()
+                contact_user_id = str(entry.get("contact_user_id") or "").strip()
                 if aligned is not True and aligned is not False:
                     raise ConflictException(
                         f"Select Yes or No for PreSales call alignment on {product}"
                     )
-                if aligned is True and not contact:
+                if aligned is True and not contact_user_id:
                     raise ConflictException(
-                        f"PreSales contact person is required for {product} when Call aligned is Yes"
+                        f"Select a PreSales contact user for {product} when Call aligned is Yes"
                     )
+                if aligned is True and contact_user_id:
+                    try:
+                        UUID(contact_user_id)
+                    except ValueError as exc:
+                        raise ConflictException(
+                            f"Invalid PreSales contact user for {product}"
+                        ) from exc
+                entry["contact_name"] = contact_name
+                entry["contact_user_id"] = contact_user_id
+                by_product[product] = entry
             fields["presales_call_by_product"] = (
                 json.dumps(by_product, separators=(",", ":")) if by_product else None
             )
@@ -543,9 +611,10 @@ class LeadService:
             )
             contacts = [
                 str((by_product.get(product) or {}).get("contact_name") or "").strip()
+                or str((by_product.get(product) or {}).get("contact_user_id") or "").strip()
                 for product in product_types
                 if (by_product.get(product) or {}).get("aligned") is True
-                and str((by_product.get(product) or {}).get("contact_name") or "").strip()
+                and _presales_entry_has_contact(by_product.get(product) or {})
             ]
             fields["presales_call_aligned"] = True if all_yes else False if any_no else None
             fields["presales_call_contact_name"] = "; ".join(contacts) if contacts else None
@@ -791,46 +860,40 @@ class LeadService:
                 if action in pending_actions:
                     cancel_pending(action)
                 return
-            if action in pending_actions:
-                return
-            # Services leads: SOW attach/approve My Jobs go only to the lead owner
-            # when policies.sow_route_to_owner_when_services is enabled (default).
-            from modules.crm.domain.product_types import product_type_includes_services
-            from modules.crm.service.crm_notification_service import resolve_employee_user_id
+
             from modules.crm.service.crm_settings_service import CrmSettingsService
 
-            settings = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
-            route_sow_to_owner = CrmSettingsService.policy_flag(
-                settings, "sow_route_to_owner_when_services", True
+            # Attachment My Jobs go only to Default task owners for this step.
+            # Requester (lead creator) still sees tracking in My Jobs, without action rights.
+            user_ids = owners.list_user_ids(ctx, step_key)
+            if not user_ids:
+                raise ConflictException(
+                    f"No default owners configured for {step_key.replace('_', ' ')}. "
+                    "Assign owners under CRM → Users → Default task owners before requiring this document."
+                )
+            remarks = (
+                "Required — routed to Default task owners; "
+                "lead converts when documents are attached"
             )
+
+            desired = set(user_ids)
+            existing_for_action = [
+                task for task in pending if task.action == action and task.status == "pending"
+            ]
+            existing_assignees = {
+                task.assigned_user_id
+                for task in existing_for_action
+                if task.assigned_user_id is not None
+                and (task.assigned_role or "") != "admin_copy"
+            }
             if (
-                action == "provide_sow_attachment"
-                and product_type_includes_services(lead.product_type)
-                and route_sow_to_owner
+                existing_for_action
+                and existing_assignees == desired
+                and all((task.assigned_role or "") != "admin_copy" for task in existing_for_action)
             ):
-                owner_uid = resolve_employee_user_id(
-                    self._db, ctx.tenant_id, lead.owner_employee_id
-                )
-                if owner_uid is None:
-                    raise ConflictException(
-                        "Lead owner must have a user login to receive SOW attachment "
-                        "when Services is selected."
-                    )
-                user_ids = [owner_uid]
-                remarks = (
-                    "Required — Services lead: SOW attachment assigned to lead owner only"
-                )
-            else:
-                user_ids = owners.list_user_ids(ctx, step_key) or tasks._admin_recipient_ids(ctx)
-                if not user_ids:
-                    raise ConflictException(
-                        f"No default owners configured for {step_key.replace('_', ' ')}. "
-                        "Assign owners under CRM → Users → Default task owners before requiring this document."
-                    )
-                remarks = (
-                    "Required — lead converts to an opportunity when documents are attached"
-                )
-            from modules.crm.service.crm_settings_service import CrmSettingsService
+                return
+            if action in pending_actions:
+                cancel_pending(action)
 
             effective = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
             _, team_role = CrmSettingsService.approval_step_meta(effective, step_key)
@@ -845,6 +908,7 @@ class LeadService:
                 company_id=lead.company_id,
                 branch_id=lead.branch_id,
                 remarks=remarks,
+                include_admin_copies=False,
             )
 
         call_ready = self._presales_call_ready(lead)
@@ -892,46 +956,51 @@ class LeadService:
         payload: dict | None = None,
     ) -> CrmLead:
         """Resume lead BOQ/SOW attachment after a My Jobs decision."""
-        from modules.crm.service.attachment_service import AttachmentService
+        from modules.crm.service.attachment_service import (
+            AttachmentService,
+            iter_attachment_upload_items,
+        )
 
         payload = payload or {}
         lead = self.get(ctx, lead_id)
         updates: dict = {}
         if action == "provide_boq_attachment":
-            if not payload.get("file_name") or not (
-                payload.get("content_base64") or payload.get("file_path")
-            ):
-                raise ConflictException("A BOQ file is required")
-            AttachmentService(self._db).create(
-                ctx,
-                entity_type="lead",
-                entity_id=lead.id,
-                file_name=payload["file_name"],
-                category="boq",
-                branch_id=lead.branch_id,
-                company_id=lead.company_id,
-                file_path=payload.get("file_path"),
-                content_base64=payload.get("content_base64"),
-                content_type=payload.get("content_type"),
-            )
+            uploads = iter_attachment_upload_items(payload)
+            if not uploads:
+                raise ConflictException("At least one BOQ file is required")
+            attachments = AttachmentService(self._db)
+            for item in uploads:
+                attachments.create(
+                    ctx,
+                    entity_type="lead",
+                    entity_id=lead.id,
+                    file_name=item["file_name"],
+                    category="boq",
+                    branch_id=lead.branch_id,
+                    company_id=lead.company_id,
+                    file_path=item.get("file_path"),
+                    content_base64=item.get("content_base64"),
+                    content_type=item.get("content_type"),
+                )
             updates["boq_attached"] = True
         elif action == "provide_sow_attachment":
-            if not payload.get("file_name") or not (
-                payload.get("content_base64") or payload.get("file_path")
-            ):
-                raise ConflictException("A SOW file is required")
-            AttachmentService(self._db).create(
-                ctx,
-                entity_type="lead",
-                entity_id=lead.id,
-                file_name=payload["file_name"],
-                category="sow",
-                branch_id=lead.branch_id,
-                company_id=lead.company_id,
-                file_path=payload.get("file_path"),
-                content_base64=payload.get("content_base64"),
-                content_type=payload.get("content_type"),
-            )
+            uploads = iter_attachment_upload_items(payload)
+            if not uploads:
+                raise ConflictException("At least one SOW file is required")
+            attachments = AttachmentService(self._db)
+            for item in uploads:
+                attachments.create(
+                    ctx,
+                    entity_type="lead",
+                    entity_id=lead.id,
+                    file_name=item["file_name"],
+                    category="sow",
+                    branch_id=lead.branch_id,
+                    company_id=lead.company_id,
+                    file_path=item.get("file_path"),
+                    content_base64=item.get("content_base64"),
+                    content_type=item.get("content_type"),
+                )
             updates["sow_attached"] = True
         elif action in {"reject_boq_attachment", "reject_sow_attachment"}:
             pass

@@ -33,7 +33,7 @@ class HrAttendance(Base, *HrTransactionMixin):
         ),
         CheckConstraint(
             "attendance_status IN ('present','absent','half_day','work_from_home',"
-            "'holiday','late','week_off','on_duty','miss_punch')",
+            "'holiday','late','week_off','on_duty','miss_punch','checked_in')",
             name="ck_hr_att_day_status",
         ),
         CheckConstraint(

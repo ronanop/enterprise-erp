@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   CheckCircle2,
+  ClipboardCheck,
   Clock3,
   Headphones,
   Inbox,
@@ -29,6 +30,7 @@ export type ServiceNavItem = {
   icon: LucideIcon;
   mailboxAccess?: boolean;
   fieldEngineerOnly?: boolean;
+  headOnly?: boolean;
 };
 
 /** Service ITSM workspace panes (Service-management feature set on main shell). */
@@ -36,6 +38,7 @@ export const SERVICE_NAV: readonly ServiceNavItem[] = [
   { title: "Overview", href: "/service", icon: LayoutDashboard },
   { title: "Request Tickets", href: "/service/service-request-tickets", icon: Ticket },
   { title: "Mailbox", href: "/service/mailbox", icon: Inbox, mailboxAccess: true },
+  { title: "Approvals", href: "/service/approvals", icon: ClipboardCheck, headOnly: true },
   {
     title: "Field Engineer",
     href: "/service/field-engineer",
@@ -45,6 +48,10 @@ export const SERVICE_NAV: readonly ServiceNavItem[] = [
   { title: "SLAs", href: "/service/service-slas", icon: Clock3 },
   { title: "Resolved", href: "/service/resolved-tickets", icon: CheckCircle2 },
 ];
+
+function canViewApprovals(permissions: string[] | undefined | null): boolean {
+  return (permissions ?? []).includes("service.request:approve");
+}
 
 function filterServiceNav(
   items: readonly ServiceNavItem[],
@@ -59,6 +66,7 @@ function filterServiceNav(
 
   return items.filter((item) => {
     if (item.fieldEngineerOnly) return isFe;
+    if (item.headOnly) return !feOnly && canViewApprovals(opts.permissions);
     // Mailbox is a core Service pane from Service-management — visible to all non-FE-only users.
     if (item.mailboxAccess) return !feOnly;
     if (feOnly) return false;

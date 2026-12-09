@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -17,6 +17,11 @@ from modules.foundation.service.hrms_integration_settings_service import (
     HrmsIntegrationSettingsService,
 )
 from modules.master_data.models.employee import MasterEmployee
+
+# Serve DB snapshot unless force_refresh / miss / TTL. ESS GET must not hit HRMS every time.
+# Leave balances re-pulled from HRMS when older than this (app polls ~5s).
+LEAVE_CACHE_TTL = timedelta(seconds=5)
+PROFILE_CACHE_TTL = timedelta(hours=1)
 
 
 def _s(value: Any, limit: int | None = None) -> str:
@@ -50,6 +55,39 @@ def _looks_like_uuid(value: str) -> bool:
     return all(ch in hexdigits for part in parts for ch in part)
 
 
+def _canonical_leave_type_name(code: str, name: str) -> str:
+    """Map known leave codes to stable labels (HRMS sometimes mislabels SL as Festival)."""
+    code_u = (code or "").strip().upper()
+    name_l = (name or "").strip().lower()
+    if code_u in {"CL", "CASUAL", "CA", "CVL"} or "casual" in name_l:
+        return "Casual Leave"
+    if code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"} or "sick" in name_l or "medical" in name_l:
+        return "Sick Leave"
+    if code_u in {"FL", "FH", "RH", "OH", "FESTIVAL", "OPTIONAL", "RESTRICTED"} or (
+        "festival" in name_l or "restricted" in name_l or "optional holiday" in name_l
+    ):
+        if name and "sick" not in name_l and not _looks_like_uuid(name):
+            return name
+        return "Festival Leave"
+    if name and not _looks_like_uuid(name):
+        return name
+    return code or "Leave"
+
+
+def _leave_feature_rank(code: str, name: str) -> int:
+    code_u = (code or "").strip().upper()
+    name_l = (name or "").strip().lower()
+    if code_u in {"CL", "CASUAL", "CA", "CVL"} or "casual" in name_l:
+        return 0
+    if code_u in {"SL", "SICK", "SI", "SKL", "MEDICAL", "ML"} or "sick" in name_l or "medical" in name_l:
+        return 1
+    if code_u in {"FL", "FH", "RH", "OH", "FESTIVAL", "OPTIONAL", "RESTRICTED"} or (
+        "festival" in name_l or "restricted" in name_l or "optional holiday" in name_l
+    ):
+        return 90
+    return 50
+
+
 def _normalize_leave_balances(raw: Any) -> list[dict[str, Any]]:
     """Drop HRMS rows that only expose a leave-type UUID with no human name/code."""
     if not isinstance(raw, list):
@@ -67,13 +105,17 @@ def _normalize_leave_balances(raw: Any) -> list[dict[str, Any]]:
             continue
         row = dict(item)
         row["leave_type_code"] = code
-        row["leave_type_name"] = name if name and not _looks_like_uuid(name) else name
-        if _looks_like_uuid(row.get("leave_type_name") or ""):
-            row["leave_type_name"] = ""
+        if _looks_like_uuid(name):
+            name = ""
+        row["leave_type_name"] = _canonical_leave_type_name(code, name)
         cleaned.append(row)
-    # Prefer human-named / short codes first for ESS balance cards.
+    # Casual + Sick first; festival/optional last for ESS balance cards.
     cleaned.sort(
         key=lambda row: (
+            _leave_feature_rank(
+                _s(row.get("leave_type_code")),
+                _s(row.get("leave_type_name")),
+            ),
             0 if _s(row.get("leave_type_name")) else 1,
             0 if not _looks_like_uuid(_s(row.get("leave_type_code"))) else 1,
             _s(row.get("leave_type_code")),
@@ -130,6 +172,13 @@ class HrmsUserProfileService:
         self._db = db
         self._remote = HrmsIntegrationSettingsService(db)
 
+    @staticmethod
+    def _is_stale(fetched_at: datetime | None, ttl: timedelta, *, now: datetime) -> bool:
+        if fetched_at is None:
+            return True
+        ts = fetched_at if fetched_at.tzinfo else fetched_at.replace(tzinfo=timezone.utc)
+        return (now - ts) > ttl
+
     def get_for_user(
         self,
         *,
@@ -145,35 +194,41 @@ class HrmsUserProfileService:
             raise AppException("This user is not linked to an HRMS employee code")
 
         row = self._get_row(tenant_id, user_id)
-        if force_refresh or row is None:
-            remote_id, data = self._remote.find_employee_by_code(tenant_id, code)
-            if data is None:
-                if row is None:
-                    raise NotFoundException(f"Employee {code} not found on remote HRMS")
-                # Keep saved profile; still try leave from stale cache if remote miss.
-                leave_refreshed = False
-            else:
-                row = self._upsert_row(
-                    tenant_id=tenant_id,
-                    user_id=user_id,
-                    employee_id=employee.id if employee else None,
-                    remote_id=remote_id,
-                    data=data,
-                    actor_user_id=actor_user_id,
-                    update_leave=True,
-                )
-                leave_refreshed = True
-        else:
-            # Always refresh leave balances from remote.
-            remote_id, data = self._remote.find_employee_by_code(tenant_id, code)
-            if data is None:
-                leave_refreshed = False
-            else:
-                self._apply_leave(row, data, actor_user_id=actor_user_id)
-                if remote_id and not row.remote_id:
-                    row.remote_id = remote_id
-                leave_refreshed = True
-                self._db.flush()
+        now = datetime.now(timezone.utc)
+        need_full = force_refresh or row is None or self._is_stale(
+            row.profile_fetched_at if row else None, PROFILE_CACHE_TTL, now=now
+        )
+        need_leave = force_refresh or row is None or self._is_stale(
+            row.leave_fetched_at if row else None, LEAVE_CACHE_TTL, now=now
+        )
+
+        # Cache hit: serve ERP DB snapshot — no remote HRMS round-trip.
+        if row is not None and not need_full and not need_leave:
+            return self._to_view(row, leave_refreshed=False)
+
+        remote_id, data = self._remote.find_employee_by_code(tenant_id, code)
+        leave_refreshed = False
+        if data is None:
+            if row is None:
+                raise NotFoundException(f"Employee {code} not found on remote HRMS")
+            # Keep saved profile/leave when remote miss.
+        elif need_full or row is None:
+            row = self._upsert_row(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                employee_id=employee.id if employee else None,
+                remote_id=remote_id,
+                data=data,
+                actor_user_id=actor_user_id,
+                update_leave=True,
+            )
+            leave_refreshed = True
+        elif need_leave:
+            self._apply_leave(row, data, actor_user_id=actor_user_id, now=now)
+            if remote_id and not row.remote_id:
+                row.remote_id = remote_id
+            leave_refreshed = True
+            self._db.flush()
 
         assert row is not None
         return self._to_view(row, leave_refreshed=leave_refreshed)

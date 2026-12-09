@@ -12,15 +12,15 @@ import {
   OvfOrderLinesSection,
   buildAdditionalChargeVerticals,
   computeOvfMargins,
-  customerRowsFromOvfLines,
   customerRowsFromQuoteLines,
   mergeCustomerRowsWithPoAttachments,
   mergeVendorRowsWithQuoteAttachments,
   persistOvfOrderLinesAfterCreate,
   persistOvfOrderLinesOnUpdate,
+  resolveCustomerChargeRows,
+  resolveVendorChargeRows,
   sumLineTotals,
   validateChargeAttachments,
-  vendorRowsFromOvfLines,
   vendorRowsFromQuoteLines,
   dedupeAttachmentsByFileName,
   supportingRowsFromOvfLines,
@@ -263,15 +263,23 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
             409,
           );
         }
-        const [quoteRow, opportunityRow, ovfLines, quoteLines, attachments, opportunityAttachments] =
-          await Promise.all([
-            getQuote(ovfRow.quote_id),
-            getOpportunity(ovfRow.opportunity_id),
-            listOvfLines(ovfId).catch(() => []),
-            listQuoteLines(ovfRow.quote_id).catch(() => []),
-            listAttachments("ovf", ovfId).catch(() => []),
-            listAttachments("opportunity", ovfRow.opportunity_id).catch(() => []),
-          ]);
+        const [
+          quoteRow,
+          opportunityRow,
+          ovfLines,
+          quoteLines,
+          attachments,
+          opportunityAttachments,
+          linkedQuoteAttachments,
+        ] = await Promise.all([
+          getQuote(ovfRow.quote_id),
+          getOpportunity(ovfRow.opportunity_id),
+          listOvfLines(ovfId).catch(() => []),
+          listQuoteLines(ovfRow.quote_id).catch(() => []),
+          listAttachments("ovf", ovfId).catch(() => []),
+          listAttachments("opportunity", ovfRow.opportunity_id).catch(() => []),
+          listAttachments("quote", ovfRow.quote_id).catch(() => []),
+        ]);
         const ovfPoAttachments = dedupeAttachmentsByFileName(
           attachments.filter((row) => row.category === "customer_po"),
         );
@@ -282,12 +290,18 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
             : dedupeAttachmentsByFileName(
               opportunityAttachments.filter((row) => row.category === "customer_po"),
             );
+        const fromOpportunityQuotes = opportunityAttachments.filter(
+          (row) => row.category === "oem_quote" || row.category === "vendor_quote",
+        );
+        const fromLinkedQuote = linkedQuoteAttachments.filter(
+          (row) => row.category === "vendor_quote",
+        );
         const quoteAttachments =
           ovfQuoteAttachments.length > 0
             ? ovfQuoteAttachments
-            : opportunityAttachments.filter(
-              (row) => row.category === "oem_quote" || row.category === "vendor_quote",
-            );
+            : fromOpportunityQuotes.length > 0
+              ? fromOpportunityQuotes
+              : fromLinkedQuote;
         const copyPriorPo = ovfPoAttachments.length === 0 && poAttachments.length > 0;
         const copyPriorQuote = ovfQuoteAttachments.length === 0 && quoteAttachments.length > 0;
         setOvf(ovfRow);
@@ -315,14 +329,14 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         setVendorNameOptions(await distributorOptionsForOpportunity(opportunityRow));
         setCustomerRows(
           mergeCustomerRowsWithPoAttachments(
-            customerRowsFromOvfLines(ovfLines, quoteLines),
+            resolveCustomerChargeRows(ovfLines, quoteLines),
             poAttachments,
             { copyOnSave: copyPriorPo },
           ),
         );
         setVendorRows(
           mergeVendorRowsWithQuoteAttachments(
-            vendorRowsFromOvfLines(ovfLines, quoteLines),
+            resolveVendorChargeRows(ovfLines, quoteLines, quoteRow?.quote_no),
             quoteAttachments,
             { copyOnSave: copyPriorQuote },
           ),

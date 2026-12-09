@@ -21,6 +21,7 @@ import { ReportStageAwareCell } from "@/components/crm/sales/report-stage-cell";
 import { formatApiError } from "@/services/api-client";
 import {
   cloneSavedCrmReport,
+  exportCrmReportCsv,
   exportCrmReportXlsx,
   getSavedCrmReport,
   runSavedCrmReport,
@@ -36,7 +37,7 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [busy, setBusy] = useState<"clone" | "export" | null>(null);
+  const [busy, setBusy] = useState<"clone" | "export" | "csv" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,6 +95,26 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
     }
   }
 
+  function onExportCsv() {
+    if (!report || !run) return;
+    setMenuOpen(false);
+    setBusy("csv");
+    setError(null);
+    try {
+      const userName =
+        user?.displayName?.trim() || user?.email?.trim() || "User";
+      exportCrmReportCsv({
+        reportName: report.report_name,
+        userName,
+        run,
+      });
+    } catch (err) {
+      setError(formatApiError(err, "Failed to export CSV"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const columns = run?.columns ?? [];
 
   return (
@@ -128,6 +149,14 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
                   }}
                 >
                   {busy === "export" ? "Exporting…" : "Export to Excel"}
+                </RowActionsItem>
+                <RowActionsItem
+                  onClick={() => {
+                    if (busy) return;
+                    onExportCsv();
+                  }}
+                >
+                  {busy === "csv" ? "Exporting…" : "Export to CSV"}
                 </RowActionsItem>
               </RowActionsMenu>
             </div>
@@ -183,7 +212,11 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
                         key={col.key}
                         className="max-w-[280px] truncate px-4 py-2.5 text-muted-foreground"
                       >
-                        <ReportStageAwareCell columnKey={col.key} value={row[col.key]} />
+                        <ReportStageAwareCell
+                          columnKey={col.key}
+                          value={row[col.key]}
+                          moduleKey={report?.primary_module}
+                        />
                       </td>
                     ))}
                   </tr>

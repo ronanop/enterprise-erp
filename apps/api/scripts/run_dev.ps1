@@ -15,4 +15,7 @@ if ($pgBin) {
 }
 
 Write-Host "Starting API on http://0.0.0.0:8000 (reload-dir=src)" -ForegroundColor Cyan
-uvicorn main:app --reload --reload-dir src --host 0.0.0.0 --port 8000 --app-dir src
+Write-Host "Note: if Windows Application Control blocks SQLAlchemy .pyd files, use Docker instead:" -ForegroundColor Yellow
+Write-Host "  docker compose -f docker-compose.local.yml up -d api" -ForegroundColor Yellow
+# python -m avoids WDAC blocking uvicorn.exe; .pyd imports may still be blocked.
+python -m uvicorn main:app --reload --reload-dir src --host 0.0.0.0 --port 8000 --app-dir src

@@ -31,11 +31,29 @@ import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { PageHeader } from "@/components/layout/page-header";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
+import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/services/api-client";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
-import { formatInr, fullName, listSalesLeads, type SalesLead } from "@/services/sales-crm-service";
+import {
+  formatInr,
+  fullName,
+  listSalesLeadsPaged,
+  type SalesLead,
+} from "@/services/sales-crm-service";
 
 type SortKey = LeadListColumnId;
+
+const PAGE_SIZE = 100;
+const SEARCH_DEBOUNCE_MS = 250;
+
+function useDebouncedValue(value: string, delayMs: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(handle);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 export function LeadListPage({
   companyAccountId,
@@ -45,9 +63,13 @@ export function LeadListPage({
   embedded?: boolean;
 } = {}) {
   const [rows, setRows] = useState<SalesLead[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
   const { sortBy, sortDir, onSort } = useTableSort<SortKey>("lead");
   const { settings } = useCrmSettingsEffective();
   const [visibleColumns, setVisibleColumns, columnKeys] = useLeadListVisibleColumns();
@@ -56,29 +78,47 @@ export function LeadListPage({
     setLoading(true);
     setError(null);
     try {
-      setRows(await listSalesLeads(companyAccountId));
+      const result = await listSalesLeadsPaged({
+        companyAccountId,
+        q: debouncedQuery,
+        page: 1,
+        pageSize: PAGE_SIZE,
+      });
+      setRows(result.rows);
+      setHasMore(result.hasMore);
+      setPage(1);
     } catch (err) {
       setRows([]);
+      setHasMore(false);
       setError(err instanceof ApiClientError ? err.message : "Failed to load leads");
     } finally {
       setLoading(false);
     }
-  }, [companyAccountId]);
+  }, [companyAccountId, debouncedQuery]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (r) =>
-        fullName(r).toLowerCase().includes(q) ||
-        r.lead_code.toLowerCase().includes(q) ||
-        r.mobile.includes(q),
-    );
-  }, [rows, query]);
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const next = page + 1;
+      const result = await listSalesLeadsPaged({
+        companyAccountId,
+        q: debouncedQuery,
+        page: next,
+        pageSize: PAGE_SIZE,
+      });
+      setRows((prev) => [...prev, ...result.rows]);
+      setHasMore(result.hasMore);
+      setPage(next);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load more leads");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const orderedColumns = useMemo(() => {
     const defs = leadTableColumnDefs(settings).map((c) => c.key);
@@ -100,8 +140,8 @@ export function LeadListPage({
           String((r.custom_fields as Record<string, unknown> | undefined)?.[col] ?? "") as SortValue;
       }
     }
-    return sortRows(filtered, sortBy, sortDir, accessors);
-  }, [filtered, sortBy, sortDir, orderedColumns]);
+    return sortRows(rows, sortBy, sortDir, accessors);
+  }, [rows, sortBy, sortDir, orderedColumns]);
 
   function renderCell(row: SalesLead, col: LeadListColumnId) {
     if (col.startsWith("cf_")) {
@@ -111,7 +151,14 @@ export function LeadListPage({
     switch (col) {
       case "lead":
         return (
-          <Link href={`/crm/leads/${row.id}`} className="cursor-pointer hover:underline">
+          <Link
+            href={
+              companyAccountId
+                ? `/crm/leads/${row.id}?company=${encodeURIComponent(companyAccountId)}`
+                : `/crm/leads/${row.id}`
+            }
+            className="cursor-pointer hover:underline"
+          >
             {fullName(row)} · {formatCrmCode(row.lead_code)}
           </Link>
         );
@@ -219,7 +266,11 @@ export function LeadListPage({
                     ))}
                     <td className="px-4 py-2.5">
                       <Link
-                        href={`/crm/leads/${row.id}`}
+                        href={
+                          companyAccountId
+                            ? `/crm/leads/${row.id}?company=${encodeURIComponent(companyAccountId)}`
+                            : `/crm/leads/${row.id}`
+                        }
                         className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium transition-colors duration-200 hover:bg-muted/50"
                       >
                         Open
@@ -231,6 +282,20 @@ export function LeadListPage({
             </tbody>
           </table>
         </div>
+        {hasMore && !loading ? (
+          <div className="flex justify-center border-t border-border/60 px-4 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="cursor-pointer transition-opacity duration-200 hover:opacity-90"
+              disabled={loadingMore}
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        ) : null}
       </CrmListPanel>
     </CrmPage>
   );

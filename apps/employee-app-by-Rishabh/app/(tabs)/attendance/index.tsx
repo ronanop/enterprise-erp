@@ -18,9 +18,12 @@ import { OfflineBanner } from "@/components/OfflineBanner";
 import {
   IconAlert,
   IconBack,
+  IconBriefcase,
+  IconCalendar,
   IconCheck,
   IconChevronRight,
   IconClock,
+  IconEdit,
   IconFingerprint,
   IconLocation,
   IconLogin,
@@ -38,14 +41,21 @@ import {
   Card,
   EmptyState,
   ErrorBox,
+  PunchRowsSkeleton,
   Screen,
+  SectionSkeleton,
 } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
 import {
   getAttendanceSnapshot,
+  invalidateEssScopeWarm,
+  invalidateEssScopes,
+  markEssScopeWarm,
   setAttendanceSnapshot,
+  shouldSkipEssRefetch,
 } from "@/lib/ess-snapshot-cache";
 import { formatFaceMatchError } from "@/lib/face-match-copy";
+import { useHrmsRealtimeRefresh } from "@/hooks/use-hrms-realtime-refresh";
 import { isReviewDemoUser } from "@/lib/review-demo";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
@@ -68,11 +78,31 @@ import {
   todayLocalDate,
 } from "@/utils/datetime";
 
-const DAILY_GOAL_H = 8;
+const ATTENDANCE_REALTIME_SCOPES = ["attendance", "home"];
+
+/** Full-day goal — matches HR attendance_rule.full_day_hours default. */
+const DAILY_GOAL_H = 8.5;
 const RING_SIZE = 160;
 const RING_STROKE = 10;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const BIOMETRIC_DOT = "#E8B931";
+const BIOMETRIC_DOT_R = 5;
+
+function isBiometricSource(source?: string | null): boolean {
+  const src = (source || "").toLowerCase();
+  return src === "biometric" || src === "device";
+}
+
+/** Map hours-along-goal (0…DAILY_GOAL_H) onto the ring (starts at 12 o'clock). */
+function ringPointForProgress(progress: number) {
+  const p = Math.min(1, Math.max(0, progress));
+  const theta = -Math.PI / 2 + p * 2 * Math.PI;
+  return {
+    cx: RING_SIZE / 2 + RING_RADIUS * Math.cos(theta),
+    cy: RING_SIZE / 2 + RING_RADIUS * Math.sin(theta),
+  };
+}
 
 function monthBounds(cursor: Date) {
   const year = cursor.getFullYear();
@@ -90,7 +120,9 @@ function punchEvents(row: EssAttendance) {
   return events;
 }
 
-function platformLabel(value?: string | null): string {
+function platformLabel(value?: string | null, source?: string | null): string {
+  const src = (source || "").toLowerCase();
+  if (src === "biometric" || src === "device") return "Biometric / gate";
   switch ((value || "").toLowerCase()) {
     case "ios":
       return "iOS";
@@ -103,6 +135,19 @@ function platformLabel(value?: string | null): string {
   }
 }
 
+function punchActionLabel(action?: string | null, source?: string | null): string {
+  const a = (action || "").toLowerCase();
+  if (a === "check_in") return "Check in";
+  if (a === "check_out") return "Check out";
+  if (a === "punch") {
+    const src = (source || "").toLowerCase();
+    return src === "biometric" || src === "device"
+      ? "Biometric punch"
+      : "Punch";
+  }
+  return action || "Punch";
+}
+
 function formatCoords(
   lat?: number | null,
   lng?: number | null,
@@ -111,12 +156,31 @@ function formatCoords(
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
+function formatAttendanceStatus(status: string | null | undefined): string {
+  const raw = (status ?? "").trim();
+  if (!raw) return "Recorded";
+  const key = raw.toLowerCase();
+  const labels: Record<string, string> = {
+    checked_in: "Checked in",
+    half_day: "Half day",
+    present: "Present",
+    absent: "Absent",
+    late: "Late",
+    on_duty: "On duty",
+    work_from_home: "Work from home",
+    miss_punch: "Miss punch",
+    week_off: "Week off",
+    holiday: "Holiday",
+  };
+  return labels[key] ?? raw.replace(/_/g, " ");
+}
+
 function dayDotColor(row: EssAttendance | undefined) {
   if (!row) return undefined;
   const state = (row.attendance_status ?? "").toLowerCase();
   if (state === "late" || (row.late_minutes ?? 0) > 0) return colors.error;
   if (state === "absent") return colors.outlineVariant;
-  if (row.check_in_at) return colors.success;
+  if (state === "checked_in" || row.check_in_at) return colors.success;
   return undefined;
 }
 
@@ -135,6 +199,10 @@ export default function AttendanceScreen() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Calendar / history month rows — never blanks the whole screen. */
+  const [monthLoading, setMonthLoading] = useState(false);
+  /** Punch-event list only — skeleton stays inside that box. */
+  const [punchesLoading, setPunchesLoading] = useState(false);
   const [timer, setTimer] = useState("00:00:00");
   const [showSuccess, setShowSuccess] = useState(false);
   const [punchSheet, setPunchSheet] = useState<"in" | "out" | null>(null);
@@ -148,109 +216,180 @@ export default function AttendanceScreen() {
   );
 
   const refresh = useCallback(
-    async (cursor = monthCursor, opts?: { signalCancelled?: () => boolean }) => {
+    async (
+      cursor = monthCursor,
+      opts?: { signalCancelled?: () => boolean; quiet?: boolean },
+    ) => {
       const cancelled = () => opts?.signalCancelled?.() === true;
+      const quiet = Boolean(opts?.quiet);
       const bounds = monthBounds(cursor);
 
-      // Today's punches first — paint as soon as that request returns.
+      // Keep existing UI painted — only the section boxes show skeletons.
+      // Quiet polls (5s auto-refresh) skip skeleton flicker.
+      if (!quiet) {
+        setMonthLoading(true);
+        setPunchesLoading(true);
+      }
+
       const todayReq = essService.attendance(todayStr, todayStr);
       const monthReq = essService.attendance(bounds.from, bounds.to);
       const summaryReq = essService.attendanceSummary(bounds.monthKey);
       const policyReq = essService.punchPolicy();
-      const punchEventsReq = essService.punchEvents(bounds.from, bounds.to);
+      const punchEventsReq = essService
+        .punchEvents(bounds.from, bounds.to)
+        .catch(() => ({ data: [] as EssPunchEvent[] }));
+
+      // Punches box settles on its own — rest of the page does not wait on it.
+      const punchesSettled = punchEventsReq.then((punchEv) => {
+        if (!cancelled()) {
+          setPunchEventLog(punchEv.data ?? []);
+          setPunchesLoading(false);
+        }
+        return punchEv.data ?? [];
+      });
 
       try {
-        const todayAtt = await todayReq;
-        if (!cancelled()) {
-          const row =
-            todayAtt.data?.find((r) => r.attendance_date === todayStr) ?? null;
-          setTodayRow(row);
+        try {
+          const todayAtt = await todayReq;
+          if (!cancelled()) {
+            const row =
+              todayAtt.data?.find((r) => r.attendance_date === todayStr) ??
+              null;
+            setTodayRow(row);
+          }
+        } catch {
+          // Month fetch below still runs; surface error from the aggregate catch.
         }
-      } catch {
-        // Month fetch below still runs; surface error from the aggregate catch.
-      }
 
-      const [att, sum, pol, punchEv] = await Promise.all([
-        monthReq,
-        summaryReq,
-        policyReq,
-        punchEventsReq.catch(() => ({ data: [] as EssPunchEvent[] })),
-      ]);
-      if (cancelled()) return;
+        const [att, sum, pol] = await Promise.all([
+          monthReq,
+          summaryReq,
+          policyReq,
+        ]);
+        if (cancelled()) return;
 
-      const monthAttendance = (att.data ?? []).filter(
-        (row) =>
-          row.attendance_date >= bounds.from &&
-          row.attendance_date <= bounds.to,
-      );
-      setMonthRows(monthAttendance);
-      setSummary(sum.data);
-      setPolicy(pol.data);
-      setPunchEventLog(punchEv.data ?? []);
+        const monthAttendance = (att.data ?? []).filter(
+          (row) =>
+            row.attendance_date >= bounds.from &&
+            row.attendance_date <= bounds.to,
+        );
+        setMonthRows(monthAttendance);
+        setSummary(sum.data);
+        setPolicy(pol.data);
+        setMonthLoading(false);
 
-      const fromMonth = monthAttendance.find(
-        (row) => row.attendance_date === todayStr,
-      );
-      if (fromMonth) setTodayRow(fromMonth);
+        const fromMonth = monthAttendance.find(
+          (row) => row.attendance_date === todayStr,
+        );
+        if (fromMonth) setTodayRow(fromMonth);
 
-      const employeeId = me?.employee_id;
-      if (employeeId) {
-        void setAttendanceSnapshot(employeeId, {
-          attendance: monthAttendance,
-          summary: sum.data ?? null,
-        });
+        const punchEvents = await punchesSettled;
+        if (cancelled()) return;
+
+        const employeeId = me?.employee_id;
+        if (employeeId) {
+          void setAttendanceSnapshot(employeeId, {
+            attendance: monthAttendance,
+            summary: sum.data ?? null,
+            monthKey: bounds.monthKey,
+            punchEvents,
+            policy: pol.data ?? null,
+          });
+          markEssScopeWarm("attendance", employeeId, bounds.monthKey);
+        }
+      } finally {
+        if (!cancelled()) {
+          setMonthLoading(false);
+          setPunchesLoading(false);
+        }
       }
     },
     [me?.employee_id, monthCursor, todayStr],
   );
 
+  const [attendanceFocused, setAttendanceFocused] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       const isCancelled = () => cancelled;
-
-      // Network starts immediately — do not wait on AsyncStorage snapshot.
-      void refresh(monthCursor, { signalCancelled: isCancelled })
-        .then(() => {
-          if (!cancelled) setError(null);
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(
-              err instanceof ApiClientError
-                ? err.message
-                : "Failed to load attendance",
-            );
-          }
-        });
-
-      // Cache only for instant paint; never blocks the punch fetch above.
       const employeeId = me?.employee_id;
-      if (employeeId) {
-        void getAttendanceSnapshot(employeeId).then((cached) => {
-          if (cancelled || !cached) return;
-          const bounds = monthBounds(monthCursor);
-          const filtered = cached.attendance.filter(
-            (row) =>
-              row.attendance_date >= bounds.from &&
-              row.attendance_date <= bounds.to,
-          );
-          if (filtered.length) setMonthRows(filtered);
-          if (cached.summary) setSummary(cached.summary);
-          const cachedToday = cached.attendance.find(
-            (row) => row.attendance_date === todayStr,
-          );
-          if (cachedToday) {
-            setTodayRow((prev) => prev ?? cachedToday);
+      const bounds = monthBounds(monthCursor);
+      setAttendanceFocused(true);
+
+      void (async () => {
+        let savedAt: string | undefined;
+        // Instant paint from splash/boot snapshot.
+        if (employeeId) {
+          const cached = await getAttendanceSnapshot(employeeId);
+          if (!cancelled && cached) {
+            savedAt = cached.savedAt;
+            const sameMonth =
+              !cached.monthKey || cached.monthKey === bounds.monthKey;
+            const filtered = cached.attendance.filter(
+              (row) =>
+                row.attendance_date >= bounds.from &&
+                row.attendance_date <= bounds.to,
+            );
+            if (sameMonth && filtered.length) setMonthRows(filtered);
+            if (sameMonth && cached.summary) setSummary(cached.summary);
+            if (cached.policy) setPolicy(cached.policy);
+            if (sameMonth && cached.punchEvents?.length) {
+              setPunchEventLog(cached.punchEvents);
+            }
+            const cachedToday = cached.attendance.find(
+              (row) => row.attendance_date === todayStr,
+            );
+            if (cachedToday) {
+              setTodayRow((prev) => prev ?? cachedToday);
+            }
           }
-        });
-      }
+        }
+
+        // Same month session-warm + soft TTL — skip initial refetch on tab focus.
+        if (
+          employeeId &&
+          shouldSkipEssRefetch(
+            "attendance",
+            employeeId,
+            savedAt,
+            bounds.monthKey,
+          )
+        ) {
+          if (!cancelled) setError(null);
+        } else {
+          try {
+            await refresh(monthCursor, { signalCancelled: isCancelled });
+            if (!cancelled) setError(null);
+          } catch (err) {
+            if (!cancelled) {
+              setError(
+                err instanceof ApiClientError
+                  ? err.message
+                  : "Failed to load attendance",
+              );
+            }
+          }
+        }
+      })();
 
       return () => {
         cancelled = true;
+        setAttendanceFocused(false);
       };
     }, [me?.employee_id, monthCursor, refresh, todayStr]),
   );
+
+  const quietAttendanceRefresh = useCallback(() => {
+    void refresh(monthCursor, { quiet: true }).catch(() => undefined);
+  }, [monthCursor, refresh]);
+
+  useHrmsRealtimeRefresh({
+    scopes: ATTENDANCE_REALTIME_SCOPES,
+    employeeId: me?.employee_id,
+    enabled: attendanceFocused,
+    onRefresh: quietAttendanceRefresh,
+  });
 
   const today = todayRow;
   const done = Boolean(today?.check_out_at);
@@ -302,6 +441,11 @@ export default function AttendanceScreen() {
             : "Checked out successfully",
         );
       }
+      // Punch changed today — force one refresh of attendance + home.
+      if (me?.employee_id) {
+        invalidateEssScopes(me.employee_id, ["attendance", "home"]);
+        invalidateEssScopeWarm("attendance", me.employee_id, monthKey);
+      }
       setPunchSheet(null);
       setSelfie(null);
       await refresh();
@@ -337,12 +481,16 @@ export default function AttendanceScreen() {
     }
     setError(null);
     setSelfie(null);
+    const needFace = Boolean(
+      policy?.selfie_required || policy?.face_at_punch_required,
+    );
+    // Face match off → one-tap punch, then refresh attendance.
+    if (!needFace) {
+      void runPunch(null);
+      return;
+    }
     setPunchSheet(kind);
-    // Check-in and check-out both require a live face match when enrolled.
-    if (
-      Boolean(policy?.selfie_required || policy?.face_at_punch_required) &&
-      Boolean(policy?.face_enrolled)
-    ) {
+    if (needFace && Boolean(policy?.face_enrolled)) {
       setSelfieCameraOpen(true);
     }
   }
@@ -352,6 +500,69 @@ export default function AttendanceScreen() {
       ? hoursBetween(today.check_in_at)
       : Number(today?.total_hours ?? 0);
   const workedProgress = Math.min(1, Math.max(0, worked / DAILY_GOAL_H));
+
+  /** Yellow dots: biometric in/out (and mid punches) along the 8.5h ring. */
+  const biometricRingDots = useMemo(() => {
+    const dayEvents = punchEventLog
+      .filter((ev) => (ev.punched_at || "").slice(0, 10) === todayStr)
+      .filter((ev) => isBiometricSource(ev.source))
+      .sort((a, b) => a.punched_at.localeCompare(b.punched_at));
+
+    const events: EssPunchEvent[] =
+      dayEvents.length > 0
+        ? dayEvents
+        : today && isBiometricSource(today.source)
+          ? [
+              ...(today.check_in_at
+                ? [
+                    {
+                      id: `${today.id}-bio-in`,
+                      punch_action: "check_in",
+                      punched_at: today.check_in_at,
+                      source: today.source || "biometric",
+                      employee_id: me?.employee_id ?? "",
+                      client_channel: "hrms_sync",
+                      capture_mode: "none",
+                    } satisfies EssPunchEvent,
+                  ]
+                : []),
+              ...(today.check_out_at
+                ? [
+                    {
+                      id: `${today.id}-bio-out`,
+                      punch_action: "check_out",
+                      punched_at: today.check_out_at,
+                      source: today.source || "biometric",
+                      employee_id: me?.employee_id ?? "",
+                      client_channel: "hrms_sync",
+                      capture_mode: "none",
+                    } satisfies EssPunchEvent,
+                  ]
+                : []),
+            ]
+          : [];
+
+    if (events.length === 0) return [] as { id: string; cx: number; cy: number }[];
+
+    const anchorIso =
+      events.find((ev) => ev.punch_action === "check_in")?.punched_at ??
+      events[0]?.punched_at ??
+      today?.check_in_at;
+    if (!anchorIso) return [];
+
+    const anchorMs = new Date(anchorIso).getTime();
+    if (!Number.isFinite(anchorMs)) return [];
+
+    return events.map((ev) => {
+      const atMs = new Date(ev.punched_at).getTime();
+      const hoursFromAnchor = Number.isFinite(atMs)
+        ? Math.max(0, (atMs - anchorMs) / 3_600_000)
+        : 0;
+      const point = ringPointForProgress(hoursFromAnchor / DAILY_GOAL_H);
+      return { id: ev.id, ...point };
+    });
+  }, [punchEventLog, today, todayStr, me?.employee_id]);
+
   const lateDays = summary?.late_days ?? 0;
   const overtimeH = (summary?.total_overtime_minutes ?? 0) / 60;
   const firstName = me?.display_name?.split(/\s+/)[0] ?? "there";
@@ -409,7 +620,13 @@ export default function AttendanceScreen() {
       <Screen
         tabClearance
         banner={<OfflineBanner />}
-        header={<AppHeader name={me?.display_name} />}
+        header={
+          <AppHeader
+            name={me?.display_name}
+            title="Attendance Hub"
+            showAvatar={false}
+          />
+        }
         contentStyle={styles.successScreen}
       >
         <View style={styles.successContent}>
@@ -454,7 +671,7 @@ export default function AttendanceScreen() {
             style={{ width: "100%", marginTop: 8 }}
           />
           <Button
-            title="Check out with face match"
+            title="Check out"
             variant="secondary"
             icon={<IconLogout size={18} color={colors.primary} />}
             onPress={() => {
@@ -474,7 +691,13 @@ export default function AttendanceScreen() {
       tabClearance
       animateEntrance={false}
       banner={<OfflineBanner />}
-      header={<AppHeader title="Attendance" name={me?.display_name} />}
+      header={
+        <AppHeader
+          title="Attendance Hub"
+          name={me?.display_name}
+          showAvatar={false}
+        />
+      }
       contentStyle={styles.content}
     >
       {error ? <ErrorBox>{error}</ErrorBox> : null}
@@ -504,10 +727,21 @@ export default function AttendanceScreen() {
                 strokeDashoffset={RING_CIRCUMFERENCE * (1 - workedProgress)}
               />
             </G>
+            {biometricRingDots.map((dot) => (
+              <Circle
+                key={dot.id}
+                cx={dot.cx}
+                cy={dot.cy}
+                r={BIOMETRIC_DOT_R}
+                fill={BIOMETRIC_DOT}
+                stroke="#FFFFFF"
+                strokeWidth={2}
+              />
+            ))}
           </Svg>
           <View style={styles.ringCopy}>
             <Text style={styles.ringValue}>{formatHours(worked)}</Text>
-            <Text style={styles.ringLabel}>Hrs Worked</Text>
+            <Text style={styles.ringLabel}>of {DAILY_GOAL_H}h</Text>
           </View>
         </View>
         <View style={styles.greetingBlock}>
@@ -560,7 +794,7 @@ export default function AttendanceScreen() {
             <Text style={styles.punchCopy}>
               {needsSelfie
                 ? faceEnrolled
-                  ? `${punchSheet === "out" ? "Check-out" : "Check-in"}: open the camera and capture a selfie. It must match your enrolled profile selfie by at least ${Math.round((policy?.face_match_threshold ?? 0.65) * 100)}%.`
+                  ? `${punchSheet === "out" ? "Check-out" : "Check-in"}: open the camera and capture a selfie. It must match your enrolled profile selfie by at least ${Math.round((policy?.face_match_threshold ?? 0.40) * 100)}%.`
                   : policy?.enrollment_required_message ||
                     "Complete selfie enrollment first. Then check-in / check-out will match your live face against that selfie."
                 : `Confirm punch${policy?.geofence_required ? " at your work location" : ""}.`}
@@ -669,7 +903,9 @@ export default function AttendanceScreen() {
               </Pressable>
             </View>
 
-            {!selectedRow ? (
+            {!selectedRow && punchesLoading ? (
+              <PunchRowsSkeleton count={3} />
+            ) : !selectedRow ? (
               <EmptyState
                 title="No punches"
                 description="No attendance recorded for this date."
@@ -679,18 +915,23 @@ export default function AttendanceScreen() {
               <View style={styles.dayDetail}>
                 <View style={styles.dayStatusRow}>
                   <Text style={styles.dayStatus}>
-                    {selectedRow.attendance_status || "Recorded"}
+                    {formatAttendanceStatus(selectedRow.attendance_status)}
                   </Text>
                   <Text style={styles.dayHours}>
                     {formatHoursLabel(selectedRow.total_hours)}
                   </Text>
                 </View>
                 <Text style={styles.eventCount}>
-                  {selectedEvents.length} punch event
-                  {selectedEvents.length === 1 ? "" : "s"}
+                  {punchesLoading
+                    ? "Updating punches…"
+                    : `${selectedEvents.length} punch event${selectedEvents.length === 1 ? "" : "s"}`}
                 </Text>
+                {punchesLoading && selectedEvents.length === 0 ? (
+                  <PunchRowsSkeleton count={3} />
+                ) : null}
                 {selectedEvents.map((event) => {
                   const isIn = event.punch_action === "check_in";
+                  const isMid = event.punch_action === "punch";
                   const coords = formatCoords(event.latitude, event.longitude);
                   const score =
                     event.face_match_score != null
@@ -699,7 +940,7 @@ export default function AttendanceScreen() {
                   return (
                     <View key={event.id} style={styles.eventRow}>
                       <View style={styles.eventIcon}>
-                        {isIn ? (
+                        {isIn || isMid ? (
                           <IconLogin size={18} color={colors.primary} />
                         ) : (
                           <IconLogout size={18} color={colors.primary} />
@@ -707,11 +948,11 @@ export default function AttendanceScreen() {
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text style={styles.eventTitle}>
-                          {isIn ? "Check in" : "Check out"}
+                          {punchActionLabel(event.punch_action, event.source)}
                         </Text>
                         <Text style={styles.eventMeta}>
                           {formatTime(event.punched_at)} ·{" "}
-                          {platformLabel(event.client_platform)}
+                          {platformLabel(event.client_platform, event.source)}
                         </Text>
                         {coords ? (
                           <Text style={styles.eventMeta}>
@@ -795,7 +1036,11 @@ export default function AttendanceScreen() {
           <View style={styles.calendarTitleBlock}>
             <Text style={styles.calendarTitle}>{calendar.label}</Text>
             <Text style={styles.calendarHint}>
-              {isCurrentMonth ? "This month" : "Tap a date for punches"}
+              {monthLoading
+                ? "Updating calendar…"
+                : isCurrentMonth
+                  ? "This month"
+                  : "Tap a date for punches"}
             </Text>
           </View>
           <Pressable
@@ -909,40 +1154,49 @@ export default function AttendanceScreen() {
           <IconChevronRight size={18} color={colors.primary} />
         </Pressable>
 
-        {historyPreview.length === 0 ? (
+        {monthLoading && historyPreview.length === 0 ? (
+          <PunchRowsSkeleton count={3} />
+        ) : historyPreview.length === 0 && !punchesLoading ? (
           <EmptyState
             title="No punches this month"
             description="Check in to start building your attendance history."
             icon={<IconFingerprint size={20} color={colors.primary} />}
           />
+        ) : historyPreview.length === 0 && punchesLoading ? (
+          <PunchRowsSkeleton count={3} />
         ) : (
-          historyPreview.map((row) => {
-            const events = punchEvents(row);
-            return (
-              <Pressable
-                key={row.id}
-                style={styles.activity}
-                onPress={() => setSelectedDate(row.attendance_date)}
-              >
-                <View style={styles.activityIcon}>
-                  <IconClock size={18} color={colors.onSurfaceVariant} />
-                </View>
-                <View style={styles.activityCopy}>
-                  <Text style={styles.activityTitle}>
-                    {formatDisplayDateDDMMYYYY(row.attendance_date)}
-                  </Text>
-                  <Text style={styles.activityMeta}>
-                    {events.length} event{events.length === 1 ? "" : "s"} ·{" "}
-                    {formatTime(row.check_in_at)}
-                    {row.check_out_at
-                      ? ` – ${formatTime(row.check_out_at)}`
-                      : ""}
-                  </Text>
-                </View>
-                <IconChevronRight size={16} color={colors.outlineVariant} />
-              </Pressable>
-            );
-          })
+          <>
+            {punchesLoading ? (
+              <Text style={styles.historyUpdating}>Updating punches…</Text>
+            ) : null}
+            {historyPreview.map((row) => {
+              const events = punchEvents(row);
+              return (
+                <Pressable
+                  key={row.id}
+                  style={styles.activity}
+                  onPress={() => setSelectedDate(row.attendance_date)}
+                >
+                  <View style={styles.activityIcon}>
+                    <IconClock size={18} color={colors.onSurfaceVariant} />
+                  </View>
+                  <View style={styles.activityCopy}>
+                    <Text style={styles.activityTitle}>
+                      {formatDisplayDateDDMMYYYY(row.attendance_date)}
+                    </Text>
+                    <Text style={styles.activityMeta}>
+                      {events.length} event{events.length === 1 ? "" : "s"} ·{" "}
+                      {formatTime(row.check_in_at)}
+                      {row.check_out_at
+                        ? ` – ${formatTime(row.check_out_at)}`
+                        : ""}
+                    </Text>
+                  </View>
+                  <IconChevronRight size={16} color={colors.outlineVariant} />
+                </Pressable>
+              );
+            })}
+          </>
         )}
 
         <Pressable onPress={() => router.push("/(tabs)/attendance/history")}>
@@ -955,18 +1209,40 @@ export default function AttendanceScreen() {
           {
             label: "Correction",
             href: "/(tabs)/attendance/correction" as const,
+            Icon: IconEdit,
           },
-          { label: "On Duty", href: "/(tabs)/attendance/on-duty" as const },
-          { label: "Comp Off", href: "/(tabs)/attendance/compoff" as const },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            style={styles.requestPill}
-            onPress={() => router.push(item.href)}
-          >
-            <Text style={styles.requestText}>{item.label}</Text>
-          </Pressable>
-        ))}
+          {
+            label: "On Duty",
+            href: "/(tabs)/attendance/on-duty" as const,
+            Icon: IconBriefcase,
+          },
+          {
+            label: "Comp Off",
+            href: "/(tabs)/attendance/compoff" as const,
+            Icon: IconCalendar,
+          },
+        ].map((item) => {
+          const Icon = item.Icon;
+          return (
+            <Pressable
+              key={item.label}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              style={({ pressed }) => [
+                styles.requestPill,
+                pressed && styles.requestPressed,
+              ]}
+              onPress={() => router.push(item.href)}
+            >
+              <View style={styles.requestIcon}>
+                <Icon size={22} color={colors.primary} />
+              </View>
+              <Text style={styles.requestText} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </Screen>
   );
@@ -1238,6 +1514,11 @@ const styles = StyleSheet.create({
   legendDot: { width: 8, height: 8, borderRadius: RADIUS_FULL },
   legendText: { fontSize: 12, color: colors.onSurfaceVariant },
   recentCard: { gap: 12 },
+  historyUpdating: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.onSurfaceVariant,
+  },
   historyHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1276,18 +1557,41 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: colors.primary,
   },
-  requests: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  requests: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+  },
   requestPill: {
-    width: "48%",
+    flex: 1,
+    alignItems: "center",
+    gap: 8,
     borderRadius: 14,
     backgroundColor: colors.surfaceLowest,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(200,206,220,0.55)",
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
     paddingVertical: 14,
     borderCurve: "continuous",
   },
-  requestText: { fontSize: 13, fontWeight: "600", color: colors.primary },
+  requestPressed: { opacity: 0.85 },
+  requestIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.primaryMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(11,87,208,0.12)",
+    borderCurve: "continuous",
+  },
+  requestText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.primary,
+    textAlign: "center",
+  },
   successScreen: { justifyContent: "center" },
   successContent: {
     flex: 1,

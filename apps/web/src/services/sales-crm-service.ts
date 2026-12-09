@@ -26,6 +26,34 @@ function unwrap<T>(res: { data: T | null }): T {
   return res.data;
 }
 
+/** CRM list APIs default to page_size=25 (max 200). Walk pages until exhausted. */
+const CRM_LIST_PAGE_SIZE = 200;
+/** Enough for Zoho-scale local imports (products ~58k → ~291 pages). */
+const CRM_LIST_MAX_PAGES = 400;
+
+async function listAllCrmPages<T extends { id?: string }>(
+  apiPath: string,
+  query?: Record<string, string | number | boolean | null | undefined>,
+): Promise<T[]> {
+  const all: T[] = [];
+  const seenFirstIds = new Set<string>();
+  for (let page = 1; page <= CRM_LIST_MAX_PAGES; page += 1) {
+    const res = await resourceService.list<T>(apiPath, {
+      ...query,
+      page,
+      page_size: CRM_LIST_PAGE_SIZE,
+    });
+    const chunk = asArray(res.data);
+    const firstId = chunk[0]?.id ? String(chunk[0].id) : "";
+    // Some endpoints ignore page and return the same first page every time.
+    if (page > 1 && firstId && seenFirstIds.has(firstId)) break;
+    if (firstId) seenFirstIds.add(firstId);
+    all.push(...chunk);
+    if (chunk.length < CRM_LIST_PAGE_SIZE) break;
+  }
+  return all;
+}
+
 export function formatInr(value: number | string | null | undefined): string {
   const n = typeof value === "string" ? Number(value) : value ?? 0;
   return new Intl.NumberFormat("en-IN", {
@@ -123,11 +151,19 @@ export type BlueprintState = {
   po_validation?: PoValidation | null;
 };
 
+export type AttachmentUploadItem = {
+  file_name: string;
+  content_base64?: string;
+  content_type?: string;
+  file_path?: string;
+};
+
 export type BlueprintActionPayload = {
   file_name?: string;
   file_path?: string;
   content_base64?: string;
   content_type?: string;
+  files?: AttachmentUploadItem[];
   team_role?: string;
   assigned_user_id?: string;
   assigned_user_ids?: string[];
@@ -153,6 +189,43 @@ export type BlueprintActionPayload = {
 // ---------------------------------------------------------------------------
 
 export const CRM_COMPANIES_API = "/crm/companies";
+export const CRM_GLOBAL_SEARCH_API = "/crm/search";
+
+export type CrmGlobalSearchHit = {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  meta?: Record<string, unknown>;
+};
+
+export type CrmGlobalSearchResult = {
+  query: string;
+  companies: CrmGlobalSearchHit[];
+  codes: CrmGlobalSearchHit[];
+  leads: CrmGlobalSearchHit[];
+  opportunities: CrmGlobalSearchHit[];
+  quotes: CrmGlobalSearchHit[];
+  ovfs: CrmGlobalSearchHit[];
+  contacts: CrmGlobalSearchHit[];
+  products: CrmGlobalSearchHit[];
+  oems: CrmGlobalSearchHit[];
+  totals: Record<string, number>;
+};
+
+export async function searchCrmGlobal(
+  q: string,
+  opts?: { limitPerKind?: number },
+): Promise<CrmGlobalSearchResult> {
+  const res = await apiClient<CrmGlobalSearchResult>(CRM_GLOBAL_SEARCH_API, {
+    query: {
+      q,
+      limit_per_kind: opts?.limitPerKind ?? 40,
+    },
+  });
+  return unwrap(res);
+}
 
 export type Company = {
   id: string;
@@ -195,6 +268,32 @@ export type Company = {
   version: number;
   created_at?: string | null;
   updated_at?: string | null;
+  has_access?: boolean;
+  access_request_status?: string | null;
+};
+
+export type CompanyAccessGrant = {
+  id: string;
+  company_account_id: string;
+  user_id: string;
+  display_name: string | null;
+  email: string;
+  member_role: string | null;
+  source: string;
+  granted_by: string | null;
+  granted_at: string | null;
+};
+
+export type CompanyAccessRequestRow = {
+  id: string;
+  company_account_id: string;
+  company_name: string | null;
+  requested_by: string;
+  status: string;
+  note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_remark: string | null;
 };
 
 export type CompanyFormInput = {
@@ -231,9 +330,68 @@ export type CompanyFormInput = {
   custom_fields?: Record<string, unknown> | null;
 };
 
-export async function listCompanies(): Promise<Company[]> {
-  const res = await resourceService.list<Company>(CRM_COMPANIES_API);
+export async function listCompanies(scope: "mine" | "all" = "mine"): Promise<Company[]> {
+  return listAllCrmPages<Company>(CRM_COMPANIES_API, { scope });
+}
+
+/** Single-page company directory fetch (list UIs — do not walk all Zoho-scale pages). */
+export async function listCompaniesPaged(params?: {
+  scope?: "mine" | "all";
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ rows: Company[]; hasMore: boolean; page: number }> {
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, params?.pageSize ?? 100));
+  const res = await resourceService.list<Company>(CRM_COMPANIES_API, {
+    scope: params?.scope ?? "mine",
+    q: params?.q?.trim() || undefined,
+    page,
+    page_size: pageSize,
+  });
+  const rows = asArray(res.data);
+  return { rows, hasMore: rows.length >= pageSize, page };
+}
+
+export async function listCompanyAccess(companyAccountId: string): Promise<CompanyAccessGrant[]> {
+  const res = await apiClient<CompanyAccessGrant[]>(
+    `${CRM_COMPANIES_API}/${encodeURIComponent(companyAccountId)}/access`,
+  );
   return asArray(res.data);
+}
+
+export async function grantCompanyAccess(
+  companyAccountId: string,
+  body: { user_id: string; member_role?: "sales" | "isr" | "other" },
+): Promise<CompanyAccessGrant> {
+  return unwrap(
+    await apiClient<CompanyAccessGrant>(
+      `${CRM_COMPANIES_API}/${encodeURIComponent(companyAccountId)}/access`,
+      { method: "POST", body },
+    ),
+  );
+}
+
+export async function revokeCompanyAccess(
+  companyAccountId: string,
+  userId: string,
+): Promise<void> {
+  await apiClient(
+    `${CRM_COMPANIES_API}/${encodeURIComponent(companyAccountId)}/access/${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function requestCompanyAccess(
+  companyAccountId: string,
+  note?: string | null,
+): Promise<CompanyAccessRequestRow> {
+  return unwrap(
+    await apiClient<CompanyAccessRequestRow>(
+      `${CRM_COMPANIES_API}/${encodeURIComponent(companyAccountId)}/access-requests`,
+      { method: "POST", body: { note: note ?? null } },
+    ),
+  );
 }
 
 export async function peekNextCompanyAccountNumber(): Promise<string> {
@@ -427,10 +585,9 @@ export type ContactFormInput = {
 };
 
 export async function listContacts(companyAccountId?: string): Promise<Contact[]> {
-  const res = await resourceService.list<Contact>(CRM_CONTACTS_API, {
+  return listAllCrmPages<Contact>(CRM_CONTACTS_API, {
     company_account_id: companyAccountId,
   });
-  return asArray(res.data);
 }
 
 export async function createContact(body: ContactFormInput): Promise<Contact> {
@@ -469,8 +626,8 @@ export type ProductFormInput = {
 };
 
 export async function listProducts(): Promise<Product[]> {
-  const res = await resourceService.list<Product>(CRM_PRODUCTS_API);
-  return asArray(res.data);
+  // Catalog can be large; still walk pages so sidebar / pickers see the full set.
+  return listAllCrmPages<Product>(CRM_PRODUCTS_API);
 }
 
 export async function createProduct(body: ProductFormInput): Promise<Product> {
@@ -508,8 +665,22 @@ export type OemFormInput = {
   status?: string;
 };
 
-export async function listOems(): Promise<Oem[]> {
-  const res = await resourceService.list<Oem>(CRM_OEMS_API);
+export async function listOems(options?: {
+  companyId?: string | null;
+  activeOnly?: boolean;
+}): Promise<Oem[]> {
+  const res = await resourceService.list<Oem>(CRM_OEMS_API, {
+    ...(options?.companyId ? { company_id: options.companyId } : {}),
+    ...(options?.activeOnly ? { active_only: true } : {}),
+  });
+  return asArray(res.data);
+}
+
+/** Active OEM names for lead dropdowns (admin-managed master list). */
+export async function listOemNames(companyId?: string | null): Promise<string[]> {
+  const res = await apiClient<string[]>(`${CRM_OEMS_API}/names`, {
+    query: companyId ? { company_id: companyId } : undefined,
+  });
   return asArray(res.data);
 }
 
@@ -519,6 +690,22 @@ export async function createOem(body: OemFormInput): Promise<Oem> {
 
 export async function updateOem(id: string, body: Partial<OemFormInput>): Promise<Oem> {
   return unwrap(await resourceService.update<Oem>(CRM_OEMS_API, id, body));
+}
+
+export async function deleteOem(id: string): Promise<void> {
+  await apiClient(`${CRM_OEMS_API}/${id}`, { method: "DELETE" });
+}
+
+export async function seedOemStock(names: readonly string[]): Promise<{
+  created: number;
+  skipped: number;
+}> {
+  return unwrap(
+    await apiClient<{ created: number; skipped: number }>(`${CRM_OEMS_API}/seed-stock`, {
+      method: "POST",
+      body: { names: [...names] },
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -646,16 +833,42 @@ export type SalesLead = {
 };
 
 export async function listSalesLeads(companyAccountId?: string): Promise<SalesLead[]> {
-  const res = await resourceService.list<SalesLead>(CRM_LEADS_API, {
+  const rows = await listAllCrmPages<SalesLead>(CRM_LEADS_API, {
     company_account_id: companyAccountId,
-    page_size: 200,
   });
-  return asArray(res.data).filter(
-    (row) =>
-      Boolean(row.company_account_id) &&
-      row.blueprint_state !== "converted" &&
-      !row.converted_opportunity_id,
-  );
+  return rows.filter((row) => {
+    // When scoped to a company account, keep only that account's leads.
+    if (companyAccountId && row.company_account_id !== companyAccountId) return false;
+    // Hide converted leads from the open-leads directory.
+    if (row.blueprint_state === "converted" || row.converted_opportunity_id) return false;
+    // Zoho-imported leads may have no company_account_id — still show them.
+    return true;
+  });
+}
+
+/** Single-page leads fetch for directory UIs (server `q` + DB pagination). */
+export async function listSalesLeadsPaged(params?: {
+  companyAccountId?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ rows: SalesLead[]; hasMore: boolean; page: number }> {
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, params?.pageSize ?? 100));
+  const res = await resourceService.list<SalesLead>(CRM_LEADS_API, {
+    company_account_id: params?.companyAccountId,
+    q: params?.q?.trim() || undefined,
+    page,
+    page_size: pageSize,
+  });
+  const rows = asArray(res.data).filter((row) => {
+    if (params?.companyAccountId && row.company_account_id !== params.companyAccountId) {
+      return false;
+    }
+    if (row.blueprint_state === "converted" || row.converted_opportunity_id) return false;
+    return true;
+  });
+  return { rows, hasMore: asArray(res.data).length >= pageSize, page };
 }
 
 export async function getSalesLead(id: string): Promise<SalesLead> {
@@ -723,6 +936,8 @@ export type Opportunity = {
   owner_employee_id: string;
   status: string;
   current_stage: string;
+  document_date?: string | null;
+  expected_close_date?: string | null;
   expected_revenue: number;
   probability_percent: number;
   forecast_amount: number | null;
@@ -736,9 +951,17 @@ export type Opportunity = {
   sow_attached?: boolean;
   boq_approved?: boolean;
   sow_approved?: boolean;
+  sow_skipped?: boolean;
   oem_quote_attached?: boolean;
+  oem_quotation_received?: boolean;
   customer_po_attached?: boolean;
   customer_po_approved?: boolean;
+  po_finance_status?: string | null;
+  po_finance_remark?: string | null;
+  po_finance_at?: string | null;
+  po_terms_status?: string | null;
+  po_terms_remark?: string | null;
+  po_terms_at?: string | null;
   cloud_blueprint_variant?: string | null;
   product_type?: string | null;
   has_hardware?: boolean;
@@ -774,17 +997,40 @@ export type Opportunity = {
   version: number;
   created_at?: string | null;
   notes?: string | null;
+  won_at?: string | null;
+  lost_at?: string | null;
+  lost_reason?: string | null;
 };
 
 export async function listOpportunities(params?: {
   company_account_id?: string;
 }): Promise<Opportunity[]> {
-  const res = await resourceService.list<Opportunity>(CRM_OPPORTUNITIES_API, params);
-  const rows = asArray(res.data);
+  const rows = await listAllCrmPages<Opportunity>(CRM_OPPORTUNITIES_API, {
+    company_account_id: params?.company_account_id,
+  });
   if (params?.company_account_id) {
     return rows.filter((row) => row.company_account_id === params.company_account_id);
   }
   return rows;
+}
+
+/** Single-page opportunities fetch for directory UIs (server `q` + DB pagination). */
+export async function listOpportunitiesPaged(params?: {
+  company_account_id?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<{ rows: Opportunity[]; hasMore: boolean; page: number }> {
+  const page = Math.max(1, params?.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, params?.pageSize ?? 100));
+  const res = await resourceService.list<Opportunity>(CRM_OPPORTUNITIES_API, {
+    company_account_id: params?.company_account_id,
+    q: params?.q?.trim() || undefined,
+    page,
+    page_size: pageSize,
+  });
+  const rows = asArray(res.data);
+  return { rows, hasMore: rows.length >= pageSize, page };
 }
 
 export async function getOpportunity(id: string): Promise<Opportunity> {
@@ -1112,10 +1358,15 @@ export async function listQuotes(params?: {
   opportunity_id?: string;
   company_account_id?: string;
 }): Promise<Quote[]> {
-  const res = await resourceService.list<Quote>(CRM_QUOTES_API, params);
-  const rows = asArray(res.data);
+  const rows = await listAllCrmPages<Quote>(CRM_QUOTES_API, {
+    opportunity_id: params?.opportunity_id,
+    company_account_id: params?.company_account_id,
+  });
   if (params?.company_account_id) {
     return rows.filter((row) => row.company_account_id === params.company_account_id);
+  }
+  if (params?.opportunity_id) {
+    return rows.filter((row) => row.opportunity_id === params.opportunity_id);
   }
   return rows;
 }
@@ -1458,12 +1709,18 @@ export async function listOvfs(params?: {
   opportunity_id?: string;
   company_account_id?: string;
 }): Promise<Ovf[]> {
-  const res = await resourceService.list<Ovf>(CRM_OVF_API, params);
-  const rows = asArray(res.data);
+  const rows = await listAllCrmPages<Ovf>(CRM_OVF_API, {
+    opportunity_id: params?.opportunity_id,
+    company_account_id: params?.company_account_id,
+  });
+  let out = rows;
   if (params?.company_account_id) {
-    return rows.filter((row) => row.company_account_id === params.company_account_id);
+    out = out.filter((row) => row.company_account_id === params.company_account_id);
   }
-  return rows;
+  if (params?.opportunity_id) {
+    out = out.filter((row) => row.opportunity_id === params.opportunity_id);
+  }
+  return out;
 }
 
 export async function getOvf(id: string): Promise<Ovf> {
@@ -1684,6 +1941,7 @@ export async function decideMyJob(
     file_name?: string;
     content_base64?: string;
     content_type?: string;
+    files?: AttachmentUploadItem[];
   },
 ): Promise<ApprovalTask> {
   return unwrap(
@@ -1851,12 +2109,11 @@ export async function listAttachments(
   entityId?: string,
   category?: string,
 ): Promise<Attachment[]> {
-  const res = await resourceService.list<Attachment>(CRM_ATTACHMENTS_API, {
+  return listAllCrmPages<Attachment>(CRM_ATTACHMENTS_API, {
     entity_type: entityType,
     entity_id: entityId,
     category,
   });
-  return asArray(res.data);
 }
 
 export async function listAttachmentsByCategory(category: string): Promise<Attachment[]> {
@@ -2039,10 +2296,9 @@ export type MeetingFormInput = {
 };
 
 export async function listMeetings(companyAccountId?: string): Promise<CrmMeeting[]> {
-  const res = await resourceService.list<CrmMeeting>(CRM_MEETINGS_API, {
+  return listAllCrmPages<CrmMeeting>(CRM_MEETINGS_API, {
     company_account_id: companyAccountId,
   });
-  return asArray(res.data);
 }
 
 export async function createMeeting(body: MeetingFormInput): Promise<CrmMeeting> {
@@ -2087,10 +2343,9 @@ export type FollowupFormInput = {
 };
 
 export async function listFollowups(companyAccountId?: string): Promise<CrmFollowup[]> {
-  const res = await resourceService.list<CrmFollowup>(CRM_FOLLOWUPS_API, {
+  return listAllCrmPages<CrmFollowup>(CRM_FOLLOWUPS_API, {
     company_account_id: companyAccountId,
   });
-  return asArray(res.data);
 }
 
 export async function createFollowup(body: FollowupFormInput): Promise<CrmFollowup> {
@@ -2149,8 +2404,9 @@ export type TaskFormInput = {
 export async function listTasks(params?: {
   opportunity_id?: string;
 }): Promise<CrmTask[]> {
-  const res = await resourceService.list<CrmTask>(CRM_TASKS_API, params);
-  return asArray(res.data);
+  return listAllCrmPages<CrmTask>(CRM_TASKS_API, {
+    opportunity_id: params?.opportunity_id,
+  });
 }
 
 export async function createTask(body: TaskFormInput): Promise<CrmTask> {
@@ -2320,14 +2576,16 @@ export function prefetchCrmTab(href: string): void {
       prefetchQuiet(listMyJobs());
       return;
     case "/crm/companies":
+      prefetchQuiet(listCompaniesPaged({ scope: "mine", page: 1, pageSize: 100 }));
+      return;
     case "/crm/kyc-account-mapping":
       prefetchQuiet(listCompanies());
       return;
     case "/crm/leads":
-      prefetchQuiet(listSalesLeads());
+      prefetchQuiet(listSalesLeadsPaged({ page: 1, pageSize: 100 }));
       return;
     case "/crm/opportunities":
-      prefetchQuiet(listOpportunities());
+      prefetchQuiet(listOpportunitiesPaged({ page: 1, pageSize: 100 }));
       return;
     case "/crm/oem-quotes":
       prefetchQuiet(listAttachmentsByCategory("oem_quote"));

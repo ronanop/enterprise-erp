@@ -4,7 +4,20 @@ import { useFocusEffect } from "expo-router";
 import { SubHeader } from "@/components/AppHeader";
 import { IconCalendar, IconLocation, IconUser } from "@/components/icons";
 import { AlertBox, Avatar, Button, Card, ErrorBox, Screen } from "@/components/ui";
+import { useAuth } from "@/context/auth-context";
 import { useMyProfilePhotoUri } from "@/hooks/use-my-profile-photo";
+import {
+  canonicalLeaveName,
+  leaveFeatureRank,
+  looksLikeUuid,
+} from "@/lib/leave-balance-display";
+import {
+  getPersonalSnapshot,
+  invalidateEssScopeWarm,
+  markEssScopeWarm,
+  setPersonalSnapshot,
+  shouldSkipEssRefetch,
+} from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import type { EssMe, HrmsProfile } from "@/types/api";
@@ -26,6 +39,8 @@ function displayDate(value: string | null | undefined): string {
 }
 
 export default function PersonalInformationScreen() {
+  const { me: authMe } = useAuth();
+  const employeeId = authMe?.employee_id;
   const [me, setMe] = useState<EssMe | null>(null);
   const [hrms, setHrms] = useState<HrmsProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,33 +48,71 @@ export default function PersonalInformationScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
+  const persistPersonal = useCallback(
+    async (nextMe: EssMe | null, nextHrms: HrmsProfile | null) => {
+      if (!employeeId) return;
+      await setPersonalSnapshot(employeeId, { me: nextMe, hrms: nextHrms });
+      markEssScopeWarm("personal", employeeId);
+    },
+    [employeeId],
+  );
+
+  const loadNetwork = useCallback(async () => {
+    const meRes = await essService.me();
+    setMe(meRes.data);
+    setError(null);
+    let nextHrms: HrmsProfile | null = null;
+    try {
+      const hrmsRes = await essService.hrmsProfile();
+      nextHrms = hrmsRes.data;
+      setHrms(nextHrms);
+      setHrmsError(null);
+    } catch (err) {
+      setHrmsError(errorText(err, "HRMS details unavailable"));
+    }
+    await persistPersonal(meRes.data, nextHrms);
+  }, [persistPersonal]);
+
   useFocusEffect(
     useCallback(() => {
-      essService
-        .me()
-        .then((res) => {
-          setMe(res.data);
-          setError(null);
-        })
-        .catch((err) => setError(errorText(err, "Failed to load profile")));
-      essService
-        .hrmsProfile()
-        .then((res) => {
-          setHrms(res.data);
-          setHrmsError(null);
-        })
-        .catch((err) => setHrmsError(errorText(err, "HRMS details unavailable")));
-    }, []),
+      let cancelled = false;
+      void (async () => {
+        let savedAt: string | undefined;
+        if (employeeId) {
+          const cached = await getPersonalSnapshot(employeeId);
+          if (!cancelled && cached) {
+            if (cached.me) setMe(cached.me);
+            if (cached.hrms) setHrms(cached.hrms);
+            savedAt = cached.savedAt;
+          }
+          if (shouldSkipEssRefetch("personal", employeeId, savedAt)) {
+            return;
+          }
+        }
+        try {
+          if (!cancelled) await loadNetwork();
+        } catch (err) {
+          if (!cancelled) {
+            setError(errorText(err, "Failed to load profile"));
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [employeeId, loadNetwork]),
   );
 
   async function onSync() {
     setSyncing(true);
     setMessage(null);
     try {
+      if (employeeId) invalidateEssScopeWarm("personal", employeeId);
       const res = await essService.refreshHrmsProfile();
       setHrms(res.data);
       setHrmsError(null);
       setMessage("Details synced from HRMS");
+      await persistPersonal(me, res.data);
     } catch (err) {
       setHrmsError(errorText(err, "HRMS sync failed"));
     } finally {
@@ -142,25 +195,25 @@ export default function PersonalInformationScreen() {
               icon={<IconCalendar size={18} color={colors.primary} />}
               iconBackground={colors.primaryFixed}
             >
-              {hrms.leave_balances
+              {[...hrms.leave_balances]
                 .filter((b) => {
                   const name = (b.leave_type_name || "").trim();
                   const code = (b.leave_type_code || "").trim();
-                  const uuid =
-                    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-                  return (name && !uuid.test(name)) || (code && !uuid.test(code));
+                  return (
+                    (name && !looksLikeUuid(name)) ||
+                    (code && !looksLikeUuid(code))
+                  );
                 })
+                .sort(
+                  (a, b) =>
+                    leaveFeatureRank(a.leave_type_code, a.leave_type_name) -
+                    leaveFeatureRank(b.leave_type_code, b.leave_type_name),
+                )
                 .map((b) => {
-                  const name = (b.leave_type_name || "").trim();
-                  const code = (b.leave_type_code || "").trim();
-                  const uuid =
-                    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-                  const label =
-                    name && !uuid.test(name)
-                      ? name
-                      : code && !uuid.test(code)
-                        ? code
-                        : "Leave";
+                  const label = canonicalLeaveName(
+                    b.leave_type_code,
+                    b.leave_type_name,
+                  );
                   return (
                     <InfoRow
                       key={`${b.leave_type_code}-${b.year ?? ""}`}

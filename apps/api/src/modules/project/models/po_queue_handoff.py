@@ -29,6 +29,8 @@ class PrjPoQueueHandoff(Base, *PrjTransactionMixin):
     )
     challan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     shared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Excel / SCM tracker "Project Code" (H-Cloud, uDNS, DRA).
+    program_code: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     project_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     circle_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     site_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -187,14 +187,21 @@ services:
       API_WRITE_RATE_WINDOW_SECONDS: ${API_WRITE_RATE_WINDOW_SECONDS:-60}
       API_UPLOAD_RATE_LIMIT: ${API_UPLOAD_RATE_LIMIT:-30}
       API_UPLOAD_RATE_WINDOW_SECONDS: ${API_UPLOAD_RATE_WINDOW_SECONDS:-60}
+      # Host Python is blocked by Windows Application Control (SQLAlchemy .pyd).
+      # Run API in Docker with live-mounted src + reload for local-dev edits.
+      UVICORN_RELOAD: "true"
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
       REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
       SSL_CERT_DIR: /etc/ssl/certs
     ports:
       - "8000:8000"
     volumes:
+      - ./apps/api/src:/app/src
+      - ./apps/api/alembic:/app/alembic
+      - ./apps/api/scripts:/app/scripts
       - erp_crm_uploads:/app/var/crm-attachments
       - erp_asset_storage:/app/var/asset-storage
+      - erp_face_models:/app/var/face-models
     depends_on:
       postgres:
         condition: service_healthy
@@ -311,6 +318,8 @@ services:
 volumes:
   erp_pgdata:
     name: erp_pgdata
+  erp_face_models:
+    name: erp_face_models
   erp_redis_data:
     name: erp_redis_data
   erp_rabbitmq_data:

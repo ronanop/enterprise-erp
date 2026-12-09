@@ -16,7 +16,10 @@ import {
   draftsFromCloudPoLines,
   remainingQty,
 } from "@/components/projects/cloud-po-delivery-lines";
-import { projectTypeLabel } from "@/components/projects/projects-domain";
+import {
+  projectStatusBadgeValue,
+  projectTypeLabel,
+} from "@/components/projects/projects-domain";
 import {
   ProjectsDetailGrid,
   ProjectsDetailItem,
@@ -34,12 +37,10 @@ import {
 } from "@/components/projects/site-installation-workflow";
 import { ProjectExcelExportButton } from "@/components/projects/site-stage-export-button";
 import { useProjectsLookups } from "@/components/projects/use-projects-lookups";
-import { useAuthUser } from "@/hooks/use-auth-user";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ApiClientError } from "@/services/api-client";
 import {
-  completeProject,
   formatDate,
   getProject,
   getSiteInstallationByProject,
@@ -51,16 +52,12 @@ import { getPurchaseOrder } from "@/services/procurement-service";
 
 const LOOKUPS = ["employees", "customers"] as const;
 
-const TERMINAL_PROJECT_STATUSES = new Set(["completed", "closed", "cancelled"]);
-
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
-  const { projectModuleAdmin } = useAuthUser();
   const [project, setProject] = useState<Project | null>(null);
   const [site, setSite] = useState<SiteInstallation | null>(null);
   const [branchLabel, setBranchLabel] = useState<string | null>(null);
   const [companyPoNumber, setCompanyPoNumber] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { loadLookups, labels } = useProjectsLookups(LOOKUPS);
 
@@ -99,23 +96,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     void load();
   }, [load]);
 
-  async function runMarkCompleted() {
-    setBusy(true);
-    setError(null);
-    try {
-      setProject(await completeProject(projectId));
-      await load();
-    } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? `${err.message}${err.errors.length ? `: ${err.errors.join(", ")}` : ""}`
-          : "Failed to mark project as completed",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const cloudPoLines = useMemo(() => {
     if (!site) return [];
     return [...draftsFromCloudPoLines(site)].sort((a, b) => {
@@ -148,8 +128,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     );
   }
 
-  const canMarkCompleted = !TERMINAL_PROJECT_STATUSES.has(project.status);
-
   const intakeDetailRows = intakeAdminDetailRows({
     project,
     site,
@@ -158,6 +136,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     employeeName: labels.employeeName,
     companyPoNumber,
   });
+  const statusBadge = projectStatusBadgeValue(project.status);
 
   const cloudName = (site?.cloud_name || "").trim();
   const showCloudPoTable = Boolean(cloudName) || cloudPoLines.length > 0;
@@ -188,30 +167,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       </div>
 
       <ProjectsPageHeader
-        title={`${project.project_name} · ${project.project_code}`}
+        title={`${project.project_name} · ${project.program_code || project.project_code}`}
         description={`${projectTypeLabel(project.project_type)} · ${formatDate(
           project.planned_start_date,
         )} → ${formatDate(project.planned_end_date)}`}
-        actions={
-          projectModuleAdmin ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <FinanceStatusBadge status={project.status} />
-              {canMarkCompleted ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="cursor-pointer"
-                  disabled={busy}
-                  onClick={() => void runMarkCompleted()}
-                >
-                  Mark as completed
-                </Button>
-              ) : null}
-            </div>
-          ) : (
-            <FinanceStatusBadge status={project.status} />
-          )
-        }
+        actions={<FinanceStatusBadge status={statusBadge} />}
       />
 
       {error ? <ProjectsErrorBanner>{error}</ProjectsErrorBanner> : null}

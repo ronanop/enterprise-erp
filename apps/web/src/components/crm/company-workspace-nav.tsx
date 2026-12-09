@@ -22,7 +22,6 @@ import {
   listMeetings,
   listOpportunities,
   listOvfs,
-  listProducts,
   listQuotes,
   listSalesLeads,
   listTasks,
@@ -112,12 +111,18 @@ async function loadCompanyNavCounts(
   companyAccountId: string,
   opportunityId?: string,
 ): Promise<CountMap> {
+  const ovfQuery = opportunityId
+    ? { company_account_id: companyAccountId, opportunity_id: opportunityId }
+    : { company_account_id: companyAccountId };
+  const quoteQuery = opportunityId
+    ? { company_account_id: companyAccountId, opportunity_id: opportunityId }
+    : { company_account_id: companyAccountId };
+
   const [
     leads,
     opportunities,
     quotes,
     ovfs,
-    products,
     followups,
     contacts,
     meetings,
@@ -130,9 +135,8 @@ async function loadCompanyNavCounts(
   ] = await Promise.all([
     listSalesLeads(companyAccountId).catch(() => [] as SalesLead[]),
     listOpportunities({ company_account_id: companyAccountId }).catch(() => [] as Opportunity[]),
-    listQuotes({ company_account_id: companyAccountId }).catch(() => []),
-    listOvfs({ company_account_id: companyAccountId }).catch(() => []),
-    listProducts().catch(() => []),
+    listQuotes(quoteQuery).catch(() => []),
+    listOvfs(ovfQuery).catch(() => []),
     listFollowups(companyAccountId).catch(() => []),
     listContacts(companyAccountId).catch(() => []),
     listMeetings(companyAccountId).catch(() => []),
@@ -148,7 +152,11 @@ async function loadCompanyNavCounts(
       : Promise.resolve([] as Attachment[]),
   ]);
 
-  const oppIds = new Set(opportunities.map((opp) => opp.id));
+  const oppIds = new Set(
+    (opportunityId ? opportunities.filter((o) => o.id === opportunityId) : opportunities).map(
+      (opp) => opp.id,
+    ),
+  );
 
   return {
     leads: leads.length,
@@ -157,7 +165,7 @@ async function loadCompanyNavCounts(
     attachments: opportunityAttachments.length,
     quotes: quotes.length,
     ovf: ovfs.length,
-    products: products.length,
+    // Org product catalog is huge; open Products pane for the full list (not a company-scoped count).
     "customer-followups": followups.length,
     contacts: contacts.length,
     meetings: meetings.length,

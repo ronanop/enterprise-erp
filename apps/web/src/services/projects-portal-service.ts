@@ -115,6 +115,48 @@ export async function downloadCustomerTracker(tracker: CustomerTracker): Promise
   URL.revokeObjectURL(url);
 }
 
+export async function listCheckpointReportProgramCodes(): Promise<string[]> {
+  return asArray(
+    (
+      await apiClient<string[]>(`${CUSTOMER_TRACKERS_API}/checkpoint-report/program-codes`)
+    ).data,
+  );
+}
+
+/** Download checkpoint progress Excel for a Project Code (H-Cloud / uDNS / DRA). */
+export async function downloadCheckpointProgressReport(programCode: string): Promise<void> {
+  const code = programCode.trim();
+  if (!code) throw new ApiClientError("Select a project code", 400);
+  const qs = new URLSearchParams({ program_code: code });
+  const response = await fetch(
+    `${env.apiUrl}${CUSTOMER_TRACKERS_API}/checkpoint-report.xlsx?${qs.toString()}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ...(getAccessToken() ? { Authorization: `Bearer ${getAccessToken()}` } : {}),
+      },
+      credentials: "include",
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new ApiClientError("Unable to download checkpoint report", response.status);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename =
+    match?.[1]?.trim() ||
+    `checkpoint_report_${code.replace(/[^\w.-]+/g, "_")}.xlsx`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function formatInr(value: number | string | null | undefined): string {
   const n = typeof value === "number" ? value : Number(value ?? 0);
   return new Intl.NumberFormat("en-IN", {
@@ -174,6 +216,8 @@ export const PROJECTS_API = "/projects/projects";
 export type Project = AuditFields & {
   branch_id: string;
   project_code: string;
+  /** Excel / SCM tracker Project Code (H-Cloud, uDNS, DRA). */
+  program_code?: string | null;
   project_name: string;
   project_type: string;
   customer_id: string | null;
@@ -205,6 +249,7 @@ export type Project = AuditFields & {
 
 export type ProjectFormInput = {
   branch_id?: string;
+  program_code?: string | null;
   project_name?: string;
   project_type?: string;
   customer_id?: string | null;
@@ -305,6 +350,7 @@ export type ProjectPoQueueItem = {
   company_id: string;
   created_at: string | null;
   shared_at?: string | null;
+  program_code?: string | null;
   project_name?: string | null;
   circle_name?: string | null;
   site_name?: string | null;
@@ -321,6 +367,7 @@ export type ProjectPoQueueHandoff = {
   is_seed?: boolean;
   challan_id: string | null;
   shared_at: string;
+  program_code?: string | null;
   project_name: string | null;
   circle_name: string | null;
   site_name: string | null;
@@ -372,8 +419,11 @@ export type ProjectPoPrefill = {
   crm_opportunity_id: string | null;
   circle_name: string | null;
   entity_state: string | null;
+  /** Excel / SCM Project Code (H-Cloud, uDNS, DRA). */
+  program_code?: string | null;
   /** CRM lead / opportunity project title (for Projects intake). */
   project_title?: string | null;
+  cloud_name?: string | null;
   rack_quantity?: string | null;
   server_quantity?: string | null;
   server_type?: string | null;
@@ -459,6 +509,29 @@ export type MaterialLine = {
   type: string;
   quantity: number;
   date?: string | null;
+  site_name?: string | null;
+  iut_done?: boolean | null;
+  iut_yes_at?: string | null;
+  iut_new_site_name?: string | null;
+  iut_original_site_name?: string | null;
+  iut_quantity?: number | null;
+};
+
+/** One SCM arrival under a PO line — later partials become new waves. */
+export type CloudPoDeliveryWave = {
+  wave_no: number;
+  scm_quantity: number;
+  delivery_date?: string | null;
+  onsite_quantity: number;
+  /** Qty received at the IUT new site (original site uses onsite_quantity). */
+  onsite_iut_quantity?: number;
+  onsite_delivery_date?: string | null;
+  installed_quantity: number;
+  installed_iut_quantity?: number;
+  installed_date?: string | null;
+  /** Per-wave MO request (Onsite Delivery). */
+  mo_request?: boolean | null;
+  mo_request_date?: string | null;
 };
 
 export type CloudPoLine = {
@@ -480,6 +553,15 @@ export type CloudPoLine = {
   onsite_delivery_date?: string | null;
   /** Set automatically when the line is fully installed. */
   installed_date?: string | null;
+  /** Partial SCM arrivals; aggregates above are sums of these waves. */
+  delivery_waves?: CloudPoDeliveryWave[] | null;
+  /** Inter-Unit Transfer — per-line Yes/No before Onsite Delivery. */
+  iut_done?: boolean | null;
+  iut_yes_at?: string | null;
+  iut_new_site_name?: string | null;
+  iut_original_site_name?: string | null;
+  /** Qty moved to the new site; remainder stays on the original site. */
+  iut_quantity?: number | null;
 };
 
 export type SiteInstallation = AuditFields & {
@@ -569,6 +651,7 @@ export type SiteInstallation = AuditFields & {
   hwat_signoff_date: string | null;
   survey_assignee_employee_id: string | null;
   scm_assignee_employee_id: string | null;
+  iut_assignee_employee_id: string | null;
   onsite_assignee_employee_id: string | null;
   onsite_delivery_assignee_employee_id: string | null;
   material_handover_assignee_employee_id: string | null;
@@ -579,6 +662,8 @@ export type SiteInstallation = AuditFields & {
   survey_finished_date: string | null;
   scm_assigned_date: string | null;
   scm_finished_date: string | null;
+  iut_assigned_date: string | null;
+  iut_finished_date: string | null;
   onsite_assigned_date: string | null;
   onsite_finished_date: string | null;
   onsite_delivery_assigned_date: string | null;
@@ -591,6 +676,7 @@ export type SiteInstallation = AuditFields & {
   acceptance_finished_date: string | null;
   survey_attachment_name: string | null;
   scm_attachment_name: string | null;
+  iut_attachment_name: string | null;
   onsite_attachment_name: string | null;
   onsite_delivery_attachment_name: string | null;
   material_handover_attachment_name: string | null;
@@ -601,6 +687,8 @@ export type SiteInstallation = AuditFields & {
   survey_remarks: string | null;
   scm_progress_status: string | null;
   scm_remarks: string | null;
+  iut_progress_status: string | null;
+  iut_remarks: string | null;
   onsite_progress_status: string | null;
   onsite_remarks: string | null;
   onsite_delivery_progress_status: string | null;
@@ -695,6 +783,7 @@ export type SiteInstallationFormInput = {
   hwat_signoff_date?: string | null;
   survey_assignee_employee_id?: string | null;
   scm_assignee_employee_id?: string | null;
+  iut_assignee_employee_id?: string | null;
   onsite_assignee_employee_id?: string | null;
   onsite_delivery_assignee_employee_id?: string | null;
   material_handover_assignee_employee_id?: string | null;
@@ -703,6 +792,7 @@ export type SiteInstallationFormInput = {
   acceptance_assignee_employee_id?: string | null;
   survey_attachment_name?: string | null;
   scm_attachment_name?: string | null;
+  iut_attachment_name?: string | null;
   onsite_attachment_name?: string | null;
   onsite_delivery_attachment_name?: string | null;
   material_handover_attachment_name?: string | null;
@@ -713,6 +803,8 @@ export type SiteInstallationFormInput = {
   survey_remarks?: string | null;
   scm_progress_status?: string | null;
   scm_remarks?: string | null;
+  iut_progress_status?: string | null;
+  iut_remarks?: string | null;
   onsite_progress_status?: string | null;
   onsite_remarks?: string | null;
   onsite_delivery_progress_status?: string | null;
@@ -783,6 +875,7 @@ export async function updateSiteInstallationByProject(
 export type SiteStageAttachmentField =
   | "survey_attachment_name"
   | "scm_attachment_name"
+  | "iut_attachment_name"
   | "onsite_attachment_name"
   | "onsite_delivery_attachment_name"
   | "material_handover_attachment_name"

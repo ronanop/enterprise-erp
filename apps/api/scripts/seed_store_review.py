@@ -231,6 +231,8 @@ def ensure_attendance_rule(db, tenant, company, branch, admin_id) -> None:
             branch_id=branch.id,
             rule_code="STORE-REVIEW",
             rule_name="Store Review Soft Punch",
+            half_day_hours=Decimal("4.25"),
+            full_day_hours=Decimal("8.50"),
             geofence_required=False,
             ess_selfie_required=False,
             ess_face_at_punch_required=False,
@@ -242,6 +244,8 @@ def ensure_attendance_rule(db, tenant, company, branch, admin_id) -> None:
         db.add(rule)
         db.flush()
     else:
+        rule.half_day_hours = Decimal("4.25")
+        rule.full_day_hours = Decimal("8.50")
         rule.geofence_required = False
         rule.ess_selfie_required = False
         rule.ess_face_at_punch_required = False

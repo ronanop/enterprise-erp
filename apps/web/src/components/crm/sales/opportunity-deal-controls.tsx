@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Landmark, TriangleAlert } from "lucide-react";
 
 import { CrmSection } from "@/components/crm/crm-ui";
@@ -14,15 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { ApiClientError } from "@/services/api-client";
-import {
-  getOpportunityCustomerExpenseSummary,
-  type CustomerExpenseSummary,
-} from "@/services/crm-deal-controls-service";
-import {
-  formatInrPrecise,
-  updateOpportunity,
-  type Opportunity,
-} from "@/services/sales-crm-service";
+import { updateOpportunity, type Opportunity } from "@/services/sales-crm-service";
 
 const SELECT_CLASS =
   "h-8 w-full min-w-0 cursor-pointer rounded-lg border border-input bg-background px-2.5 text-sm transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
@@ -33,10 +24,9 @@ type Props = {
 };
 
 /**
- * DR tracking number, open customer expenses to recover, and CapEx / OpEx commercials.
+ * DR tracking number and CapEx / OpEx commercials.
  */
 export function OpportunityDealControls({ opportunity, onChanged }: Props) {
-  const [summary, setSummary] = useState<CustomerExpenseSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mandateOpen, setMandateOpen] = useState(false);
@@ -53,15 +43,6 @@ export function OpportunityDealControls({ opportunity, onChanged }: Props) {
     lease_monthly_rental:
       opportunity.lease_monthly_rental != null ? String(opportunity.lease_monthly_rental) : "",
   });
-
-  const load = useCallback(async () => {
-    setSummary(await getOpportunityCustomerExpenseSummary(opportunity.id).catch(() => null));
-  }, [opportunity.id]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
 
   useEffect(() => {
     setDraft({
@@ -139,35 +120,6 @@ export function OpportunityDealControls({ opportunity, onChanged }: Props) {
 
   return (
     <>
-      {summary && summary.open_count > 0 ? (
-        <div className="flex flex-wrap items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 transition-colors duration-200 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">
-              {formatInrPrecise(summary.open_amount)} already spent on this customer (
-              {summary.open_count} {summary.open_count === 1 ? "item" : "items"}) — recover it in
-              this deal.
-            </p>
-            <ul className="mt-1 space-y-0.5 text-xs">
-              {summary.open_items.slice(0, 5).map((item) => (
-                <li key={item.id} className="truncate">
-                  {item.expense_date}: {item.description} — {formatInrPrecise(item.amount)}{" "}
-                  (approved by {item.approved_by_name ?? "-"})
-                </li>
-              ))}
-            </ul>
-            {opportunity.company_account_id ? (
-              <Link
-                href={`/crm/companies/${opportunity.company_account_id}#customer-expenses`}
-                className="mt-1 inline-block cursor-pointer text-xs font-medium underline underline-offset-2 transition-opacity duration-200 hover:opacity-80"
-              >
-                Open the customer expense ledger
-              </Link>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
       <CrmSection title="Deal Tracking & Commercial Model" icon={Landmark}>
         {error ? (
           <p className="mb-3 flex items-center gap-1.5 text-xs font-medium text-red-600" role="alert">

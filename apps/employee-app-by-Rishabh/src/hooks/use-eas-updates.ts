@@ -3,9 +3,10 @@ import { AppState, Platform } from "react-native";
 import * as Updates from "expo-updates";
 
 /**
- * Fetch + apply EAS Update (OTA) on cold start and when returning to foreground.
- * No-op in Expo Go / web / __DEV__. Requires a store/binary build that includes
- * expo-updates and a matching runtimeVersion (appVersion policy).
+ * Download EAS Updates on cold start / foreground.
+ * Do NOT call reloadAsync here — an immediate JS reload right after fingerprint
+ * unlock looks identical to a crash (app closes) on Android. Downloaded updates
+ * are applied automatically on the next cold start.
  */
 export function useEasUpdates() {
   const busy = useRef(false);
@@ -21,10 +22,7 @@ export function useEasUpdates() {
       try {
         const check = await Updates.checkForUpdateAsync();
         if (!check.isAvailable) return;
-        const result = await Updates.fetchUpdateAsync();
-        if (result.isNew) {
-          await Updates.reloadAsync();
-        }
+        await Updates.fetchUpdateAsync();
       } catch {
         // Offline / Expo servers unreachable — keep last cached bundle.
       } finally {

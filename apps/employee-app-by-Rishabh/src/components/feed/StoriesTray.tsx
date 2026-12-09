@@ -105,7 +105,12 @@ function StoryRing({
   // does not emit <button> inside <button>.
   const ringFace = (
     <View style={styles.avatarWrap}>
-      <Avatar name={authorName} size="md" uri={photoUri} />
+      <Avatar
+        name={authorName}
+        size="md"
+        uri={photoUri}
+        mirrorSelfie={false}
+      />
     </View>
   );
 

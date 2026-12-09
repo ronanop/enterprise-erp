@@ -11,6 +11,24 @@ class OrmModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CloudPoDeliveryWave(BaseModel):
+    """One SCM arrival wave under a PO line (partial deliveries stay separate)."""
+
+    wave_no: int = Field(ge=1)
+    scm_quantity: int = Field(default=0, ge=0)
+    delivery_date: date | None = None
+    onsite_quantity: int = Field(default=0, ge=0)
+    # Qty received at the IUT new site for this wave (original site uses onsite_quantity).
+    onsite_iut_quantity: int = Field(default=0, ge=0)
+    onsite_delivery_date: date | None = None
+    installed_quantity: int = Field(default=0, ge=0)
+    installed_iut_quantity: int = Field(default=0, ge=0)
+    installed_date: date | None = None
+    # Per-wave MO (Onsite Delivery); same wave_no is kept in sync across PO lines.
+    mo_request: bool | None = None
+    mo_request_date: date | None = None
+
+
 class CloudPoLine(BaseModel):
     """One tracker PO line under a cloud project."""
 
@@ -27,6 +45,15 @@ class CloudPoLine(BaseModel):
     delivery_date: date | None = None
     onsite_delivery_date: date | None = None
     installed_date: date | None = None
+    # Partial SCM arrivals; aggregates above are kept as sums of these waves.
+    delivery_waves: list[CloudPoDeliveryWave] | None = None
+    # IUT (Inter-Unit Transfer) — per-line Yes/No before Onsite Delivery.
+    iut_done: bool | None = None
+    iut_yes_at: str | None = None
+    iut_new_site_name: str | None = None
+    iut_original_site_name: str | None = None
+    # Qty moved to the new site (remaining stays on the original site).
+    iut_quantity: int | None = Field(default=None, ge=0)
 
 
 class SiteInstallationNestedCreate(BaseModel):
@@ -59,6 +86,8 @@ class ProjectCreate(BaseModel):
     company_id: UUID | None = None
     branch_id: UUID
     customer_id: UUID | None = None
+    # Excel / SCM "Project Code" (H-Cloud, uDNS, DRA) — dashboard filter key.
+    program_code: str | None = Field(default=None, max_length=80)
     project_name: str | None = Field(default=None, max_length=255)
     project_type: str | None = Field(default=None, max_length=40)
     department_id: UUID | None = None
@@ -84,6 +113,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    program_code: str | None = Field(default=None, max_length=80)
     project_name: str | None = Field(default=None, min_length=1, max_length=255)
     project_type: str | None = Field(default=None, max_length=40)
     customer_id: UUID | None = None
@@ -105,6 +135,7 @@ class ProjectUpdate(BaseModel):
 class ProjectResponse(OrmModel):
     id: UUID
     project_code: str
+    program_code: str | None = None
     project_name: str
     project_type: str
     customer_id: UUID | None
@@ -158,6 +189,7 @@ class ProjectPoQueueItem(BaseModel):
     company_id: UUID
     created_at: datetime | None = None
     shared_at: datetime | None = None
+    program_code: str | None = None
     project_name: str | None = None
     circle_name: str | None = None
     site_name: str | None = None
@@ -199,6 +231,7 @@ class ProjectPoQueueHandoffResponse(BaseModel):
     is_seed: bool = False
     challan_id: str | None = None
     shared_at: datetime
+    program_code: str | None = None
     project_name: str | None = None
     circle_name: str | None = None
     site_name: str | None = None
@@ -238,7 +271,9 @@ class ProjectPoPrefillResponse(BaseModel):
     crm_opportunity_id: UUID | None = None
     circle_name: str | None = None
     entity_state: str | None = None
+    program_code: str | None = None
     project_title: str | None = None
+    cloud_name: str | None = None
     rack_quantity: str | None = None
     server_quantity: str | None = None
     server_type: str | None = None
@@ -993,6 +1028,13 @@ class MaterialLine(BaseModel):
     type: str = Field(min_length=1, max_length=100)
     quantity: int = Field(ge=1)
     date: _Date | None = None
+    # IUT (same Yes/No + qty + new site model as cloud PO lines).
+    site_name: str | None = Field(default=None, max_length=255)
+    iut_done: bool | None = None
+    iut_yes_at: str | None = None
+    iut_new_site_name: str | None = None
+    iut_original_site_name: str | None = None
+    iut_quantity: int | None = Field(default=None, ge=0)
 
 
 class SiteInstallationCreate(BaseModel):
@@ -1076,6 +1118,7 @@ class SiteInstallationCreate(BaseModel):
     hwat_signoff_date: date | None = None
     survey_assignee_employee_id: UUID | None = None
     scm_assignee_employee_id: UUID | None = None
+    iut_assignee_employee_id: UUID | None = None
     onsite_assignee_employee_id: UUID | None = None
     onsite_delivery_assignee_employee_id: UUID | None = None
     material_handover_assignee_employee_id: UUID | None = None
@@ -1086,6 +1129,8 @@ class SiteInstallationCreate(BaseModel):
     survey_finished_date: date | None = None
     scm_assigned_date: date | None = None
     scm_finished_date: date | None = None
+    iut_assigned_date: date | None = None
+    iut_finished_date: date | None = None
     onsite_assigned_date: date | None = None
     onsite_finished_date: date | None = None
     onsite_delivery_assigned_date: date | None = None
@@ -1098,6 +1143,7 @@ class SiteInstallationCreate(BaseModel):
     acceptance_finished_date: date | None = None
     survey_attachment_name: str | None = Field(default=None, max_length=255)
     scm_attachment_name: str | None = Field(default=None, max_length=255)
+    iut_attachment_name: str | None = Field(default=None, max_length=255)
     onsite_attachment_name: str | None = Field(default=None, max_length=255)
     onsite_delivery_attachment_name: str | None = Field(default=None, max_length=255)
     material_handover_attachment_name: str | None = Field(default=None, max_length=255)
@@ -1105,6 +1151,7 @@ class SiteInstallationCreate(BaseModel):
     acceptance_attachment_name: str | None = Field(default=None, max_length=255)
     survey_progress_status: str | None = Field(default=None, max_length=40)
     scm_progress_status: str | None = Field(default=None, max_length=40)
+    iut_progress_status: str | None = Field(default=None, max_length=40)
     onsite_progress_status: str | None = Field(default=None, max_length=40)
     onsite_delivery_progress_status: str | None = Field(default=None, max_length=40)
     material_handover_progress_status: str | None = Field(default=None, max_length=40)
@@ -1112,6 +1159,7 @@ class SiteInstallationCreate(BaseModel):
     acceptance_progress_status: str | None = Field(default=None, max_length=40)
     survey_remarks: str | None = None
     scm_remarks: str | None = None
+    iut_remarks: str | None = None
     onsite_remarks: str | None = None
     onsite_delivery_remarks: str | None = None
     material_handover_remarks: str | None = None
@@ -1202,6 +1250,7 @@ class SiteInstallationUpdate(BaseModel):
     hwat_signoff_date: date | None = None
     survey_assignee_employee_id: UUID | None = None
     scm_assignee_employee_id: UUID | None = None
+    iut_assignee_employee_id: UUID | None = None
     onsite_assignee_employee_id: UUID | None = None
     onsite_delivery_assignee_employee_id: UUID | None = None
     material_handover_assignee_employee_id: UUID | None = None
@@ -1212,6 +1261,8 @@ class SiteInstallationUpdate(BaseModel):
     survey_finished_date: date | None = None
     scm_assigned_date: date | None = None
     scm_finished_date: date | None = None
+    iut_assigned_date: date | None = None
+    iut_finished_date: date | None = None
     onsite_assigned_date: date | None = None
     onsite_finished_date: date | None = None
     onsite_delivery_assigned_date: date | None = None
@@ -1224,6 +1275,7 @@ class SiteInstallationUpdate(BaseModel):
     acceptance_finished_date: date | None = None
     survey_attachment_name: str | None = Field(default=None, max_length=255)
     scm_attachment_name: str | None = Field(default=None, max_length=255)
+    iut_attachment_name: str | None = Field(default=None, max_length=255)
     onsite_attachment_name: str | None = Field(default=None, max_length=255)
     onsite_delivery_attachment_name: str | None = Field(default=None, max_length=255)
     material_handover_attachment_name: str | None = Field(default=None, max_length=255)
@@ -1231,6 +1283,7 @@ class SiteInstallationUpdate(BaseModel):
     acceptance_attachment_name: str | None = Field(default=None, max_length=255)
     survey_progress_status: str | None = Field(default=None, max_length=40)
     scm_progress_status: str | None = Field(default=None, max_length=40)
+    iut_progress_status: str | None = Field(default=None, max_length=40)
     onsite_progress_status: str | None = Field(default=None, max_length=40)
     onsite_delivery_progress_status: str | None = Field(default=None, max_length=40)
     material_handover_progress_status: str | None = Field(default=None, max_length=40)
@@ -1238,6 +1291,7 @@ class SiteInstallationUpdate(BaseModel):
     acceptance_progress_status: str | None = Field(default=None, max_length=40)
     survey_remarks: str | None = None
     scm_remarks: str | None = None
+    iut_remarks: str | None = None
     onsite_remarks: str | None = None
     onsite_delivery_remarks: str | None = None
     material_handover_remarks: str | None = None
@@ -1335,6 +1389,7 @@ class SiteInstallationResponse(OrmModel):
     hwat_signoff_date: date | None = None
     survey_assignee_employee_id: UUID | None = None
     scm_assignee_employee_id: UUID | None = None
+    iut_assignee_employee_id: UUID | None = None
     onsite_assignee_employee_id: UUID | None = None
     onsite_delivery_assignee_employee_id: UUID | None = None
     material_handover_assignee_employee_id: UUID | None = None
@@ -1345,6 +1400,8 @@ class SiteInstallationResponse(OrmModel):
     survey_finished_date: date | None = None
     scm_assigned_date: date | None = None
     scm_finished_date: date | None = None
+    iut_assigned_date: date | None = None
+    iut_finished_date: date | None = None
     onsite_assigned_date: date | None = None
     onsite_finished_date: date | None = None
     onsite_delivery_assigned_date: date | None = None
@@ -1357,6 +1414,7 @@ class SiteInstallationResponse(OrmModel):
     acceptance_finished_date: date | None = None
     survey_attachment_name: str | None = None
     scm_attachment_name: str | None = None
+    iut_attachment_name: str | None = None
     onsite_attachment_name: str | None = None
     onsite_delivery_attachment_name: str | None = None
     material_handover_attachment_name: str | None = None
@@ -1364,6 +1422,7 @@ class SiteInstallationResponse(OrmModel):
     acceptance_attachment_name: str | None = None
     survey_progress_status: str | None = None
     scm_progress_status: str | None = None
+    iut_progress_status: str | None = None
     onsite_progress_status: str | None = None
     onsite_delivery_progress_status: str | None = None
     material_handover_progress_status: str | None = None
@@ -1371,6 +1430,7 @@ class SiteInstallationResponse(OrmModel):
     acceptance_progress_status: str | None = None
     survey_remarks: str | None = None
     scm_remarks: str | None = None
+    iut_remarks: str | None = None
     onsite_remarks: str | None = None
     onsite_delivery_remarks: str | None = None
     material_handover_remarks: str | None = None

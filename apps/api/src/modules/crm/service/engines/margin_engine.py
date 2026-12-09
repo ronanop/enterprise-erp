@@ -2,7 +2,8 @@
 
 Product rules enforced here:
   6. Margin: HW/SW min 7%, Services min 20%. At/below the threshold the quote
-     is locked pending Management approval. A "mixed" quote (both
+     is locked pending Management Default-owner approval via My Jobs. Above
+     threshold the creator self-approves in My Jobs. A "mixed" quote (both
      hardware/software AND services lines) must meet the stricter (higher)
      of the two thresholds.
   7. Finance cost: IF customer_terms > vendor_terms then

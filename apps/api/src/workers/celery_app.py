@@ -97,10 +97,15 @@ celery_app.conf.update(
             "task": "foundation.hrms_integration_sync",
             "schedule": 3600.0,
         },
-        # Biometric punches HRMS → ERP within ~seconds (incremental updated_since).
+        # Attendance GET reconcile stopgap until webhooks healthy (contract: 15–30s).
         "foundation.hrms_attendance_sync": {
             "task": "foundation.hrms_attendance_sync",
-            "schedule": 15.0,
+            "schedule": 30.0,
+        },
+        # Open leave/OD/WFH/correction status GET reconcile.
+        "foundation.hrms_request_status_reconcile": {
+            "task": "foundation.hrms_request_status_reconcile",
+            "schedule": 3600.0,
         },
     },
 )

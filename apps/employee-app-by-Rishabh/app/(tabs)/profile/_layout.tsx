@@ -11,6 +11,7 @@ export default function ProfileLayout() {
       <Stack.Screen name="emergency" />
       <Stack.Screen name="education" />
       <Stack.Screen name="security" />
+      <Stack.Screen name="digital-id" />
     </Stack>
   );
 }

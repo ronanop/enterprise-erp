@@ -150,7 +150,8 @@ export function ReportsListPage() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                    No reports yet. Use “Create Report” to build one.
+                    No saved reports yet for your login. Use “Create Report” to
+                    build one — only you will see reports you save.
                   </td>
                 </tr>
               ) : (

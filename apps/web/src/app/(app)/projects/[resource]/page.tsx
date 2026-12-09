@@ -35,6 +35,7 @@ const SITE_STAGE_RESOURCES: Record<string, string> = {
   assignment: "assignment",
   survey: "survey",
   scm: "scm",
+  iut: "iut",
   onsite: "onsite_delivery",
   onsite_delivery: "onsite_delivery",
   material_handover: "material_handover",

@@ -4,22 +4,31 @@ import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { formatReportCellTitle, formatReportCellValue, isReportStageColumn } from "@/lib/crm/report-amount";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 
-function friendlyStageLabel(columnKey: string, value: unknown): string {
+function friendlyStageLabel(
+  columnKey: string,
+  value: unknown,
+  moduleKey?: string,
+): string {
   if (value == null) return "-";
   const raw = String(value).trim();
   if (!raw) return "-";
 
   const key = columnKey.toLowerCase();
-  if (key.includes("quote_stage")) {
-    return resolveSalesStageLabel({ entityType: "quote", blueprintState: raw });
+  const module = (moduleKey || "").toLowerCase();
+
+  if (key.includes("quote_stage") || module === "quotes") {
+    if (key.includes("quote_stage") || key.includes("stage")) {
+      return resolveSalesStageLabel({ entityType: "quote", blueprintState: raw });
+    }
   }
-  if (key.includes("blueprint_state") && key.includes("ovf")) {
-    return resolveSalesStageLabel({ entityType: "ovf", blueprintState: raw });
+  if (module === "ovf" || key.includes("ovf")) {
+    if (key.includes("blueprint_state") || key.includes("stage")) {
+      return resolveSalesStageLabel({ entityType: "ovf", blueprintState: raw });
+    }
   }
   if (key.includes("current_stage") || key.includes("blueprint_state")) {
     return resolveSalesStageLabel({ entityType: "opportunity", blueprintState: raw });
   }
-  // Already a display label, or unknown stage column — title-case underscores.
   if (raw.includes("_")) {
     return raw.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
   }
@@ -30,9 +39,11 @@ function friendlyStageLabel(columnKey: string, value: unknown): string {
 export function ReportStageAwareCell({
   columnKey,
   value,
+  moduleKey,
 }: {
   columnKey: string;
   value: unknown;
+  moduleKey?: string;
 }) {
   if (!isReportStageColumn(columnKey)) {
     return (
@@ -42,7 +53,7 @@ export function ReportStageAwareCell({
     );
   }
 
-  const label = friendlyStageLabel(columnKey, value);
+  const label = friendlyStageLabel(columnKey, value, moduleKey);
   if (label === "-") return <span>-</span>;
 
   return (

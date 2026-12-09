@@ -2,12 +2,16 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, select
+from sqlalchemy import or_, true, select
 from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmOpportunity
 from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.foundation.domain.value_objects import TenantContext
+
+
+def _escape_like(raw: str) -> str:
+    return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class OpportunityRepository(CrmScopedRepository):
@@ -25,6 +29,10 @@ class OpportunityRepository(CrmScopedRepository):
         company_id: UUID | None,
         *,
         opportunity_ids: list[UUID] | None = None,
+        company_account_id: UUID | None = None,
+        q: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         stmt = select(CrmOpportunity).where(
             (CrmOpportunity.company_id == company_id if company_id is not None else true()),
@@ -34,8 +42,24 @@ class OpportunityRepository(CrmScopedRepository):
             if not opportunity_ids:
                 return []
             stmt = stmt.where(CrmOpportunity.id.in_(opportunity_ids))
+        if company_account_id is not None:
+            stmt = stmt.where(CrmOpportunity.company_account_id == company_account_id)
+        needle = (q or "").strip()
+        if needle:
+            pattern = f"%{_escape_like(needle)}%"
+            stmt = stmt.where(
+                or_(
+                    CrmOpportunity.opportunity_code.ilike(pattern, escape="\\"),
+                    CrmOpportunity.opportunity_name.ilike(pattern, escape="\\"),
+                    CrmOpportunity.project_title.ilike(pattern, escape="\\"),
+                )
+            )
         stmt = self.apply_crm_filter(stmt, CrmOpportunity, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmOpportunity.created_at.desc())
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def create(self, ctx: TenantContext, **fields) -> CrmOpportunity:

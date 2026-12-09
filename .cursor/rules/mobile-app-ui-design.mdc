@@ -1,0 +1,32 @@
+---
+description: Mandatory mobile UI/UX skill for ESS / employee React Native app — ignore other design skills
+globs: apps/employee-app-by-Rishabh/**/*.{tsx,ts,jsx,js}
+alwaysApply: false
+---
+
+# Mobile UI/UX — mobile-app-ui-design only
+
+For **all mobile app UI/UX** work (ESS / Employee Portal / React Native Expo screens, flows, components, polish):
+
+1. **Use only** `.cursor/skills/mobile-app-ui-design/SKILL.md`
+2. **Also read** `.cursor/skills/mobile-app-ui-design/references/industry-conventions.md` when industry tone matters (finance/HR/productivity)
+3. **Ignore** other design skills for this work, including:
+   - `ui-ux-pro-max`
+   - `ui-styling`
+   - `design` / `design-system` (web ERP)
+   - `frontend-design` / `frontend-skill` / Impeccable / GPT-taste style skills
+
+Do **not** apply the web ERP left-sidebar / Swiss dashboard / ShadCN admin system to mobile screens.
+
+## Before Any Mobile UI Change
+
+1. Read `SKILL.md` and follow its 5-step process (context → structure → visual → emotion → polish)
+2. Respect existing ESS tokens in `apps/employee-app-by-Rishabh/src/theme/` when editing live screens (skill guides UX/UI quality; tokens keep brand continuity)
+3. Thumb-zone CTAs, 8-point spacing, 60/30/10 color, max 4 type sizes / 2 weights
+4. Design empty / loading / error / success states
+5. Lucide-style SVG icons only in this app (no emoji icons) unless the skill screen is a throwaway mock
+
+## Scope
+
+- In scope: `apps/employee-app-by-Rishabh/**`
+- Out of scope: `apps/web/**` (keep using ui-ux-pro-max there)

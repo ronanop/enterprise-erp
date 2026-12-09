@@ -87,6 +87,14 @@ def _count_leave_days(
     return Decimal(count)
 
 
+# ESS apply sheet expects these core types even when HR has not configured a catalog yet.
+_ESS_DEFAULT_LEAVE_TYPES: tuple[tuple[str, str, Decimal, Decimal | None, bool, bool], ...] = (
+    ("CL", "Casual Leave", Decimal("12"), Decimal("1"), True, False),
+    ("SL", "Sick Leave", Decimal("10"), Decimal("1"), True, True),
+    ("EL", "Earned Leave", Decimal("18"), Decimal("1.5"), True, False),
+)
+
+
 class LeaveTypeService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -97,6 +105,54 @@ class LeaveTypeService:
 
     def list(self, ctx: TenantContext, company_id: UUID | None = None):
         cid = self._scope.resolve_company_id(ctx, company_id)
+        return self._repo.list_rows(ctx, cid)
+
+    def ensure_ess_defaults(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list:
+        """Idempotently create CL / SL / EL so ESS Apply Leave always has selectable types."""
+        cid = self._scope.resolve_company_id(ctx, company_id)
+        existing = {
+            str(getattr(row, "leave_type_code", "") or "").strip().upper(): row
+            for row in self._repo.list_rows(ctx, cid)
+        }
+        for code, name, year_max, monthly, paid, attach in _ESS_DEFAULT_LEAVE_TYPES:
+            row = existing.get(code)
+            if row is None:
+                created = self._repo.create(
+                    ctx,
+                    company_id=cid,
+                    leave_type_code=code,
+                    leave_type_name=name,
+                    is_paid=paid,
+                    max_days_per_year=year_max,
+                    monthly_credit_days=monthly,
+                    requires_attachment=attach,
+                    status="active",
+                )
+                existing[code] = created
+                continue
+            patch: dict = {}
+            if str(getattr(row, "status", "") or "").lower() != "active":
+                patch["status"] = "active"
+            current_name = str(getattr(row, "leave_type_name", "") or "")
+            # Repair common HRMS mislabels (e.g. SL stored as Festival Leave).
+            if code == "SL" and (
+                "festival" in current_name.lower()
+                or "restricted" in current_name.lower()
+                or not current_name.strip()
+            ):
+                patch["leave_type_name"] = name
+            elif code == "CL" and (
+                "festival" in current_name.lower() or not current_name.strip()
+            ):
+                patch["leave_type_name"] = name
+            elif code == "EL" and not current_name.strip():
+                patch["leave_type_name"] = name
+            if patch:
+                updated = self._repo.update(ctx, row.id, **patch)
+                if updated is not None:
+                    existing[code] = updated
         return self._repo.list_rows(ctx, cid)
 
     def get(self, ctx: TenantContext, row_id: UUID):

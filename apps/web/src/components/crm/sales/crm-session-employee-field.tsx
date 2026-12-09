@@ -15,7 +15,10 @@ export function CrmSessionEmployeeField({
   value,
   required = false,
 }: CrmSessionEmployeeFieldProps) {
-  const title = "Set from your logged-in user account";
+  const title =
+    label.toLowerCase().includes("account")
+      ? "Taken from the sales account manager owner"
+      : "Set from your logged-in user account";
   return (
     <FinanceField label={required ? `${label} *` : label}>
       <Input

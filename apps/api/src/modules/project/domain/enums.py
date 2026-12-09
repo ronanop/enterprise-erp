@@ -209,6 +209,8 @@ class SiteWorkflowStage(str, Enum):
     ASSIGNMENT = "assignment"
     SURVEY = "survey"
     SCM = "scm"
+    # Inter-Unit Transfer — address change before onsite delivery (per PO line).
+    IUT = "iut"
     # Historic combined stage - kept for legacy rows / soft alias
     ONSITE = "onsite"
     ONSITE_DELIVERY = "onsite_delivery"

@@ -26,13 +26,13 @@ export const CARD_SURFACE = colors.surfaceLowest;
 /** Content gutter */
 export const GUTTER = 20;
 /**
- * Bottom nav clearance (pill 58 + wrap padTop 6 + comfort ~24).
- * Screen still adds safe-area inset on top of this when tabClearance is set.
+ * Scroll padding so last rows clear the sticky BottomNav track.
+ * Safe-area inset is added separately in Screen / list pads.
  */
-export const TAB_CLEARANCE = 120;
+export const TAB_CLEARANCE = 72;
 /** Header height */
 export const HEADER_HEIGHT = 56;
-/** BottomNav height excluding the home-indicator inset. */
+/** BottomNav track height excluding the home-indicator inset. */
 export const NAV_HEIGHT = 64;
 
 const continuous = Platform.OS === "ios" ? ({ borderCurve: "continuous" } as const) : {};

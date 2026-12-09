@@ -1833,14 +1833,44 @@ _CATALOGS: dict[str, Any] = {
     "distributor_names": {
         "label": "Distributor names",
         "allow_custom_values": True,
+        # Lead form merges these with Procurement vendors; keep presets so CRM users
+        # without master.vendor:read still see the classic distributor list.
         "options": [
-            {
-                "value": "IN STOCK",
-                "label": "IN STOCK",
-                "enabled": True,
-                "order": 0,
-                "source": "stock"
-            }
+            {"value": name, "label": name, "enabled": True, "order": idx, "source": "stock"}
+            for idx, name in enumerate(
+                (
+                    "IN STOCK",
+                    "Redington",
+                    "Ingram Micro",
+                    "TD SYNNEX",
+                    "Tech Data",
+                    "Rashi Peripherals (RP Tech)",
+                    "Savex Technologies",
+                    "Supertron Electronics",
+                    "Iris Global Services",
+                    "Compuage Infocom",
+                    "e-Mall",
+                    "Exclusive Networks",
+                    "Westcon-Comstor",
+                    "Arrow Electronics",
+                    "Avnet",
+                    "Synnex",
+                    "ScanSource",
+                    "VAD Technologies",
+                    "CMS IT Services",
+                    "Beetel Teletech",
+                    "Creative Newtech",
+                    "Iris Global",
+                    "Astrum",
+                    "Nuvias",
+                    "Crayon",
+                    "Pax8",
+                    "ALSO",
+                    "Exertis",
+                    "D&H Distributing",
+                    "SYNNEX",
+                )
+            )
         ]
     },
     "kyc_contact_designations": {

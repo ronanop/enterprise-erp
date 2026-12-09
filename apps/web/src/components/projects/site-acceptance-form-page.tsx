@@ -1,13 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { CloudUpload } from "lucide-react";
 
-import {
-  deliveryIncludesOs,
-  deliveryIsRackOnly,
-  deliveryNeedsHwat,
-} from "@/components/projects/projects-domain";
 import {
   ProjectsRecordForm,
   dateIfAnswered,
@@ -68,9 +63,6 @@ function dateOrEmpty(v: string | null | undefined): string {
 export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
   const stageFormMeta = useSiteStageFormReadOnlyMeta();
   const loadedValuesRef = useRef<FormValues | null>(null);
-  const [deliveryType, setDeliveryType] = useState("server_os_rack");
-  const needsHwat = deliveryNeedsHwat(deliveryType);
-  const showOsStatus = deliveryIncludesOs(deliveryType);
 
   const load = useCallback(async () => {
     const [project, site, lookups] = await Promise.all([
@@ -79,7 +71,6 @@ export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
       loadIntakeSummaryLookups(),
     ]);
     const type = site.delivery_type || "server_os_rack";
-    setDeliveryType(type);
     const owner = resolveStageOwnerDisplay(site, "acceptance", lookups.employees);
 
     const values = {
@@ -120,24 +111,22 @@ export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
 
   const onSave = useCallback(
     async (v: FormValues) => {
-      const type = v.delivery_type || deliveryType;
-      const rackOnly = deliveryIsRackOnly(type);
-      const hwat = !rackOnly && deliveryNeedsHwat(type);
-
       await updateSiteInstallationByProject(projectId, {
         handover_to_cloud_done: asBool(v.handover_to_cloud_done),
         handover_to_cloud_date: dateIfAnswered(
           v.handover_to_cloud_done,
           v.handover_to_cloud_date,
         ),
-        hwat_request_done: hwat ? asBool(v.hwat_request_done) : false,
-        hwat_request_date: hwat
-          ? dateIfAnswered(v.hwat_request_done, v.hwat_request_date)
-          : null,
-        hwat_signoff_received: hwat ? asBool(v.hwat_signoff_received) : false,
-        hwat_signoff_date: hwat
-          ? dateIfAnswered(v.hwat_signoff_received, v.hwat_signoff_date)
-          : null,
+        hwat_request_done: asBool(v.hwat_request_done),
+        hwat_request_date: dateIfAnswered(
+          v.hwat_request_done,
+          v.hwat_request_date,
+        ),
+        hwat_signoff_received: asBool(v.hwat_signoff_received),
+        hwat_signoff_date: dateIfAnswered(
+          v.hwat_signoff_received,
+          v.hwat_signoff_date,
+        ),
         acceptance_progress_status: orNull(v.acceptance_progress_status),
         acceptance_attachment_name: orNull(v.acceptance_attachment_name),
         acceptance_remarks: orNull(v.acceptance_remarks),
@@ -151,33 +140,27 @@ export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
 
       return `/projects/my-jobs`;
     },
-    [deliveryType, projectId],
+    [projectId],
   );
 
   const sections = useMemo<FormSection[]>(() => {
-    const fields: FormSection["fields"] = [];
-
-    if (showOsStatus) {
-      fields.push(
-        {
-          name: "os_installation_done",
-          label: "OS Installation (from Configuration)",
-          type: "readonly",
-        },
-        {
-          name: "mbss_done",
-          label: "MBSS (from Configuration)",
-          type: "readonly",
-        },
-        {
-          name: "vascan_done",
-          label: "VASCAN (from Configuration)",
-          type: "readonly",
-        },
-      );
-    }
-
-    fields.push(
+    // Always show the full Acceptance checklist (not filtered by delivery type).
+    const fields: FormSection["fields"] = [
+      {
+        name: "os_installation_done",
+        label: "OS Installation (from Configuration)",
+        type: "readonly",
+      },
+      {
+        name: "mbss_done",
+        label: "MBSS (from Configuration)",
+        type: "readonly",
+      },
+      {
+        name: "vascan_done",
+        label: "VASCAN (from Configuration)",
+        type: "readonly",
+      },
       {
         name: "handover_to_cloud_done",
         label: "Handover to Application Team",
@@ -191,47 +174,41 @@ export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
         required: true,
         visibleWhen: (v) => v.handover_to_cloud_done === "true",
       },
-    );
-
-    if (needsHwat) {
-      fields.push(
-        {
-          name: "hwat_request_done",
-          label: "HW-AT Request",
-          type: "yesno",
-          clearFieldsOnChange: ["hwat_request_date"],
-        },
-        {
-          name: "hwat_request_date",
-          label: "HW-AT Request Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.hwat_request_done === "true",
-        },
-        {
-          name: "hwat_signoff_received",
-          label: "HW-AT Sign-off from Circle",
-          type: "yesno",
-          clearFieldsOnChange: ["hwat_signoff_date"],
-        },
-        {
-          name: "hwat_signoff_date",
-          label: "HW-AT Sign-off Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.hwat_signoff_received === "true",
-        },
-      );
-    }
+      {
+        name: "hwat_request_done",
+        label: "HW-AT Request",
+        type: "yesno",
+        clearFieldsOnChange: ["hwat_request_date"],
+      },
+      {
+        name: "hwat_request_date",
+        label: "HW-AT Request Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.hwat_request_done === "true",
+      },
+      {
+        name: "hwat_signoff_received",
+        label: "HW-AT Sign-off from Circle",
+        type: "yesno",
+        clearFieldsOnChange: ["hwat_signoff_date"],
+      },
+      {
+        name: "hwat_signoff_date",
+        label: "HW-AT Sign-off Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.hwat_signoff_received === "true",
+      },
+    ];
 
     return [
       intakeSummarySection(),
       stageOwnerBannerSection(),
       {
         title: "Acceptance / Closure",
-        subtitle: needsHwat
-          ? "Step 7 - HW-AT + Circle sign-off · Handover to Application Team"
-          : "Step 7 - Rack handover · Handover to Application Team",
+        subtitle:
+          "Step 8 - HW-AT + Circle sign-off · Handover to Application Team",
         icon: CloudUpload,
         fields,
       },
@@ -242,16 +219,12 @@ export function SiteAcceptanceFormPage({ projectId }: { projectId: string }) {
         "Acceptance",
       ),
     ];
-  }, [needsHwat, showOsStatus]);
+  }, []);
 
   return (
     <ProjectsRecordForm
       title="Acceptance / Closure"
-      description={
-        needsHwat
-          ? "Step 7 - Complete HW-AT, Circle sign-off, and Handover to Application Team."
-          : "Step 7 - Rack Installation only - complete Handover to Application Team to close."
-      }
+      description="Step 8 - Complete HW-AT, Circle sign-off, and Handover to Application Team."
       backHref={
         stageFormMeta.readOnly
           ? (stageFormMeta.backHref ?? `/projects/projects/${projectId}`)

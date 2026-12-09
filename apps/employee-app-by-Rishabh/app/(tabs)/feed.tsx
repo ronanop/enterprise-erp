@@ -58,6 +58,7 @@ export default function FeedScreen() {
   );
   const [highlightStoryId, setHighlightStoryId] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const listShellRef = useRef<unknown>(null);
   const listBottomPad = TAB_CLEARANCE + Math.max(0, insets.bottom);
 
   useEffect(() => {
@@ -158,7 +159,10 @@ export default function FeedScreen() {
     });
   }
 
-  const pull = useFeedPullRefresh({ onRefresh: refreshPosts });
+  const pull = useFeedPullRefresh({
+    onRefresh: refreshPosts,
+    webHostRef: listShellRef,
+  });
 
   // Instant open from last snapshot, then background refresh.
   useEffect(() => {
@@ -259,18 +263,11 @@ export default function FeedScreen() {
         </View>
       ) : (
         <View
+          ref={(node) => {
+            listShellRef.current = node;
+          }}
           style={styles.listShell}
-          onStartShouldSetResponderCapture={() => false}
-          {...(Platform.OS === "web"
-            ? {
-                onTouchStart: (e: { nativeEvent: { pageY: number } }) =>
-                  pull.onWebTouchStart(e.nativeEvent.pageY),
-                onTouchMove: (e: { nativeEvent: { pageY: number } }) =>
-                  pull.onWebTouchMove(e.nativeEvent.pageY),
-                onTouchEnd: () => pull.onWebTouchEnd(),
-                onTouchCancel: () => pull.onWebTouchEnd(),
-              }
-            : null)}
+          // Web/PWA pull-to-refresh listeners attach via webHostRef (capture).
         >
           {showWebPullHint ? (
             <View
@@ -441,7 +438,14 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
-  listShell: { flex: 1 },
+  listShell: {
+    flex: 1,
+    minHeight: 0,
+    ...Platform.select({
+      web: { touchAction: "pan-y" } as object,
+      default: {},
+    }),
+  },
   list: { flex: 1 },
   listContent: { flexGrow: 1 },
   // Keep stories pinned under the header — do not vertically center the

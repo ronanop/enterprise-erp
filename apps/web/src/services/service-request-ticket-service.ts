@@ -283,6 +283,19 @@ export type CustomerPrioritySlaPayload = {
 
 export type DashboardCountItem = { key: string; label: string; count: number };
 
+export type DashboardPeriod = "weekly" | "monthly" | "quarterly" | "yearly";
+
+export type DashboardCityTierSlaItem = {
+  key: string;
+  label: string;
+  priority?: string | null;
+  priority_label?: string | null;
+  range_label: string;
+  target_minutes: number;
+  ticket_count: number;
+  breached_count: number;
+};
+
 export type ServiceDashboardSummary = {
   total_tickets: number;
   open_tickets: number;
@@ -290,6 +303,8 @@ export type ServiceDashboardSummary = {
   pending_reopen_requests: number;
   by_status: DashboardCountItem[];
   by_priority: DashboardCountItem[];
+  by_reopen_status?: DashboardCountItem[];
+  by_city_tier?: DashboardCityTierSlaItem[];
   by_customer: {
     customer_id: string;
     customer_name?: string | null;
@@ -311,6 +326,7 @@ export type ServiceDashboardSummary = {
   }[];
   trend: { period_start: string; created: number; resolved: number; closed: number }[];
   trend_granularity?: string;
+  period?: DashboardPeriod | string | null;
   sla: SlaComplianceSummary;
   date_from?: string | null;
   date_to?: string | null;
@@ -488,6 +504,8 @@ export type ResolvedTicketItem = {
   closed_within_sla?: boolean | null;
   status_label?: string | null;
   reopen_request_status?: string | null;
+  reopen_request_reason?: string | null;
+  reopen_rejection_reason?: string | null;
   owner_employee_id: string | null;
   owner_name: string | null;
 };
@@ -585,6 +603,7 @@ export async function listServiceHeadNotifications(page_size = 15): Promise<Serv
       "ticket_assigned",
       "roster_open_reminder",
       "email_ticket_created",
+      "reopen_requested",
     ].includes(n.notification_type),
   );
 }
@@ -718,9 +737,15 @@ export async function listPendingReopenRequests(): Promise<PendingReopenQueueIte
   return Array.isArray(res.data) ? res.data : [];
 }
 
-export async function getServiceDashboardSummary(opts?: { mine?: boolean }): Promise<ServiceDashboardSummary> {
+export async function getServiceDashboardSummary(opts?: {
+  mine?: boolean;
+  period?: DashboardPeriod;
+}): Promise<ServiceDashboardSummary> {
   const res = await apiClient<ServiceDashboardSummary>(`${API}/dashboard-summary`, {
-    query: { mine: opts?.mine ? true : undefined },
+    query: {
+      mine: opts?.mine ? true : undefined,
+      period: opts?.period || undefined,
+    },
   });
   const data = (res.data ?? {}) as Partial<ServiceDashboardSummary>;
   return {
@@ -730,11 +755,14 @@ export async function getServiceDashboardSummary(opts?: { mine?: boolean }): Pro
     pending_reopen_requests: data.pending_reopen_requests ?? 0,
     by_status: data.by_status ?? [],
     by_priority: data.by_priority ?? [],
+    by_reopen_status: data.by_reopen_status ?? [],
+    by_city_tier: data.by_city_tier ?? [],
     by_customer: data.by_customer ?? [],
     engineer_workload: data.engineer_workload ?? [],
     repeated_circuits: data.repeated_circuits ?? [],
     trend: data.trend ?? [],
     trend_granularity: data.trend_granularity,
+    period: data.period,
     sla: data.sla ?? { active_breached: 0, active_paused: 0, closed_within_sla: 0, closed_after_breach: 0 },
     date_from: data.date_from,
     date_to: data.date_to,

@@ -25,6 +25,7 @@ import {
   Button,
 } from "@/components/ui";
 import { IconClose, IconPlus } from "@/components/icons";
+import { compressImageForUpload } from "@/lib/compress-media";
 import {
   normalizeFeedMediaFileName,
   readLocalMediaAsBase64,
@@ -212,7 +213,7 @@ export function StoryComposer({ visible, onClose, onPublished }: Props) {
       mediaTypes: kind === "image" ? ["images"] : ["videos"],
       allowsEditing: true,
       aspect: kind === "image" ? [9, 16] : undefined,
-      quality: 0.9,
+      quality: kind === "image" ? 0.92 : 0.7,
       videoMaxDuration: MAX_VIDEO_SECONDS,
     });
     if (result.canceled || !result.assets[0]) return;
@@ -225,22 +226,46 @@ export function StoryComposer({ visible, onClose, onPublished }: Props) {
         return;
       }
       setDuration(seconds || null);
-    } else {
-      setDuration(null);
+      setMediaType(kind);
+      setUri(asset.uri);
+      setFileName(
+        normalizeFeedMediaFileName(
+          asset.fileName ?? `story-${Date.now()}.mp4`,
+          "video",
+        ),
+      );
+      setWidth(asset.width ?? null);
+      setHeight(asset.height ?? null);
+      return;
     }
-    setMediaType(kind);
-    setUri(asset.uri);
-    setFileName(
-      normalizeFeedMediaFileName(
-        asset.fileName ??
-          (kind === "video"
-            ? `story-${Date.now()}.mp4`
-            : `story-${Date.now()}.jpg`),
-        kind,
-      ),
+
+    setDuration(null);
+    let nextUri = asset.uri;
+    let nextName = normalizeFeedMediaFileName(
+      asset.fileName ?? `story-${Date.now()}.jpg`,
+      "image",
     );
-    setWidth(asset.width ?? null);
-    setHeight(asset.height ?? null);
+    let nextW = asset.width ?? null;
+    let nextH = asset.height ?? null;
+    try {
+      const compressed = await compressImageForUpload(
+        asset.uri,
+        nextName,
+        "story",
+        { width: asset.width, height: asset.height },
+      );
+      nextUri = compressed.uri;
+      nextName = compressed.fileName;
+      nextW = compressed.width;
+      nextH = compressed.height;
+    } catch {
+      // Keep picker output if compress fails — server still re-encodes.
+    }
+    setMediaType("image");
+    setUri(nextUri);
+    setFileName(nextName);
+    setWidth(nextW);
+    setHeight(nextH);
   }
 
   function patchOverlay(id: string, patch: Partial<EssStoryOverlay>) {

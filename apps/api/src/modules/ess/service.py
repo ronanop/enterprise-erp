@@ -222,7 +222,14 @@ class EssService:
         pending_policy_count = self._compliance().pending_policy_count(ctx)
         is_ess_admin = ess_role == "admin"
 
+        from modules.organization.models.company import OrgCompany
         from modules.organization.models.hierarchy import OrgDepartment
+
+        company_name: str | None = None
+        if emp.company_id:
+            company = self._db.get(OrgCompany, emp.company_id)
+            if company and not getattr(company, "is_deleted", False):
+                company_name = getattr(company, "company_name", None)
 
         department_name: str | None = None
         if emp.department_id:
@@ -244,6 +251,10 @@ class EssService:
         photo_updated = (
             getattr(profile, "profile_photo_updated_at", None) if profile else None
         )
+        social_uri = getattr(profile, "social_photo_storage_uri", None) if profile else None
+        social_updated = (
+            getattr(profile, "social_photo_updated_at", None) if profile else None
+        )
 
         return EssMeResponse(
             employee_id=emp.id,
@@ -259,6 +270,7 @@ class EssService:
             date_of_joining=emp.date_of_joining,
             status=emp.status,
             display_name=f"{emp.first_name} {emp.last_name}".strip(),
+            company_name=company_name,
             department_name=department_name,
             manager_name=manager_name,
             date_of_birth=getattr(emp, "date_of_birth", None),
@@ -273,6 +285,8 @@ class EssService:
             admin_use_web_portal=is_ess_admin,
             has_profile_photo=bool(photo_uri),
             profile_photo_updated_at=photo_updated,
+            has_social_photo=bool(social_uri),
+            social_photo_updated_at=social_updated,
         )
 
     def update_me(self, ctx: TenantContext, *, mobile: str | None = None) -> EssMeResponse:
@@ -583,10 +597,61 @@ class EssService:
             content_type=getattr(profile, "profile_photo_content_type", None),
         )
 
+    def upload_social_photo(
+        self,
+        ctx: TenantContext,
+        *,
+        image_base64: str,
+        file_name: str | None = None,
+    ) -> EssMeResponse:
+        """Save iConnect+ social avatar (gallery/camera). Not used for attendance."""
+        from modules.ess.face_utils import _decode_image_bytes
+        from modules.ess.profile_photo_storage import save_social_photo_bytes
+
+        emp = self.resolve_employee(ctx)
+        profile = self._profile_orm(ctx, emp)
+        try:
+            raw = _decode_image_bytes(image_base64)
+        except ValueError as exc:
+            raise AppException(str(exc)) from exc
+
+        name = (file_name or "avatar.jpg").strip() or "avatar.jpg"
+        if "." not in name:
+            name = f"{name}.jpg"
+
+        uri, content_type, _size = save_social_photo_bytes(
+            company_id=emp.company_id,
+            employee_id=emp.id,
+            file_name=name,
+            raw=raw,
+        )
+        now = datetime.now(timezone.utc)
+        self._profiles.update(
+            ctx,
+            profile.id,
+            social_photo_storage_uri=uri,
+            social_photo_content_type=content_type,
+            social_photo_updated_at=now,
+        )
+        return self.get_me(ctx)
+
+    def resolve_social_photo_download(self, ctx: TenantContext):
+        from modules.ess.profile_photo_storage import load_profile_photo_download
+
+        emp = self.resolve_employee(ctx)
+        profile = self._profile_orm(ctx, emp)
+        uri = getattr(profile, "social_photo_storage_uri", None)
+        if not uri:
+            raise NotFoundException("Social photo not found")
+        return load_profile_photo_download(
+            uri,
+            content_type=getattr(profile, "social_photo_content_type", None),
+        )
+
     def resolve_colleague_profile_photo_download(
         self, ctx: TenantContext, employee_id: UUID
     ):
-        """Same-company ESS selfie — visible on iConnect+ profiles / feed avatars."""
+        """Same-company iConnect+ social avatar (never attendance selfie)."""
         from sqlalchemy import select
 
         from modules.ess.profile_photo_storage import load_profile_photo_download
@@ -608,12 +673,12 @@ class EssService:
                 HrEmployeeProfile.is_deleted.is_(False),
             )
         )
-        uri = getattr(profile, "profile_photo_storage_uri", None) if profile else None
+        uri = getattr(profile, "social_photo_storage_uri", None) if profile else None
         if not uri:
             raise NotFoundException("Profile photo not found")
         return load_profile_photo_download(
             uri,
-            content_type=getattr(profile, "profile_photo_content_type", None),
+            content_type=getattr(profile, "social_photo_content_type", None),
         )
 
     def get_hrms_profile(self, ctx: TenantContext, *, refresh: bool = False) -> HrmsUserProfileResponse:
@@ -632,11 +697,13 @@ class EssService:
 
     def list_leave_types(self, ctx: TenantContext) -> list[EssLeaveTypeResponse]:
         emp = self.resolve_employee(ctx)
-        rows = self._leave_types.list(ctx, emp.company_id)
+        # Real tenants often have HRMS balances but no hr_leave_type rows yet —
+        # ensure CL/SL/EL so Apply Leave chips are never empty.
+        rows = self._leave_types.ensure_ess_defaults(ctx, emp.company_id)
         return [
             EssLeaveTypeResponse.model_validate(row)
             for row in rows
-            if getattr(row, "status", "active") != "archived"
+            if str(getattr(row, "status", "active") or "active").lower() == "active"
         ]
 
     def list_leave_balances(self, ctx: TenantContext) -> list[EssLeaveBalanceResponse]:
@@ -668,6 +735,31 @@ class EssService:
             reason=body.reason,
         )
         submitted = self._leave_requests.submit(ctx, row.id)
+        leave_type_code = None
+        try:
+            from modules.hr.models.leave_type import HrLeaveType
+
+            lt = self._db.get(HrLeaveType, body.leave_type_id)
+            if lt is not None and not getattr(lt, "is_deleted", False):
+                leave_type_code = (getattr(lt, "leave_type_code", None) or "").strip() or None
+        except Exception:  # noqa: BLE001
+            leave_type_code = None
+        self._push_hrms_request(
+            ctx,
+            resource_type="leave_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "leave_type_code": leave_type_code,
+                "leave_type_id": str(body.leave_type_id),
+                "start_date": body.start_date.isoformat(),
+                "end_date": body.end_date.isoformat(),
+                "days_count": float(body.days_count),
+                "reason": body.reason,
+            },
+        )
         return _leave_request_response(submitted)
 
     def get_leave_request(self, ctx: TenantContext, request_id: UUID) -> EssLeaveRequestResponse:
@@ -680,7 +772,42 @@ class EssService:
     def cancel_leave_request(self, ctx: TenantContext, request_id: UUID) -> EssLeaveRequestResponse:
         emp = self.resolve_employee(ctx)
         row = self._leave_requests.cancel(ctx, request_id, employee_id=emp.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="leave_requests",
+            local_id=row.id,
+            employee_id=emp.id,
+            document_number=getattr(row, "document_number", None),
+            status="cancelled",
+            body={"action": "cancel"},
+        )
         return _leave_request_response(row)
+
+    def _push_hrms_request(
+        self,
+        ctx: TenantContext,
+        *,
+        resource_type: str,
+        local_id: UUID,
+        employee_id: UUID,
+        document_number: str | None,
+        status: str,
+        body: dict,
+    ) -> None:
+        try:
+            from modules.foundation.service.hrms_outbound_client import HrmsOutboundClient
+
+            HrmsOutboundClient(self._db).push_request(
+                tenant_id=ctx.tenant_id,
+                resource_type=resource_type,
+                local_id=local_id,
+                employee_id=employee_id,
+                document_number=document_number,
+                status=status,
+                body=body,
+            )
+        except Exception:  # noqa: BLE001 — never block ESS submit on HRMS outage
+            pass
 
     def list_attendance(
         self,
@@ -703,19 +830,20 @@ class EssService:
         return result
 
     def attendance_summary(self, ctx: TenantContext, *, month: str):
+        from calendar import monthrange
+
         from modules.ess.schemas import EssAttendanceSummaryResponse
 
-        emp = self.resolve_employee(ctx)
         year_s, mon_s = month.split("-", 1)
         year, mon = int(year_s), int(mon_s)
-        rows = self.list_attendance(ctx)
+        from_date = date(year, mon, 1)
+        to_date = date(year, mon, monthrange(year, mon)[1])
+        rows = self.list_attendance(ctx, from_date=from_date, to_date=to_date)
         present = late = wfh = 0
         ot_minutes = 0
         for row in rows:
-            if row.attendance_date.year != year or row.attendance_date.month != mon:
-                continue
             st = (row.attendance_status or "").lower()
-            if st in {"present", "late", "on_duty", "half_day"} or row.check_in_at:
+            if st in {"present", "late", "on_duty", "half_day", "checked_in"} or row.check_in_at:
                 present += 1
             if st == "late" or (row.late_minutes or 0) > 0:
                 late += 1
@@ -744,8 +872,9 @@ class EssService:
         secured = face_cfg.capture_security
         from modules.ess.review_demo import is_review_demo_employee
 
-        # Review demo users keep real face-match gates so QA can retest N times.
-        # Global store-review mode still relaxes geofence / face for other accounts.
+        # Face match at punch is temporarily disabled until the pipeline is stable.
+        # Re-enable selfie_required / face_at_punch_required when product turns it back on.
+        # Store-review mode still relaxes geofence for non–review-demo accounts.
         if settings.ess_store_review_mode and not is_review_demo_employee(emp):
             return EssPunchPolicyResponse(
                 geofence_required=False,
@@ -756,23 +885,17 @@ class EssService:
                 enrollment_required_message=None,
                 capture_security_enabled=False,
             )
-        enroll_msg = None
-        if not face_enrolled:
-            enroll_msg = (
-                "Upload a clear profile selfie first (Profile → tap photo). "
-                "Attendance requires face match against your enrolled selfie."
-            )
         return EssPunchPolicyResponse(
             geofence_required=(
                 False
                 if is_review_demo_employee(emp)
                 else bool(rule and rule.geofence_required)
             ),
-            selfie_required=True,
-            face_at_punch_required=True,
+            selfie_required=False,
+            face_at_punch_required=False,
             face_enrolled=face_enrolled,
             face_match_threshold=threshold,
-            enrollment_required_message=enroll_msg,
+            enrollment_required_message=None,
             capture_security_enabled=secured,
         )
 
@@ -1042,7 +1165,7 @@ class EssService:
         self, shift, local_now: datetime, *, ctx: TenantContext | None = None, company_id: UUID | None = None
     ) -> dict:
         if shift is None:
-            return {"attendance_status": "present", "shift_id": None, "late_minutes": None}
+            return {"attendance_status": "checked_in", "shift_id": None, "late_minutes": None}
         start, _ = self._shift_window(shift, local_now.date(), local_now.tzinfo)  # type: ignore[arg-type]
         grace = int(shift.grace_minutes or 0)
         if ctx is not None and company_id is not None:
@@ -1068,7 +1191,7 @@ class EssService:
                 "late_minutes": late_minutes,
             }
         return {
-            "attendance_status": "present",
+            "attendance_status": "checked_in",
             "shift_id": shift.id,
             "late_minutes": 0,
         }
@@ -1312,7 +1435,34 @@ class EssService:
                     **geo_fields,
                 )
                 return _emit("check_in", reopened)
-            raise ConflictException("Already checked out for today")
+
+            # Biometric/HRMS may finalize Present + checkout at 8h30m span.
+            # App punch-out must still work afterward (source biometric/device/manual).
+            day_source = (getattr(current, "source", None) or "").strip().lower()
+            biometric_close = day_source in {"biometric", "device"}
+            if not biometric_close:
+                # Last checkout event from biometric also unlocks app punch-out.
+                events = self._attendance.list_punch_events(
+                    ctx,
+                    company_id=emp.company_id,
+                    employee_id=emp.id,
+                    from_date=today,
+                    to_date=today,
+                )
+                outs = [
+                    e
+                    for e in events
+                    if (e.punch_action or "").lower() == "check_out"
+                ]
+                if outs:
+                    last_out = outs[-1]
+                    biometric_close = (last_out.source or "").lower() in {
+                        "biometric",
+                        "device",
+                    }
+            if not biometric_close:
+                raise ConflictException("Already checked out for today")
+            # Fall through to app check-out update below.
 
         check_in = getattr(current, "check_in_at", None)
         if check_in is None:
@@ -1343,6 +1493,7 @@ class EssService:
             current.id,
             check_out_at=now_utc,
             total_hours=total_hours,
+            source=punch_source,
             check_out_selfie_hash=selfie_hash,
             **check_out_face_fields,
             **checkout_fields,
@@ -1481,7 +1632,24 @@ class EssService:
             reason=reason,
             status="draft",
         )
-        return svc.submit(ctx, row.id)
+        submitted = svc.submit(ctx, row.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="on_duty_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "duty_date": duty_date.isoformat(),
+                "end_date": end_date.isoformat() if end_date else None,
+                "portion": portion,
+                "duty_location": duty_location,
+                "purpose": purpose,
+                "reason": reason,
+            },
+        )
+        return submitted
 
     def list_wfh(self, ctx: TenantContext):
         from modules.hr.service.wfh_service import WfhRequestService
@@ -1514,7 +1682,22 @@ class EssService:
             reason=reason,
             status="draft",
         )
-        return svc.submit(ctx, row.id)
+        submitted = svc.submit(ctx, row.id)
+        self._push_hrms_request(
+            ctx,
+            resource_type="wfh_requests",
+            local_id=submitted.id,
+            employee_id=emp.id,
+            document_number=getattr(submitted, "document_number", None),
+            status=getattr(submitted, "status", "submitted"),
+            body={
+                "wfh_date": wfh_date.isoformat(),
+                "end_date": end_date.isoformat() if end_date else None,
+                "portion": portion,
+                "reason": reason,
+            },
+        )
+        return submitted
 
     def manager_approve_team_wfh(self, ctx: TenantContext, row_id: UUID):
         from modules.hr.service.wfh_service import WfhRequestService
@@ -1643,6 +1826,22 @@ class EssService:
         )
         if submit:
             row = self._corrections.submit(ctx, row.id)
+            self._push_hrms_request(
+                ctx,
+                resource_type="attendance_corrections",
+                local_id=row.id,
+                employee_id=emp.id,
+                document_number=getattr(row, "document_number", None),
+                status=getattr(row, "status", "submitted"),
+                body={
+                    "attendance_date": attendance_date.isoformat(),
+                    "field_name": field_name,
+                    "new_value": new_value,
+                    "old_value": old_value,
+                    "reason": reason or "Miss punch / attendance correction",
+                    "attendance_id": str(attendance_id) if attendance_id else None,
+                },
+            )
         return row
 
     def get_bank(self, ctx: TenantContext) -> EssBankResponse:

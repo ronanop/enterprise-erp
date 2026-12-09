@@ -73,15 +73,27 @@ class UserService:
         )
 
     def list_user_responses(self, tenant_id: UUID) -> list[UserResponse]:
+        from modules.foundation.domain.erp_modules import ADMIN_USER_TYPES
+        from modules.foundation.service.hrms_user_directory import is_placeholder_email
+
         links = HrmsUserDirectory(self._modules.db).links_by_user(tenant_id)
         out: list[UserResponse] = []
         for user in self.list_users(tenant_id):
+            # Hide seed/demo @example.com accounts from Organization Users
+            # (keep ERP platform admins so local bootstrap login still works).
+            if is_placeholder_email(user.email) and user.user_type not in ADMIN_USER_TYPES:
+                continue
             link = links.get(user.id)
+            hrms_valid = bool(link and link.valid)
+            # Organization Users is HRMS-sourced: drop pure DB logins that are not
+            # linked to an onboarded HRMS employee (platform admins still listed).
+            if user.user_type not in ADMIN_USER_TYPES and not hrms_valid:
+                continue
             out.append(
                 self.to_response(
                     user,
                     employee_code=link.employee_code if link else None,
-                    hrms_valid=bool(link and link.valid),
+                    hrms_valid=hrms_valid,
                 )
             )
         return out
@@ -151,14 +163,19 @@ class UserService:
             user_id=user_id,
         )
         try:
-            from modules.foundation.service.org_access_email_service import OrgAccessEmailService
+            # Nested savepoint so a failed mail/notification write cannot abort
+            # the password reset transaction (common on incomplete local schemas).
+            with self._repo.db.begin_nested():
+                from modules.foundation.service.org_access_email_service import (
+                    OrgAccessEmailService,
+                )
 
-            OrgAccessEmailService(self._repo.db).notify_temporary_password(
-                tenant_id=tenant_id,
-                user=row,
-                temporary_password=password,
-                created_by=actor_id,
-            )
+                OrgAccessEmailService(self._repo.db).notify_temporary_password(
+                    tenant_id=tenant_id,
+                    user=row,
+                    temporary_password=password,
+                    created_by=actor_id,
+                )
         except Exception:  # noqa: BLE001
             pass
         return self.get_user(tenant_id, user_id), password
@@ -301,20 +318,27 @@ class UserService:
         from modules.foundation.domain.erp_modules import ASSET_SUBMODULE_KEYS
         from modules.foundation.models.security import SecUserModule
         from sqlalchemy import select
+        from sqlalchemy.exc import ProgrammingError
 
         domains = DomainMembershipService(self._modules.db)
-        synced = domains.sync_all_active_to_org_modules(tenant_id)
-        # Demote leftover parent ``assets`` admin when only IT or Non-IT is assigned.
-        submodule_user_ids = set(
-            self._modules.db.scalars(
-                select(SecUserModule.user_id).where(
-                    SecUserModule.tenant_id == tenant_id,
-                    SecUserModule.module_key.in_(tuple(ASSET_SUBMODULE_KEYS)),
-                )
-            ).all()
-        )
-        for uid in submodule_user_ids:
-            domains.reconcile_parent_asset_assignment(tenant_id, uid)
+        synced = 0
+        submodule_user_ids: set[UUID] = set()
+        try:
+            synced = domains.sync_all_active_to_org_modules(tenant_id)
+            # Demote leftover parent ``assets`` admin when only IT or Non-IT is assigned.
+            submodule_user_ids = set(
+                self._modules.db.scalars(
+                    select(SecUserModule.user_id).where(
+                        SecUserModule.tenant_id == tenant_id,
+                        SecUserModule.module_key.in_(tuple(ASSET_SUBMODULE_KEYS)),
+                    )
+                ).all()
+            )
+            for uid in submodule_user_ids:
+                domains.reconcile_parent_asset_assignment(tenant_id, uid)
+        except ProgrammingError:
+            # Local/fallback DBs may lag asset migrations; users list must still work.
+            self._modules.db.rollback()
         if synced or submodule_user_ids:
             self._modules.db.commit()
         return self._repo.list_users(tenant_id)

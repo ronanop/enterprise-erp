@@ -64,7 +64,7 @@ class EssFeedService:
     def _profile_photo_map(
         self, employee_ids: set[UUID]
     ) -> dict[UUID, datetime | None]:
-        """employee_id → profile_photo_updated_at when a selfie is enrolled."""
+        """employee_id → social_photo_updated_at when an iConnect+ avatar is set."""
         if not employee_ids:
             return {}
         from sqlalchemy import select
@@ -75,13 +75,13 @@ class EssFeedService:
             select(HrEmployeeProfile).where(
                 HrEmployeeProfile.employee_id.in_(tuple(employee_ids)),
                 HrEmployeeProfile.is_deleted.is_(False),
-                HrEmployeeProfile.profile_photo_storage_uri.is_not(None),
+                HrEmployeeProfile.social_photo_storage_uri.is_not(None),
             )
         ).all()
         return {
-            row.employee_id: getattr(row, "profile_photo_updated_at", None)
+            row.employee_id: getattr(row, "social_photo_updated_at", None)
             for row in rows
-            if getattr(row, "profile_photo_storage_uri", None)
+            if getattr(row, "social_photo_storage_uri", None)
         }
 
     @staticmethod
@@ -287,6 +287,9 @@ class EssFeedService:
         saved_media: list[HrEssFeedMedia] = []
         for index, item in enumerate(media_items):
             raw = self._decode_base64(item.content_base64)
+            width = item.width
+            height = item.height
+            file_name = item.file_name or f"media-{index}"
             if item.media_type == "video":
                 duration = item.duration_seconds or 0
                 if duration > MAX_VIDEO_SECONDS:
@@ -296,20 +299,39 @@ class EssFeedService:
                 uri, content_type, size = save_feed_media_bytes(
                     company_id=emp.company_id,
                     employee_id=emp.id,
-                    file_name=item.file_name or "video.mp4",
+                    file_name=file_name or "video.mp4",
                     raw=raw,
                     media_kind="video",
                 )
                 processing = "pending"
                 needs_processing = True
             else:
+                from modules.ess.media_compress import (
+                    FEED_IMAGE_JPEG_QUALITY,
+                    FEED_IMAGE_MAX_EDGE,
+                    compress_image_bytes,
+                )
+
+                compressed = compress_image_bytes(
+                    raw,
+                    file_name=file_name or "photo.jpg",
+                    max_edge=FEED_IMAGE_MAX_EDGE,
+                    jpeg_quality=FEED_IMAGE_JPEG_QUALITY,
+                )
+                raw = compressed.raw
+                file_name = compressed.file_name
+                if compressed.width > 0 and compressed.height > 0:
+                    width = compressed.width
+                    height = compressed.height
                 uri, content_type, size = save_feed_media_bytes(
                     company_id=emp.company_id,
                     employee_id=emp.id,
-                    file_name=item.file_name or "photo.jpg",
+                    file_name=file_name,
                     raw=raw,
                     media_kind="image",
                 )
+                if compressed.content_type.startswith("image/"):
+                    content_type = compressed.content_type
                 processing = "ready"
 
             row = HrEssFeedMedia(
@@ -319,12 +341,12 @@ class EssFeedService:
                 post_id=post.id,
                 media_type=item.media_type,
                 sort_order=index,
-                file_name=item.file_name or f"media-{index}",
+                file_name=file_name,
                 content_type=content_type,
                 storage_uri=uri,
                 byte_size=size,
-                width=item.width,
-                height=item.height,
+                width=width,
+                height=height,
                 duration_seconds=item.duration_seconds,
                 processing_status=processing,
                 created_by=ctx.user_id,
@@ -422,13 +444,22 @@ class EssFeedService:
         if post is None or post.company_id != emp.company_id:
             raise NotFoundException("Post not found")
         rows = self._feed.list_comments(post.id)
-        authors = self._author_map({r.author_employee_id for r in rows})
+        author_ids = {r.author_employee_id for r in rows}
+        authors = self._author_map(author_ids)
+        photos = self._profile_photo_map(author_ids)
         return [
             EssFeedCommentItem(
                 id=r.id,
                 post_id=r.post_id,
                 author_employee_id=r.author_employee_id,
                 author_name=authors.get(r.author_employee_id, ("Employee", ""))[0],
+                author_has_profile_photo=r.author_employee_id in photos,
+                author_profile_photo_url=(
+                    self._photo_url(r.author_employee_id)
+                    if r.author_employee_id in photos
+                    else None
+                ),
+                author_profile_photo_updated_at=photos.get(r.author_employee_id),
                 body=r.body,
                 is_edited=r.is_edited,
                 created_at=r.created_at,
@@ -465,11 +496,16 @@ class EssFeedService:
         post.comment_count = int(post.comment_count) + 1
         post.updated_by = ctx.user_id
         self._db.flush()
+        photos = self._profile_photo_map({emp.id})
+        has_photo = emp.id in photos
         return EssFeedCommentItem(
             id=row.id,
             post_id=row.post_id,
             author_employee_id=row.author_employee_id,
             author_name=f"{emp.first_name} {emp.last_name or ''}".strip(),
+            author_has_profile_photo=has_photo,
+            author_profile_photo_url=self._photo_url(emp.id) if has_photo else None,
+            author_profile_photo_updated_at=photos.get(emp.id),
             body=row.body,
             is_edited=False,
             created_at=row.created_at,

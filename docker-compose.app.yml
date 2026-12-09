@@ -31,6 +31,8 @@ services:
       CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND}
       OPENSEARCH_URL: ${OPENSEARCH_URL}
       RUN_MIGRATIONS: "true"
+      # Skip YuNet/SFace download on boot (hangs when GitHub is slow) — models optional for login.
+      BOOTSTRAP_FACE_MODELS: ${BOOTSTRAP_FACE_MODELS:-false}
       CORS_ORIGINS: ${CORS_ORIGINS}
       CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-}
       FRONTEND_URL: ${FRONTEND_URL:-https://172.16.200.26}

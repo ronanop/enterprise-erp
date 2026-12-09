@@ -46,6 +46,8 @@ function mapOptions(options: NativeishOptions | undefined): Options {
     return next as Options;
   }
 
+  // Prefer fade over slide-from-bottom on web — bottom slides are what leave
+  // the shell stuck "starting from below" when the first transition aborts.
   if (
     presentation === "modal" ||
     presentation === "formSheet" ||
@@ -53,7 +55,7 @@ function mapOptions(options: NativeishOptions | undefined): Options {
     animation === "slide_from_bottom" ||
     animation === "fade_from_bottom"
   ) {
-    Object.assign(next, TransitionPresets.ModalSlideFromBottomIOS);
+    Object.assign(next, TransitionPresets.ModalFadeTransition);
   } else if (animation === "fade") {
     Object.assign(next, TransitionPresets.ModalFadeTransition);
   } else {

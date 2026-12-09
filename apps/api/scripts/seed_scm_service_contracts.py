@@ -93,7 +93,6 @@ PREFERRED_ACTORS = (
     "connectplus@cachedigitech.com",
     "admin@example.com",
     "admin@cachedigitech.com",
-    "tenant.admin@example.com",
 )
 
 

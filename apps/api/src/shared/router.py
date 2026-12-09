@@ -28,6 +28,7 @@ else:
     from modules.foundation.router import foundation_router
     from modules.helpdesk.router import helpdesk_router
     from modules.hr.router import hr_router
+    from modules.incident_tickets.router import incident_tickets_module_router
     from modules.hr.routers.digital_onboarding import public_onboarding_router
     from modules.inventory.router import inventory_router
     from modules.landing.router import landing_router
@@ -78,6 +79,7 @@ else:
     api_v1_router.include_router(project_router)
     api_v1_router.include_router(service_router)
     api_v1_router.include_router(helpdesk_router)
+    api_v1_router.include_router(incident_tickets_module_router)
     api_v1_router.include_router(document_router)
     api_v1_router.include_router(marketing_router)
     api_v1_router.include_router(analytics_router)

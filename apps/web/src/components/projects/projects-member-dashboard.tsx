@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   Bell,
   Briefcase,
   CheckCircle2,
@@ -45,6 +46,7 @@ import {
 const STAGE_ORDER = [
   "survey",
   "scm",
+  "iut",
   "onsite_delivery",
   "material_handover",
   "installation",
@@ -54,6 +56,7 @@ const STAGE_ORDER = [
 const STAGE_ICONS = {
   survey: MapPin,
   scm: Package,
+  iut: ArrowLeftRight,
   onsite_delivery: MapPin,
   material_handover: Package,
   installation: Server,

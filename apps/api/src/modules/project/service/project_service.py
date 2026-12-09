@@ -256,6 +256,10 @@ class ProjectService:
                 fields["currency_code"] = prefill.currency_code
             if not (fields.get("project_name") or "").strip() and prefill.project_title:
                 fields["project_name"] = prefill.project_title
+            if not (fields.get("program_code") or "").strip() and getattr(
+                prefill, "program_code", None
+            ):
+                fields["program_code"] = prefill.program_code
             site = site_fields if isinstance(site_fields, dict) else {}
             if not (site.get("site_name") or "").strip() and prefill.site_name:
                 site["site_name"] = prefill.site_name
@@ -263,9 +267,10 @@ class ProjectService:
                 site["circle"] = (
                     prefill.entity_state or prefill.circle_name or ""
                 ).strip() or None
-            if not (site.get("cloud_name") or "").strip() and prefill.project_title:
-                # Cloud-wise seed: project title is the unique cloud name.
-                site["cloud_name"] = prefill.project_title
+            if not (site.get("cloud_name") or "").strip():
+                cloud_hint = (getattr(prefill, "cloud_name", None) or "").strip()
+                if cloud_hint:
+                    site["cloud_name"] = cloud_hint
             if not (site.get("application") or "").strip() and prefill.server_type:
                 site["application"] = prefill.server_type
             if site.get("rack_qty") is None and prefill.rack_quantity:
@@ -306,6 +311,8 @@ class ProjectService:
                 site["circle"] = (prefill.entity_state or prefill.circle_name or "").strip() or None
             site_fields = site
         self._apply_intake_create_defaults(ctx, cid, branch_id, fields, site_fields)
+        if fields.get("program_code"):
+            fields["program_code"] = str(fields["program_code"]).strip()[:80] or None
         from sqlalchemy.exc import IntegrityError
 
         doc = self._numbers.generate(PrjEntityType.PROJECT, cid, PrjProject, "project_code")
@@ -398,6 +405,9 @@ class ProjectService:
     def update(self, ctx: TenantContext, row_id: UUID, **fields):
         self._module_admin.ensure_admin(ctx)
         self.get(ctx, row_id)
+        if "program_code" in fields and fields["program_code"] is not None:
+            text = str(fields["program_code"]).strip()[:80]
+            fields["program_code"] = text or None
         row = self._repo.update(ctx, row_id, **fields)
         if row is None:
             raise NotFoundException("ProjectService not found")

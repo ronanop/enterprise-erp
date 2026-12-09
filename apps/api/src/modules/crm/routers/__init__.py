@@ -3,8 +3,9 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
+
 
 from modules.crm.dependencies import (
     PaginationParams,
@@ -151,9 +152,17 @@ def list_leads(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
     company_account_id: UUID | None = None,
+    q: Annotated[str | None, Query(description="Search lead code/name/mobile/email")] = None,
 ):
-    rows = LeadService(db).list(ctx, company_id, company_account_id)
-    return APIResponse(message="OK", data=paginate(rows, pagination))
+    rows = LeadService(db).list(
+        ctx,
+        company_id,
+        company_account_id,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    return APIResponse(message="OK", data=rows)
 
 
 @leads_router.get("/next-dr-number", response_model=APIResponse[dict[str, str]])
@@ -303,8 +312,18 @@ def list_opportunities(
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
+    company_account_id: UUID | None = None,
+    q: Annotated[str | None, Query(description="Search opportunity code/name/title")] = None,
 ):
-    return APIResponse(message="OK", data=paginate(OpportunityService(db).list(ctx, company_id), pagination))
+    rows = OpportunityService(db).list(
+        ctx,
+        company_id,
+        company_account_id=company_account_id,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    return APIResponse(message="OK", data=rows)
 
 
 @opportunities_router.post("", response_model=APIResponse[OpportunityResponse])

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
 import { SubHeader } from "@/components/AppHeader";
 import { FeedCommentsSheet } from "@/components/feed/FeedCommentsSheet";
 import { FeedLikesSheet } from "@/components/feed/FeedLikesSheet";
@@ -24,7 +26,12 @@ import {
   Screen,
 } from "@/components/ui";
 import { useEmployeeProfilePhotoUri } from "@/hooks/use-employee-profile-photo";
+import { compressImageForUpload } from "@/lib/compress-media";
 import { resolveFeedMediaUri } from "@/lib/feed-media";
+import {
+  normalizeFeedMediaFileName,
+  readLocalMediaAsBase64,
+} from "@/lib/media-base64";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import { colors } from "@/theme/colors";
@@ -57,6 +64,7 @@ export default function FeedAuthorProfileScreen() {
   const [highlightTitle, setHighlightTitle] = useState<string>("");
   const [highlightAuthor, setHighlightAuthor] =
     useState<EssStoryTrayAuthor | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const cell = gridWidth
     ? Math.floor((gridWidth - GAP * (COLS - 1)) / COLS)
@@ -68,6 +76,73 @@ export default function FeedAuthorProfileScreen() {
     photoUrl: profile?.profile_photo_url,
     updatedAt: profile?.profile_photo_updated_at,
   });
+
+  async function pickSocialPhoto() {
+    if (!profile?.is_me || uploadingPhoto) return;
+    setError(null);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert(
+        "Permission needed",
+        "Allow photo library access to set your iConnect+ profile picture.",
+      );
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.92,
+      exif: false,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    let localUri = asset.uri;
+    let fileName = normalizeFeedMediaFileName(
+      asset.fileName ?? `avatar-${Date.now()}.jpg`,
+      "image",
+    );
+    try {
+      const compressed = await compressImageForUpload(
+        asset.uri,
+        fileName,
+        "feed",
+        { width: asset.width, height: asset.height },
+      );
+      localUri = compressed.uri;
+      fileName = compressed.fileName;
+    } catch {
+      // Keep picker output if compress fails.
+    }
+    setUploadingPhoto(true);
+    try {
+      const image_base64 = await readLocalMediaAsBase64(localUri);
+      const res = await essService.uploadSocialPhoto({
+        image_base64,
+        file_name: fileName,
+      });
+      const updatedAt =
+        res.data?.social_photo_updated_at ?? new Date().toISOString();
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              has_profile_photo: true,
+              profile_photo_url: `/ess/employees/${prev.employee_id}/photo`,
+              profile_photo_updated_at: updatedAt,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not update profile picture",
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!employeeId) return;
@@ -245,13 +320,44 @@ export default function FeedAuthorProfileScreen() {
           contentContainerStyle={styles.scroll}
         >
           <View style={styles.headerRow}>
-            <Avatar
-              name={profile.display_name}
-              size="xl"
-              ring
-              uri={profilePhotoUri}
-            />
-            <View style={styles.statsCol}>
+            {profile.is_me ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Change iConnect+ profile picture"
+                onPress={() => void pickSocialPhoto()}
+                disabled={uploadingPhoto}
+                style={({ pressed }) => [
+                  styles.avatarPress,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Avatar
+                  name={profile.display_name}
+                  size="xl"
+                  ring
+                  uri={profilePhotoUri}
+                  mirrorSelfie={false}
+                />
+                <View style={styles.avatarBadge}>
+                  {uploadingPhoto ? (
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
+                  ) : (
+                    <Text style={styles.avatarBadgeText}>
+                      {profile.has_profile_photo ? "Edit" : "Add"}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+            ) : (
+              <Avatar
+                name={profile.display_name}
+                size="xl"
+                ring
+                uri={profilePhotoUri}
+                mirrorSelfie={false}
+              />
+            )}
+            <View style={styles.statsRow}>
               <View style={styles.stat}>
                 <Text style={styles.statValue}>{profile.post_count}</Text>
                 <Text style={styles.statLabel}>posts</Text>
@@ -261,19 +367,6 @@ export default function FeedAuthorProfileScreen() {
                 <Text style={styles.statLabel}>highlights</Text>
               </View>
             </View>
-          </View>
-
-          <View style={styles.meta}>
-            <Text style={styles.name}>{profile.display_name}</Text>
-            {profile.designation ? (
-              <Text style={styles.designation}>{profile.designation}</Text>
-            ) : null}
-            {profile.department_name ? (
-              <Text style={styles.dept}>{profile.department_name}</Text>
-            ) : null}
-            {profile.employee_code ? (
-              <Text style={styles.code}>ID: {profile.employee_code}</Text>
-            ) : null}
           </View>
 
           {highlights.length > 0 ? (
@@ -461,8 +554,31 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 8,
   },
-  statsCol: { flex: 1, gap: 8 },
-  stat: { alignItems: "flex-start" },
+  avatarPress: { position: "relative" },
+  avatarBadge: {
+    position: "absolute",
+    right: 2,
+    bottom: 2,
+    minWidth: 36,
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: colors.onPrimary,
+  },
+  statsRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+  },
+  stat: { alignItems: "center", minWidth: 64 },
   statValue: {
     fontSize: 22,
     fontWeight: "700",
@@ -525,30 +641,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.onSurfaceVariant,
     lineHeight: 17,
-  },
-  meta: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 2,
-  },
-  name: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: colors.onSurface,
-  },
-  designation: {
-    fontSize: 13,
-    color: colors.onSurfaceVariant,
-  },
-  dept: {
-    fontSize: 12,
-    color: colors.onSurfaceVariant,
-  },
-  code: {
-    marginTop: 4,
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.primary,
   },
   tabs: {
     borderTopWidth: StyleSheet.hairlineWidth,

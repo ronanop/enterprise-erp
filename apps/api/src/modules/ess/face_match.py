@@ -1,11 +1,14 @@
-"""On-prem 1:1 face matching for ESS (OpenCV YuNet detect + SFace embeddings).
+"""On-prem 1:1 face matching for ESS (YuNet detect + AuraFace ArcFace embeddings).
 
-Fail-closed: if models are missing or OpenCV face modules unavailable, matching raises.
-Cosine similarity on SFace features; default threshold 0.80
-(override via ``settings.ess_face_match_threshold``).
+Pipeline:
+  YuNet (OpenCV) → 5-point align → AuraFace-v1 ``glintr100.onnx`` (Apache-2.0)
+  → L2-normalized 512-D embedding → cosine similarity.
 
-Note: OpenCV's published SFace operating point is often ~0.36 cosine for "same person".
-The product default is 0.65 (65% match for attendance). Tune ``ESS_FACE_MATCH_THRESHOLD``.
+Fail-closed if models are missing. Default attendance threshold is **0.40**
+(ArcFace operating band; override via ``ESS_FACE_MATCH_THRESHOLD``).
+
+Legacy OpenCV SFace (128-D) templates are ignored; punch falls back to
+re-embedding the enrolled profile photo with AuraFace.
 """
 
 from __future__ import annotations
@@ -23,13 +26,29 @@ from core.logging import get_logger
 
 logger = get_logger(__name__)
 
-DEFAULT_THRESHOLD = 0.80
+# ArcFace cosine: ~0.30–0.45 is the usual 1:1 band; 0.40 balances security vs UX.
+DEFAULT_THRESHOLD = 0.40
+EMBEDDING_DIM = 512
+ENGINE_NAME = "yunet-auraface-v1"
 DET_NAME = "face_detection_yunet_2023mar.onnx"
-REC_NAME = "face_recognition_sface_2021dec.onnx"
+REC_NAME = "glintr100.onnx"  # fal/AuraFace-v1 (Apache-2.0)
+
+# InsightFace / ArcFace 112×112 reference landmarks
+# (left eye, right eye, nose, left mouth, right mouth).
+_ARCFACE_DST = np.array(
+    [
+        [38.2946, 51.6963],
+        [73.5318, 51.5014],
+        [56.0252, 71.7366],
+        [41.5493, 92.3655],
+        [70.7299, 92.2041],
+    ],
+    dtype=np.float32,
+)
 
 _MODEL_LOCK = threading.Lock()
 _DETECTOR = None
-_RECOGNIZER = None
+_RECOGNIZER = None  # cv2.dnn.Net
 _FACE_APP_ERROR: str | None = None
 
 
@@ -86,10 +105,8 @@ def _load_engines():
             )
             raise FaceMatchUnavailableError(_FACE_APP_ERROR) from exc
 
-        if not hasattr(cv2, "FaceDetectorYN") or not hasattr(cv2, "FaceRecognizerSF"):
-            _FACE_APP_ERROR = (
-                "OpenCV build lacks FaceDetectorYN/FaceRecognizerSF"
-            )
+        if not hasattr(cv2, "FaceDetectorYN"):
+            _FACE_APP_ERROR = "OpenCV build lacks FaceDetectorYN"
             raise FaceMatchUnavailableError(_FACE_APP_ERROR)
 
         root = model_root()
@@ -107,7 +124,7 @@ def _load_engines():
             detector = cv2.FaceDetectorYN.create(
                 str(det_path), "", (320, 320), 0.5, 0.3, 5000
             )
-            recognizer = cv2.FaceRecognizerSF.create(str(rec_path), "")
+            recognizer = cv2.dnn.readNetFromONNX(str(rec_path))
         except Exception as exc:  # noqa: BLE001
             _FACE_APP_ERROR = f"Failed to load face models ({exc})"
             logger.error("Face model load failed: %s", exc)
@@ -115,6 +132,12 @@ def _load_engines():
 
         _DETECTOR = detector
         _RECOGNIZER = recognizer
+        logger.info(
+            "Face matcher ready engine=%s det=%s rec=%s",
+            ENGINE_NAME,
+            DET_NAME,
+            REC_NAME,
+        )
         return _DETECTOR, _RECOGNIZER
 
 
@@ -197,12 +220,91 @@ def _candidate_views(img):
     yield "flip", cv2.flip(img, 1)
 
 
-def _largest_face_feature(raw: bytes) -> list[float]:
+def _yunet_landmarks_arcface(face) -> np.ndarray | None:
+    """Map YuNet landmarks → ArcFace order (LE, RE, nose, LM, RM)."""
+    try:
+        # YuNet: x,y,w,h, re_x,re_y, le_x,le_y, nose_x,nose_y, rm_x,rm_y, lm_x,lm_y, score
+        re = (float(face[4]), float(face[5]))
+        le = (float(face[6]), float(face[7]))
+        nose = (float(face[8]), float(face[9]))
+        rm = (float(face[10]), float(face[11]))
+        lm = (float(face[12]), float(face[13]))
+    except (TypeError, ValueError, IndexError):
+        return None
+    return np.array([le, re, nose, lm, rm], dtype=np.float32)
+
+
+def _align_arcface_112(img_bgr, face) -> np.ndarray:
+    """Similarity-align face crop to ArcFace 112×112 canonical pose."""
     import cv2
 
+    src = _yunet_landmarks_arcface(face)
+    if src is not None:
+        matrix, _ = cv2.estimateAffinePartial2D(
+            src, _ARCFACE_DST, method=cv2.LMEDS
+        )
+        if matrix is not None:
+            return cv2.warpAffine(
+                img_bgr,
+                matrix,
+                (112, 112),
+                flags=cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=(0, 0, 0),
+            )
+
+    # Fallback: square bbox crop → resize (worse, but better than failing).
+    try:
+        x, y, fw, fh = (
+            float(face[0]),
+            float(face[1]),
+            float(face[2]),
+            float(face[3]),
+        )
+    except (TypeError, ValueError, IndexError) as exc:
+        raise FaceNotDetectedError("Invalid face landmarks") from exc
+    h, w = img_bgr.shape[:2]
+    pad = 0.25
+    cx, cy = x + fw / 2.0, y + fh / 2.0
+    side = max(fw, fh) * (1.0 + pad)
+    x0 = int(max(0, cx - side / 2.0))
+    y0 = int(max(0, cy - side / 2.0))
+    x1 = int(min(w, cx + side / 2.0))
+    y1 = int(min(h, cy + side / 2.0))
+    crop = img_bgr[y0:y1, x0:x1]
+    if crop.size == 0:
+        raise FaceNotDetectedError("Empty face crop")
+    return cv2.resize(crop, (112, 112), interpolation=cv2.INTER_AREA)
+
+
+def _embed_aligned(recognizer, aligned_bgr: np.ndarray) -> list[float]:
+    import cv2
+
+    # ArcFace / InsightFace: RGB, (x/127.5) - 1.0
+    blob = cv2.dnn.blobFromImage(
+        aligned_bgr,
+        scalefactor=1.0 / 127.5,
+        size=(112, 112),
+        mean=(127.5, 127.5, 127.5),
+        swapRB=True,
+        crop=False,
+    )
+    recognizer.setInput(blob)
+    feat = recognizer.forward()
+    vec = np.asarray(feat, dtype=np.float64).reshape(-1)
+    if vec.size != EMBEDDING_DIM:
+        raise FaceMatchUnavailableError(
+            f"Unexpected AuraFace embedding size {vec.size} (expected {EMBEDDING_DIM})"
+        )
+    norm = np.linalg.norm(vec)
+    if norm > 0:
+        vec = vec / norm
+    return [float(x) for x in vec]
+
+
+def _largest_face_feature(raw: bytes) -> list[float]:
     detector, recognizer = _load_engines()
     original = _decode_image_bgr(raw)
-    # Slightly lower threshold for soft phone JPEGs / glasses.
     try:
         detector.setScoreThreshold(0.45)
     except Exception:  # noqa: BLE001
@@ -233,27 +335,18 @@ def _largest_face_feature(raw: bytes) -> list[float]:
             "No face detected. Use a clear, centered selfie with good lighting."
         )
 
-    aligned = recognizer.alignCrop(best_img, best_face)
-    feat = recognizer.feature(aligned)
-    vec = np.asarray(feat, dtype=np.float64).reshape(-1)
-    norm = np.linalg.norm(vec)
-    if norm > 0:
-        vec = vec / norm
-    out = [float(x) for x in vec]
-    if len(out) < 64:
-        raise FaceMatchUnavailableError("Unexpected face embedding size")
-    return out
+    aligned = _align_arcface_112(best_img, best_face)
+    return _embed_aligned(recognizer, aligned)
 
 
 def embed_face_bytes(raw: bytes) -> list[float]:
-    """Return L2-normalized SFace embedding for the largest face in ``raw``."""
+    """Return L2-normalized AuraFace (512-D) embedding for the largest face."""
     return _largest_face_feature(raw)
 
 
 def require_quality_face(raw: bytes, *, strict: bool = True) -> None:
     """Fail if the image does not pass the centered-face quality gate."""
     if not strict:
-        # Still require any detectable face via embedding path later.
         return
     if not face_present(raw):
         raise FaceNotDetectedError(
@@ -261,30 +354,47 @@ def require_quality_face(raw: bytes, *, strict: bool = True) -> None:
         )
 
 
-def normalize_embedding_store(raw) -> list[list[float]]:
-    """Accept legacy list[float] or multi-template dict/list payload."""
+def normalize_embedding_store(
+    raw, *, expected_dim: int | None = EMBEDDING_DIM
+) -> list[list[float]]:
+    """Accept legacy list[float] or multi-template dict/list payload.
+
+    When ``expected_dim`` is set (default 512), drop templates from other
+    engines (e.g. legacy SFace 128-D) so punch re-embeds from the photo.
+    """
     if raw is None:
         return []
+
+    def _keep(vec: list[float]) -> bool:
+        if len(vec) < 64:
+            return False
+        if expected_dim is None:
+            return True
+        return len(vec) == expected_dim
+
     if isinstance(raw, list):
         if raw and isinstance(raw[0], (int, float)):
             vec = [float(x) for x in raw]
-            return [vec] if len(vec) >= 64 else []
+            return [vec] if _keep(vec) else []
         out: list[list[float]] = []
         for item in raw:
-            if isinstance(item, list) and len(item) >= 64:
+            if isinstance(item, list) and _keep([float(x) for x in item]):
                 out.append([float(x) for x in item])
             elif isinstance(item, dict):
                 emb = item.get("embedding")
-                if isinstance(emb, list) and len(emb) >= 64:
-                    out.append([float(x) for x in emb])
+                if isinstance(emb, list):
+                    vec = [float(x) for x in emb]
+                    if _keep(vec):
+                        out.append(vec)
         return out
     if isinstance(raw, dict):
         templates = raw.get("templates")
         if isinstance(templates, list):
-            return normalize_embedding_store(templates)
+            return normalize_embedding_store(templates, expected_dim=expected_dim)
         emb = raw.get("embedding")
-        if isinstance(emb, list) and len(emb) >= 64:
-            return [[float(x) for x in emb]]
+        if isinstance(emb, list):
+            vec = [float(x) for x in emb]
+            return [vec] if _keep(vec) else []
     return []
 
 
@@ -298,17 +408,22 @@ def build_embedding_store(
     """Append a template (newest first), capped at ``max_templates``."""
     from datetime import datetime, timezone
 
-    templates = normalize_embedding_store(existing)
+    templates = normalize_embedding_store(existing, expected_dim=EMBEDDING_DIM)
     templates.insert(0, [float(x) for x in new_embedding])
     max_n = max(1, int(max_templates or 1))
     templates = templates[:max_n]
     payload_templates = []
     for i, vec in enumerate(templates):
-        entry: dict = {"embedding": vec, "created_at": datetime.now(timezone.utc).isoformat()}
+        entry: dict = {
+            "embedding": vec,
+            "model": ENGINE_NAME,
+            "dim": len(vec),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
         if i == 0 and fingerprint:
             entry["fingerprint"] = fingerprint
         payload_templates.append(entry)
-    return {"version": 1, "templates": payload_templates}
+    return {"version": 2, "engine": ENGINE_NAME, "templates": payload_templates}
 
 
 def _face_quality_ok(face, *, img_w: int, img_h: int) -> bool:
@@ -324,18 +439,15 @@ def _face_quality_ok(face, *, img_w: int, img_h: int) -> bool:
 
     if img_w < 48 or img_h < 48 or fw <= 1 or fh <= 1:
         return False
-    # High confidence — skin blobs / blur must not pass.
     if score < 0.62:
         return False
 
     area_frac = (fw * fh) / float(img_w * img_h)
-    # Face should fill a meaningful part of the selfie frame.
     if area_frac < 0.10 or area_frac > 0.72:
         return False
 
     cx = x + fw / 2.0
     cy = y + fh / 2.0
-    # Must sit near the guide circle (center of frame).
     if abs(cx - img_w / 2.0) > img_w * 0.22:
         return False
     if abs(cy - img_h / 2.0) > img_h * 0.22:
@@ -348,10 +460,7 @@ def _face_quality_ok(face, *, img_w: int, img_h: int) -> bool:
 
 
 def face_present(raw: bytes) -> bool:
-    """True only for a clear, centered face suitable for enrollment selfie.
-
-    Optimized for live UX probes: decode once, small input, early exit.
-    """
+    """True only for a clear, centered face suitable for enrollment selfie."""
     import cv2
 
     detector, _recognizer = _load_engines()
@@ -361,7 +470,6 @@ def face_present(raw: bytes) -> bool:
     except Exception:  # noqa: BLE001
         pass
 
-    # Prefer upright frame first (common path); flip only if needed.
     for view in (original, cv2.flip(original, 1)):
         scaled, _scale = _resize_for_detect(view, max_side=480)
         sh, sw = scaled.shape[:2]
@@ -411,7 +519,9 @@ def compare_faces(
 ) -> FaceCompareResult:
     """1:1 compare against one or many enrolled templates (best score wins)."""
     thr = face_match_threshold() if threshold is None else threshold
-    enrolled_vecs = normalize_embedding_store(enrolled_embedding)
+    enrolled_vecs = normalize_embedding_store(
+        enrolled_embedding, expected_dim=EMBEDDING_DIM
+    )
     if not enrolled_vecs:
         try:
             enrolled_vecs = [embed_face_bytes(enrolled_bytes)]
@@ -445,6 +555,6 @@ def compare_faces(
 def matcher_health() -> dict[str, str | bool]:
     try:
         _load_engines()
-        return {"ok": True, "engine": "opencv-yunet-sface"}
+        return {"ok": True, "engine": ENGINE_NAME, "embedding_dim": EMBEDDING_DIM}
     except FaceMatchUnavailableError as exc:
         return {"ok": False, "error": str(exc)}

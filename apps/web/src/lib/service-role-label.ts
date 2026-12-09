@@ -32,10 +32,20 @@ export function resolveServiceLoginRoleLabel(input: ServiceLoginRoleInput): stri
 
   if (
     codes.has("SERVICE_COORDINATOR") ||
-    names.some((n) => n === "service head" || n === "service coordinator") ||
-    email.startsWith("service.head@")
+    codes.has("KNOCK_TL") ||
+    codes.has("NOC_TL") ||
+    names.some(
+      (n) =>
+        n === "service head" ||
+        n === "service coordinator" ||
+        n === "noc tl" ||
+        n === "noc team leader" ||
+        n === "knock tl",
+    ) ||
+    email.startsWith("service.head@") ||
+    email.startsWith("noc.tl@")
   ) {
-    return "Service Head";
+    return "NOC TL";
   }
 
   if (codes.has("SERVICE_MANAGER") || names.some((n) => n === "service manager")) {
@@ -58,7 +68,7 @@ export function resolveServiceLoginRoleLabel(input: ServiceLoginRoleInput): stri
   }
 
   if (perms.includes("service.request:approve")) {
-    return "Service Head";
+    return "NOC TL";
   }
 
   if (input.designation?.trim()) {

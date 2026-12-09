@@ -63,6 +63,7 @@ const EMPTY_CREATE: FormValues = {
   customer_label: "",
   // Projects selects delivery type — do not default from CRM/SCM.
   delivery_type: "",
+  program_code: "",
   project_name: "",
   rack_qty: "",
   server_qty: "",
@@ -149,6 +150,7 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
 
       const values: FormValues = {
         project_code: record.project_code,
+        program_code: record.program_code ?? "",
         project_name: record.project_name,
         status: record.status,
         branch_id: record.branch_id,
@@ -237,10 +239,18 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
         ? await getProjectPoHandoff(poId).catch(() => null)
         : null;
 
-    // Cloud-wise queue: project is named after the unique cloud, not wave/PO.
+    // Prefer Excel Project Name (Program - Site); fall back to cloud / OVF title.
+    const programCode =
+      prefill?.program_code?.trim() ||
+      handoff?.program_code?.trim() ||
+      "";
     const projectTitle =
-      handoff?.cloud_name?.trim() ||
       prefill?.project_title?.trim() ||
+      handoff?.project_name?.trim() ||
+      (programCode && (handoff?.site_name || prefill?.site_name)
+        ? `${programCode} - ${(handoff?.site_name || prefill?.site_name || "").trim()}`
+        : "") ||
+      handoff?.cloud_name?.trim() ||
       scmInstall?.projectName?.trim() ||
       ovfProjectTitle ||
       "";
@@ -293,6 +303,7 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
         customer_id: prefill?.customer_id || "",
         customer_label: resolvedCustomerLabel || (handoff?.customer_name || "").trim() || "",
         delivery_type: "",
+        program_code: programCode,
         project_name: projectTitle || handoff?.project_name?.trim() || "",
         rack_qty: qtyPrefill(handoff?.rack_quantity) || rackQty,
         server_qty: qtyPrefill(handoff?.server_quantity) || serverQty,
@@ -333,6 +344,7 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
         }
         const saved = await createProject({
           branch_id: v.branch_id,
+          program_code: orNull(v.program_code),
           project_name: projectTitle || undefined,
           customer_id: orNull(v.customer_id),
           project_manager_employee_id: v.project_manager_employee_id || undefined,
@@ -342,7 +354,10 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
             delivery_type: v.delivery_type,
             site_name: orNull(siteName),
             circle: orNull(v.circle),
-            cloud_name: fromCloudQueue ? orNull(v.project_name) : undefined,
+            cloud_name:
+              fromCloudQueue && /^CK\d/i.test(v.project_name || "")
+                ? orNull(v.project_name)
+                : undefined,
             application: orNull(v.server_type),
             server_qty: intOrNull(v.server_qty),
             rack_qty: intOrNull(v.rack_qty),
@@ -364,6 +379,7 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
       const rfaiYes = v.rfai_request_done === "true";
       const siteName = v.site_name.trim();
       const projectPayload: ProjectFormInput = {
+        program_code: orNull(v.program_code),
         project_name: v.project_name.trim() || siteName || "Site Installation Request",
         customer_id: orNull(v.customer_id),
         project_manager_employee_id: v.project_manager_employee_id,
@@ -397,17 +413,24 @@ export function ProjectFormPage({ projectId }: { projectId?: string }) {
         ? [
           {
             name: "project_code",
-            label: "Project Code",
+            label: "Document No",
             type: "readonly" as const,
           },
         ]
         : []),
       {
+        name: "program_code",
+        label: "Project Code",
+        type: "text" as const,
+        required: false,
+        placeholder: "H-Cloud / uDNS / DRA",
+      },
+      {
         name: "project_name",
-        label: "Project Title",
+        label: "Project Name",
         type: showPoReadonlyIntake ? ("readonly" as const) : ("text" as const),
         required: !showPoReadonlyIntake,
-        placeholder: "Project title",
+        placeholder: "e.g. H-Cloud - Manesar",
       },
       {
         name: "circle",

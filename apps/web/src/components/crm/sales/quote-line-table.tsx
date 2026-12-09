@@ -1,7 +1,7 @@
 "use client";
 
 import { CRM_TABLE_HEAD_ROW } from "@/components/crm/crm-ui";
-import { useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 
 import { FinanceSelect } from "@/components/finance/journals/finance-form-field";
@@ -77,12 +77,18 @@ export function QuoteLineTable({
   readOnly,
   initialDraft,
   onChanged,
+  grandTotal,
+  attachmentsPanel,
 }: {
   quoteId: string;
   lines: QuoteLine[];
   readOnly?: boolean;
   initialDraft?: Partial<Pick<Draft, "product_name" | "line_type">>;
   onChanged: () => void;
+  /** Prefer quote.grand_total; falls back to sum of line totals. */
+  grandTotal?: number | null;
+  /** Optional panel rendered beside Quote Lines (e.g. related attachments). */
+  attachmentsPanel?: ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -90,6 +96,18 @@ export function QuoteLineTable({
   const [editDraft, setEditDraft] = useState<Draft>(EMPTY_DRAFT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const linesTotal = useMemo(
+    () => lines.reduce((sum, line) => sum + (Number(line.line_total) || 0), 0),
+    [lines],
+  );
+  const resolvedGrandTotal = useMemo(() => {
+    const fromQuote =
+      grandTotal != null && Number.isFinite(Number(grandTotal)) ? Number(grandTotal) : null;
+    if (fromQuote != null && fromQuote > 0) return fromQuote;
+    if (linesTotal > 0) return linesTotal;
+    return fromQuote ?? 0;
+  }, [grandTotal, linesTotal]);
 
   function toggleAdd() {
     if (!adding) {
@@ -243,133 +261,160 @@ export function QuoteLineTable({
         </div>
       ) : null}
 
-      <div className="erp-scroll overflow-x-auto">
-        <table className="w-full min-w-[960px] text-left text-sm">
-          <thead>
-            <tr className={CRM_TABLE_HEAD_ROW}>
-              <th className="px-3 py-2">#</th>
-              <th className="px-3 py-2">Product</th>
-              <th className="px-3 py-2">Item Code</th>
-              <th className="px-3 py-2">HSN</th>
-              <th className="px-3 py-2">Type</th>
-              <th className="px-3 py-2">Qty</th>
-              <th className="px-3 py-2">Unit Price</th>
-              <th className="px-3 py-2">Margin %</th>
-              <th className="px-3 py-2">GST %</th>
-              <th className="px-3 py-2">Line Total</th>
-              {!readOnly ? <th className="px-3 py-2" /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {lines.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
-                  No lines yet.
-                </td>
-              </tr>
-            ) : (
-              lines.map((line) =>
-                editingId === line.id ? (
-                  <tr key={line.id} className="border-b border-border/50 bg-muted/20 align-top">
-                    <td className="px-3 py-2 font-mono text-xs">{line.line_no}</td>
-                    <td className="px-3 py-2" colSpan={10}>
-                      <div className="space-y-2">
-                        <div className="grid gap-2 sm:grid-cols-4">
-                          <Input
-                            value={editDraft.product_name}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, product_name: e.target.value }))}
-                          />
-                          <Input
-                            placeholder="Item code (optional)"
-                            className="font-mono text-xs"
-                            value={editDraft.item_code}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, item_code: e.target.value }))}
-                          />
-                          <Input
-                            placeholder="HSN/SAC"
-                            value={editDraft.hsn_sac}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, hsn_sac: e.target.value }))}
-                          />
-                          <FinanceSelect
-                            value={editDraft.line_type}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, line_type: e.target.value }))}
-                          >
-                            {LINE_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </FinanceSelect>
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <Input
-                            type="number"
-                            min={1}
-                            value={editDraft.qty}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, qty: e.target.value }))}
-                          />
-                          <Input
-                            type="number"
-                            step="0.01"
-                            value={editDraft.gst_pct}
-                            onChange={(e) => setEditDraft((d) => ({ ...d, gst_pct: e.target.value }))}
-                          />
-                        </div>
-                        <ReverseMarginRow draft={editDraft} onChange={setEditDraft} />
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex gap-1">
-                        <Button type="button" size="icon-sm" className="cursor-pointer" disabled={busy} onClick={() => void submitEdit()}>
-                          <Pencil className="size-3.5" />
-                        </Button>
-                        <Button type="button" variant="ghost" size="icon-sm" className="cursor-pointer" onClick={() => setEditingId(null)}>
-                          <X className="size-3.5" />
-                        </Button>
-                      </div>
+      <div
+        className={
+          attachmentsPanel
+            ? "grid gap-4 p-4 xl:grid-cols-[minmax(0,1fr)_minmax(240px,300px)] xl:items-start"
+            : "space-y-0"
+        }
+      >
+        <div className="min-w-0">
+          <div className="erp-scroll overflow-x-auto">
+            <table className="w-full min-w-[960px] text-left text-sm">
+              <thead>
+                <tr className={CRM_TABLE_HEAD_ROW}>
+                  <th className="px-3 py-2">#</th>
+                  <th className="px-3 py-2">Product</th>
+                  <th className="px-3 py-2">Item Code</th>
+                  <th className="px-3 py-2">HSN</th>
+                  <th className="px-3 py-2">Type</th>
+                  <th className="px-3 py-2">Qty</th>
+                  <th className="px-3 py-2">Unit Price</th>
+                  <th className="px-3 py-2">Margin %</th>
+                  <th className="px-3 py-2">GST %</th>
+                  <th className="px-3 py-2">Line Total</th>
+                  {!readOnly ? <th className="px-3 py-2" /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {lines.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                      No lines yet.
                     </td>
                   </tr>
                 ) : (
-                  <tr key={line.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
-                    <td className="px-3 py-2 font-mono text-xs">{line.line_no}</td>
-                    <td className="px-3 py-2">{line.product_name}</td>
-                    <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
-                      {line.item_code?.trim() || "-"}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">{line.hsn_sac ?? "-"}</td>
-                    <td className="px-3 py-2 capitalize text-muted-foreground">{line.line_type}</td>
-                    <td className="px-3 py-2">{line.qty}</td>
-                    <td className="px-3 py-2">{formatInrPrecise(line.unit_cost)}</td>
-                    <td className="px-3 py-2">
-                      {quoteLineMarkupPct(line.unit_cost, line.unit_sell, line.margin_pct)}%
-                    </td>
-                    <td className="px-3 py-2">{line.gst_pct}%</td>
-                    <td className="px-3 py-2 font-medium">{formatInrPrecise(line.line_total)}</td>
-                    {!readOnly ? (
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <div className="flex gap-1">
-                          <Button type="button" variant="ghost" size="icon-sm" className="cursor-pointer" onClick={() => startEdit(line)}>
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="cursor-pointer"
-                            disabled={busy}
-                            onClick={() => void onDelete(line.id)}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      </td>
-                    ) : null}
-                  </tr>
-                ),
-              )
-            )}
-          </tbody>
-        </table>
+                  lines.map((line) =>
+                    editingId === line.id ? (
+                      <tr key={line.id} className="border-b border-border/50 bg-muted/20 align-top">
+                        <td className="px-3 py-2 font-mono text-xs">{line.line_no}</td>
+                        <td className="px-3 py-2" colSpan={10}>
+                          <div className="space-y-2">
+                            <div className="grid gap-2 sm:grid-cols-4">
+                              <Input
+                                value={editDraft.product_name}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, product_name: e.target.value }))}
+                              />
+                              <Input
+                                placeholder="Item code (optional)"
+                                className="font-mono text-xs"
+                                value={editDraft.item_code}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, item_code: e.target.value }))}
+                              />
+                              <Input
+                                placeholder="HSN/SAC"
+                                value={editDraft.hsn_sac}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, hsn_sac: e.target.value }))}
+                              />
+                              <FinanceSelect
+                                value={editDraft.line_type}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, line_type: e.target.value }))}
+                              >
+                                {LINE_TYPES.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </FinanceSelect>
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={editDraft.qty}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, qty: e.target.value }))}
+                              />
+                              <Input
+                                type="number"
+                                step="0.01"
+                                value={editDraft.gst_pct}
+                                onChange={(e) => setEditDraft((d) => ({ ...d, gst_pct: e.target.value }))}
+                              />
+                            </div>
+                            <ReverseMarginRow draft={editDraft} onChange={setEditDraft} />
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <div className="flex gap-1">
+                            <Button type="button" size="icon-sm" className="cursor-pointer" disabled={busy} onClick={() => void submitEdit()}>
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button type="button" variant="ghost" size="icon-sm" className="cursor-pointer" onClick={() => setEditingId(null)}>
+                              <X className="size-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr key={line.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
+                        <td className="px-3 py-2 font-mono text-xs">{line.line_no}</td>
+                        <td className="px-3 py-2">{line.product_name}</td>
+                        <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                          {line.item_code?.trim() || "-"}
+                        </td>
+                        <td className="px-3 py-2 text-muted-foreground">{line.hsn_sac ?? "-"}</td>
+                        <td className="px-3 py-2 capitalize text-muted-foreground">{line.line_type}</td>
+                        <td className="px-3 py-2">{line.qty}</td>
+                        <td className="px-3 py-2">{formatInrPrecise(line.unit_cost)}</td>
+                        <td className="px-3 py-2">
+                          {quoteLineMarkupPct(line.unit_cost, line.unit_sell, line.margin_pct)}%
+                        </td>
+                        <td className="px-3 py-2">{line.gst_pct}%</td>
+                        <td className="px-3 py-2 font-medium">{formatInrPrecise(line.line_total)}</td>
+                        {!readOnly ? (
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <div className="flex gap-1">
+                              <Button type="button" variant="ghost" size="icon-sm" className="cursor-pointer" onClick={() => startEdit(line)}>
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="cursor-pointer"
+                                disabled={busy}
+                                onClick={() => void onDelete(line.id)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ),
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 px-4 py-3">
+            <span className="text-[13px] font-medium text-foreground">Grand Total</span>
+            <Input
+              readOnly
+              tabIndex={-1}
+              value={formatInrPrecise(resolvedGrandTotal)}
+              className="h-9 w-48 cursor-default rounded-[4px] border-border bg-muted/40 text-right text-[13px] font-semibold tabular-nums shadow-none"
+            />
+          </div>
+        </div>
+
+        {attachmentsPanel ? (
+          <aside className="rounded-md border border-border/80 bg-muted/20 p-3 xl:sticky xl:top-3">
+            <h3 className="mb-2 text-[15px] font-semibold text-foreground">Attachments</h3>
+            {attachmentsPanel}
+          </aside>
+        ) : null}
       </div>
     </section>
   );

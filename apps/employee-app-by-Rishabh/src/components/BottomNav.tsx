@@ -19,14 +19,18 @@ import {
   IconWallet,
   type IconProps,
 } from "@/components/icons";
-import { colors } from "@/theme/colors";
-import { elevation } from "@/theme/elevation";
+import { colors, radii } from "@/theme/colors";
+import { NAV_HEIGHT } from "@/theme/tokens";
 
 /** RN-web does not export useReducedMotion — match media safely. */
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined" || !window.matchMedia) {
+    if (
+      Platform.OS !== "web" ||
+      typeof window === "undefined" ||
+      !window.matchMedia
+    ) {
       return;
     }
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -58,7 +62,16 @@ const ICONS: Record<string, (p: IconProps) => React.ReactElement> = {
   payslips: IconWallet,
 };
 
+/** Short dock labels (8-pt rhythm + 5-across fit). */
 const LABELS: Record<string, string> = {
+  feed: "Feed",
+  attendance: "Attend",
+  task: "Task",
+  hub: "Hub",
+  profile: "Profile",
+};
+
+const A11Y_LABELS: Record<string, string> = {
   feed: "Feed",
   attendance: "Attendance",
   task: "Task",
@@ -66,13 +79,96 @@ const LABELS: Record<string, string> = {
   profile: "Profile",
 };
 
+/** 60/30/10 — accent only on active; idle at ~60% opacity hierarchy. */
 const ACTIVE = colors.primary;
-const IDLE = "rgba(90,100,120,0.55)";
-const PILL_PAD_X = 6;
-const INDICATOR_INSET = 4;
+const IDLE = "rgba(90,100,120,0.58)";
+const IDLE_LABEL = "rgba(10,22,40,0.48)";
+const TRACK_PAD_X = 8;
+const INDICATOR_INSET_X = 4;
+const INDICATOR_INSET_Y = 6;
+
+type TabItemProps = {
+  routeKey: string;
+  name: string;
+  focused: boolean;
+  reduceMotion: boolean;
+  onPress: () => void;
+};
+
+function TabItem({
+  routeKey,
+  name,
+  focused,
+  reduceMotion,
+  onPress,
+}: TabItemProps) {
+  const Icon = ICONS[name];
+  const scale = useRef(new Animated.Value(focused ? 1 : 0.96)).current;
+  const labelOpacity = useRef(new Animated.Value(focused ? 1 : 0.72)).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      scale.setValue(1);
+      labelOpacity.setValue(focused ? 1 : 0.72);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: focused ? 1 : 0.96,
+        useNativeDriver: true,
+        friction: 7,
+        tension: 160,
+        overshootClamping: true,
+      }),
+      Animated.timing(labelOpacity, {
+        toValue: focused ? 1 : 0.72,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [focused, labelOpacity, reduceMotion, scale]);
+
+  if (!Icon) return null;
+
+  const color = focused ? ACTIVE : IDLE;
+
+  return (
+    <Pressable
+      key={routeKey}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: focused }}
+      accessibilityLabel={A11Y_LABELS[name] ?? LABELS[name]}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.tab,
+        pressed ? styles.tabPressed : null,
+      ]}
+    >
+      <Animated.View
+        style={[styles.tabInner, { transform: [{ scale }] }]}
+      >
+        <View style={styles.iconWell}>
+          <Icon size={22} color={color} />
+        </View>
+        <Animated.Text
+          numberOfLines={1}
+          style={[
+            styles.label,
+            focused ? styles.labelActive : styles.labelIdle,
+            { opacity: labelOpacity },
+          ]}
+        >
+          {LABELS[name]}
+        </Animated.Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 /**
- * Floating pill dock — equal-width slots + translateX indicator (native driver).
+ * Premium sticky bottom dock — soft elevated surface, sliding active pill,
+ * clear active/idle hierarchy (thumb-zone primary chrome).
  */
 export function BottomNav({
   state,
@@ -102,12 +198,12 @@ export function BottomNav({
   );
   const slotCount = Math.max(1, visibleRoutes.length);
   const slotWidth =
-    trackWidth > 0 ? (trackWidth - PILL_PAD_X * 2) / slotCount : 0;
-  const indicatorWidth = Math.max(0, slotWidth - INDICATOR_INSET * 2);
+    trackWidth > 0 ? (trackWidth - TRACK_PAD_X * 2) / slotCount : 0;
+  const indicatorWidth = Math.max(0, slotWidth - INDICATOR_INSET_X * 2);
 
   useEffect(() => {
     if (slotWidth <= 0) return;
-    const target = PILL_PAD_X + activeIndex * slotWidth + INDICATOR_INSET;
+    const target = TRACK_PAD_X + activeIndex * slotWidth + INDICATOR_INSET_X;
     if (reduceMotion) {
       indicatorX.setValue(target);
       settledIndex.current = activeIndex;
@@ -144,11 +240,14 @@ export function BottomNav({
       pointerEvents="box-none"
       style={[
         styles.wrap,
-        { paddingBottom: Math.max(12, insets.bottom || 12) },
+        { paddingBottom: Math.max(0, insets.bottom) },
       ]}
     >
+      {/* Soft top highlight — separates dock from content without a hard rule. */}
+      <View pointerEvents="none" style={styles.topSheen} />
+
       <View
-        style={styles.pill}
+        style={styles.track}
         accessibilityRole="tablist"
         onLayout={onTrackLayout}
       >
@@ -162,15 +261,13 @@ export function BottomNav({
                 transform: [{ translateX: indicatorX }],
               },
             ]}
-          />
+          >
+            <View style={styles.indicatorAccent} />
+          </Animated.View>
         ) : null}
 
         {visibleRoutes.map((route) => {
-          const Icon = ICONS[route.name];
-          if (!Icon) return null;
-
-          const focused = route.key === activeRoute?.key;
-          const color = focused ? ACTIVE : IDLE;
+          const focused = route.name === activeName;
 
           function onPress() {
             const event = emitter.emit({
@@ -184,21 +281,14 @@ export function BottomNav({
           }
 
           return (
-            <Pressable
+            <TabItem
               key={route.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: focused }}
-              accessibilityLabel={LABELS[route.name]}
+              routeKey={route.key}
+              name={route.name}
+              focused={focused}
+              reduceMotion={reduceMotion}
               onPress={onPress}
-              style={({ pressed }) => [
-                styles.tab,
-                pressed ? styles.tabPressed : null,
-              ]}
-            >
-              <View style={styles.iconWell}>
-                <Icon size={24} color={color} />
-              </View>
-            </Pressable>
+            />
           );
         })}
       </View>
@@ -206,55 +296,84 @@ export function BottomNav({
   );
 }
 
+const continuous =
+  Platform.OS === "ios" ? ({ borderCurve: "continuous" as const } as const) : {};
+
 const styles = StyleSheet.create({
   wrap: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 6,
-    backgroundColor: "transparent",
-    zIndex: 50,
-  },
-  pill: {
-    position: "relative",
-    flexDirection: "row",
-    alignItems: "center",
     width: "100%",
-    maxWidth: 420,
-    height: 58,
-    paddingHorizontal: PILL_PAD_X,
-    borderRadius: 999,
     backgroundColor: colors.surfaceLowest,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(200,206,220,0.7)",
-    overflow: "hidden",
-    ...elevation("nav"),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(11,87,208,0.08)",
+    zIndex: 50,
     ...Platform.select({
+      ios: {
+        shadowColor: "#0A1628",
+        shadowOpacity: 0.08,
+        shadowRadius: 16,
+        shadowOffset: { width: 0, height: -4 },
+      },
+      android: {
+        // Soft lift without a hard elevation slab under rounded content.
+        elevation: 10,
+      },
       web: {
-        backdropFilter: "blur(20px)",
-        WebkitBackdropFilter: "blur(20px)",
-        backgroundColor: "rgba(255,255,255,0.92)",
+        boxShadow:
+          "0 -8px 24px rgba(10,22,40,0.06), 0 -1px 0 rgba(11,87,208,0.06)",
       } as object,
       default: {},
     }),
   },
+  topSheen: {
+    position: "absolute",
+    top: 0,
+    left: 24,
+    right: 24,
+    height: 1,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    opacity: 0.9,
+  },
+  track: {
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    height: NAV_HEIGHT,
+    paddingHorizontal: TRACK_PAD_X,
+  },
   indicator: {
     position: "absolute",
-    top: INDICATOR_INSET,
-    bottom: INDICATOR_INSET,
+    top: INDICATOR_INSET_Y,
+    bottom: INDICATOR_INSET_Y,
     left: 0,
-    borderRadius: 999,
-    backgroundColor: colors.primaryMuted,
+    borderRadius: radii.md,
+    backgroundColor: "rgba(11,87,208,0.09)",
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(11,87,208,0.14)",
     zIndex: 0,
+    overflow: "hidden",
+    ...continuous,
+  },
+  /** Tiny brand accent at the top of the active pill — peak visual cue. */
+  indicatorAccent: {
+    position: "absolute",
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 2,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+    backgroundColor: colors.primary,
+    opacity: 0.9,
   },
   tab: {
     flex: 1,
     height: "100%",
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     zIndex: 1,
@@ -262,19 +381,40 @@ const styles = StyleSheet.create({
       web: {
         cursor: "pointer",
         transitionProperty: "opacity",
-        transitionDuration: "120ms",
+        transitionDuration: "150ms",
       } as object,
       default: {},
     }),
   },
   tabPressed: {
-    opacity: 0.72,
+    opacity: 0.78,
   },
-  iconWell: {
-    width: 36,
-    height: 36,
+  tabInner: {
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
+    gap: 2,
+    minWidth: 56,
+  },
+  iconWell: {
+    width: 40,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.sm,
+  },
+  label: {
+    fontSize: 10,
+    lineHeight: 12,
+    letterSpacing: 0.2,
+    textAlign: "center",
+    maxWidth: 72,
+  },
+  labelActive: {
+    fontWeight: "600",
+    color: ACTIVE,
+  },
+  labelIdle: {
+    fontWeight: "500",
+    color: IDLE_LABEL,
   },
 });

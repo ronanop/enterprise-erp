@@ -39,6 +39,7 @@ export type ErpModule = {
   | "asset"
   | "service"
   | "helpdesk"
+  | "incident"
   | "document"
   | "marketing"
   | "analytics"
@@ -954,7 +955,7 @@ export const erpModules: ErpModule[] = [
     key: "employee_app",
     title: "Employee App",
     description:
-      "Administer the mobile ESS backend — attendance, leave, feed moderation, feature flags, and HRMS pull API keys.",
+      "Administer the mobile ESS backend — app settings map, notifications, attendance, leave, feed, flags, and HRMS pull API keys.",
     href: "/employee-app",
     group: "operations",
     icon: "hr",
@@ -964,6 +965,13 @@ export const erpModules: ErpModule[] = [
         title: "Dashboard",
         description: "ESS mobile admin KPIs",
         apiPath: "/ess/admin/dashboard",
+        listable: false,
+      },
+      {
+        key: "app-settings",
+        title: "App settings",
+        description: "End-to-end mobile feature map and version policy",
+        apiPath: "/ess/admin/app-settings",
         listable: false,
       },
       {
@@ -990,6 +998,13 @@ export const erpModules: ErpModule[] = [
         title: "Face settings",
         description: "Attendance face match, liveness, and replay controls",
         apiPath: "/ess/admin/face-settings",
+        listable: false,
+      },
+      {
+        key: "notifications",
+        title: "Notifications",
+        description: "Push diagnostics and test send",
+        apiPath: "/ess/admin/notifications/test",
         listable: false,
       },
       {
@@ -1625,6 +1640,23 @@ export const erpModules: ErpModule[] = [
         title: "Feedback",
         description: "Customer CSAT feedback",
         apiPath: "/service/service-feedback",
+      },
+    ],
+  },
+  {
+    key: "incident-tickets",
+    title: "Incident Tickets",
+    description:
+      "Standalone Excel feedback tickets — separate from Service Management. Visible only when this module is assigned.",
+    href: "/incident-tickets",
+    group: "operations",
+    icon: "incident",
+    resources: [
+      {
+        key: "tickets",
+        title: "Tickets",
+        description: "Create and view incident tickets",
+        apiPath: "/incident-tickets/tickets",
       },
     ],
   },

@@ -49,8 +49,12 @@ export function moduleKeyForHref(href: string): string | null {
   if (href === "/assets" || href.startsWith("/assets/")) {
     return ASSET_IT_KEY;
   }
-  const mod = erpModules.find((m) => href === m.href || href.startsWith(`${m.href}/`));
-  return mod?.key ?? null;
+  // Prefer the longest href match so sibling modules (e.g. /service vs
+  // /incident-tickets) never collapse onto each other.
+  const matches = erpModules
+    .filter((m) => href === m.href || href.startsWith(`${m.href}/`))
+    .sort((a, b) => b.href.length - a.href.length);
+  return matches[0]?.key ?? null;
 }
 
 function hasAssetModuleAccess(

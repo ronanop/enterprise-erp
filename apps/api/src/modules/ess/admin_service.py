@@ -732,6 +732,299 @@ class EssAdminService:
             "hint": "HRMS should poll list endpoints with updated_since for incremental sync.",
         }
 
+    def get_app_settings_overview(self, ctx: TenantContext) -> dict[str, Any]:
+        """End-to-end map of mobile features → admin controls + live flags/version."""
+        from modules.ess.app_version_service import EssAppVersionService
+
+        flags = list_flag_map(self._db, tenant_id=ctx.tenant_id)
+        policy = EssAppVersionService().get_policy()
+        token_count = (
+            self._db.scalar(
+                select(func.count())
+                .select_from(NtfDeviceToken)
+                .where(
+                    NtfDeviceToken.tenant_id == ctx.tenant_id,
+                    NtfDeviceToken.is_deleted.is_(False),
+                    NtfDeviceToken.is_active.is_(True),
+                )
+            )
+            or 0
+        )
+        feature_map = [
+            {
+                "area": "Home",
+                "flag_key": None,
+                "mobile": ["Home tab", "Quick actions", "Approvals entry"],
+                "admin_href": "/employee-app",
+                "admin_label": "Dashboard",
+            },
+            {
+                "area": "Feed",
+                "flag_key": "feed",
+                "mobile": ["Feed tab", "Posts", "Likes", "Comments", "Feed profiles"],
+                "admin_href": "/employee-app/feed",
+                "admin_label": "Feed moderation",
+            },
+            {
+                "area": "Stories",
+                "flag_key": "stories",
+                "mobile": ["Stories tray", "Story viewer", "Story composer"],
+                "admin_href": "/employee-app/feed",
+                "admin_label": "Feed moderation",
+            },
+            {
+                "area": "Attendance",
+                "flag_key": "attendance",
+                "mobile": [
+                    "Punch in/out",
+                    "Face match",
+                    "History",
+                    "Correction",
+                    "WFH",
+                    "On duty",
+                    "Comp off",
+                ],
+                "admin_href": "/employee-app/attendance",
+                "admin_label": "Attendance & Leave",
+            },
+            {
+                "area": "Leave",
+                "flag_key": "leave",
+                "mobile": ["Balances", "Apply leave", "History", "Team", "Holidays"],
+                "admin_href": "/employee-app/attendance",
+                "admin_label": "Attendance & Leave",
+            },
+            {
+                "area": "Tasks",
+                "flag_key": "tasks",
+                "mobile": ["Task tab", "Composer", "Assignments"],
+                "admin_href": "/employee-app/feature-flags",
+                "admin_label": "Feature flags",
+            },
+            {
+                "area": "Hub / Services",
+                "flag_key": "hub",
+                "mobile": [
+                    "Services grid",
+                    "Timesheet",
+                    "Roster",
+                    "Meeting rooms",
+                    "Policies",
+                    "Announcements",
+                    "Help / support",
+                    "Documents",
+                    "Training",
+                    "Performance",
+                    "Assets",
+                    "Separation",
+                ],
+                "admin_href": "/employee-app/feature-flags",
+                "admin_label": "Feature flags",
+            },
+            {
+                "area": "Payslips",
+                "flag_key": "payslips",
+                "mobile": ["Payslip list", "Breakdown", "History", "Tax"],
+                "admin_href": "/employee-app/feature-flags",
+                "admin_label": "Feature flags",
+            },
+            {
+                "area": "Profile",
+                "flag_key": None,
+                "mobile": [
+                    "Profile hub",
+                    "Personal",
+                    "Bank",
+                    "Emergency",
+                    "Education",
+                    "Digital ID",
+                    "Security / biometrics",
+                    "Change password",
+                ],
+                "admin_href": "/employee-app/app-settings",
+                "admin_label": "App settings",
+            },
+            {
+                "area": "Notifications",
+                "flag_key": "notifications",
+                "mobile": ["In-app inbox", "Push registration", "Lock-screen alerts"],
+                "admin_href": "/employee-app/notifications",
+                "admin_label": "Notifications",
+            },
+            {
+                "area": "Face / Biometrics",
+                "flag_key": None,
+                "mobile": ["Face enroll", "Punch face match", "App unlock (device)"],
+                "admin_href": "/employee-app/face-settings",
+                "admin_label": "Face settings",
+            },
+            {
+                "area": "App updates",
+                "flag_key": None,
+                "mobile": ["Force update gate", "Soft update banner", "OTA channel"],
+                "admin_href": "/employee-app/app-settings",
+                "admin_label": "App settings",
+            },
+            {
+                "area": "HRMS integration",
+                "flag_key": None,
+                "mobile": ["Attendance sync", "Leave sync"],
+                "admin_href": "/employee-app/integration",
+                "admin_label": "Integration",
+            },
+        ]
+        for row in feature_map:
+            key = row.get("flag_key")
+            row["enabled"] = True if key is None else bool(flags.get(str(key), True))
+        return {
+            "feature_map": feature_map,
+            "feature_flags": flags,
+            "active_device_tokens": int(token_count),
+            "app_version": {
+                "min_version": policy.min_version,
+                "latest_version": policy.latest_version,
+                "min_ios_build": policy.min_ios_build,
+                "min_android_version_code": policy.min_android_version_code,
+                "min_web_build": policy.min_web_build,
+                "force_web_update": policy.force_web_update,
+                "ios_store_url": policy.ios_store_url,
+                "android_store_url": policy.android_store_url,
+                "message": policy.message,
+                "package_ios": policy.package_ios,
+                "package_android": policy.package_android,
+                "source": "environment",
+                "note": (
+                    "Force/soft update thresholds are env-driven "
+                    "(ESS_MIN_APP_VERSION, ESS_LATEST_APP_VERSION, store URLs). "
+                    "Change via Coolify / deployment env, then restart API."
+                ),
+            },
+        }
+
+    def send_test_notification(
+        self,
+        ctx: TenantContext,
+        *,
+        user_id: UUID | None = None,
+        email: str | None = None,
+        title: str,
+        body: str,
+    ) -> dict[str, Any]:
+        """Push a test alert to one user's registered ESS device tokens (sync)."""
+        from modules.foundation.service.expo_push_client import (
+            is_expo_push_token,
+            send_expo_push,
+        )
+        from modules.foundation.service.fcm_client import is_fcm_configured, send_fcm_push
+        from modules.foundation.service.web_push_client import is_web_push_subscription
+
+        title_clean = (title or "").strip() or "iConnect Plus test"
+        body_clean = (body or "").strip() or "Test notification from Employee App admin."
+        user = self._resolve_notification_user(
+            ctx, user_id=user_id, email=(email or "").strip() or None
+        )
+        tokens = list(
+            self._db.scalars(
+                select(NtfDeviceToken).where(
+                    NtfDeviceToken.tenant_id == ctx.tenant_id,
+                    NtfDeviceToken.user_id == user.id,
+                    NtfDeviceToken.is_deleted.is_(False),
+                    NtfDeviceToken.is_active.is_(True),
+                )
+            ).all()
+        )
+        if not tokens:
+            raise AppException(
+                "No active device tokens for this user. Open the mobile app while signed in."
+            )
+
+        results: list[dict[str, Any]] = []
+        sent = 0
+        for tok in tokens:
+            suffix = (tok.token or "")[-12:]
+            entry: dict[str, Any] = {
+                "token_id": str(tok.id),
+                "platform": tok.platform,
+                "token_suffix": suffix,
+                "ok": False,
+            }
+            try:
+                raw = (tok.token or "").strip()
+                if is_web_push_subscription(raw):
+                    entry["skipped"] = True
+                    entry["detail"] = "Web Push subscriptions are not used for ESS native test sends."
+                elif is_expo_push_token(raw):
+                    provider = send_expo_push(
+                        token=raw,
+                        title=title_clean,
+                        body=body_clean,
+                        data={"source": "ess_admin_test"},
+                    )
+                    entry["ok"] = True
+                    entry["provider"] = "expo"
+                    entry["provider_response"] = provider
+                    sent += 1
+                elif is_fcm_configured():
+                    provider = send_fcm_push(
+                        token=raw,
+                        title=title_clean,
+                        body=body_clean,
+                        data={"source": "ess_admin_test"},
+                    )
+                    entry["ok"] = True
+                    entry["provider"] = "fcm"
+                    entry["provider_response"] = provider
+                    sent += 1
+                else:
+                    entry["detail"] = "Token is not Expo format and FCM_SERVER_KEY is not configured."
+            except Exception as exc:  # noqa: BLE001 — surface per-token failures to admin UI
+                entry["detail"] = str(exc)[:400]
+            results.append(entry)
+
+        return {
+            "user_id": str(user.id),
+            "user_email": user.email,
+            "title": title_clean,
+            "body": body_clean,
+            "tokens_considered": len(tokens),
+            "tokens_sent": sent,
+            "results": results,
+            "message": (
+                f"Sent to {sent} of {len(tokens)} token(s)."
+                if sent
+                else "No push delivered — check token platforms and Expo/FCM config."
+            ),
+        }
+
+    def _resolve_notification_user(
+        self,
+        ctx: TenantContext,
+        *,
+        user_id: UUID | None,
+        email: str | None,
+    ) -> SecUser:
+        if user_id is not None:
+            user = self._db.get(SecUser, user_id)
+            if (
+                user is None
+                or user.tenant_id != ctx.tenant_id
+                or bool(getattr(user, "is_deleted", False))
+            ):
+                raise NotFoundException("User not found")
+            return user
+        if email:
+            user = self._db.scalar(
+                select(SecUser).where(
+                    SecUser.tenant_id == ctx.tenant_id,
+                    func.lower(SecUser.email) == email.strip().lower(),
+                    SecUser.is_deleted.is_(False),
+                )
+            )
+            if user is None:
+                raise NotFoundException("User not found for that email")
+            return user
+        raise AppException("Provide user_id or email")
+
     def _integration_payload(
         self,
         ctx: TenantContext,

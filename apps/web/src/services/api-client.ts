@@ -106,7 +106,15 @@ async function failoverApiBase(): Promise<void> {
   const before = getApiUrl();
   const resolved = await resolveApiUrl(true);
   if (resolved === before && env.apiUrlFallback !== before) {
-    setApiUrl(env.apiUrlFallback);
+    // Loopback fallback only helps on the API host itself. On LAN clients
+    // (phone/laptop hitting http://192.168.x.x:3000) it breaks login.
+    const hostname = typeof window !== "undefined" ? window.location.hostname : "";
+    const onRemoteLanHost =
+      Boolean(hostname) && hostname !== "localhost" && hostname !== "127.0.0.1";
+    const fallbackIsLoopback = /127\.0\.0\.1|localhost/i.test(env.apiUrlFallback);
+    if (!(onRemoteLanHost && fallbackIsLoopback)) {
+      setApiUrl(env.apiUrlFallback);
+    }
   }
   apiBaseReady = Promise.resolve(getApiUrl());
 }

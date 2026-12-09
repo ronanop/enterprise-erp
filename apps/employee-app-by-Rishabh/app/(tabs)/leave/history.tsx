@@ -13,6 +13,13 @@ import {
   StatusBadge,
   leaveStatusTone,
 } from "@/components/ui";
+import { useAuth } from "@/context/auth-context";
+import {
+  getLeaveSnapshot,
+  markEssScopeWarm,
+  setLeaveSnapshot,
+  shouldSkipEssRefetch,
+} from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import type { EssLeaveRequest, EssLeaveType } from "@/types/api";
@@ -24,6 +31,8 @@ const FILTERS = ["All", "Approved", "Pending", "Rejected"];
 
 export default function LeaveHistoryScreen() {
   const router = useRouter();
+  const { me } = useAuth();
+  const employeeId = me?.employee_id;
   const [types, setTypes] = useState<EssLeaveType[]>([]);
   const [rows, setRows] = useState<EssLeaveRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -32,20 +41,53 @@ export default function LeaveHistoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      Promise.all([essService.leaveRequests(), essService.leaveTypes()])
-        .then(([req, typ]) => {
-          setRows(req.data ?? []);
-          setTypes(typ.data ?? []);
+      let cancelled = false;
+      void (async () => {
+        let savedAt: string | undefined;
+        if (employeeId) {
+          const cached = await getLeaveSnapshot(employeeId);
+          if (!cancelled && cached) {
+            setRows(cached.requests);
+            setTypes(cached.types);
+            savedAt = cached.savedAt;
+          }
+          if (shouldSkipEssRefetch("leave", employeeId, savedAt)) return;
+        }
+        try {
+          const [req, typ] = await Promise.all([
+            essService.leaveRequests(),
+            essService.leaveTypes(),
+          ]);
+          if (cancelled) return;
+          const nextRequests = req.data ?? [];
+          const nextTypes = typ.data ?? [];
+          setRows(nextRequests);
+          setTypes(nextTypes);
           setError(null);
-        })
-        .catch((err) =>
-          setError(
-            err instanceof ApiClientError
-              ? err.message
-              : "Failed to load leave history",
-          ),
-        );
-    }, []),
+          if (employeeId) {
+            const prev = await getLeaveSnapshot(employeeId);
+            await setLeaveSnapshot(employeeId, {
+              types: nextTypes,
+              balances: prev?.balances ?? [],
+              requests: nextRequests,
+              hrmsBalances: prev?.hrmsBalances ?? [],
+            });
+            markEssScopeWarm("leave", employeeId);
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setError(
+              err instanceof ApiClientError
+                ? err.message
+                : "Failed to load leave history",
+            );
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [employeeId]),
   );
 
   const typeName = useCallback(

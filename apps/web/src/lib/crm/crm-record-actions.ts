@@ -11,9 +11,10 @@ import {
 } from "@/lib/crm/export-ovf-pdf";
 import {
   buildQuotePdfBase64,
+  customerPartyFromQuote,
   downloadQuotePdf,
   exportQuotePdf,
-  loadSellerLetterhead,
+  sellerFromQuoteEntity,
 } from "@/lib/crm/export-quote-pdf";
 import { nextCloneCompanyName } from "@/lib/crm/company-clone-name";
 import {
@@ -34,6 +35,7 @@ import {
   getOpportunity,
   getOvf,
   getQuote,
+  getSalesLead,
   listAttachments,
   listCompanies,
   listCrmMemberOptions,
@@ -284,45 +286,89 @@ export async function cloneQuoteRecord(
   router.push(`/crm/quotes/${cloned.id}`);
 }
 
-export async function printQuotePreview(quote: Quote, lines: QuoteLine[]) {
-  const seller = await loadSellerLetterhead(quote.company_id, quote.branch_id);
-  await exportQuotePdf({
-    quote,
-    lines,
+function joinLeadAddress(lead: SalesLead): string {
+  return [lead.street, lead.city, lead.state, lead.zip, lead.country]
+    .map((part) => (part || "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+function customerNameFromLead(lead: SalesLead): string {
+  const saleType = (lead.sale_type || "").trim().toLowerCase();
+  if (saleType === "sell_through") {
+    return (lead.end_customer_name || lead.company_name || "").trim();
+  }
+  return (lead.company_name || lead.end_customer_name || "").trim();
+}
+
+/**
+ * Resolve PDF "To" party from quote billing, preferring lead customer fields
+ * when the quote account snapshot still holds Cache Legal Entity data.
+ */
+async function resolveQuotePrintCustomer(quote: Quote): Promise<{ name: string; address: string }> {
+  let leadName = "";
+  let leadAddress = "";
+  try {
+    if (quote.opportunity_id) {
+      const opp = await getOpportunity(quote.opportunity_id);
+      if (opp.lead_id) {
+        const lead = await getSalesLead(opp.lead_id);
+        leadName = customerNameFromLead(lead);
+        leadAddress = joinLeadAddress(lead);
+      }
+    }
+  } catch {
+    // Fall through to quote snapshot fields.
+  }
+
+  const fromQuote = customerPartyFromQuote(quote, {
+    name: leadName || undefined,
+    address: leadAddress || undefined,
+  });
+  // If lead didn't supply a name, keep quote account_name (already entity-filtered).
+  if (fromQuote.name === "-" && (quote.account_name || "").trim()) {
+    return customerPartyFromQuote(quote);
+  }
+  return fromQuote;
+}
+
+async function quotePrintParties(quote: Quote) {
+  const seller = sellerFromQuoteEntity(quote);
+  const customer = await resolveQuotePrintCustomer(quote);
+  return {
     seller,
-    customerName: quote.entity_name || quote.account_name || "-",
-    customerAddress: quote.entity_address || "-",
+    customerName: customer.name,
+    customerAddress: customer.address,
     subject: quote.subject || quote.project_title || quote.quote_no,
     ownerName: quote.owner_name || "-",
     termsOverride: quote.terms,
+  };
+}
+
+export async function printQuotePreview(quote: Quote, lines: QuoteLine[]) {
+  const parties = await quotePrintParties(quote);
+  await exportQuotePdf({
+    quote,
+    lines,
+    ...parties,
   });
 }
 
 export async function downloadQuoteExport(quote: Quote, lines: QuoteLine[]) {
-  const seller = await loadSellerLetterhead(quote.company_id, quote.branch_id);
+  const parties = await quotePrintParties(quote);
   await downloadQuotePdf({
     quote,
     lines,
-    seller,
-    customerName: quote.entity_name || quote.account_name || "-",
-    customerAddress: quote.entity_address || "-",
-    subject: quote.subject || quote.project_title || quote.quote_no,
-    ownerName: quote.owner_name || "-",
-    termsOverride: quote.terms,
+    ...parties,
   });
 }
 
 export async function buildQuotePrintPdfAttachment(quote: Quote, lines: QuoteLine[]) {
-  const seller = await loadSellerLetterhead(quote.company_id, quote.branch_id);
+  const parties = await quotePrintParties(quote);
   return buildQuotePdfBase64({
     quote,
     lines,
-    seller,
-    customerName: quote.entity_name || quote.account_name || "-",
-    customerAddress: quote.entity_address || "-",
-    subject: quote.subject || quote.project_title || quote.quote_no,
-    ownerName: quote.owner_name || "-",
-    termsOverride: quote.terms,
+    ...parties,
   });
 }
 

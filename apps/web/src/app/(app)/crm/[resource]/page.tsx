@@ -16,6 +16,9 @@ import { QuoteListPage } from "@/components/crm/sales/quote-list-page";
 import { ReportsListPage } from "@/components/crm/sales/reports-list-page";
 import { CrmAdminOnly } from "@/components/crm/crm-admin-only";
 import { SalesPerformancePage } from "@/components/crm/sales/sales-performance-page";
+import { SalesTargetsPage } from "@/components/crm/sales/sales-targets-page";
+import { OwnerDashboardPage } from "@/components/crm/sales/owner-dashboard-page";
+import { OemSettingsPage } from "@/components/crm/sales/oem-settings-page";
 import { InventoryAgingPage } from "@/components/procurement/inventory-aging-page";
 import { ProcurementInventoryListPage } from "@/components/procurement/procurement-inventory-list-page";
 import { ResourceListView } from "@/components/module/resource-list-view";
@@ -51,6 +54,24 @@ export default async function CrmResourcePage({ params }: PageProps) {
       return (
         <CrmAdminOnly>
           <SalesPerformancePage />
+        </CrmAdminOnly>
+      );
+    case "sales-targets":
+      return (
+        <CrmAdminOnly>
+          <SalesTargetsPage />
+        </CrmAdminOnly>
+      );
+    case "owner-dashboard":
+      return (
+        <CrmAdminOnly>
+          <OwnerDashboardPage />
+        </CrmAdminOnly>
+      );
+    case "oem-settings":
+      return (
+        <CrmAdminOnly>
+          <OemSettingsPage />
         </CrmAdminOnly>
       );
     case "inventory":

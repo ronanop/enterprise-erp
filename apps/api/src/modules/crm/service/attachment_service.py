@@ -34,11 +34,53 @@ from shared.upload_safety import (
     validate_upload,
 )
 
+# Vendor quotation (attach OEM/vendor quote) must be an Outlook mail export.
+# All other CRM attachment categories use the general business-document allow-list.
 _OUTLOOK_ONLY_CATEGORIES = frozenset({"oem_quote", "vendor_quote"})
 
 
 def _upload_root() -> Path:
     return settings.resolved_crm_upload_root
+
+
+def iter_attachment_upload_items(payload: dict) -> list[dict]:
+    """Normalize single-file fields and/or ``files[]`` into upload dicts."""
+    items: list[dict] = []
+    raw_files = payload.get("files")
+    if isinstance(raw_files, list):
+        for raw in raw_files:
+            if hasattr(raw, "model_dump"):
+                row = raw.model_dump()
+            elif isinstance(raw, dict):
+                row = raw
+            else:
+                continue
+            name = str(row.get("file_name") or "").strip()
+            if not name:
+                continue
+            if not (row.get("content_base64") or row.get("file_path")):
+                continue
+            items.append(
+                {
+                    "file_name": name,
+                    "content_base64": row.get("content_base64"),
+                    "content_type": row.get("content_type"),
+                    "file_path": row.get("file_path"),
+                }
+            )
+    if items:
+        return items
+    name = str(payload.get("file_name") or "").strip()
+    if name and (payload.get("content_base64") or payload.get("file_path")):
+        return [
+            {
+                "file_name": name,
+                "content_base64": payload.get("content_base64"),
+                "content_type": payload.get("content_type"),
+                "file_path": payload.get("file_path"),
+            }
+        ]
+    return []
 
 
 @dataclass(frozen=True)
@@ -125,6 +167,97 @@ class AttachmentService:
             removed += 1
         return removed
 
+    def _resolve_write_scope(
+        self,
+        ctx: TenantContext,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        company_id: UUID | None,
+        branch_id: UUID,
+    ) -> tuple[UUID, UUID]:
+        """Company/branch for attachment writes.
+
+        CRM sales users often reach a lead/opp/quote via record visibility (creator,
+        account owner, grant) without the parent org company in ``scoped_company_ids``.
+        Quote/lead create already trusts that visibility path; attachment create must
+        not re-fail with ``Company scope mismatch`` after the parent is accessible.
+        """
+        et = (entity_type or "").strip().lower()
+        if et in {"lead", "opportunity", "quote", "ovf"}:
+            company_id_from_parent, branch_id_from_parent = self._parent_scope_after_access(
+                ctx, et, entity_id
+            )
+            if company_id_from_parent is not None and branch_id_from_parent is not None:
+                return company_id_from_parent, branch_id_from_parent
+        return self._scope.resolve_company_id(ctx, company_id), branch_id
+
+    def _load_parent_row(self, ctx: TenantContext, entity_type: str, entity_id: UUID):
+        """Tenant-scoped load that does not re-apply org company allowlist.
+
+        Record visibility (creator / account owner / grant) already gates access;
+        org-scoped repository ``get`` would hide the same row and break attach.
+        """
+        from sqlalchemy import select
+
+        if entity_type == "lead":
+            from modules.crm.models.lead import CrmLead
+
+            return self._db.scalar(
+                select(CrmLead).where(
+                    CrmLead.id == entity_id,
+                    CrmLead.tenant_id == ctx.tenant_id,
+                    CrmLead.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "opportunity":
+            from modules.crm.models.opportunity import CrmOpportunity
+
+            return self._db.scalar(
+                select(CrmOpportunity).where(
+                    CrmOpportunity.id == entity_id,
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "quote":
+            from modules.crm.models import CrmQuote
+
+            return self._db.scalar(
+                select(CrmQuote).where(
+                    CrmQuote.id == entity_id,
+                    CrmQuote.tenant_id == ctx.tenant_id,
+                    CrmQuote.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "ovf":
+            from modules.crm.models import CrmOvf
+
+            return self._db.scalar(
+                select(CrmOvf).where(
+                    CrmOvf.id == entity_id,
+                    CrmOvf.tenant_id == ctx.tenant_id,
+                    CrmOvf.is_deleted.is_(False),
+                )
+            )
+        return None
+
+    def _parent_scope_after_access(
+        self, ctx: TenantContext, entity_type: str, entity_id: UUID
+    ) -> tuple[UUID | None, UUID | None]:
+        row = self._load_parent_row(ctx, entity_type, entity_id)
+        if row is None:
+            raise NotFoundException(f"{entity_type.capitalize()} not found")
+        if entity_type == "lead":
+            self._visibility.ensure_lead_access(ctx, row)
+        elif entity_type == "opportunity":
+            self._visibility.ensure_opportunity_access(ctx, row)
+        elif entity_type == "quote":
+            self._visibility.ensure_quote_access(ctx, row)
+        elif entity_type == "ovf":
+            self._visibility.ensure_ovf_access(ctx, row)
+        return row.company_id, row.branch_id
+
     def create(
         self,
         ctx: TenantContext,
@@ -142,7 +275,13 @@ class AttachmentService:
         replace_existing_category: bool = False,
         skip_antivirus: bool = False,
     ):
-        cid = self._scope.resolve_company_id(ctx, company_id)
+        cid, branch_id = self._resolve_write_scope(
+            ctx,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
         size: int | None = None
         stored_path = file_path
         safe_name = sanitize_filename(file_name)
@@ -202,15 +341,14 @@ class AttachmentService:
             if category in _OUTLOOK_ONLY_CATEGORIES:
                 if file_extension(safe_name) not in OUTLOOK_MAIL_EXPORT_EXTENSIONS:
                     raise ValidationException(OUTLOOK_MAIL_EXPORT_HINT)
-            # Link/cloud references still must not carry active filenames.
+            # Link/cloud references still must not carry active filenames
+            # (except Outlook HTML/MHT Save As for vendor/OEM quotations).
             safe_name = sanitize_filename(file_name)
-            if Path(safe_name).suffix.lower() in {
-                ".html",
-                ".htm",
-                ".xhtml",
-                ".svg",
-                ".js",
-            }:
+            link_ext = file_extension(safe_name)
+            if link_ext in {".html", ".htm", ".xhtml", ".svg", ".js"} and not (
+                category in _OUTLOOK_ONLY_CATEGORIES
+                and link_ext in OUTLOOK_MAIL_EXPORT_EXTENSIONS
+            ):
                 raise ValidationException("Active web file types are not allowed as attachments")
 
         if not stored_path:

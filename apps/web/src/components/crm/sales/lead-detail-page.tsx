@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+
+import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
 
 import {
   CrmErrorBanner,
@@ -14,6 +16,7 @@ import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
+import { LeadCsvFieldsPanel } from "@/components/crm/sales/lead-csv-fields-panel";
 import { LeadDetailsCard } from "@/components/crm/sales/lead-details-card";
 import { leadPresalesCallReady } from "@/components/crm/sales/lead-presales-call-section";
 import { PageHeader } from "@/components/layout/page-header";
@@ -38,6 +41,12 @@ import {
 } from "@/services/sales-crm-service";
 
 export function LeadDetailPage({ leadId }: { leadId: string }) {
+  const searchParams = useSearchParams();
+  const companyFromQuery = searchParams.get("company");
+  const backHref = useMemo(
+    () => companySectionBackHref("leads", companyFromQuery, "/crm/leads"),
+    [companyFromQuery],
+  );
   const router = useRouter();
   const [lead, setLead] = useState<SalesLead | null>(null);
   const [company, setCompany] = useState<Company | null>(null);
@@ -125,7 +134,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
   if (error || !lead || !blueprint) {
     return (
       <CrmPage className="space-y-3">
-        <Link href="/crm/leads" className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary">
+        <Link href={backHref} className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary">
           <ArrowLeft className="size-3.5" /> Leads
         </Link>
         <CrmErrorBanner>{error ?? "Lead not found"}</CrmErrorBanner>
@@ -137,7 +146,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
     <CrmPage>
       <div>
         <Link
-          href="/crm/leads"
+          href={backHref}
           className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80"
         >
           <ArrowLeft className="size-3.5" /> Leads
@@ -176,13 +185,25 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
               entityLabel="Lead"
               entityName={`${fullName(lead)} · ${formatCrmCode(lead.lead_code)}`}
               shareTitle={`${fullName(lead)} · ${formatCrmCode(lead.lead_code)}`}
+              editHref={
+                lead.company_account_id
+                  ? `/crm/companies/${lead.company_account_id}/edit-lead/${lead.id}`
+                  : null
+              }
+              editLabel="Edit lead"
               cloneDisabled={!lead.company_account_id}
               onClone={() => cloneLeadRecord(lead, router)}
               onPrintPreview={async () => printLeadPreview(lead, company?.customer_name)}
               onExport={async () => downloadLeadExport(lead, company?.customer_name)}
               onDelete={() => deleteLead(lead.id)}
               onDeleted={() =>
-                router.push(lead.company_account_id ? `/crm/companies/${lead.company_account_id}` : "/crm/leads")
+                router.push(
+                  companyFromQuery
+                    ? backHref
+                    : lead.company_account_id
+                      ? `/crm/companies/${lead.company_account_id}`
+                      : "/crm/leads",
+                )
               }
             />
           </div>
@@ -215,6 +236,13 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
         onLeadUpdated={() => {
           void load();
         }}
+      />
+
+      <LeadCsvFieldsPanel
+        lead={lead}
+        employees={employees}
+        accountName={company?.customer_name}
+        showEmpty
       />
     </CrmPage>
   );

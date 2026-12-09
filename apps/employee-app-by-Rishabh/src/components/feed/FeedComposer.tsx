@@ -19,6 +19,7 @@ import {
   Button,
 } from "@/components/ui";
 import { IconClose, IconPlus } from "@/components/icons";
+import { compressImageForUpload } from "@/lib/compress-media";
 import { aspectTuple } from "@/lib/feed-media";
 import {
   normalizeFeedMediaFileName,
@@ -92,24 +93,43 @@ export function FeedComposer({ visible, onClose, onPublished }: Props) {
     }
 
     // Native crop UI (Instagram ratios) — one pick at a time with allowsEditing.
+    // quality here is a first pass; compressImageForUpload resizes before upload.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: true,
       aspect: aspectTuple(aspect),
-      quality: 0.88,
+      quality: 0.92,
       exif: false,
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
+    let localUri = asset.uri;
+    let fileName = normalizeFeedMediaFileName(
+      asset.fileName ?? `photo-${Date.now()}.jpg`,
+      "image",
+    );
+    let width = asset.width;
+    let height = asset.height;
+    try {
+      const compressed = await compressImageForUpload(
+        asset.uri,
+        fileName,
+        "feed",
+        { width: asset.width, height: asset.height },
+      );
+      localUri = compressed.uri;
+      fileName = compressed.fileName;
+      width = compressed.width;
+      height = compressed.height;
+    } catch {
+      // Keep picker output if compress fails — server still re-encodes.
+    }
     const next: DraftMedia = {
-      localUri: asset.uri,
+      localUri,
       media_type: "image",
-      file_name: normalizeFeedMediaFileName(
-        asset.fileName ?? `photo-${Date.now()}.jpg`,
-        "image",
-      ),
-      width: asset.width,
-      height: asset.height,
+      file_name: fileName,
+      width,
+      height,
     };
     setMode("photo");
     setItems((prev) =>
@@ -135,20 +155,38 @@ export function FeedComposer({ visible, onClose, onPublished }: Props) {
       mediaTypes: ["images"],
       allowsEditing: true,
       aspect: aspectTuple(aspect),
-      quality: 0.88,
+      quality: 0.92,
       exif: false,
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
+    let localUri = asset.uri;
+    let fileName = normalizeFeedMediaFileName(
+      asset.fileName ?? `camera-${Date.now()}.jpg`,
+      "image",
+    );
+    let width = asset.width;
+    let height = asset.height;
+    try {
+      const compressed = await compressImageForUpload(
+        asset.uri,
+        fileName,
+        "feed",
+        { width: asset.width, height: asset.height },
+      );
+      localUri = compressed.uri;
+      fileName = compressed.fileName;
+      width = compressed.width;
+      height = compressed.height;
+    } catch {
+      // Keep camera output if compress fails — server still re-encodes.
+    }
     const next: DraftMedia = {
-      localUri: asset.uri,
+      localUri,
       media_type: "image",
-      file_name: normalizeFeedMediaFileName(
-        asset.fileName ?? `camera-${Date.now()}.jpg`,
-        "image",
-      ),
-      width: asset.width,
-      height: asset.height,
+      file_name: fileName,
+      width,
+      height,
     };
     setMode("photo");
     setItems((prev) =>
@@ -170,7 +208,8 @@ export function FeedComposer({ visible, onClose, onPublished }: Props) {
       mediaTypes: ["videos"],
       allowsEditing: true,
       videoMaxDuration: MAX_VIDEO_SECONDS,
-      quality: 1,
+      // Prefer a lighter export when the platform honors quality for video.
+      quality: 0.7,
     });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];

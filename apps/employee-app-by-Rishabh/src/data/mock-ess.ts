@@ -105,6 +105,7 @@ export const mockMe: EssMe = {
   date_of_joining: "2023-04-10",
   status: "active",
   display_name: "Riya Sharma",
+  company_name: "Demo Company Pvt Ltd",
   ess_role: "manager",
   is_manager: true,
   can_approve_team_leave: true,
@@ -112,6 +113,8 @@ export const mockMe: EssMe = {
   role_codes: ["HR_EMPLOYEE", "HR_MANAGER"],
   has_profile_photo: false,
   profile_photo_updated_at: null,
+  has_social_photo: false,
+  social_photo_updated_at: null,
 };
 
 export const mockHrmsProfile: HrmsProfile = {
@@ -848,10 +851,10 @@ export const mockApi = {
     delay(
       ok<EssPunchPolicy>({
         geofence_required: false,
-        selfie_required: true,
-        face_at_punch_required: true,
+        selfie_required: false,
+        face_at_punch_required: false,
         face_enrolled: true,
-        face_match_threshold: 0.8,
+        face_match_threshold: 0.40,
         enrollment_required_message: null,
       }),
     ),
@@ -957,6 +960,12 @@ export const mockApi = {
   uploadProfilePhoto(_body: { image_base64: string; file_name?: string }) {
     mockMe.has_profile_photo = true;
     mockMe.profile_photo_updated_at = new Date().toISOString();
+    return delay(ok({ ...mockMe }));
+  },
+
+  uploadSocialPhoto(_body: { image_base64: string; file_name?: string }) {
+    mockMe.has_social_photo = true;
+    mockMe.social_photo_updated_at = new Date().toISOString();
     return delay(ok({ ...mockMe }));
   },
 
@@ -1423,6 +1432,7 @@ export const mockApi = {
     const posts = mockFeedPosts.filter((p) => p.author_employee_id === employeeId);
     const isMe = employeeId === mockMe.employee_id;
     const sample = posts[0];
+    const hasSocial = Boolean(isMe && mockMe.has_social_photo);
     const row: EssFeedAuthorProfile = {
       employee_id: employeeId,
       display_name: sample?.author_name ?? mockMe.display_name,
@@ -1430,6 +1440,13 @@ export const mockApi = {
       designation: mockMe.designation,
       department_name: mockMe.department_name ?? null,
       is_me: isMe,
+      has_profile_photo: hasSocial,
+      profile_photo_url: hasSocial
+        ? `/ess/employees/${employeeId}/photo`
+        : null,
+      profile_photo_updated_at: hasSocial
+        ? mockMe.social_photo_updated_at ?? null
+        : null,
       post_count: posts.length,
       posts,
     };

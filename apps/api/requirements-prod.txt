@@ -32,7 +32,7 @@ pypdfium2==4.30.1
 pillow==11.3.0
 pyzk==0.9
 future==1.0.0
-# ESS face match (YuNet + SFace) — wheels vendored under apps/api/wheels
+# ESS face match (YuNet + AuraFace via OpenCV DNN) — wheels vendored under apps/api/wheels
 opencv-python-headless==4.10.0.84
 numpy==2.1.3
 # Web Push (PWA desktop notifications) — wheels vendored under apps/api/wheels

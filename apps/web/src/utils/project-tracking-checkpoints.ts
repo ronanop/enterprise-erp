@@ -1,10 +1,3 @@
-import {
-  deliveryIncludesBios,
-  deliveryIncludesOs,
-  deliveryIncludesRack,
-  deliveryIncludesServer,
-  deliveryIsRackOnly,
-} from "@/components/projects/projects-domain";
 import type { SiteInstallation } from "@/services/projects-portal-service";
 
 export type TrackingCheckpointAnswer = "yes" | "no";
@@ -54,6 +47,7 @@ function assigneeLabel(
   const fieldMap: Record<string, string | null | undefined> = {
     survey: site.survey_assignee_employee_id,
     scm: site.scm_assignee_employee_id,
+    iut: site.iut_assignee_employee_id,
     onsite_delivery:
       site.onsite_delivery_assignee_employee_id ?? site.onsite_assignee_employee_id,
     material_handover: site.material_handover_assignee_employee_id,
@@ -72,6 +66,9 @@ function assigneeLabel(
 /**
  * Checkpoint rows matching the Project Tracking table
  * (Step / Checkpoint / Yes-No / Completed By / Yes clicked).
+ *
+ * Installation & Configuration checkpoints are always listed in full —
+ * delivery type / wave qty panels do not hide rows.
  */
 export function buildSiteTrackingCheckpointRows(opts: {
   site: SiteInstallation;
@@ -82,12 +79,7 @@ export function buildSiteTrackingCheckpointRows(opts: {
   const filter =
     stageFilter === "onsite" ? "onsite_delivery" : stageFilter || null;
 
-  const rackOnly = deliveryIsRackOnly(site.delivery_type);
-  const hasRack = deliveryIncludesRack(site.delivery_type);
-  const hasServer = deliveryIncludesServer(site.delivery_type);
-  const hasBios = deliveryIncludesBios(site.delivery_type);
-  const hasOs = deliveryIncludesOs(site.delivery_type);
-  const installStep = rackOnly ? "Installation" : "Installation & Configuration";
+  const installStep = "Installation & Configuration";
   const by = (stageKey: string) => assigneeLabel(site, stageKey, employeeNames);
 
   const rows: TrackingCheckpointRow[] = [];
@@ -132,6 +124,27 @@ export function buildSiteTrackingCheckpointRows(opts: {
     ["survey_completed"],
   );
 
+  const poLines = Array.isArray(site.cloud_po_lines) ? site.cloud_po_lines : [];
+  const anyIutYes = poLines.some((line) => line.iut_done === true);
+  const anyIutAnswered = poLines.some(
+    (line) => line.iut_done === true || line.iut_done === false,
+  );
+  if (anyIutAnswered) {
+    const yesAt = poLines
+      .map((line) => line.iut_yes_at)
+      .find((value) => typeof value === "string" && value.trim());
+    if (!filter || filter === "iut") {
+      rows.push({
+        stageKey: "iut",
+        step: "IUT",
+        checkpoint: "Inter-Unit Transfer",
+        answer: anyIutYes ? "yes" : "no",
+        completedBy: by("iut"),
+        yesClicked: anyIutYes ? displayDateTime(yesAt) : "-",
+      });
+    }
+  }
+
   push(
     "onsite_delivery",
     "Onsite Delivery",
@@ -155,116 +168,104 @@ export function buildSiteTrackingCheckpointRows(opts: {
     ["material_handover_done"],
   );
 
-  if (rackOnly || hasRack) {
-    push(
-      "installation",
-      installStep,
-      "Rack Installation",
-      site.rack_installation_done || site.rack_server_stacking_done ? "yes" : "no",
-      ["rack_installation_done", "rack_server_stacking_done"],
-    );
-  }
-  if (!rackOnly) {
-    push(
-      "installation",
-      installStep,
-      "Server Stacking",
-      site.server_stacking_done || site.rack_server_stacking_done ? "yes" : "no",
-      ["server_stacking_done", "rack_server_stacking_done"],
-    );
-  }
-  if (!rackOnly && hasServer) {
-    if (hasRack) {
-      push(
-        "installation",
-        installStep,
-        "Rack Power On",
-        site.rack_power_on_done || site.rack_server_power_on_done ? "yes" : "no",
-        ["rack_power_on_done", "rack_server_power_on_done"],
-      );
-    }
-    push(
-      "installation",
-      installStep,
-      "Server Power On",
-      site.server_power_on_done || site.rack_server_power_on_done ? "yes" : "no",
-      ["server_power_on_done", "rack_server_power_on_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "DAC / ILO Cabling",
-      site.dac_ilo_cabling_done ? "yes" : "no",
-      ["dac_ilo_cabling_done"],
-    );
-  }
-  if (hasBios) {
-    push(
-      "installation",
-      installStep,
-      "LLD",
-      site.lld_done ? "yes" : "no",
-      ["lld_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "BIOS Configuration",
-      site.bios_configuration_done ? "yes" : "no",
-      ["bios_configuration_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "Firmware Configuration",
-      site.firmware_config_done ? "yes" : "no",
-      ["firmware_config_done"],
-    );
-  }
-  if (hasOs) {
-    push(
-      "installation",
-      installStep,
-      "OS Installation",
-      site.os_installation_done ? "yes" : "no",
-      ["os_installation_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "VM Installation",
-      site.vm_installation_done ? "yes" : "no",
-      ["vm_installation_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "N/W Configuration",
-      site.nw_config_done ? "yes" : "no",
-      ["nw_config_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "Tools Integration",
-      site.tools_integration_done ? "yes" : "no",
-      ["tools_integration_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "MBSS",
-      site.mbss_done ? "yes" : "no",
-      ["mbss_done"],
-    );
-    push(
-      "installation",
-      installStep,
-      "VASCAN",
-      site.vascan_done ? "yes" : "no",
-      ["vascan_done"],
-    );
-  }
+  push(
+    "installation",
+    installStep,
+    "Rack Installation",
+    site.rack_installation_done || site.rack_server_stacking_done ? "yes" : "no",
+    ["rack_installation_done", "rack_server_stacking_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "Server Stacking",
+    site.server_stacking_done || site.rack_server_stacking_done ? "yes" : "no",
+    ["server_stacking_done", "rack_server_stacking_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "Rack Power On",
+    site.rack_power_on_done || site.rack_server_power_on_done ? "yes" : "no",
+    ["rack_power_on_done", "rack_server_power_on_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "Server Power On",
+    site.server_power_on_done || site.rack_server_power_on_done ? "yes" : "no",
+    ["server_power_on_done", "rack_server_power_on_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "DAC / ILO Cabling",
+    site.dac_ilo_cabling_done ? "yes" : "no",
+    ["dac_ilo_cabling_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "LLD",
+    site.lld_done ? "yes" : "no",
+    ["lld_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "BIOS Configuration",
+    site.bios_configuration_done ? "yes" : "no",
+    ["bios_configuration_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "Firmware Configuration",
+    site.firmware_config_done ? "yes" : "no",
+    ["firmware_config_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "OS Installation",
+    site.os_installation_done ? "yes" : "no",
+    ["os_installation_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "VM Installation",
+    site.vm_installation_done ? "yes" : "no",
+    ["vm_installation_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "N/W Configuration",
+    site.nw_config_done ? "yes" : "no",
+    ["nw_config_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "Tools Integration",
+    site.tools_integration_done ? "yes" : "no",
+    ["tools_integration_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "MBSS",
+    site.mbss_done ? "yes" : "no",
+    ["mbss_done"],
+  );
+  push(
+    "installation",
+    installStep,
+    "VASCAN",
+    site.vascan_done ? "yes" : "no",
+    ["vascan_done"],
+  );
 
   push(
     "acceptance",
@@ -273,22 +274,20 @@ export function buildSiteTrackingCheckpointRows(opts: {
     site.handover_to_cloud_done ? "yes" : "no",
     ["handover_to_cloud_done"],
   );
-  if (!rackOnly) {
-    push(
-      "acceptance",
-      "Acceptance",
-      "HW-AT Request",
-      site.hwat_request_done ? "yes" : "no",
-      ["hwat_request_done"],
-    );
-    push(
-      "acceptance",
-      "Acceptance",
-      "HW-AT Sign-off",
-      site.hwat_signoff_received ? "yes" : "no",
-      ["hwat_signoff_received"],
-    );
-  }
+  push(
+    "acceptance",
+    "Acceptance",
+    "HW-AT Request",
+    site.hwat_request_done ? "yes" : "no",
+    ["hwat_request_done"],
+  );
+  push(
+    "acceptance",
+    "Acceptance",
+    "HW-AT Sign-off",
+    site.hwat_signoff_received ? "yes" : "no",
+    ["hwat_signoff_received"],
+  );
 
   return rows;
 }

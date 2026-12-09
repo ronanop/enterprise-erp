@@ -35,7 +35,6 @@ import { Input } from "@/components/ui/input";
 import {
   loadCrmDistributorOptions,
 } from "@/lib/crm/lead-distributor-options";
-import { LEAD_OEM_OPTIONS } from "@/lib/crm/lead-oem-options";
 import {
   emptyLeadPartnerRow,
   formatDistributorPartnerFields,
@@ -51,7 +50,6 @@ import {
   normalizeSourceMatchKey,
   sortLeadSourcesByCompanyOrder,
 } from "@/lib/crm/company-lead-sources";
-import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import {
   formatLeadProductTypes,
@@ -85,6 +83,7 @@ import {
   listLeadSourceOptions,
   listMarketingEventOptions,
   listCrmMemberOptions,
+  listOemNames,
   listSellingEntities,
   markLeadLost,
   peekNextLeadDrNumber,
@@ -200,17 +199,16 @@ export function LeadFormPage({
   leadId?: string;
 }) {
   const router = useRouter();
-  const { user, adminModuleKeys } = useAuthUser();
+  const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const leadFields = formFieldsMap(settings, "lead");
-  const isAdmin = isCrmModuleAdmin(adminModuleKeys, user?.userType);
   const isEdit = Boolean(leadId);
   const [company, setCompany] = useState<Company | null>(null);
   const [companyGstin, setCompanyGstin] = useState("");
   const [existingLead, setExistingLead] = useState<SalesLead | null>(null);
   const [leadSources, setLeadSources] = useState<Option[]>([]);
   const [marketingEvents, setMarketingEvents] = useState<Option[]>([]);
-  const [leadOwnerLabel, setLeadOwnerLabel] = useState("");
+  const [accountManagerLabel, setAccountManagerLabel] = useState("");
   const [form, setForm] = useState<LeadCreateFromCompanyInput>(EMPTY);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
@@ -225,6 +223,7 @@ export function LeadFormPage({
   const [crmMembers, setCrmMembers] = useState<Option[]>([]);
   const [nextDrNumber, setNextDrNumber] = useState("");
   const [oemRows, setOemRows] = useState<LeadPartnerRow[]>([emptyLeadPartnerRow()]);
+  const [masterOemNames, setMasterOemNames] = useState<string[]>([]);
   const [distributorRows, setDistributorRows] = useState<LeadPartnerRow[]>([emptyLeadPartnerRow()]);
   const [distributorNameOptions, setDistributorNameOptions] = useState<string[]>(["IN STOCK"]);
 
@@ -286,10 +285,19 @@ export function LeadFormPage({
   }, [settings]);
 
   const oemNameOptions = useMemo(() => {
-    const opts = catalogOptions(settings, "oem_names");
-    if (opts.length > 0) return opts.map((option) => option.label || option.value);
-    return undefined;
-  }, [settings]);
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const name of [
+      ...masterOemNames,
+      ...oemRows.map((row) => row.name.trim()).filter(Boolean),
+    ]) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.push(name);
+    }
+    return names;
+  }, [masterOemNames, oemRows]);
 
   const distributorCatalogOptions = useMemo(() => {
     const opts = catalogOptions(settings, "distributor_names");
@@ -306,27 +314,23 @@ export function LeadFormPage({
     try {
       const companyRow = await getCompany(companyAccountId);
       const orgCompanyId = companyRow.company_id;
-      const [gstRows, sources, events, meResponse, entities, leadRow, memberOptions] = await Promise.all([
-        listCompanyGst(companyAccountId).catch(() => []),
-        listLeadSourceOptions(orgCompanyId).catch(() => []),
-        listMarketingEventOptions().catch(() => [] as Option[]),
-        authService.me().catch(() => null),
-        listSellingEntities(orgCompanyId).catch(() => []),
-        leadId ? getSalesLead(leadId).catch(() => null) : Promise.resolve(null),
-        listCrmMemberOptions().catch(() => [] as Option[]),
-      ]);
+      const [gstRows, sources, events, meResponse, entities, leadRow, memberOptions, oemNames] =
+        await Promise.all([
+          listCompanyGst(companyAccountId).catch(() => []),
+          listLeadSourceOptions(orgCompanyId).catch(() => []),
+          listMarketingEventOptions().catch(() => [] as Option[]),
+          authService.me().catch(() => null),
+          listSellingEntities(orgCompanyId).catch(() => []),
+          leadId ? getSalesLead(leadId).catch(() => null) : Promise.resolve(null),
+          listCrmMemberOptions().catch(() => [] as Option[]),
+          listOemNames().catch(() => [] as string[]),
+        ]);
       setCrmMembers(memberOptions);
+      setMasterOemNames(oemNames);
       if (leadId) {
-        // May auto-convert when BOQ/SOW are done — then open opportunity Transitions.
+        // Keep converted leads on this form — "Edit opportunity" opens edit-lead on purpose.
         const bp = await getLeadBlueprint(leadId).catch(() => null);
         const refreshedLead = await getSalesLead(leadId).catch(() => leadRow);
-        if (
-          refreshedLead?.converted_opportunity_id &&
-          (refreshedLead.blueprint_state === "converted" || bp?.state === "converted")
-        ) {
-          router.replace(`/crm/opportunities/${refreshedLead.converted_opportunity_id}`);
-          return;
-        }
         setBlueprint(bp);
         setExistingLead(refreshedLead);
       } else {
@@ -343,19 +347,21 @@ export function LeadFormPage({
       } else {
         meUser = mePayload as UserProfile | undefined;
       }
-      const loggedInLabel =
-        meUser?.display_name?.trim() ||
-        meUser?.full_name?.trim() ||
-        meUser?.email?.trim() ||
-        "";
-      setLeadOwnerLabel(loggedInLabel);
+      const accountManagerFromCompany =
+        companyRow.account_owner_id
+          ? memberOptions.find((member) => member.id === companyRow.account_owner_id)?.label ?? ""
+          : "";
+      setAccountManagerLabel(accountManagerFromCompany);
       const ownerFromEmployee =
-        meUser?.employee_id && memberOptions.some((member) => member.id === meUser.employee_id)
-          ? meUser.employee_id
-          : memberOptions.find(
-            (member) =>
-              member.email?.trim().toLowerCase() === meUser?.email?.trim().toLowerCase(),
-          )?.id ?? "";
+        companyRow.account_owner_id &&
+        memberOptions.some((member) => member.id === companyRow.account_owner_id)
+          ? companyRow.account_owner_id
+          : meUser?.employee_id && memberOptions.some((member) => member.id === meUser.employee_id)
+            ? meUser.employee_id
+            : memberOptions.find(
+              (member) =>
+                member.email?.trim().toLowerCase() === meUser?.email?.trim().toLowerCase(),
+            )?.id ?? "";
       setCompany(companyRow);
       setCompanyGstin(
         (gstRows.find((row) => row.is_head_office) ?? gstRows[0])?.gstin?.trim() ?? "",
@@ -741,40 +747,53 @@ export function LeadFormPage({
         resolvedSaleType === "sell_to"
           ? accountName
           : (form.end_customer_name || "").trim();
+      const emptyToNull = (value: unknown): string | null => {
+        if (value == null) return null;
+        const text = String(value).trim();
+        return text ? text : null;
+      };
+      const accountOwnerId = company?.account_owner_id || form.owner_employee_id || null;
       const payload = {
         ...leadBody,
         ...oemFields,
         ...distributorFields,
         assign_to_id: null,
         assigned_date: null,
-        partner_names: isMultiTierSource ? form.partner_names?.trim() || null : null,
-        marketing_event_id: isEventSource ? form.marketing_event_id || null : null,
+        partner_names: isMultiTierSource ? emptyToNull(form.partner_names) : null,
+        marketing_event_id: isEventSource ? emptyToNull(form.marketing_event_id) : null,
         deal_type: formatLeadSourcingChannels(sourcingChannels, selectedProductTypes),
         expected_amount: form.expected_amount ? Number(form.expected_amount) : null,
         committed_amount:
           isEdit && existingLead?.committed_amount != null
             ? Number(existingLead.committed_amount)
             : null,
-        expected_closure_date: form.expected_closure_date || null,
+        expected_closure_date: emptyToNull(form.expected_closure_date),
         sale_type: resolvedSaleType || null,
-        end_customer_name: endCustomerName || null,
-        presales_owner_id: form.presales_owner_id?.trim() || null,
+        end_customer_name: emptyToNull(endCustomerName),
+        // On create, persist account manager as lead owner. Updates cannot change
+        // owner unless CRM admin (server-enforced) — keep display-only on edit.
+        ...(!isEdit && accountOwnerId ? { owner_employee_id: accountOwnerId } : {}),
+        presales_owner_id: emptyToNull(form.presales_owner_id),
+        portal_link: emptyToNull(form.portal_link),
+        sub_product: emptyToNull(form.sub_product),
+        sub_product_other: emptyToNull(form.sub_product_other),
+        salutation: emptyToNull(form.salutation),
+        notes: emptyToNull(form.notes),
         requires_boq: Boolean(form.requires_boq) && !isCloudProduct,
         requires_sow: selectedProductTypes.includes("Services"),
         distributor_department: null,
         custom_fields: Object.keys(customFields).length > 0 ? customFields : null,
       };
       if (isEdit && leadId && existingLead) {
-        const ownerPatch =
-          isAdmin && form.owner_employee_id
-            ? { owner_employee_id: form.owner_employee_id }
-            : {};
         await updateSalesLead(leadId, {
           ...payload,
-          ...ownerPatch,
           version: existingLead.version,
         });
-        router.push(`/crm/leads/${leadId}`);
+        if (existingLead.converted_opportunity_id) {
+          router.push(`/crm/opportunities/${existingLead.converted_opportunity_id}`);
+        } else {
+          router.push(`/crm/leads/${leadId}`);
+        }
         return;
       }
       const lead = await createLeadFromCompany(companyAccountId, payload);
@@ -801,8 +820,13 @@ export function LeadFormPage({
     }
   }
 
-  const ownerDisplayLabel =
-    crmMembers.find((member) => member.id === form.owner_employee_id)?.label ?? leadOwnerLabel;
+  const accountManagerDisplay =
+    (company?.account_owner_id
+      ? crmMembers.find((member) => member.id === company.account_owner_id)?.label
+      : "") ||
+    accountManagerLabel ||
+    "-";
+  const isOpportunityEdit = Boolean(existingLead?.converted_opportunity_id);
 
   if (loading) {
     return (
@@ -838,7 +862,7 @@ export function LeadFormPage({
         />
       )}
 
-      <CrmSection title="Lead Information" icon={UserPlus}>
+      <CrmSection title={isOpportunityEdit ? "Opportunity Information" : "Lead Information"} icon={UserPlus}>
         <div className="grid gap-x-10 gap-y-3 md:grid-cols-2">
           <FinanceField label="DR Number">
             <Input
@@ -1054,27 +1078,14 @@ export function LeadFormPage({
             </FinanceField>
           ) : null}
 
-          <FinanceField label="Lead Owner *">
-            {isAdmin ? (
-              <FinanceSelect
-                value={form.owner_employee_id ?? ""}
-                onChange={(e) => set("owner_employee_id", e.target.value)}
-              >
-                <option value="">Select owner</option>
-                {crmMembers.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.label}
-                  </option>
-                ))}
-              </FinanceSelect>
-            ) : (
-              <Input
-                value={ownerDisplayLabel || "-"}
-                disabled
-                aria-readonly="true"
-                title="Assigned from your logged-in user account"
-              />
-            )}
+          <FinanceField label="Account Manager *">
+            <Input
+              value={accountManagerDisplay}
+              disabled
+              aria-readonly="true"
+              title="Taken from the sales account manager owner"
+              className={accountManagerDisplay === "-" ? "text-muted-foreground" : undefined}
+            />
           </FinanceField>
 
           <FinanceField label="Presales Owner">
@@ -1144,7 +1155,7 @@ export function LeadFormPage({
         icon={Package}
         nameLabel="OEM Name"
         rows={oemRows}
-        nameOptions={oemNameOptions ?? LEAD_OEM_OPTIONS}
+        nameOptions={oemNameOptions}
         onChange={onOemRowsChange}
         nameRequired
       />
@@ -1313,7 +1324,15 @@ export function LeadFormPage({
           disabled={saving || (isEdit && existingLead?.blueprint_state === "lost")}
           onClick={() => void onSave()}
         >
-          {saving ? (isEdit ? "Saving…" : "Creating…") : isEdit ? "Save changes" : "Create Lead"}
+          {saving
+            ? isEdit
+              ? "Saving…"
+              : "Creating…"
+            : isEdit
+              ? isOpportunityEdit
+                ? "Save opportunity"
+                : "Save changes"
+              : "Create Lead"}
         </Button>
       </div>
 

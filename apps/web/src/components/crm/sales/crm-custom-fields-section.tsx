@@ -40,6 +40,36 @@ function formatCustomFieldDisplayValue(
   return text || "-";
 }
 
+function formatLooseCustomValue(raw: unknown): string {
+  if (raw === null || raw === undefined) return "-";
+  if (typeof raw === "boolean") return raw ? "Yes" : "No";
+  if (Array.isArray(raw)) {
+    const items = raw
+      .map((item) => {
+        if (item === null || item === undefined) return "";
+        if (typeof item === "object") {
+          try {
+            return JSON.stringify(item);
+          } catch {
+            return String(item);
+          }
+        }
+        return String(item).trim();
+      })
+      .filter(Boolean);
+    return items.length > 0 ? items.join(", ") : "-";
+  }
+  if (typeof raw === "object") {
+    try {
+      return JSON.stringify(raw);
+    } catch {
+      return String(raw);
+    }
+  }
+  const text = String(raw).trim();
+  return text || "-";
+}
+
 export function CrmCustomFieldsReadOnly({
   entity,
   values,
@@ -50,6 +80,7 @@ export function CrmCustomFieldsReadOnly({
   const { settings } = useCrmSettingsEffective();
   const fields = customFormFields(settings, entity);
   const data = values ?? {};
+  const catalogKeys = new Set(fields.map((field) => field.key));
   const rows = fields
     .map((field) => {
       const raw = data[field.key];
@@ -62,12 +93,31 @@ export function CrmCustomFieldsReadOnly({
       };
     })
     .filter((row): row is { key: string; label: string; value: string } => row !== null);
-  if (rows.length === 0) return null;
+
+  // Zoho (and other) imports often store keys that are not in the CRM field catalog.
+  // Surface those so opportunity detail still shows the full imported payload.
+  const extraRows = Object.entries(data)
+    .filter(([key, raw]) => {
+      if (catalogKeys.has(key)) return false;
+      if (raw === null || raw === undefined || raw === "") return false;
+      if (Array.isArray(raw) && raw.length === 0) return false;
+      return true;
+    })
+    .map(([key, raw]) => ({
+      key,
+      label: key.replaceAll("_", " "),
+      value: formatLooseCustomValue(raw),
+    }))
+    .filter((row) => row.value !== "-")
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  const allRows = [...rows, ...extraRows];
+  if (allRows.length === 0) return null;
 
   return (
     <CrmSection title="Custom fields" icon={FormInput}>
       <div className="grid gap-x-10 gap-y-3 md:grid-cols-2">
-        {rows.map((row) => (
+        {allRows.map((row) => (
           <FinanceField key={row.key} label={row.label}>
             <div className="flex min-h-8 w-full items-center rounded-lg border border-input bg-muted/20 px-2.5 text-sm text-foreground">
               {row.value}

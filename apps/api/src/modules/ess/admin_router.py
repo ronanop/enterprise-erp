@@ -28,6 +28,16 @@ class FaceSettingsPutBody(BaseModel):
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
+class TestNotificationBody(BaseModel):
+    user_id: UUID | None = None
+    email: str | None = Field(default=None, max_length=320)
+    title: str = Field(default="iConnect Plus test", max_length=120)
+    body: str = Field(
+        default="Test notification from Employee App admin.",
+        max_length=500,
+    )
+
+
 def require_employee_app_admin() -> Any:
     def _checker(
         ctx: Annotated[TenantContext, Depends(get_tenant_context)],
@@ -216,6 +226,32 @@ def admin_device_tokens(
     return APIResponse(
         message="OK",
         data=EssAdminService(db).list_device_tokens(ctx, page=page, page_size=page_size),
+    )
+
+
+@ess_admin_router.get("/app-settings", response_model=APIResponse[dict])
+def admin_app_settings(ctx: AdminCtx, db: Annotated[Session, Depends(get_db)]):
+    return APIResponse(
+        message="OK",
+        data=EssAdminService(db).get_app_settings_overview(ctx),
+    )
+
+
+@ess_admin_router.post("/notifications/test", response_model=APIResponse[dict])
+def admin_test_notification(
+    body: TestNotificationBody,
+    ctx: AdminCtx,
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(
+        message="Test notification processed",
+        data=EssAdminService(db).send_test_notification(
+            ctx,
+            user_id=body.user_id,
+            email=body.email,
+            title=body.title,
+            body=body.body,
+        ),
     )
 
 

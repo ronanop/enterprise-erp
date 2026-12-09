@@ -1,7 +1,7 @@
 """Table-driven state machine for site installation workflow.
 
 Stages:
-    intake → survey → scm → onsite_delivery → material_handover
+    intake → survey → scm → iut → onsite_delivery → material_handover
     → installation → acceptance → completed
 
 Stage owners are assigned from Project Tracking after the previous step completes
@@ -18,6 +18,7 @@ Scopes with server work require HW-AT + circle sign-off (except rack-only).
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 from modules.project.domain.enums import (
@@ -44,7 +45,10 @@ _TRANSITIONS: dict[str, dict[str, str]] = {
     },
     SiteWorkflowStage.SURVEY.value: {"complete_survey": SiteWorkflowStage.SCM.value},
     SiteWorkflowStage.SCM.value: {
-        "complete_scm": SiteWorkflowStage.ONSITE_DELIVERY.value
+        "complete_scm": SiteWorkflowStage.IUT.value
+    },
+    SiteWorkflowStage.IUT.value: {
+        "complete_iut": SiteWorkflowStage.ONSITE_DELIVERY.value
     },
     SiteWorkflowStage.ONSITE_DELIVERY.value: {
         "complete_onsite_delivery": SiteWorkflowStage.MATERIAL_HANDOVER.value
@@ -74,6 +78,7 @@ DISPLAY_STAGE_ORDER: list[str] = [
     SiteWorkflowStage.INTAKE.value,
     SiteWorkflowStage.SURVEY.value,
     SiteWorkflowStage.SCM.value,
+    SiteWorkflowStage.IUT.value,
     SiteWorkflowStage.ONSITE_DELIVERY.value,
     SiteWorkflowStage.MATERIAL_HANDOVER.value,
     SiteWorkflowStage.INSTALLATION.value,
@@ -86,6 +91,7 @@ STAGE_ORDER: list[str] = [
     SiteWorkflowStage.ASSIGNMENT.value,
     SiteWorkflowStage.SURVEY.value,
     SiteWorkflowStage.SCM.value,
+    SiteWorkflowStage.IUT.value,
     SiteWorkflowStage.ONSITE_DELIVERY.value,
     SiteWorkflowStage.ONSITE.value,  # legacy ranking slot
     SiteWorkflowStage.MATERIAL_HANDOVER.value,
@@ -99,6 +105,7 @@ STAGE_LABELS: dict[str, str] = {
     SiteWorkflowStage.ASSIGNMENT.value: "Assign stage owners",
     SiteWorkflowStage.SURVEY.value: "Survey",
     SiteWorkflowStage.SCM.value: "SCM / Logistics",
+    SiteWorkflowStage.IUT.value: "IUT",
     SiteWorkflowStage.ONSITE.value: "On-site",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "Onsite Delivery",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "Material Handover",
@@ -112,6 +119,7 @@ ACTION_LABELS: dict[str, str] = {
     "complete_assignment": "Complete Assignment",
     "complete_survey": "Complete Survey",
     "complete_scm": "Complete SCM",
+    "complete_iut": "Complete IUT",
     "complete_onsite_delivery": "Complete Onsite Delivery",
     "complete_material_handover": "Complete Material Handover",
     "complete_onsite": "Complete On-site",
@@ -128,6 +136,7 @@ PROGRESS_COMPLETED_STATUS = "completed"
 ASSIGNABLE_STAGE_ORDER: list[str] = [
     SiteWorkflowStage.SURVEY.value,
     SiteWorkflowStage.SCM.value,
+    SiteWorkflowStage.IUT.value,
     SiteWorkflowStage.ONSITE_DELIVERY.value,
     SiteWorkflowStage.MATERIAL_HANDOVER.value,
     SiteWorkflowStage.INSTALLATION.value,
@@ -241,6 +250,7 @@ def can_open_stage_form(record: Any, assigned_stage: str, current_stage: str) ->
 STAGE_ASSIGNEE_FIELDS: dict[str, str] = {
     SiteWorkflowStage.SURVEY.value: "survey_assignee_employee_id",
     SiteWorkflowStage.SCM.value: "scm_assignee_employee_id",
+    SiteWorkflowStage.IUT.value: "iut_assignee_employee_id",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "onsite_delivery_assignee_employee_id",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "material_handover_assignee_employee_id",
     # Legacy combined stage - still referenced for historic rows
@@ -252,6 +262,7 @@ STAGE_ASSIGNEE_FIELDS: dict[str, str] = {
 STAGE_PROGRESS_FIELDS: dict[str, str] = {
     SiteWorkflowStage.SURVEY.value: "survey_progress_status",
     SiteWorkflowStage.SCM.value: "scm_progress_status",
+    SiteWorkflowStage.IUT.value: "iut_progress_status",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "onsite_delivery_progress_status",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "material_handover_progress_status",
     SiteWorkflowStage.ONSITE.value: "onsite_progress_status",
@@ -262,6 +273,7 @@ STAGE_PROGRESS_FIELDS: dict[str, str] = {
 STAGE_ATTACHMENT_FIELDS: dict[str, str] = {
     SiteWorkflowStage.SURVEY.value: "survey_attachment_name",
     SiteWorkflowStage.SCM.value: "scm_attachment_name",
+    SiteWorkflowStage.IUT.value: "iut_attachment_name",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "onsite_delivery_attachment_name",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "material_handover_attachment_name",
     SiteWorkflowStage.ONSITE.value: "onsite_attachment_name",
@@ -272,6 +284,7 @@ STAGE_ATTACHMENT_FIELDS: dict[str, str] = {
 STAGE_REMARKS_FIELDS: dict[str, str] = {
     SiteWorkflowStage.SURVEY.value: "survey_remarks",
     SiteWorkflowStage.SCM.value: "scm_remarks",
+    SiteWorkflowStage.IUT.value: "iut_remarks",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "onsite_delivery_remarks",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "material_handover_remarks",
     SiteWorkflowStage.ONSITE.value: "onsite_remarks",
@@ -361,6 +374,7 @@ PROGRESS_STATUS_LABELS: dict[str, str] = {
 STAGE_FORM_SEGMENTS: dict[str, str] = {
     SiteWorkflowStage.SURVEY.value: "survey",
     SiteWorkflowStage.SCM.value: "scm",
+    SiteWorkflowStage.IUT.value: "iut",
     SiteWorkflowStage.ONSITE_DELIVERY.value: "onsite-delivery",
     SiteWorkflowStage.MATERIAL_HANDOVER.value: "material-handover",
     SiteWorkflowStage.ONSITE.value: "onsite-delivery",
@@ -372,6 +386,7 @@ STAGE_FORM_SEGMENTS: dict[str, str] = {
 STAGE_DATE_FIELDS: dict[str, tuple[str, str]] = {
     SiteWorkflowStage.SURVEY.value: ("survey_assigned_date", "survey_finished_date"),
     SiteWorkflowStage.SCM.value: ("scm_assigned_date", "scm_finished_date"),
+    SiteWorkflowStage.IUT.value: ("iut_assigned_date", "iut_finished_date"),
     SiteWorkflowStage.ONSITE_DELIVERY.value: (
         "onsite_delivery_assigned_date",
         "onsite_delivery_finished_date",
@@ -400,6 +415,10 @@ _ADVANCE_STAGE_DATES: dict[str, tuple[str | None, str | None]] = {
     ),
     "complete_scm": (
         SiteWorkflowStage.SCM.value,
+        SiteWorkflowStage.IUT.value,
+    ),
+    "complete_iut": (
+        SiteWorkflowStage.IUT.value,
         SiteWorkflowStage.ONSITE_DELIVERY.value,
     ),
     "complete_onsite_delivery": (
@@ -894,11 +913,278 @@ def _assert_installation_and_config_gates(record: Any, delivery: str) -> None:
     _require_cloud_po_lines_fully_installed(record)
 
 
+def _iut_done_is_yes(raw: Any) -> bool:
+    return raw is True or str(raw).strip().lower() in {"1", "true", "yes"}
+
+
+def _iut_done_is_no(raw: Any) -> bool:
+    return raw is False or str(raw).strip().lower() in {"0", "false", "no"}
+
+
+def _line_scm_delivered_qty(line: dict[str, Any]) -> int:
+    """SCM-delivered qty — IUT transfer cannot exceed this."""
+    raw = line.get("delivered_quantity")
+    try:
+        n = int(raw)
+        if n > 0:
+            return n
+    except (TypeError, ValueError):
+        pass
+    waves = line.get("delivery_waves")
+    if not isinstance(waves, list):
+        return 0
+    total = 0
+    for wave in waves:
+        if not isinstance(wave, dict):
+            continue
+        raw_scm = wave.get("scm_quantity")
+        try:
+            scm = int(raw_scm)
+        except (TypeError, ValueError):
+            try:
+                scm = int(float(str(raw_scm).strip()))
+            except (TypeError, ValueError):
+                continue
+        if scm > 0:
+            total += scm
+    return total
+
+
+def _line_iut_cap_qty(line: dict[str, Any]) -> int:
+    return _line_scm_delivered_qty(line)
+
+
+def _material_iut_cap_qty(line: dict[str, Any]) -> int:
+    """Material IUT is capped at SCM-delivered qty (type/qty with a delivery date)."""
+    date_raw = line.get("date")
+    if date_raw is None or (isinstance(date_raw, str) and not date_raw.strip()):
+        return 0
+    try:
+        n = int(line.get("quantity"))
+    except (TypeError, ValueError):
+        try:
+            n = int(float(str(line.get("quantity") or "").strip()))
+        except (TypeError, ValueError):
+            return 0
+    return n if n > 0 else 0
+
+
+def _parse_iut_quantity(raw: Any) -> int | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        try:
+            n = int(float(str(raw).strip()))
+        except (TypeError, ValueError):
+            return None
+    return n if n >= 0 else None
+
+
+def apply_iut_site_overwrites(
+    lines: list[Any] | None,
+    *,
+    stamped_at: str | None = None,
+    material: bool = False,
+) -> list[Any]:
+    """Normalize IUT Yes lines: keep original site_name, stamp qty moved to new site.
+
+    Partial IUT leaves remaining qty on the original site for later stages.
+    """
+    if not isinstance(lines, list) or not lines:
+        return list(lines or [])
+    stamp = stamped_at or datetime.now(timezone.utc).isoformat()
+    result: list[Any] = []
+    for line in lines:
+        if not isinstance(line, dict):
+            result.append(line)
+            continue
+        next_line = dict(line)
+        raw = next_line.get("iut_done")
+        if _iut_done_is_yes(raw):
+            new_site = str(next_line.get("iut_new_site_name") or "").strip()
+            current_site = str(next_line.get("site_name") or "").strip()
+            original = str(
+                next_line.get("iut_original_site_name") or current_site or ""
+            ).strip()
+            if original:
+                next_line["iut_original_site_name"] = original
+                # Keep the line's site_name on the original site; new site is separate.
+                next_line["site_name"] = original
+            if new_site:
+                next_line["iut_new_site_name"] = new_site
+            cap = (
+                _material_iut_cap_qty(next_line)
+                if material
+                else _line_iut_cap_qty(next_line)
+            )
+            iut_qty = _parse_iut_quantity(next_line.get("iut_quantity"))
+            if iut_qty is not None:
+                next_line["iut_quantity"] = min(iut_qty, cap) if cap > 0 else iut_qty
+            next_line["iut_done"] = True
+            if not str(next_line.get("iut_yes_at") or "").strip():
+                next_line["iut_yes_at"] = stamp
+        elif _iut_done_is_no(raw):
+            next_line["iut_done"] = False
+            next_line["iut_new_site_name"] = None
+            next_line["iut_quantity"] = None
+            next_line["iut_original_site_name"] = None
+            next_line["iut_yes_at"] = None
+        result.append(next_line)
+    return result
+
+
+def _assert_material_iut_gates(record: Any) -> None:
+    """Cable / socket / lug lines (when present) must answer IUT like PO lines."""
+    for attr, label in (
+        ("cable_lines", "Cable"),
+        ("industrial_socket_lines", "Industrial Socket"),
+        ("lug_lines", "Lugs"),
+    ):
+        lines = getattr(record, attr, None) or []
+        if not isinstance(lines, list) or not lines:
+            continue
+        unanswered = 0
+        missing_site = 0
+        bad_qty = 0
+        for line in lines:
+            if not isinstance(line, dict):
+                unanswered += 1
+                continue
+            typ = str(line.get("type") or "").strip()
+            try:
+                qty = int(line.get("quantity") or 0)
+            except (TypeError, ValueError):
+                qty = 0
+            if not typ or qty < 1:
+                continue
+            raw = line.get("iut_done")
+            if _iut_done_is_yes(raw):
+                new_site = str(line.get("iut_new_site_name") or "").strip()
+                if not new_site:
+                    missing_site += 1
+                cap = _material_iut_cap_qty(line)
+                iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
+                if iut_qty is None or iut_qty < 1:
+                    bad_qty += 1
+                elif cap <= 0 or iut_qty > cap:
+                    bad_qty += 1
+                continue
+            if _iut_done_is_no(raw):
+                continue
+            unanswered += 1
+        if unanswered:
+            raise InvalidSiteInstallationState(
+                f"Answer IUT Yes/No for every {label} line before completing IUT"
+            )
+        if missing_site:
+            raise InvalidSiteInstallationState(
+                f"New site name is required for every {label} line marked IUT Yes"
+            )
+        if bad_qty:
+            raise InvalidSiteInstallationState(
+                f"{label} IUT Yes requires a transfer quantity of at least 1 "
+                "and at most the SCM delivered quantity"
+            )
+
+
+def _assert_iut_gates(record: Any) -> None:
+    """Every PO line must answer IUT Yes/No; Yes needs new site + transfer qty.
+
+    All-No is a valid skip — stage still completes and advances to Onsite Delivery.
+    IUT qty cannot exceed SCM delivered quantity for the line.
+    """
+    lines = getattr(record, "cloud_po_lines", None) or []
+    unanswered = 0
+    missing_site = 0
+    bad_qty = 0
+    if isinstance(lines, list):
+        for index, line in enumerate(lines, start=1):
+            if not isinstance(line, dict):
+                unanswered += 1
+                continue
+            raw = line.get("iut_done")
+            if _iut_done_is_yes(raw):
+                new_site = str(line.get("iut_new_site_name") or "").strip()
+                if not new_site:
+                    missing_site += 1
+                cap = _line_iut_cap_qty(line)
+                iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
+                if iut_qty is None or iut_qty < 1:
+                    bad_qty += 1
+                elif cap <= 0 or iut_qty > cap:
+                    bad_qty += 1
+                continue
+            if _iut_done_is_no(raw):
+                continue
+            unanswered += 1
+    if unanswered:
+        raise InvalidSiteInstallationState(
+            "Answer IUT Yes/No for every PO line before completing IUT"
+        )
+    if missing_site:
+        raise InvalidSiteInstallationState(
+            "New site name is required for every PO line marked IUT Yes"
+        )
+    if bad_qty:
+        raise InvalidSiteInstallationState(
+            "IUT Yes requires a transfer quantity of at least 1 and at most the SCM delivered quantity"
+        )
+    _assert_material_iut_gates(record)
+
+
 def _require_stage_attachment(record: Any, field: str, label: str) -> None:
     value = getattr(record, field, None)
     if not (isinstance(value, str) and value.strip()):
         raise InvalidSiteInstallationState(
             f"{label} attachment is required before continuing"
+        )
+
+
+def _require_wave_mo_requests(record: Any) -> None:
+    """Every SCM delivery wave must have MO Request = Yes before completing Onsite."""
+    lines = getattr(record, "cloud_po_lines", None) or []
+    if not isinstance(lines, list):
+        return
+    wave_mo: dict[int, bool] = {}
+    for line in lines:
+        if not isinstance(line, dict):
+            continue
+        waves = line.get("delivery_waves") or []
+        if not isinstance(waves, list):
+            continue
+        for wave in waves:
+            if not isinstance(wave, dict):
+                continue
+            try:
+                scm = int(wave.get("scm_quantity") or 0)
+            except (TypeError, ValueError):
+                scm = 0
+            if scm <= 0:
+                continue
+            try:
+                wave_no = int(wave.get("wave_no") or 0)
+            except (TypeError, ValueError):
+                wave_no = 0
+            if wave_no <= 0:
+                continue
+            mo = wave.get("mo_request")
+            is_yes = mo is True or str(mo).strip().lower() in {"1", "true", "yes"}
+            wave_mo[wave_no] = wave_mo.get(wave_no, False) or is_yes
+    if not wave_mo:
+        # Legacy rows without waves: fall back to site-level MO.
+        if not getattr(record, "mo_request", False):
+            raise InvalidSiteInstallationState(
+                "MO Request is required for Onsite Delivery"
+            )
+        _require_true_with_date(record, "mo_request", "mo_request_date", "MO Request")
+        return
+    missing = sorted(no for no, ok in wave_mo.items() if not ok)
+    if missing:
+        labels = ", ".join(f"Wave {n}" for n in missing)
+        raise InvalidSiteInstallationState(
+            f"MO Request is required for every delivery wave ({labels})"
         )
 
 
@@ -912,6 +1198,7 @@ def _assert_onsite_delivery_gates(record: Any, delivery: str) -> None:
             raise InvalidSiteInstallationState(
                 "Onsite Delivery attachment is required before continuing"
             )
+    _require_wave_mo_requests(record)
     _require_true_with_date(record, "mo_request", "mo_request_date", "MO Request")
     _require_cloud_po_lines_fully_delivered_onsite(record)
 
@@ -998,6 +1285,10 @@ def assert_advance_gates(record: Any, action: str) -> None:
             )
             _require_material_lines(record, "lug_lines", "Lugs", require_date=True)
         _require_cloud_po_lines_fully_delivered(record)
+        return
+
+    if action == "complete_iut":
+        _assert_iut_gates(record)
         return
 
     if action == "complete_onsite_delivery":

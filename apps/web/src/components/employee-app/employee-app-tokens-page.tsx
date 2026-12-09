@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
 import { formatApiError } from "@/services/api-client";
 import {
   loadEssAdminDeviceTokens,
@@ -38,6 +40,16 @@ export function EmployeeAppTokensPage() {
       <PageHeader
         title="Device tokens"
         description={`Registered push tokens (${total}). Read-only overview for diagnostics.`}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            className="cursor-pointer transition-colors duration-200"
+            asChild
+          >
+            <Link href="/employee-app/notifications">Send test notification</Link>
+          </Button>
+        }
       />
 
       {error ? (

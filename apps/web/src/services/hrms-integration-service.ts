@@ -20,6 +20,15 @@ export type HrmsIntegrationSettings = {
   has_api_key: boolean;
   api_key_masked: string;
   api_key: string;
+  webhook_enabled?: boolean;
+  has_webhook_secret?: boolean;
+  webhook_secret_masked?: string;
+  outbound_enabled?: boolean;
+  leave_requests_path?: string;
+  on_duty_requests_path?: string;
+  wfh_requests_path?: string;
+  attendance_corrections_path?: string;
+  webhook_url_hint?: string;
 };
 
 export type HrmsIntegrationTestSample = {
@@ -70,6 +79,13 @@ export async function saveHrmsIntegrationSettings(body: {
   attendance_path?: string;
   page_size: number;
   api_key?: string | null;
+  webhook_enabled?: boolean;
+  webhook_secret?: string | null;
+  outbound_enabled?: boolean;
+  leave_requests_path?: string;
+  on_duty_requests_path?: string;
+  wfh_requests_path?: string;
+  attendance_corrections_path?: string;
 }): Promise<HrmsIntegrationSettings> {
   const res = await apiClient<HrmsIntegrationSettings>("/users/hrms-integration", {
     method: "PUT",

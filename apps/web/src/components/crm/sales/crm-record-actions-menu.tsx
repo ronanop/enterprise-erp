@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Download, Printer, Share2, Trash2 } from "lucide-react";
+import { Copy, Download, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 
 import { CrmEntityShareDialog } from "@/components/crm/sales/crm-entity-share-dialog";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
@@ -16,6 +16,9 @@ type Props = {
   entityLabel: string;
   entityName: string;
   shareTitle: string;
+  /** When set, shows an Edit item that navigates to this href. */
+  editHref?: string | null;
+  editLabel?: string;
   onClone: () => Promise<void>;
   onPrintPreview: () => Promise<void>;
   onExport?: () => Promise<void>;
@@ -30,6 +33,8 @@ export function CrmRecordActionsMenu({
   entityLabel,
   entityName,
   shareTitle,
+  editHref,
+  editLabel = "Edit",
   onClone,
   onPrintPreview,
   onExport,
@@ -117,6 +122,15 @@ export function CrmRecordActionsMenu({
   return (
     <div className="flex flex-col items-end gap-1">
       <RowActionsMenu open={menuOpen} onOpenChange={setMenuOpen} align="end">
+        {editHref ? (
+          <RowActionsItem
+            href={editHref}
+            onClick={() => setMenuOpen(false)}
+          >
+            <Pencil className="size-3.5 text-muted-foreground" />
+            {editLabel}
+          </RowActionsItem>
+        ) : null}
         <RowActionsItem disabled={cloneDisabled || busy} onClick={() => void runClone()}>
           <Copy className="size-3.5 text-muted-foreground" />
           Clone

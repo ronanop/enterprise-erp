@@ -16,7 +16,12 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.organization.repository.branch_repository import BranchRepository
 from modules.procurement.repository.sheet_tracker_repository import SheetTrackerRepository
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
-from modules.procurement.service.sheet_tracker_grid import extract_sheet_table, merge_tracker_table
+from modules.procurement.service.sheet_tracker_grid import (
+    ensure_project_identity_columns,
+    extract_sheet_table,
+    infer_program_code_from_tracker_label,
+    merge_tracker_table,
+)
 from shared.upload_safety import UnsafeUploadError, validate_upload
 
 _MAX_BYTES = 12 * 1024 * 1024
@@ -187,10 +192,73 @@ class SheetTrackerService:
             rows=rows,
         )
 
+    def enrich_project_identity(self, ctx: TenantContext, tracker_id: UUID, *, resync: bool = True):
+        """Add Project Code / Project Name columns (from Site) and optionally re-sync PO queue."""
+        row = self.get(ctx, tracker_id)
+        default_program = infer_program_code_from_tracker_label(row.name, row.last_file_name)
+        enriched = ensure_project_identity_columns(
+            list(row.columns_json or []),
+            list(row.rows_json or []),
+            default_program=default_program,
+        )
+        row.columns_json = enriched["columns"]
+        row.rows_json = enriched["rows"]
+        row.column_count = len(enriched["columns"])
+        row.row_count = len(enriched["rows"])
+        sync_stats: dict[str, int] | None = None
+        if resync:
+            sync_stats = self._sync_projects_po_queue(ctx, row)
+        row.last_merge_json = {
+            **(row.last_merge_json or {}),
+            "project_identity": {
+                "default_program": enriched.get("default_program"),
+                "filled_rows": enriched.get("filled_rows"),
+            },
+            "po_queue_sync": sync_stats,
+        }
+        self._repo.save(ctx, row)
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="proc_sheet_tracker",
+            entity_id=row.id,
+            operation="update",
+            performed_by=ctx.user_id,
+        )
+        return row
+
+    def enrich_all_project_identity(self, ctx: TenantContext) -> list:
+        """Enrich every company tracker that looks like H-Cloud / uDNS / DRA."""
+        rows = self.list(ctx)
+        out = []
+        for row in rows:
+            program = infer_program_code_from_tracker_label(row.name, row.last_file_name)
+            if program is None:
+                # Still enrich if Site exists — leaves Project Code blank unless already set.
+                labels = " ".join(
+                    str(c.get("label") or "") for c in (row.columns_json or []) if isinstance(c, dict)
+                ).casefold()
+                if "site" not in labels:
+                    continue
+            out.append(self.enrich_project_identity(ctx, row.id, resync=True))
+        return out
+
+    def _apply_project_identity(self, row) -> None:
+        default_program = infer_program_code_from_tracker_label(row.name, row.last_file_name)
+        enriched = ensure_project_identity_columns(
+            list(row.columns_json or []),
+            list(row.rows_json or []),
+            default_program=default_program,
+        )
+        row.columns_json = enriched["columns"]
+        row.rows_json = enriched["rows"]
+        row.column_count = len(enriched["columns"])
+        row.row_count = len(enriched["rows"])
+
     def _sync_projects_po_queue(self, ctx: TenantContext, row) -> dict[str, int]:
         """Push Project/Circle/Site/Cloud/Type/PO lines into Projects PO Queue."""
         from modules.project.service.project_po_queue_service import ProjectPoQueueService
 
+        self._apply_project_identity(row)
         return ProjectPoQueueService(self._db).sync_from_sheet_tracker(
             ctx,
             tracker_id=row.id,

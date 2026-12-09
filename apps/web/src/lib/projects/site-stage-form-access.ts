@@ -9,6 +9,7 @@ export type SiteStageFormKey =
   | "assignment"
   | "survey"
   | "scm"
+  | "iut"
   | "onsite"
   | "onsite_delivery"
   | "material_handover"
@@ -18,6 +19,7 @@ export type SiteStageFormKey =
 const ASSIGNABLE_STAGES = [
   "survey",
   "scm",
+  "iut",
   "onsite_delivery",
   "material_handover",
   "installation",
@@ -30,6 +32,7 @@ const ASSIGNEE_FIELD: Record<
 > = {
   survey: "survey_assignee_employee_id",
   scm: "scm_assignee_employee_id",
+  iut: "iut_assignee_employee_id",
   onsite_delivery: "onsite_delivery_assignee_employee_id",
   material_handover: "material_handover_assignee_employee_id",
   installation: "installation_assignee_employee_id",
@@ -42,6 +45,7 @@ const PROGRESS_FIELD: Record<
 > = {
   survey: "survey_progress_status",
   scm: "scm_progress_status",
+  iut: "iut_progress_status",
   onsite_delivery: "onsite_delivery_progress_status",
   material_handover: "material_handover_progress_status",
   installation: "installation_progress_status",
@@ -247,6 +251,7 @@ export function canOpenCurrentStageForm(
   if (
     current === "survey" ||
     current === "scm" ||
+    current === "iut" ||
     current === "onsite_delivery" ||
     current === "material_handover" ||
     current === "installation" ||

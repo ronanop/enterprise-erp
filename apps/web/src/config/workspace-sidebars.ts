@@ -11,6 +11,7 @@ import {
   BadgeCheck,
   Banknote,
   BarChart3,
+  Bell,
   BellRing,
   BookOpen,
   Boxes,
@@ -60,6 +61,7 @@ import {
   Play,
   Receipt,
   ScanFace,
+  Settings2,
   ShoppingCart,
   Sigma,
   Smartphone,
@@ -106,6 +108,11 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     items: [
       { title: "Dashboard", href: "/employee-app", icon: LayoutDashboard },
       {
+        title: "App settings",
+        href: "/employee-app/app-settings",
+        icon: Settings2,
+      },
+      {
         title: "Attendance & Leave",
         href: "/employee-app/attendance",
         icon: CalendarDays,
@@ -113,6 +120,11 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
       { title: "Feed moderation", href: "/employee-app/feed", icon: MessageSquare },
       { title: "Feature flags", href: "/employee-app/feature-flags", icon: Flag },
       { title: "Face settings", href: "/employee-app/face-settings", icon: ScanFace },
+      {
+        title: "Notifications",
+        href: "/employee-app/notifications",
+        icon: Bell,
+      },
       { title: "Device tokens", href: "/employee-app/device-tokens", icon: Smartphone },
       { title: "Integration", href: "/employee-app/integration", icon: KeyRound },
     ],

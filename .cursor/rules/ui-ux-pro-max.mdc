@@ -6,7 +6,9 @@ alwaysApply: true
 
 # Frontend Design — UI/UX Pro Max (Mandatory)
 
-All frontend UI/UX work for this ERP **must** use the **ui-ux-pro-max** skill. Do not invent ad-hoc visual systems.
+All **web** frontend UI/UX work for this ERP (`apps/web`) **must** use the **ui-ux-pro-max** skill. Do not invent ad-hoc visual systems.
+
+**Exception — mobile ESS app:** For `apps/employee-app-by-Rishabh/**`, do **not** use this skill. Use **mobile-app-ui-design** only (see `.cursor/rules/mobile-app-ui-design.mdc`).
 
 ## Before Any UI Change
 

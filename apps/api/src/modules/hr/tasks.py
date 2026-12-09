@@ -197,10 +197,10 @@ def ensure_today_attendance() -> dict:
 def attendance_auto_absent() -> dict:
     """Mark active employees with no punch yesterday as absent (skip offs/leave/holiday).
 
-    Also marks open check-in (no checkout) rows as miss_punch, and creates week_off /
-    holiday attendance rows so calendars stay complete.
+    Open / biometric days are finalized from same-day punch span (absent / half_day /
+    present) instead of blanket miss_punch. Creates week_off / holiday rows when needed.
     """
-    from datetime import date, timedelta
+    from datetime import date, datetime, timedelta, timezone
     from uuid import uuid4
 
     from sqlalchemy import select
@@ -281,16 +281,110 @@ def attendance_auto_absent() -> dict:
         created_week_off = 0
         created_holiday = 0
         miss_punch = 0
+        span_finalized = 0
         skipped_leave = 0
 
+        from modules.hr.models.attendance_punch_event import HrAttendancePunchEvent
+        from modules.hr.models.attendance_rule import HrAttendanceRule
+        from modules.hr.service.engines.biometric_punch_merge import (
+            FULL_DAY_HOURS_DEFAULT,
+            HALF_DAY_HOURS_DEFAULT,
+            apply_biometric_timeline,
+            span_total_hours,
+            resolve_status_from_span_hours,
+        )
+
+        rule_cache: dict = {}
+
+        def _rule_hours(company_id):
+            if company_id not in rule_cache:
+                rule = db.scalar(
+                    select(HrAttendanceRule).where(
+                        HrAttendanceRule.company_id == company_id,
+                        HrAttendanceRule.is_deleted.is_(False),
+                        HrAttendanceRule.is_default.is_(True),
+                        HrAttendanceRule.status == "active",
+                    ).limit(1)
+                )
+                rule_cache[company_id] = (
+                    getattr(rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT,
+                    getattr(rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT,
+                )
+            return rule_cache[company_id]
+
         for row in existing_rows:
+            if row.status == "locked":
+                continue
+            if row.attendance_status in {"holiday", "week_off", "on_duty", "work_from_home"}:
+                continue
+
+            half, full = _rule_hours(row.company_id)
+            day_start = datetime.combine(yesterday, datetime.min.time(), tzinfo=timezone.utc)
+            day_end = day_start + timedelta(days=1)
+            event_rows = list(
+                db.scalars(
+                    select(HrAttendancePunchEvent).where(
+                        HrAttendancePunchEvent.tenant_id == row.tenant_id,
+                        HrAttendancePunchEvent.company_id == row.company_id,
+                        HrAttendancePunchEvent.employee_id == row.employee_id,
+                        HrAttendancePunchEvent.is_deleted.is_(False),
+                        HrAttendancePunchEvent.punched_at >= day_start,
+                        HrAttendancePunchEvent.punched_at < day_end,
+                    )
+                ).all()
+            )
+            event_times = [e.punched_at for e in event_rows if e.punched_at]
+
+            if event_times or row.check_in_at is not None:
+                merged = apply_biometric_timeline(
+                    attendance_date=yesterday,
+                    existing_check_in_at=row.check_in_at,
+                    existing_check_out_at=row.check_out_at,
+                    existing_source=row.source,
+                    existing_status=row.attendance_status,
+                    existing_event_times=event_times,
+                    incoming_times=[],
+                    half_day_hours=half,
+                    full_day_hours=full,
+                )
+                row.check_in_at = merged.check_in_at
+                row.check_out_at = merged.check_out_at
+                row.total_hours = merged.total_hours
+                row.attendance_status = merged.attendance_status
+                marker = f"auto-span-finalize: {merged.attendance_status}"
+                row.notes = f"{row.notes} | {marker}".strip(" |") if row.notes else marker
+                span_finalized += 1
+                continue
+
+            # No punches at all — leave row as-is if already absent, else mark absent.
+            if row.check_in_at is None and row.check_out_at is None:
+                if row.attendance_status not in {"absent", "holiday", "week_off"}:
+                    row.attendance_status = "absent"
+                    marker = "auto-absent: no punch"
+                    row.notes = f"{row.notes} | {marker}".strip(" |") if row.notes else marker
+                    created_absent += 1
+                continue
+
+            # Legacy open session with no punch-event log: span from in→end-of-day
+            # or mark miss_punch only when zero workable span.
             if row.check_in_at is not None and row.check_out_at is None:
-                if row.attendance_status not in {"miss_punch", "holiday", "week_off", "absent"}:
-                    if row.status != "locked":
-                        row.attendance_status = "miss_punch"
-                        marker = "auto-miss-punch: no checkout"
-                        row.notes = f"{row.notes} | {marker}".strip(" |") if row.notes else marker
-                        miss_punch += 1
+                hours = span_total_hours(row.check_in_at, day_end) or 0
+                status = resolve_status_from_span_hours(
+                    hours,
+                    half_day_hours=half,
+                    full_day_hours=full,
+                    has_check_in=True,
+                )
+                if status == "checked_in" and float(hours or 0) <= 0:
+                    row.attendance_status = "miss_punch"
+                    marker = "auto-miss-punch: no checkout"
+                    miss_punch += 1
+                else:
+                    row.attendance_status = status
+                    row.total_hours = hours
+                    marker = f"auto-span-finalize: {status}"
+                    span_finalized += 1
+                row.notes = f"{row.notes} | {marker}".strip(" |") if row.notes else marker
 
         for emp_row in employments:
             key = (emp_row.employee_id, yesterday)
@@ -361,6 +455,7 @@ def attendance_auto_absent() -> dict:
             "week_off_created": created_week_off,
             "holiday_created": created_holiday,
             "miss_punch_marked": miss_punch,
+            "span_finalized": span_finalized,
             "skipped_on_leave": skipped_leave,
             **sandwich_stats,
         }

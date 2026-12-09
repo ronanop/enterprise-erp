@@ -69,10 +69,39 @@ class OpportunityService:
         self._crm_admin = CrmModuleAdminService(db)
         self._visibility = CrmRecordVisibility(db)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        company_account_id: UUID | None = None,
+        q: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
+        # Inside an accessible sales account: full account data (owner / grant / CSR parity).
+        if company_account_id is not None and not self._visibility.is_admin(ctx):
+            if not self._visibility.can_access_company_account_id(ctx, company_account_id):
+                return []
+            return self._repo.list_opportunities(
+                ctx,
+                cid,
+                company_account_id=company_account_id,
+                q=q,
+                offset=offset,
+                limit=limit,
+            )
         allowed_ids = self._visibility.filter_opportunity_ids_for_user(ctx, cid)
-        return self._repo.list_opportunities(ctx, cid, opportunity_ids=allowed_ids)
+        return self._repo.list_opportunities(
+            ctx,
+            cid,
+            opportunity_ids=allowed_ids,
+            company_account_id=company_account_id,
+            q=q,
+            offset=offset,
+            limit=limit,
+        )
 
     def get(self, ctx: TenantContext, opportunity_id: UUID) -> CrmOpportunity:
         row = self._repo.get(ctx, opportunity_id)

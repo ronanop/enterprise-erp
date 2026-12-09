@@ -100,3 +100,34 @@ def upload_sheet_tracker(
     db.commit()
     message = "Tracker table created" if body.tracker_id is None else "Tracker table updated"
     return APIResponse(message=message, data=_detail(row))
+
+
+@sheet_tracker_router.post(
+    "/sheet-trackers/{tracker_id}/enrich-project-identity",
+    response_model=APIResponse[SheetTrackerDetailResponse],
+)
+def enrich_sheet_tracker_project_identity(
+    tracker_id: UUID,
+    ctx: Annotated[TenantContext, Depends(_WRITE)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Add Project Code / Project Name from Site and re-sync Projects PO Queue."""
+    row = SheetTrackerService(db).enrich_project_identity(ctx, tracker_id, resync=True)
+    db.commit()
+    return APIResponse(message="Project Code and Project Name applied", data=_detail(row))
+
+
+@sheet_tracker_router.post(
+    "/sheet-trackers/enrich-project-identity",
+    response_model=APIResponse[list[SheetTrackerSummaryResponse]],
+)
+def enrich_all_sheet_trackers_project_identity(
+    ctx: Annotated[TenantContext, Depends(_WRITE)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    rows = SheetTrackerService(db).enrich_all_project_identity(ctx)
+    db.commit()
+    return APIResponse(
+        message=f"Enriched {len(rows)} tracker(s)",
+        data=[_summary(r) for r in rows],
+    )

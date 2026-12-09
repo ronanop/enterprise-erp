@@ -11,8 +11,9 @@ import { AppState, type AppStateStatus } from "react-native";
 import { hydrateAuth, isAuthenticated } from "@/lib/auth";
 import { clearSessionUnlock, markSessionUnlocked } from "@/lib/biometric";
 import {
+  clearEssSessionWarm,
   clearEssSnapshots,
-  prefetchEssSnapshots,
+  ensureEssPrefetch,
 } from "@/lib/ess-snapshot-cache";
 import { hydrateFaceAuth } from "@/lib/face-auth";
 import { ApiClientError, authService } from "@/services/api-client";
@@ -22,7 +23,8 @@ import type { EssMe } from "@/types/api";
 function warmSnapshots(profile: EssMe | null | undefined) {
   const employeeId = profile?.employee_id;
   if (!employeeId) return;
-  void prefetchEssSnapshots(employeeId);
+  // Deduped with splash — same Promise if already in flight.
+  void ensureEssPrefetch(employeeId);
 }
 
 type AuthStatus = "loading" | "signedOut" | "signedIn";
@@ -65,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const employeeId = me?.employee_id;
     await authService.logout();
     clearSessionUnlock();
+    clearEssSessionWarm();
     if (employeeId) {
       void clearEssSnapshots(employeeId);
     }

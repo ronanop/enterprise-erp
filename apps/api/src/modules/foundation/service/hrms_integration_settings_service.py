@@ -21,6 +21,19 @@ from modules.master_data.published import EmployeeCommands
 from modules.organization.models.branch import OrgBranch
 from modules.organization.models.company import OrgCompany
 from modules.organization.models.hierarchy import OrgDepartment
+from modules.foundation.hrms_contract import (
+    DEFAULT_CORRECTION_PATH,
+    DEFAULT_LEAVE_PATH,
+    DEFAULT_ON_DUTY_PATH,
+    DEFAULT_WFH_PATH,
+    KEY_CORRECTION_PATH,
+    KEY_LEAVE_PATH,
+    KEY_ON_DUTY_PATH,
+    KEY_OUTBOUND_ENABLED,
+    KEY_WEBHOOK_ENABLED,
+    KEY_WEBHOOK_SECRET,
+    KEY_WFH_PATH,
+)
 from modules.platform.encryption import decrypt_field, mask_field
 from security.field_crypto import pii_lookup
 
@@ -32,9 +45,9 @@ KEY_PAGE_SIZE = "hrms.integration.page_size"
 KEY_LAST_SYNC_AT = "hrms.integration.last_sync_at"
 KEY_LAST_ATTENDANCE_SYNC_AT = "hrms.integration.last_attendance_sync_at"
 
-DEFAULT_BASE_URL = "http://172.16.110.15:3000"
-DEFAULT_EMPLOYEES_PATH = "/api/v1/hr/integration/employees"
-DEFAULT_ATTENDANCE_PATH = "/api/v1/hr/integration/attendance"
+DEFAULT_BASE_URL = "https://api.iconnectplus.in"
+DEFAULT_EMPLOYEES_PATH = "/api/v1/hrms/integration/employees"
+DEFAULT_ATTENDANCE_PATH = "/api/v1/hrms/integration/attendance"
 DEFAULT_PAGE_SIZE = 100
 
 _ATTENDANCE_STATUSES = {
@@ -103,6 +116,15 @@ class HrmsIntegrationSettingsView:
     has_api_key: bool
     api_key_masked: str
     api_key: str
+    webhook_enabled: bool = True
+    has_webhook_secret: bool = False
+    webhook_secret_masked: str = ""
+    outbound_enabled: bool = True
+    leave_requests_path: str = DEFAULT_LEAVE_PATH
+    on_duty_requests_path: str = DEFAULT_ON_DUTY_PATH
+    wfh_requests_path: str = DEFAULT_WFH_PATH
+    attendance_corrections_path: str = DEFAULT_CORRECTION_PATH
+    webhook_url_hint: str = "/api/v1/hrms/webhooks/events"
 
 
 @dataclass(frozen=True)
@@ -181,6 +203,19 @@ def _normalize_path(raw: str, *, default: str = DEFAULT_EMPLOYEES_PATH) -> str:
     return value
 
 
+def _normalize_api_key(raw: str | None) -> str | None:
+    """Strip accidental ``X-HRMS-Api-Key:`` paste prefixes from the secret value."""
+    value = (raw or "").strip()
+    if not value:
+        return None
+    lower = value.lower()
+    for prefix in ("x-hrms-api-key:", "x-hrms-api-key "):
+        if lower.startswith(prefix):
+            value = value[len(prefix) :].strip()
+            break
+    return value or None
+
+
 def _tls_verify_for_url(url: str) -> bool:
     """Skip TLS verify for lab/self-signed hosts (sslip.io, private LAN IPs)."""
     host = (urlparse(url).hostname or "").lower()
@@ -236,6 +271,12 @@ class HrmsIntegrationSettingsService:
         ).all()
         return list(rows)
 
+    @staticmethod
+    def _truthy(raw: str | None, *, default: bool = True) -> bool:
+        if raw is None or not str(raw).strip():
+            return default
+        return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+
     def get(self, tenant_id: UUID) -> HrmsIntegrationSettingsView:
         base = self._raw(tenant_id, KEY_BASE_URL) or DEFAULT_BASE_URL
         path = self._raw(tenant_id, KEY_EMPLOYEES_PATH) or DEFAULT_EMPLOYEES_PATH
@@ -248,6 +289,7 @@ class HrmsIntegrationSettingsService:
         except ValueError:
             page_size = DEFAULT_PAGE_SIZE
         api_key = self._api_key(tenant_id)
+        webhook_secret = self._raw(tenant_id, KEY_WEBHOOK_SECRET)
         return HrmsIntegrationSettingsView(
             base_url=base,
             employees_path=path,
@@ -256,6 +298,16 @@ class HrmsIntegrationSettingsService:
             has_api_key=bool(api_key),
             api_key_masked=mask_field(api_key) if api_key else "",
             api_key=api_key or "",
+            webhook_enabled=self._truthy(self._raw(tenant_id, KEY_WEBHOOK_ENABLED)),
+            has_webhook_secret=bool(webhook_secret),
+            webhook_secret_masked=mask_field(webhook_secret) if webhook_secret else "",
+            outbound_enabled=self._truthy(self._raw(tenant_id, KEY_OUTBOUND_ENABLED)),
+            leave_requests_path=self._raw(tenant_id, KEY_LEAVE_PATH) or DEFAULT_LEAVE_PATH,
+            on_duty_requests_path=self._raw(tenant_id, KEY_ON_DUTY_PATH) or DEFAULT_ON_DUTY_PATH,
+            wfh_requests_path=self._raw(tenant_id, KEY_WFH_PATH) or DEFAULT_WFH_PATH,
+            attendance_corrections_path=(
+                self._raw(tenant_id, KEY_CORRECTION_PATH) or DEFAULT_CORRECTION_PATH
+            ),
         )
 
     def save(
@@ -268,6 +320,13 @@ class HrmsIntegrationSettingsService:
         page_size: int,
         api_key: str | None,
         attendance_path: str | None = None,
+        webhook_enabled: bool | None = None,
+        webhook_secret: str | None = None,
+        outbound_enabled: bool | None = None,
+        leave_requests_path: str | None = None,
+        on_duty_requests_path: str | None = None,
+        wfh_requests_path: str | None = None,
+        attendance_corrections_path: str | None = None,
     ) -> HrmsIntegrationSettingsView:
         base = _normalize_base_url(base_url)
         path = _normalize_path(employees_path)
@@ -301,7 +360,7 @@ class HrmsIntegrationSettingsService:
             setting_value=str(size),
             updated_by=actor_id,
         )
-        key = (api_key or "").strip()
+        key = _normalize_api_key(api_key)
         if key:
             self._settings.upsert_setting(
                 tenant_id=tenant_id,
@@ -312,6 +371,45 @@ class HrmsIntegrationSettingsService:
             )
         elif not self._api_key(tenant_id):
             raise AppException("API key is required")
+
+        if webhook_enabled is not None:
+            self._settings.upsert_setting(
+                tenant_id=tenant_id,
+                setting_key=KEY_WEBHOOK_ENABLED,
+                setting_value="true" if webhook_enabled else "false",
+                updated_by=actor_id,
+            )
+        secret = (webhook_secret or "").strip()
+        if secret:
+            self._settings.upsert_setting(
+                tenant_id=tenant_id,
+                setting_key=KEY_WEBHOOK_SECRET,
+                setting_value=secret,
+                updated_by=actor_id,
+                is_encrypted=True,
+            )
+        if outbound_enabled is not None:
+            self._settings.upsert_setting(
+                tenant_id=tenant_id,
+                setting_key=KEY_OUTBOUND_ENABLED,
+                setting_value="true" if outbound_enabled else "false",
+                updated_by=actor_id,
+            )
+        path_updates = (
+            (KEY_LEAVE_PATH, leave_requests_path, DEFAULT_LEAVE_PATH),
+            (KEY_ON_DUTY_PATH, on_duty_requests_path, DEFAULT_ON_DUTY_PATH),
+            (KEY_WFH_PATH, wfh_requests_path, DEFAULT_WFH_PATH),
+            (KEY_CORRECTION_PATH, attendance_corrections_path, DEFAULT_CORRECTION_PATH),
+        )
+        for setting_key, raw_path, default in path_updates:
+            if raw_path is None:
+                continue
+            self._settings.upsert_setting(
+                tenant_id=tenant_id,
+                setting_key=setting_key,
+                setting_value=_normalize_path(raw_path, default=default),
+                updated_by=actor_id,
+            )
 
         return self.get(tenant_id)
 
@@ -361,10 +459,13 @@ class HrmsIntegrationSettingsService:
         )
 
     def sync(self, *, tenant_id: UUID, actor_user_id: UUID | None) -> HrmsIntegrationSyncResult:
-        remote_rows = self._fetch_all(tenant_id)
+        # Always pull the full employee roster (ignore updated_since). Incremental
+        # deltas cannot safely prune people who left / moved off the remote host.
+        remote_rows = self._fetch_all_employees(tenant_id)
         company_id, branch_id, department_id = self._default_org_scope(tenant_id)
         created = updated = unchanged = skipped = 0
         changed_rows: list[dict[str, Any]] = []
+        remote_by_code: dict[str, str] = {}
 
         for row in remote_rows:
             data = row.get("data") if isinstance(row, dict) else None
@@ -375,6 +476,9 @@ class HrmsIntegrationSettingsService:
             if not code:
                 skipped += 1
                 continue
+            email = str(data.get("email") or "").strip().lower()
+            if email and "@" in email:
+                remote_by_code[code.casefold()] = email
 
             if self._remote_row_unchanged(
                 tenant_id=tenant_id, company_id=company_id, code=code, data=data
@@ -406,6 +510,14 @@ class HrmsIntegrationSettingsService:
             else:
                 skipped += 1
 
+        # Drop master rows (and later their ERP logins) that are not on the live HRMS.
+        self._prune_employees_absent_from_remote(
+            tenant_id=tenant_id,
+            remote_by_code=remote_by_code,
+            prefer_company_id=company_id,
+            actor_user_id=actor_user_id,
+        )
+
         user_sync = HrmsUserSyncService(self._db).sync(
             tenant_id=tenant_id,
             actor_user_id=actor_user_id,
@@ -422,12 +534,20 @@ class HrmsIntegrationSettingsService:
             setting_value=datetime.now(timezone.utc).isoformat(),
             updated_by=actor_user_id,
         )
-        attendance_fetched, attendance_upserted, attendance_skipped = self._sync_attendance(
-            tenant_id=tenant_id,
-            company_id=company_id,
-            default_branch_id=branch_id,
-            actor_user_id=actor_user_id,
-        )
+        attendance_fetched = attendance_upserted = attendance_skipped = 0
+        try:
+            with self._db.begin_nested():
+                attendance_fetched, attendance_upserted, attendance_skipped = (
+                    self._sync_attendance(
+                        tenant_id=tenant_id,
+                        company_id=company_id,
+                        default_branch_id=branch_id,
+                        actor_user_id=actor_user_id,
+                    )
+                )
+        except Exception:
+            # Attendance schema/host issues must not block employee + login sync.
+            pass
         return HrmsIntegrationSyncResult(
             fetched=len(remote_rows),
             employees_created=created,
@@ -451,6 +571,180 @@ class HrmsIntegrationSettingsService:
             default_branch_id=branch_id,
             actor_user_id=actor_user_id,
         )
+
+    def apply_remote_attendance_row(
+        self,
+        *,
+        tenant_id: UUID,
+        data: dict[str, Any],
+        actor_user_id: UUID | None = None,
+    ) -> bool:
+        """Upsert one attendance payload (webhook or single GET row). Returns True if applied."""
+        from uuid import uuid4
+
+        from modules.hr.models.attendance import HrAttendance
+        from modules.hr.models.attendance_punch_event import HrAttendancePunchEvent
+        from modules.hr.models.attendance_rule import HrAttendanceRule
+        from modules.hr.service.engines.biometric_punch_merge import (
+            FULL_DAY_HOURS_DEFAULT,
+            HALF_DAY_HOURS_DEFAULT,
+            apply_biometric_timeline,
+        )
+
+        company_id, default_branch_id, _ = self._default_org_scope(tenant_id)
+        code = str(data.get("employee_code") or "").strip()
+        att_date = _parse_date(data.get("attendance_date"))
+        if not code or att_date is None:
+            raise AppException("employee_code and attendance_date are required")
+
+        emp = self._db.scalar(
+            select(MasterEmployee)
+            .where(
+                MasterEmployee.tenant_id == tenant_id,
+                MasterEmployee.company_id == company_id,
+                MasterEmployee.employee_code == code,
+                MasterEmployee.is_deleted.is_(False),
+            )
+            .limit(1)
+        )
+        if emp is None:
+            raise AppException(f"Employee {code} not found in ERP")
+
+        incoming: list[datetime | str] = []
+        for key in ("check_in_at", "check_out_at"):
+            raw = data.get(key)
+            if raw:
+                incoming.append(raw)
+        events = data.get("punch_events")
+        if isinstance(events, list):
+            for item in events:
+                if isinstance(item, dict):
+                    raw = (
+                        item.get("punched_at")
+                        or item.get("punch_time")
+                        or item.get("timestamp")
+                    )
+                    if raw:
+                        incoming.append(raw)
+                elif item:
+                    incoming.append(item)
+        if not incoming:
+            raise AppException("No punch times in attendance payload")
+
+        default_rule = self._db.scalar(
+            select(HrAttendanceRule)
+            .where(
+                HrAttendanceRule.tenant_id == tenant_id,
+                HrAttendanceRule.company_id == company_id,
+                HrAttendanceRule.is_deleted.is_(False),
+                HrAttendanceRule.is_default.is_(True),
+                HrAttendanceRule.status == "active",
+            )
+            .limit(1)
+        )
+        half_hours = getattr(default_rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT
+        full_hours = getattr(default_rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT
+        remote_status = str(data.get("attendance_status") or "").strip().lower()
+        preserve = (
+            remote_status
+            if remote_status in {"holiday", "week_off", "on_duty", "work_from_home"}
+            else None
+        )
+        branch_id = getattr(emp, "branch_id", None) or default_branch_id
+        now = datetime.now(timezone.utc)
+        existing = self._db.scalar(
+            select(HrAttendance)
+            .where(
+                HrAttendance.tenant_id == tenant_id,
+                HrAttendance.company_id == company_id,
+                HrAttendance.employee_id == emp.id,
+                HrAttendance.attendance_date == att_date,
+            )
+            .limit(1)
+        )
+        if existing is not None and getattr(existing, "status", None) == "locked":
+            return False
+        if existing is None:
+            existing = HrAttendance(
+                tenant_id=tenant_id,
+                company_id=company_id,
+                branch_id=branch_id,
+                employee_id=emp.id,
+                attendance_date=att_date,
+                attendance_status="absent",
+                source="biometric",
+                status="recorded",
+                created_at=now,
+                created_by=actor_user_id,
+                version=1,
+            )
+            self._db.add(existing)
+            self._db.flush()
+
+        existing.is_deleted = False
+        existing.deleted_at = None
+        existing.deleted_by = None
+        if existing.branch_id is None:
+            existing.branch_id = branch_id
+
+        day_start = datetime.combine(att_date, datetime.min.time(), tzinfo=timezone.utc)
+        day_end = day_start + timedelta(days=1)
+        prior_rows = list(
+            self._db.scalars(
+                select(HrAttendancePunchEvent).where(
+                    HrAttendancePunchEvent.tenant_id == tenant_id,
+                    HrAttendancePunchEvent.company_id == company_id,
+                    HrAttendancePunchEvent.employee_id == emp.id,
+                    HrAttendancePunchEvent.is_deleted.is_(False),
+                    HrAttendancePunchEvent.punched_at >= day_start,
+                    HrAttendancePunchEvent.punched_at < day_end,
+                )
+            ).all()
+        )
+        prior_events = [r.punched_at for r in prior_rows if r.punched_at is not None]
+        merged = apply_biometric_timeline(
+            attendance_date=att_date,
+            existing_check_in_at=existing.check_in_at,
+            existing_check_out_at=existing.check_out_at,
+            existing_source=existing.source,
+            existing_status=preserve or existing.attendance_status,
+            existing_event_times=prior_events,
+            incoming_times=incoming,
+            half_day_hours=half_hours,
+            full_day_hours=full_hours,
+        )
+        for spec in merged.events_to_create:
+            self._db.add(
+                HrAttendancePunchEvent(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    company_id=company_id,
+                    branch_id=existing.branch_id or branch_id,
+                    employee_id=emp.id,
+                    attendance_id=existing.id,
+                    punch_action=spec.punch_action,
+                    punched_at=spec.punched_at,
+                    client_channel="hrms_webhook",
+                    capture_mode="none",
+                    source="biometric",
+                    user_id=actor_user_id,
+                    created_at=now,
+                    updated_at=now,
+                    created_by=actor_user_id,
+                    updated_by=actor_user_id,
+                    version=1,
+                )
+            )
+        existing.check_in_at = merged.check_in_at
+        existing.check_out_at = merged.check_out_at
+        existing.total_hours = merged.total_hours
+        existing.attendance_status = merged.attendance_status
+        if (existing.source or "").strip().lower() not in {"mobile", "web"}:
+            existing.source = "biometric"
+        existing.updated_at = now
+        existing.updated_by = actor_user_id
+        self._db.flush()
+        return True
 
     def find_employee_by_code(
         self, tenant_id: UUID, employee_code: str
@@ -746,23 +1040,34 @@ class HrmsIntegrationSettingsService:
             if emp is None:
                 continue
 
-            self._upsert_hr_employee_profile_from_remote(
-                emp=emp,
-                data=data,
-                actor_user_id=actor_user_id,
-            )
+            # Local/fallback DBs may lag HR profile migrations; never fail employee sync.
+            from sqlalchemy.exc import ProgrammingError, DataError
+
+            try:
+                with self._db.begin_nested():
+                    self._upsert_hr_employee_profile_from_remote(
+                        emp=emp,
+                        data=data,
+                        actor_user_id=actor_user_id,
+                    )
+            except (ProgrammingError, DataError):
+                pass
 
             if emp.user_id is None:
                 continue
             remote_id = str(row.get("id") or "").strip() or None
-            profiles.upsert_from_remote_row(
-                tenant_id=tenant_id,
-                user_id=emp.user_id,
-                employee_id=emp.id,
-                remote_id=remote_id,
-                data=data,
-                actor_user_id=actor_user_id,
-            )
+            try:
+                with self._db.begin_nested():
+                    profiles.upsert_from_remote_row(
+                        tenant_id=tenant_id,
+                        user_id=emp.user_id,
+                        employee_id=emp.id,
+                        remote_id=remote_id,
+                        data=data,
+                        actor_user_id=actor_user_id,
+                    )
+            except (ProgrammingError, DataError):
+                pass
 
     def _raw(self, tenant_id: UUID, key: str) -> str | None:
         row = self._settings._repo.get_by_key(tenant_id, key)
@@ -779,11 +1084,11 @@ class HrmsIntegrationSettingsService:
         except Exception:
             # Wrong encryption key after DB/env move — treat as opaque plaintext fallback.
             plain = None
-        value = (plain or raw).strip()
+        value = _normalize_api_key(plain or raw)
         # Encrypted blob that cannot be decrypted is unusable as an API header.
-        if value.startswith("enc:v1:") or value.startswith("enc:hmac:"):
+        if value and (value.startswith("enc:v1:") or value.startswith("enc:hmac:")):
             return None
-        return value or None
+        return value
 
     def _require_config(self, tenant_id: UUID) -> tuple[str, str, int, str]:
         view = self.get(tenant_id)
@@ -907,8 +1212,16 @@ class HrmsIntegrationSettingsService:
         )
 
     def _fetch_all(self, tenant_id: UUID) -> list[dict[str, Any]]:
+        """Incremental employee pages (honours last-sync watermark)."""
         updated_since = self._raw(tenant_id, KEY_LAST_SYNC_AT)
-        first, total, _ = self._fetch_page(tenant_id, page=1, updated_since=updated_since)
+        return self._fetch_all_employees(tenant_id, updated_since=updated_since)
+
+    def _fetch_all_employees(
+        self, tenant_id: UUID, *, updated_since: str | None = None
+    ) -> list[dict[str, Any]]:
+        first, total, _ = self._fetch_page(
+            tenant_id, page=1, updated_since=updated_since
+        )
         view = self.get(tenant_id)
         page_size = view.page_size
         all_rows = list(first)
@@ -919,6 +1232,69 @@ class HrmsIntegrationSettingsService:
             )
             all_rows.extend(rows)
         return all_rows
+
+    def _prune_employees_absent_from_remote(
+        self,
+        *,
+        tenant_id: UUID,
+        remote_by_code: dict[str, str],
+        prefer_company_id: UUID,
+        actor_user_id: UUID | None,
+    ) -> int:
+        """Soft-delete master employees that are not exact matches on the live HRMS roster.
+
+        Keeps one row per remote employee code (preferring the default company scope).
+        Drops stale codes, wrong emails (e.g. old @cachedigitech.com after host cutover),
+        and cross-company duplicate master rows that inflate Organization → Synced users.
+        """
+        if not remote_by_code:
+            return 0
+        rows = list(
+            self._db.scalars(
+                select(MasterEmployee).where(
+                    MasterEmployee.tenant_id == tenant_id,
+                    MasterEmployee.is_deleted.is_(False),
+                )
+            ).all()
+        )
+        pruned = 0
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        keep_ids: set[UUID] = set()
+        by_code: dict[str, list[MasterEmployee]] = {}
+        for emp in rows:
+            code = (emp.employee_code or "").strip().casefold()
+            if not code:
+                continue
+            by_code.setdefault(code, []).append(emp)
+
+        for code, group in by_code.items():
+            remote_email = remote_by_code.get(code)
+            if not remote_email:
+                continue
+            matching = [
+                emp
+                for emp in group
+                if (emp.email or "").strip().lower() == remote_email
+            ]
+            if not matching:
+                continue
+            preferred = next(
+                (emp for emp in matching if emp.company_id == prefer_company_id),
+                None,
+            )
+            keep = preferred or sorted(matching, key=lambda e: e.created_at or datetime.min.replace(tzinfo=timezone.utc))[0]
+            keep_ids.add(keep.id)
+
+        for emp in rows:
+            if emp.id in keep_ids:
+                continue
+            self._employees.soft_delete_freeing_identity(
+                emp.id,
+                suffix=f"{stamp}-{pruned}",
+                deleted_by=actor_user_id,
+            )
+            pruned += 1
+        return pruned
 
     def _fetch_all_attendance(self, tenant_id: UUID) -> list[dict[str, Any]]:
         view = self.get(tenant_id)
@@ -960,9 +1336,16 @@ class HrmsIntegrationSettingsService:
         default_branch_id: UUID,
         actor_user_id: UUID | None,
     ) -> tuple[int, int, int]:
-        from decimal import Decimal, InvalidOperation
+        from uuid import uuid4
 
         from modules.hr.models.attendance import HrAttendance
+        from modules.hr.models.attendance_punch_event import HrAttendancePunchEvent
+        from modules.hr.models.attendance_rule import HrAttendanceRule
+        from modules.hr.service.engines.biometric_punch_merge import (
+            FULL_DAY_HOURS_DEFAULT,
+            HALF_DAY_HOURS_DEFAULT,
+            apply_biometric_timeline,
+        )
 
         remote_rows = self._fetch_all_attendance(tenant_id)
         upserted = skipped = 0
@@ -971,6 +1354,23 @@ class HrmsIntegrationSettingsService:
         emp_cache: dict[str, MasterEmployee | None] = {}
         # Dedupe remote duplicates + pending session inserts before flush.
         pending: dict[tuple[UUID, date], HrAttendance] = {}
+        default_rule = self._db.scalar(
+            select(HrAttendanceRule)
+            .where(
+                HrAttendanceRule.tenant_id == tenant_id,
+                HrAttendanceRule.company_id == company_id,
+                HrAttendanceRule.is_deleted.is_(False),
+                HrAttendanceRule.is_default.is_(True),
+                HrAttendanceRule.status == "active",
+            )
+            .limit(1)
+        )
+        half_hours = (
+            getattr(default_rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT
+        )
+        full_hours = (
+            getattr(default_rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT
+        )
 
         def _emp(code: str) -> MasterEmployee | None:
             key = code.lower()
@@ -986,6 +1386,44 @@ class HrmsIntegrationSettingsService:
                     .limit(1)
                 )
             return emp_cache[key]
+
+        def _existing_event_times(employee_id: UUID, day: date) -> list[datetime]:
+            day_start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+            day_end = day_start + timedelta(days=1)
+            rows = list(
+                self._db.scalars(
+                    select(HrAttendancePunchEvent).where(
+                        HrAttendancePunchEvent.tenant_id == tenant_id,
+                        HrAttendancePunchEvent.company_id == company_id,
+                        HrAttendancePunchEvent.employee_id == employee_id,
+                        HrAttendancePunchEvent.is_deleted.is_(False),
+                        HrAttendancePunchEvent.punched_at >= day_start,
+                        HrAttendancePunchEvent.punched_at < day_end,
+                    )
+                ).all()
+            )
+            return [r.punched_at for r in rows if r.punched_at is not None]
+
+        def _collect_incoming(data: dict[str, Any]) -> list[datetime | str]:
+            times: list[datetime | str] = []
+            for key in ("check_in_at", "check_out_at"):
+                raw = data.get(key)
+                if raw:
+                    times.append(raw)
+            events = data.get("punch_events")
+            if isinstance(events, list):
+                for item in events:
+                    if isinstance(item, dict):
+                        raw = (
+                            item.get("punched_at")
+                            or item.get("punch_time")
+                            or item.get("timestamp")
+                        )
+                        if raw:
+                            times.append(raw)
+                    elif item:
+                        times.append(item)
+            return times
 
         for row in remote_rows:
             # Attendance export rows are flat (not always wrapped in data).
@@ -1003,34 +1441,23 @@ class HrmsIntegrationSettingsService:
                 skipped += 1
                 continue
 
-            status_raw = str(data.get("attendance_status") or "present").strip().lower()
-            status = status_raw if status_raw in _ATTENDANCE_STATUSES else "present"
-            source_raw = str(data.get("source") or "biometric").strip().lower()
-            source = source_raw if source_raw in _ATTENDANCE_SOURCES else "biometric"
+            incoming = _collect_incoming(data)
+            if not incoming:
+                skipped += 1
+                continue
 
-            check_in = _parse_datetime(data.get("check_in_at"))
-            check_out = _parse_datetime(data.get("check_out_at"))
-            late = data.get("late_minutes")
-            ot = data.get("overtime_minutes")
-            try:
-                late_i = int(late) if late is not None and str(late) != "" else None
-            except (TypeError, ValueError):
-                late_i = None
-            try:
-                ot_i = int(ot) if ot is not None and str(ot) != "" else None
-            except (TypeError, ValueError):
-                ot_i = None
-            total_hours = None
-            if data.get("total_hours") is not None and str(data.get("total_hours")) != "":
-                try:
-                    total_hours = Decimal(str(data.get("total_hours")))
-                except (InvalidOperation, ValueError):
-                    total_hours = None
+            # Preserve intentional non-work statuses from remote when no punches
+            # would apply; with punches we always derive from span.
+            remote_status = str(data.get("attendance_status") or "").strip().lower()
+            preserve = (
+                remote_status
+                if remote_status in {"holiday", "week_off", "on_duty", "work_from_home"}
+                else None
+            )
 
             branch_id = getattr(emp, "branch_id", None) or default_branch_id
             dedupe_key = (emp.id, att_date)
 
-            # Unique is (company_id, employee_id, attendance_date) including soft-deleted rows.
             existing = pending.get(dedupe_key)
             if existing is None:
                 existing = self._db.scalar(
@@ -1043,6 +1470,10 @@ class HrmsIntegrationSettingsService:
                     )
                     .limit(1)
                 )
+            if existing is not None and getattr(existing, "status", None) == "locked":
+                skipped += 1
+                continue
+
             if existing is None:
                 existing = HrAttendance(
                     tenant_id=tenant_id,
@@ -1050,32 +1481,69 @@ class HrmsIntegrationSettingsService:
                     branch_id=branch_id,
                     employee_id=emp.id,
                     attendance_date=att_date,
-                    attendance_status=status,
-                    source=source,
+                    attendance_status="absent",
+                    source="biometric",
                     status="recorded",
                     created_at=now,
                     created_by=actor_user_id,
                     version=1,
                 )
                 self._db.add(existing)
+                self._db.flush()
 
             pending[dedupe_key] = existing
             existing.is_deleted = False
             existing.deleted_at = None
             existing.deleted_by = None
-            existing.check_in_at = check_in
-            existing.check_out_at = check_out
-            existing.total_hours = total_hours
-            existing.attendance_status = status
-            existing.source = source
-            existing.late_minutes = late_i
-            existing.overtime_minutes = ot_i
-            existing.updated_at = now
-            existing.updated_by = actor_user_id
             if existing.branch_id is None:
                 existing.branch_id = branch_id
+
+            prior_events = _existing_event_times(emp.id, att_date)
+            merged = apply_biometric_timeline(
+                attendance_date=att_date,
+                existing_check_in_at=existing.check_in_at,
+                existing_check_out_at=existing.check_out_at,
+                existing_source=existing.source,
+                existing_status=preserve or existing.attendance_status,
+                existing_event_times=prior_events,
+                incoming_times=incoming,
+                half_day_hours=half_hours,
+                full_day_hours=full_hours,
+            )
+
+            for spec in merged.events_to_create:
+                self._db.add(
+                    HrAttendancePunchEvent(
+                        id=uuid4(),
+                        tenant_id=tenant_id,
+                        company_id=company_id,
+                        branch_id=existing.branch_id or branch_id,
+                        employee_id=emp.id,
+                        attendance_id=existing.id,
+                        punch_action=spec.punch_action,
+                        punched_at=spec.punched_at,
+                        client_channel="hrms_sync",
+                        capture_mode="none",
+                        source="biometric",
+                        user_id=actor_user_id,
+                        created_at=now,
+                        updated_at=now,
+                        created_by=actor_user_id,
+                        updated_by=actor_user_id,
+                        version=1,
+                    )
+                )
+
+            existing.check_in_at = merged.check_in_at
+            existing.check_out_at = merged.check_out_at
+            existing.total_hours = merged.total_hours
+            existing.attendance_status = merged.attendance_status
+            # Do not clobber app source once the employee punched via ESS.
+            if (existing.source or "").strip().lower() not in {"mobile", "web"}:
+                existing.source = "biometric"
+            existing.updated_at = now
+            existing.updated_by = actor_user_id
             upserted += 1
-            # Flush in batches so one bad row does not blow the whole sync later.
             if upserted % 200 == 0:
                 self._db.flush()
 

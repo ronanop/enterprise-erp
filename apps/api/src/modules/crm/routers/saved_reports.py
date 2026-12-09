@@ -110,6 +110,7 @@ def run_report(
         ctx,
         primary_module=body.primary_module,
         columns=body.columns,
+        filters=body.filters,
         company_id=body.company_id,
         preview_limit=body.preview_limit,
     )

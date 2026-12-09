@@ -25,8 +25,8 @@ import {
   CRM_TABLE_HEAD_ROW,
 } from "@/components/crm/crm-ui";
 import { CrmCustomFieldsReadOnly } from "@/components/crm/sales/crm-custom-fields-section";
+import { CompanyAccessPanel } from "@/components/crm/sales/company-access-panel";
 import { CompanyGstRegistrationsPanel } from "@/components/crm/sales/company-gst-registrations-panel";
-import { CustomerExpenseLedgerPanel } from "@/components/crm/sales/customer-expense-ledger-panel";
 import { FollowupFormDialog } from "@/components/crm/sales/followup-form-dialog";
 import { MeetingFormDialog } from "@/components/crm/sales/meeting-form-dialog";
 import { MeetingsDataTable } from "@/components/crm/sales/meetings-data-table";
@@ -335,6 +335,7 @@ export function CompanyDetailPage({ companyAccountId }: { companyAccountId: stri
         <CrmPage>
           {showOverview ? (
             <>
+              <CompanyAccessPanel companyAccountId={company.id} />
               <CompanyProfileReadOnly
                 company={company}
                 employeeName={employeeName}
@@ -344,7 +345,6 @@ export function CompanyDetailPage({ companyAccountId }: { companyAccountId: stri
                 headOfficeGstin={headOfficeGstin}
               />
               <CompanyGstRegistrationsPanel companyAccountId={company.id} />
-              <CustomerExpenseLedgerPanel companyAccountId={company.id} ovfs={ovfs} />
             </>
           ) : null}
 

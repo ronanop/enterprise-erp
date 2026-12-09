@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import {
   SafeAreaFrameContext,
   SafeAreaInsetsContext,
+  SafeAreaProvider,
 } from "react-native-safe-area-context";
 import { DEVICE_MODAL_HOST_ID } from "@/components/ui/AppModal";
 
@@ -19,74 +20,170 @@ const FRAME_MIN_WIDTH = 600;
 const INSETS = { top: 54, bottom: 34, left: 0, right: 0 };
 const FRAME = { x: 0, y: 0, width: SCREEN_W, height: SCREEN_H };
 
+function useStableWindowSize() {
+  const dims = useWindowDimensions();
+  const [size, setSize] = useState(() => ({
+    width: Math.max(0, dims.width),
+    height: Math.max(0, dims.height),
+  }));
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") {
+      setSize({
+        width: Math.max(0, dims.width),
+        height: Math.max(0, dims.height),
+      });
+      return;
+    }
+
+    const read = () => {
+      const vv = window.visualViewport;
+      const width = Math.max(
+        1,
+        Math.round(vv?.width ?? window.innerWidth ?? dims.width),
+      );
+      const height = Math.max(
+        1,
+        Math.round(vv?.height ?? window.innerHeight ?? dims.height),
+      );
+      setSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+
+    read();
+    window.addEventListener("resize", read);
+    window.visualViewport?.addEventListener("resize", read);
+    window.visualViewport?.addEventListener("scroll", read);
+    // First paint often reports 0×0 or stale chrome height — remeasure after layout.
+    const t1 = window.setTimeout(read, 0);
+    const t2 = window.setTimeout(read, 100);
+    const t3 = window.setTimeout(read, 300);
+    return () => {
+      window.removeEventListener("resize", read);
+      window.visualViewport?.removeEventListener("resize", read);
+      window.visualViewport?.removeEventListener("scroll", read);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [dims.width, dims.height]);
+
+  return size;
+}
+
 /**
  * Web-only preview chrome: renders the app inside an iPhone mockup on desktop
  * browsers and supplies device safe-area insets so screens lay out as on iOS.
  */
 export function WebDeviceFrame({ children }: { children: ReactNode }) {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useStableWindowSize();
+  const framed = Platform.OS === "web" && width >= FRAME_MIN_WIDTH;
 
-  if (Platform.OS !== "web" || width < FRAME_MIN_WIDTH) {
-    return <>{children}</>;
-  }
+  // Always wrap SafeAreaProvider so mobile web gets real insets after first paint.
+  const tree = framed ? (
+    <FramedDevice width={width} height={height}>
+      {children}
+    </FramedDevice>
+  ) : (
+    <View style={styles.fill}>{children}</View>
+  );
 
-  const scale = Math.min(
+  return (
+    <SafeAreaProvider
+      initialMetrics={
+        framed
+          ? { frame: FRAME, insets: INSETS }
+          : {
+              frame: { x: 0, y: 0, width, height },
+              insets: { top: 0, right: 0, bottom: 0, left: 0 },
+            }
+      }
+    >
+      {tree}
+    </SafeAreaProvider>
+  );
+}
+
+function FramedDevice({
+  children,
+  width,
+  height,
+}: {
+  children: ReactNode;
+  width: number;
+  height: number;
+}) {
+  const rawScale = Math.min(
     1,
     (height - PAGE_MARGIN * 2) / DEVICE_H,
     (width - PAGE_MARGIN * 2) / DEVICE_W,
   );
+  // Guard first-paint 0×0 / negative sizes that flip or shove the mockup off-screen.
+  const scale = Number.isFinite(rawScale)
+    ? Math.min(1, Math.max(0.35, rawScale))
+    : 1;
+  const slotW = Math.round(DEVICE_W * scale);
+  const slotH = Math.round(DEVICE_H * scale);
 
   return (
     <View style={styles.page}>
-      <View
-        style={[
-          styles.device,
-          { transform: [{ scale }] },
-        ]}
-      >
-        <View style={[styles.sideButton, styles.actionButton]} />
-        <View style={[styles.sideButton, styles.volumeUp]} />
-        <View style={[styles.sideButton, styles.volumeDown]} />
-        <View style={[styles.sideButton, styles.powerButton]} />
+      {/* Layout slot matches the *visual* scaled size so centering is stable. */}
+      <View style={[styles.slot, { width: slotW, height: slotH }]}>
+        <View
+          // @ts-expect-error RN-web accepts transformOrigin; native ignores it.
+          style={[
+            styles.device,
+            {
+              transform: [{ scale }],
+              // Scale from top-left inside the pre-sized slot (avoids center-origin jump).
+              transformOrigin: "top left",
+            },
+          ]}
+        >
+          <View style={[styles.sideButton, styles.actionButton]} />
+          <View style={[styles.sideButton, styles.volumeUp]} />
+          <View style={[styles.sideButton, styles.volumeDown]} />
+          <View style={[styles.sideButton, styles.powerButton]} />
 
-        <View style={styles.screen}>
-          <SafeAreaFrameContext.Provider value={FRAME}>
-            <SafeAreaInsetsContext.Provider value={INSETS}>
-              {children}
-            </SafeAreaInsetsContext.Provider>
-          </SafeAreaFrameContext.Provider>
+          <View style={styles.screen}>
+            <SafeAreaFrameContext.Provider value={FRAME}>
+              <SafeAreaInsetsContext.Provider value={INSETS}>
+                {children}
+              </SafeAreaInsetsContext.Provider>
+            </SafeAreaFrameContext.Provider>
 
-          <View style={styles.statusBar} pointerEvents="none">
-            <Text style={styles.clock}>9:41</Text>
-            <View style={styles.statusIcons}>
-              <View style={styles.signal}>
-                {[4, 6, 8, 10].map((h) => (
-                  <View key={h} style={[styles.signalBar, { height: h }]} />
-                ))}
+            <View style={styles.statusBar} pointerEvents="none">
+              <Text style={styles.clock}>9:41</Text>
+              <View style={styles.statusIcons}>
+                <View style={styles.signal}>
+                  {[4, 6, 8, 10].map((h) => (
+                    <View key={h} style={[styles.signalBar, { height: h }]} />
+                  ))}
+                </View>
+                <View style={styles.battery}>
+                  <View style={styles.batteryFill} />
+                </View>
+                <View style={styles.batteryCap} />
               </View>
-              <View style={styles.battery}>
-                <View style={styles.batteryFill} />
-              </View>
-              <View style={styles.batteryCap} />
             </View>
-          </View>
-          <View style={styles.island} pointerEvents="none" />
-          <View style={styles.homeIndicator} pointerEvents="none" />
+            <View style={styles.island} pointerEvents="none" />
+            <View style={styles.homeIndicator} pointerEvents="none" />
 
-          {/* Portal target for AppModal — last so popups cover chrome, still clipped to screen. */}
-          {Platform.OS === "web" ? (
-            <div
-              id={DEVICE_MODAL_HOST_ID}
-              style={{
-                position: "absolute",
-                inset: 0,
-                zIndex: 20000,
-                pointerEvents: "none",
-                overflow: "hidden",
-                borderRadius: 52,
-              }}
-            />
-          ) : null}
+            {Platform.OS === "web" ? (
+              <div
+                id={DEVICE_MODAL_HOST_ID}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 20000,
+                  pointerEvents: "none",
+                  overflow: "hidden",
+                  borderRadius: 52,
+                }}
+              />
+            ) : null}
+          </View>
         </View>
       </View>
     </View>
@@ -96,11 +193,27 @@ export function WebDeviceFrame({ children }: { children: ReactNode }) {
 const INK = "#0b1c30";
 
 const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+    minHeight: 0,
+    width: "100%",
+    height: "100%",
+    overflow: "hidden",
+    backgroundColor: "#F4F6FA",
+  },
   page: {
     flex: 1,
+    minHeight: 0,
+    width: "100%",
+    height: "100%",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#D8DEE9",
+    overflow: "hidden",
+  },
+  slot: {
+    alignItems: "flex-start",
+    justifyContent: "flex-start",
     overflow: "hidden",
   },
   device: {

@@ -1,6 +1,6 @@
 """Seed remote HRMS employee API settings for /organization/users/hrms-api.
 
-Default target: http://172.16.110.15:3000. Pass the key via HRMS_API_KEY.
+Default target: http://hrms-172.16.200.154.sslip.io. Pass the key via HRMS_API_KEY.
 
 Usage (from apps/api):
   $env:HRMS_API_KEY = "<key>"
@@ -25,7 +25,7 @@ from modules.foundation.service.hrms_integration_settings_service import (  # no
     HrmsIntegrationSettingsService,
 )
 
-DEFAULT_BASE_URL = "http://172.16.110.15:3000"
+DEFAULT_BASE_URL = "http://hrms-172.16.200.154.sslip.io"
 DEFAULT_PATH = "/api/v1/hr/integration/employees"
 
 

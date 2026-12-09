@@ -4,6 +4,13 @@ import { useCallback, useMemo, useRef } from "react";
 import { Package, Truck, Warehouse } from "lucide-react";
 
 import {
+  linesFromMaterial,
+  serializeTypeQtyLines,
+} from "@/components/projects/material-type-qty-lines";
+import {
+  CABLE_TYPES,
+  INDUSTRIAL_SOCKET_TYPES,
+  LUG_TYPES,
   deliveryIncludesRack,
   deliveryIncludesServer,
 } from "@/components/projects/projects-domain";
@@ -38,6 +45,10 @@ import {
 } from "@/components/projects/site-stage-attachment";
 import { useSiteStageFormReadOnlyMeta } from "@/components/projects/site-stage-form-read-only-context";
 
+const EMPTY_LINES = serializeTypeQtyLines([
+  { type: "", otherLabel: "", quantity: "", date: "" },
+]);
+
 const EMPTY: FormValues = {
   ...INTAKE_SUMMARY_EMPTY,
   delivery_type: "",
@@ -50,6 +61,9 @@ const EMPTY: FormValues = {
   rack_on_site_delivery_date: "",
   pdu_on_site_delivery_done: "",
   pdu_on_site_delivery_date: "",
+  cable_lines: EMPTY_LINES,
+  socket_lines: EMPTY_LINES,
+  lug_lines: EMPTY_LINES,
   im_material: "",
   im_material_date: "",
   material_handover_done: "",
@@ -108,6 +122,15 @@ export function SiteOnsiteFormPage({ projectId }: { projectId: string }) {
       rack_on_site_delivery_date: dateOrEmpty(site.rack_on_site_delivery_date),
       pdu_on_site_delivery_done: yesNoFromDateOnly(site.pdu_on_site_delivery_date),
       pdu_on_site_delivery_date: dateOrEmpty(site.pdu_on_site_delivery_date),
+      cable_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.cable_lines, CABLE_TYPES),
+      ),
+      socket_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.industrial_socket_lines, INDUSTRIAL_SOCKET_TYPES),
+      ),
+      lug_lines: serializeTypeQtyLines(
+        linesFromMaterial(site.lug_lines, LUG_TYPES),
+      ),
       im_material: yesNoFromBoolDate(site.im_material, site.im_material_date),
       im_material_date: dateOrEmpty(site.im_material_date),
       material_handover_done: yesNoFromBoolDate(
@@ -247,6 +270,39 @@ export function SiteOnsiteFormPage({ projectId }: { projectId: string }) {
         subtitle: "Confirm IM material and warehouse-to-site handover.",
         icon: Package,
         fields: [
+          {
+            name: "cable_lines",
+            label: "Cable",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: CABLE_TYPES,
+            visibleWhen: isRack,
+          },
+          {
+            name: "socket_lines",
+            label: "Industrial Socket",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: INDUSTRIAL_SOCKET_TYPES,
+            visibleWhen: isRack,
+          },
+          {
+            name: "lug_lines",
+            label: "Lugs",
+            type: "type_qty_lines",
+            full: true,
+            showDate: false,
+            datesOnly: true,
+            readOnly: true,
+            options: LUG_TYPES,
+            visibleWhen: isRack,
+          },
           {
             name: "im_material",
             label: "IM Material",

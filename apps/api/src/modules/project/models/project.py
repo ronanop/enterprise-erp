@@ -40,6 +40,8 @@ class PrjProject(Base, *PrjTransactionMixin):
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    # Excel / SCM tracker "Project Code" (H-Cloud, uDNS, DRA). Not unique — many sites share one.
+    program_code: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     project_name: Mapped[str] = mapped_column(String(255), nullable=False)
     project_type: Mapped[str] = mapped_column(String(40), nullable=False)
     customer_id: Mapped[UUID | None] = mapped_column(

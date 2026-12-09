@@ -660,72 +660,116 @@ class BiometricDeviceService:
                     existing = cand
                     break
 
+            from modules.hr.service.engines.biometric_punch_merge import (
+                FULL_DAY_HOURS_DEFAULT,
+                HALF_DAY_HOURS_DEFAULT,
+                apply_biometric_timeline,
+            )
+
             events = punch.get("punch_events") or []
             if not isinstance(events, list):
                 events = []
+            incoming: list = list(events)
+            if punch.get("check_in_at"):
+                incoming.append(punch.get("check_in_at"))
+            if punch.get("check_out_at"):
+                incoming.append(punch.get("check_out_at"))
+            if not incoming:
+                skipped += 1
+                continue
 
             rule = self._policy.resolve_rule_for_employee(ctx, cid, emp.id)
-            shift_id_raw = punch.get("shift_id")
-            aggregated = self._policy.aggregate_punches(
-                rule,
-                events=events,
-                check_in_at=punch.get("check_in_at"),
-                check_out_at=punch.get("check_out_at"),
-            )
-            applied = self._policy.apply_to_fields(
+            half = getattr(rule, "half_day_hours", None) or HALF_DAY_HOURS_DEFAULT
+            full = getattr(rule, "full_day_hours", None) or FULL_DAY_HOURS_DEFAULT
+            branch_id = UUID(str(punch.get("branch_id") or emp.branch_id))
+
+            if existing and getattr(existing, "status", None) == "locked":
+                skipped += 1
+                continue
+
+            prior = self._attendance_svc.list_punch_events(
                 ctx,
-                cid,
-                emp.id,
-                {
-                    "check_in_at": aggregated.get("check_in_at") or punch.get("check_in_at"),
-                    "check_out_at": aggregated.get("check_out_at") or punch.get("check_out_at"),
-                    "total_hours": aggregated.get("total_hours"),
-                    "attendance_status": punch.get("attendance_status") or "present",
-                    "shift_id": UUID(str(shift_id_raw)) if shift_id_raw else None,
-                },
-                rule=rule,
+                company_id=cid,
+                employee_id=emp.id,
+                from_date=attendance_date,
+                to_date=attendance_date,
             )
-            check_in_at = applied.get("check_in_at")
-            check_out_at = applied.get("check_out_at")
-            total_hours = applied.get("total_hours")
-            status = applied.get("attendance_status") or "present"
-            late_minutes = applied.get("late_minutes")
+            prior_times = [r.punched_at for r in prior]
 
-            note_parts = [
-                punch.get("notes") or (f"biometric:{device_code}" if device_code else "biometric"),
-            ]
-            if aggregated.get("punch_count"):
-                note_parts.append(f"punches={aggregated['punch_count']}")
-            if aggregated.get("sessions"):
-                note_parts.append(f"mode_sessions={len(aggregated['sessions'])}")
-
-            fields = {
-                "attendance_status": status or "present",
-                "source": AttendanceSource.BIOMETRIC.value,
-                "check_in_at": check_in_at,
-                "check_out_at": check_out_at,
-                "total_hours": Decimal(str(total_hours)) if total_hours is not None else None,
-                "late_minutes": late_minutes,
-                "notes": " | ".join(str(p) for p in note_parts if p),
-            }
-            fields = {k: v for k, v in fields.items() if v is not None}
-            if existing:
-                if getattr(existing, "status", None) == "locked":
-                    skipped += 1
-                    continue
-                self._attendance_svc.update(ctx, existing.id, **fields)
-                updated += 1
-            else:
-                self._attendance_svc.create(
+            if existing is None:
+                existing = self._attendance_svc.create(
                     ctx,
                     company_id=cid,
-                    branch_id=UUID(str(punch.get("branch_id") or emp.branch_id)),
+                    branch_id=branch_id,
                     employee_id=emp.id,
                     attendance_date=attendance_date,
                     status="recorded",
-                    **fields,
+                    attendance_status="absent",
+                    source=AttendanceSource.BIOMETRIC.value,
+                    notes=punch.get("notes")
+                    or (f"biometric:{device_code}" if device_code else "biometric"),
                 )
                 created += 1
+            else:
+                updated += 1
+
+            merged = apply_biometric_timeline(
+                attendance_date=attendance_date,
+                existing_check_in_at=getattr(existing, "check_in_at", None),
+                existing_check_out_at=getattr(existing, "check_out_at", None),
+                existing_source=getattr(existing, "source", None),
+                existing_status=getattr(existing, "attendance_status", None),
+                existing_event_times=prior_times,
+                incoming_times=incoming,
+                half_day_hours=half,
+                full_day_hours=full,
+            )
+            for spec in merged.events_to_create:
+                self._attendance_svc.record_punch_event(
+                    ctx,
+                    branch_id=branch_id,
+                    employee_id=emp.id,
+                    company_id=cid,
+                    attendance_id=existing.id,
+                    punch_action=spec.punch_action,
+                    punched_at=spec.punched_at,
+                    client_channel="device_sync",
+                    capture_mode="none",
+                    source=AttendanceSource.BIOMETRIC.value,
+                )
+
+            note_parts = [
+                punch.get("notes") or (f"biometric:{device_code}" if device_code else "biometric"),
+                f"punches={len(prior_times) + len(merged.events_to_create)}",
+            ]
+            fields = {
+                "attendance_status": merged.attendance_status,
+                "check_in_at": merged.check_in_at,
+                "check_out_at": merged.check_out_at,
+                "total_hours": merged.total_hours,
+                "notes": " | ".join(str(p) for p in note_parts if p),
+            }
+            if (getattr(existing, "source", None) or "").strip().lower() not in {
+                "mobile",
+                "web",
+            }:
+                fields["source"] = AttendanceSource.BIOMETRIC.value
+            # Bypass AttendanceService.update policy re-apply (span status is authoritative).
+            # Repository.update skips None — still allow clearing biometric checkout.
+            from modules.hr.repository.base import utcnow as _hr_utcnow
+
+            row = self._attendance.get(ctx, existing.id)
+            if row is None:
+                skipped += 1
+                continue
+            for key, value in fields.items():
+                if value is not None or key == "check_out_at":
+                    setattr(row, key, value)
+            row.updated_at = _hr_utcnow()
+            row.updated_by = ctx.user_id
+            if hasattr(row, "version"):
+                row.version = int(row.version or 1) + 1
+            self._attendance.db.flush()
 
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,

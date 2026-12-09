@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from modules.crm.dependencies import get_db
 from modules.crm.schemas import AttachmentCreate, AttachmentResponse
 from modules.crm.service import AttachmentService
-from modules.foundation.dependencies import require_permission
+from modules.foundation.dependencies import require_any_permission, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from shared.schemas import APIResponse
 
@@ -40,7 +40,17 @@ def list_attachments(
 @attachments_router.post("", response_model=APIResponse[AttachmentResponse])
 def create_attachment(
     body: AttachmentCreate,
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.attachment:create"))],
+    ctx: Annotated[
+        TenantContext,
+        Depends(
+            require_any_permission(
+                "crm.attachment:create",
+                "crm.quote:create",
+                "crm.quote:update",
+                "crm.blueprint:act",
+            )
+        ),
+    ],
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=AttachmentService(db).create(ctx, **body.model_dump()))

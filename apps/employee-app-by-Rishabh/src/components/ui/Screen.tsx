@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
   Animated,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -27,7 +28,7 @@ type Props = {
   overlay?: ReactNode;
   /**
    * Extra bottom padding for tab-root screens so content clears BottomNav.
-   * Also includes the device home-indicator inset.
+   * Includes safe-area — nav is absolute sticky and does not reserve layout.
    */
   tabClearance?: boolean;
   /** Soft fade/slide-in on mount. Disable on tab roots to avoid switch jitter. */
@@ -45,9 +46,9 @@ function resolveBottomPad(
   const stylePad =
     typeof flat?.paddingBottom === "number" ? flat.paddingBottom : 0;
   const safe = Math.max(0, insetsBottom);
+  // Absolute sticky nav overlays the scene — pad content by track + safe area.
   const base = tabClearance ? TAB_CLEARANCE + safe : 24 + safe;
-  // Always win over contentStyle.paddingBottom — screens often set 20–32
-  // which would otherwise sit clickable rows under the floating nav pill.
+  // Always win over contentStyle.paddingBottom so last rows stay reachable.
   return Math.max(base, stylePad);
 }
 
@@ -79,10 +80,10 @@ export function Screen({
     }).start();
   }, [animateEntrance, entrance]);
 
-  // Opacity-only entrance when scrolling — translateY on a ScrollView parent
-  // can eat gestures on native (content looks stuck / unscrollable).
+  // Opacity-only on web / scroll parents — translateY + useNativeDriver on RN-web
+  // can leave the screen stuck offset until a full reload.
   const entranceStyle = animateEntrance
-    ? scroll
+    ? scroll || Platform.OS === "web"
       ? { opacity: entrance }
       : {
           opacity: entrance,

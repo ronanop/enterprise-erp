@@ -137,6 +137,12 @@ class TicketAccessService:
             "assigned",
             "ticket_registered",
             "awaiting_assignment",
+            "new",
+            "submitted",
+            "approved",
+        )
+        is_worker = self._rbac.has_permission(
+            ctx.user_id, ctx.tenant_id, "service.request:update"
         )
 
         roster_gate = self._hr.roster_visibility_enabled
@@ -146,6 +152,7 @@ class TicketAccessService:
             else self._hr.is_employee_on_duty(ctx, employee_id, company_id=row.company_id)
         )
         # Off-shift engineers cannot browse others' tickets; owners/co-owners/managers still can.
+        # When HRMS roster is not connected, gate is off → every engineer can see/open.
         roster_blocks = roster_gate and not is_manager and not is_owner and not is_co_owner and not is_on_duty
 
         if is_owner or is_co_owner:
@@ -166,13 +173,27 @@ class TicketAccessService:
             level = TicketAccessLevel.DENIED
 
         can_assign = is_manager and not locked and (unassigned or not row.owner_employee_id)
-        # Opening a newly assigned ticket requires being on the current shift when gate is on.
+        openable_statuses = {
+            "assigned",
+            "ticket_registered",
+            "awaiting_assignment",
+            "new",
+            "submitted",
+            "approved",
+        }
+        # NOC TL assign is optional: any service engineer can open (and claim) unassigned tickets.
+        # Assigned tickets: owner/co-owner opens as before. Shift gate only when HRMS roster is on.
         can_open = (
-            (is_owner or is_co_owner)
-            and not closed
-            and row.status == "assigned"
+            not closed
             and row.opened_at is None
+            and row.status in openable_statuses
+            and employee_id is not None
             and (not roster_gate or is_on_duty)
+            and (
+                is_owner
+                or is_co_owner
+                or (unassigned and is_worker and not is_stakeholder)
+            )
         )
         # Owners/co-owners keep can_work even off-shift so they can finish/close their ticket.
         can_work = (is_owner or is_co_owner) and not closed and is_opened

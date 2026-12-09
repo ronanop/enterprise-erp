@@ -326,6 +326,7 @@ export function StoryViewer({
             name={author?.author_name ?? displayName}
             size="sm"
             uri={authorPhotoUri}
+            mirrorSelfie={false}
           />
           <View style={styles.topText}>
             <Text style={styles.name} numberOfLines={1}>

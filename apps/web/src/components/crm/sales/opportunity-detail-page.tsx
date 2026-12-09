@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ClipboardCheck, Download, Eye, FileText, Handshake, Paperclip, Plus } from "lucide-react";
+import {
+  ArrowLeft,
+  ClipboardCheck,
+  Download,
+  Eye,
+  FileText,
+  Handshake,
+  Paperclip,
+  Plus,
+} from "lucide-react";
 
 import {
   CrmErrorBanner,
@@ -22,7 +31,7 @@ import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
-import { CrmCustomFieldsReadOnly } from "@/components/crm/sales/crm-custom-fields-section";
+import { OpportunityCsvFieldsPanel } from "@/components/crm/sales/opportunity-csv-fields-panel";
 import { LeadDetailsCard } from "@/components/crm/sales/lead-details-card";
 import { OpportunityDealControls } from "@/components/crm/sales/opportunity-deal-controls";
 import { CompanyWorkspaceNav } from "@/components/crm/company-workspace-nav";
@@ -37,6 +46,7 @@ import {
 } from "@/lib/crm/crm-record-actions";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { pageSectionVisible } from "@/lib/crm/crm-settings-ui";
+import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
 import { setCrmOpportunityContext, setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { ApiClientError } from "@/services/api-client";
@@ -109,6 +119,11 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromMyJobs = searchParams.get("from") === "my-jobs";
+  const companyFromQuery = searchParams.get("company");
+  const backHref = useMemo(
+    () => companySectionBackHref("opportunities", companyFromQuery, "/crm/opportunities"),
+    [companyFromQuery],
+  );
   const { settings } = useCrmSettingsEffective();
   const [opp, setOpp] = useState<Opportunity | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
@@ -331,7 +346,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   if (error && !opp) {
     return (
       <CrmPage className="space-y-3">
-        <Link href="/crm/opportunities" className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary">
+        <Link href={backHref} className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary">
           <ArrowLeft className="size-3.5" /> Opportunities
         </Link>
         <CrmErrorBanner>{error}</CrmErrorBanner>
@@ -340,6 +355,13 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   }
 
   if (!opp || !blueprint) return null;
+
+  const accountIdForEdit = opp.company_account_id || companyFromQuery || company?.id || null;
+  // Zoho-imported opportunities usually have no lead_id — still expose Edit for all viewers.
+  const opportunityEditHref =
+    accountIdForEdit && opp.lead_id
+      ? `/crm/companies/${accountIdForEdit}/edit-lead/${opp.lead_id}`
+      : `/crm/opportunities/${opp.id}/edit`;
 
   const acceptedQuote = quotes.find((q) => q.quote_stage === "accepted");
   const activeQuote = acceptedQuote ?? quotes[0];
@@ -462,7 +484,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
       <div className="min-w-0 flex-1 overflow-x-clip pl-4 sm:pl-6 lg:pl-8">
         <CrmPage>
           <div>
-            <Link href="/crm/opportunities" className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80">
+            <Link href={backHref} className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80">
               <ArrowLeft className="size-3.5" /> Opportunities
             </Link>
           </div>
@@ -483,9 +505,10 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
             title={`${opp.opportunity_name} · ${formatCrmCode(opp.opportunity_code)}`}
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                {opp.lead_id && opp.company_account_id ? (
+                {opportunityEditHref ? (
                   <CrmDetailEditLink
-                    href={`/crm/companies/${opp.company_account_id}/edit-lead/${opp.lead_id}`}
+                    href={opportunityEditHref}
+                    label="Edit opportunity"
                   />
                 ) : null}
                 <CrmRecordActionsMenu
@@ -494,6 +517,8 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                   entityLabel="Opportunity"
                   entityName={`${opp.opportunity_name} · ${formatCrmCode(opp.opportunity_code)}`}
                   shareTitle={`${opp.opportunity_name} · ${formatCrmCode(opp.opportunity_code)}`}
+                  editHref={opportunityEditHref}
+                  editLabel="Edit opportunity"
                   onClone={() => cloneOpportunityRecord(opp, router)}
                   onPrintPreview={async () =>
                     printOpportunityPreview({
@@ -528,19 +553,27 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                     })
                   }
                   onDelete={() => deleteOpportunity(opp.id)}
-                  onDeleted={() => router.push("/crm/opportunities")}
+                  onDeleted={() => router.push(backHref)}
                 />
               </div>
             }
           />
 
-          <div className="grid gap-2 rounded-xl border border-border/80 bg-card px-4 py-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-2 rounded-xl border border-border/80 bg-card px-4 py-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <div>
               <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                 Account
               </p>
               <p className="mt-0.5 text-sm font-medium text-foreground">
                 {company?.customer_name?.trim() || "—"}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Opportunity owner
+              </p>
+              <p className="mt-0.5 text-sm font-medium text-foreground">
+                {employees.find((e) => e.id === opp.owner_employee_id)?.label || "—"}
               </p>
             </div>
             <div>
@@ -587,7 +620,16 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                   {opp.service_sourcing_channel}
                 </p>
               </div>
-            ) : null}
+            ) : (
+              <div>
+                <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Probability
+                </p>
+                <p className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
+                  {opp.probability_percent != null ? `${opp.probability_percent}%` : "—"}
+                </p>
+              </div>
+            )}
           </div>
 
           {banner ? <CrmErrorBanner>{banner.text}</CrmErrorBanner> : null}
@@ -810,6 +852,16 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
             </CrmListPanel>
           ) : null}
 
+          {showSummary ? (
+            <OpportunityCsvFieldsPanel
+              opportunity={opp}
+              employees={employees}
+              accountName={company?.customer_name}
+              lead={sourceLead}
+              showEmpty
+            />
+          ) : null}
+
           {showSummary && sourceLead ? (
             <LeadDetailsCard
               lead={sourceLead}
@@ -818,7 +870,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
               employees={employees}
               leadSources={leadSources}
               marketingEvents={marketingEvents}
-              title="Opportunity Information"
+              title="Lead / Contact Information"
               mergeFullName
             />
           ) : showSummary && opp.lead_id ? (
@@ -833,10 +885,6 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                 </Link>
               </p>
             </CrmSection>
-          ) : null}
-
-          {showSummary ? (
-            <CrmCustomFieldsReadOnly entity="opportunity" values={opp.custom_fields} />
           ) : null}
 
           {(fromMyJobs || blueprint.locked) && reviewAttachment ? (

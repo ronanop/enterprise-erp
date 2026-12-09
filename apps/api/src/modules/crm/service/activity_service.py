@@ -185,6 +185,10 @@ class FollowupService:
         company_account_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
+        if company_account_id is not None and not self._visibility.is_admin(ctx):
+            if not self._visibility.can_access_company_account_id(ctx, company_account_id):
+                return []
+            return self._repo.list_followups(ctx, cid, company_account_id=company_account_id)
         return self._visibility.filter_created_rows(
             ctx, self._repo.list_followups(ctx, cid, company_account_id=company_account_id)
         )
@@ -230,6 +234,10 @@ class MeetingService:
         company_account_id: UUID | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
+        if company_account_id is not None and not self._visibility.is_admin(ctx):
+            if not self._visibility.can_access_company_account_id(ctx, company_account_id):
+                return []
+            return self._repo.list_meetings(ctx, cid, company_account_id=company_account_id)
         return self._visibility.filter_created_rows(
             ctx, self._repo.list_meetings(ctx, cid, company_account_id=company_account_id)
         )

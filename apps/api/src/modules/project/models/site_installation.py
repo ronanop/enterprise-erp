@@ -37,7 +37,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
         ),
         CheckConstraint(
             "workflow_stage IN ("
-            "'intake','assignment','survey','scm','onsite',"
+            "'intake','assignment','survey','scm','iut','onsite',"
             "'onsite_delivery','material_handover',"
             "'installation','acceptance','completed'"
             ")",
@@ -191,6 +191,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     # Stage evidence attachments (file name required before advancing)
     survey_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     scm_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    iut_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     onsite_attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     onsite_delivery_attachment_name: Mapped[str | None] = mapped_column(
         String(255), nullable=True
@@ -204,6 +205,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     # Owner-reported progress + remarks per stage
     survey_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     scm_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    iut_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     onsite_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     onsite_delivery_progress_status: Mapped[str | None] = mapped_column(
         String(40), nullable=True
@@ -215,6 +217,7 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     acceptance_progress_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
     survey_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     scm_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    iut_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     onsite_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     onsite_delivery_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     material_handover_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -229,6 +232,12 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
         index=True,
     )
     scm_assignee_employee_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("master.master_employee.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    iut_assignee_employee_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("master.master_employee.id", ondelete="RESTRICT"),
         nullable=True,
@@ -276,6 +285,8 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     survey_finished_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     scm_assigned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     scm_finished_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    iut_assigned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    iut_finished_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     onsite_assigned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     onsite_finished_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     onsite_delivery_assigned_date: Mapped[date | None] = mapped_column(Date, nullable=True)

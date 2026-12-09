@@ -13,11 +13,20 @@ export const stackScreenOptions = {
 /** Soft section swaps inside the tab bar. */
 export const tabScreenOptions = {
   headerShown: false,
-  // Subtle cross-fade between tabs (pill spring still owns the chrome motion).
+  // Subtle cross-fade between tabs (indicator spring still owns the chrome motion).
   animation: "fade" as const,
-  lazy: false,
+  // CRITICAL (Android): do not mount every tab at once after unlock.
+  // Eager mounting (lazy:false) loaded Feed + Attendance SVG + Profile/camera
+  // + Leave + Payslips together and crashed the app right after fingerprint unlock.
+  lazy: true,
+  // height:0 — prevent RN from reserving an empty rectangular spacer above
+  // our absolute sticky BottomNav (that spacer was covering content).
   tabBarStyle: {
     position: "absolute" as const,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 0,
     backgroundColor: "transparent",
     borderTopWidth: 0,
     elevation: 0,

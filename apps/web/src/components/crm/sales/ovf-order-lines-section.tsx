@@ -11,6 +11,11 @@ import {
   formatLeadDistributorNames,
   parseLeadDistributorNames,
 } from "@/lib/crm/lead-distributor-options";
+import {
+  OUTLOOK_MAIL_ACCEPT,
+  OUTLOOK_MAIL_HINT,
+  isOutlookMailExportFile,
+} from "@/lib/crm/outlook-mail-export";
 import { cn } from "@/lib/utils";
 import {
   formatInrPrecise,
@@ -378,6 +383,27 @@ export function vendorRowsFromQuoteLines(
   quoteNo?: string,
 ): VendorChargeRow[] {
   return quoteLines.map((quoteLine) => vendorFromQuote(quoteLine, undefined, quoteNo));
+}
+
+/** Prefer persisted OVF customer lines; fall back to quote lines for Zoho imports that never seeded ovf_line. */
+export function resolveCustomerChargeRows(
+  lines: OvfLine[],
+  quoteLines: QuoteLine[] = [],
+): CustomerChargeRow[] {
+  const fromOvf = customerRowsFromOvfLines(lines, quoteLines);
+  if (fromOvf.length > 0) return fromOvf;
+  return customerRowsFromQuoteLines(quoteLines);
+}
+
+/** Prefer persisted OVF vendor lines; fall back to quote cost lines when ovf_line was never seeded. */
+export function resolveVendorChargeRows(
+  lines: OvfLine[],
+  quoteLines: QuoteLine[] = [],
+  quoteNo?: string,
+): VendorChargeRow[] {
+  const fromOvf = vendorRowsFromOvfLines(lines, quoteLines);
+  if (fromOvf.length > 0) return fromOvf;
+  return vendorRowsFromQuoteLines(quoteLines, quoteNo);
 }
 
 export function customerRowsFromOvfLines(
@@ -843,6 +869,8 @@ function ChargesMultiFileUpload({
   disabled,
   addLabel,
   allowUpload = true,
+  accept,
+  outlookOnly = false,
   onFilesChange,
 }: {
   files: ChargeRowFile[];
@@ -851,6 +879,9 @@ function ChargesMultiFileUpload({
   addLabel: string;
   /** When false, only list existing files (no Choose files / remove). */
   allowUpload?: boolean;
+  accept?: string;
+  /** Vendor quotation uploads must be Outlook Save As exports. */
+  outlookOnly?: boolean;
   onFilesChange?: (files: ChargeRowFile[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -866,9 +897,15 @@ function ChargesMultiFileUpload({
 
   function addSelectedFiles(selected: FileList | null) {
     if (!canUpload || !onFilesChange || !selected?.length) return;
+    const picked = Array.from(selected);
+    const usable = outlookOnly ? picked.filter(isOutlookMailExportFile) : picked;
+    if (outlookOnly && picked.length > 0 && usable.length === 0) {
+      window.alert(OUTLOOK_MAIL_HINT);
+      return;
+    }
     const next = [
       ...files,
-      ...Array.from(selected).map((file) => ({ fileName: file.name, file })),
+      ...usable.map((file) => ({ fileName: file.name, file })),
     ];
     onFilesChange(next);
   }
@@ -959,6 +996,7 @@ function ChargesMultiFileUpload({
             ref={inputRef}
             type="file"
             multiple
+            accept={accept ?? (outlookOnly ? OUTLOOK_MAIL_ACCEPT : undefined)}
             className="sr-only"
             onChange={(event) => {
               addSelectedFiles(event.target.files);
@@ -994,6 +1032,8 @@ type OvfOrderLinesSectionProps = {
    * Distributor Name and file uploads stay editable unless `disabled` is also set.
    */
   readOnlyLines?: boolean;
+  /** Optional panel rendered beside Customer PO Summary (e.g. related attachments). */
+  attachmentsPanel?: ReactNode;
 };
 
 export function OvfOrderLinesSection({
@@ -1009,6 +1049,7 @@ export function OvfOrderLinesSection({
   additionalChargeRows,
   disabled = false,
   readOnlyLines = false,
+  attachmentsPanel,
 }: OvfOrderLinesSectionProps) {
   const linesLocked = disabled || readOnlyLines;
   /** Distributor can still be set while quote-derived line amounts stay locked. */
@@ -1088,6 +1129,13 @@ export function OvfOrderLinesSection({
       </div>
 
       <div className="space-y-10 px-4 py-5">
+        <div
+          className={
+            attachmentsPanel
+              ? "grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(240px,300px)] xl:items-start"
+              : undefined
+          }
+        >
         <ChargesTableShell
           title="Customer PO Summary"
           totalLabel="Total Sale Value"
@@ -1229,6 +1277,14 @@ export function OvfOrderLinesSection({
             </tbody>
           </table>
         </ChargesTableShell>
+
+          {attachmentsPanel ? (
+            <aside className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 xl:sticky xl:top-3">
+              <h3 className="mb-2 text-[15px] font-semibold text-foreground">Attachments</h3>
+              {attachmentsPanel}
+            </aside>
+          ) : null}
+        </div>
 
         <ChargesTableShell
           title="Vendor PO Summary"

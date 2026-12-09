@@ -46,9 +46,9 @@ export function ProjectListPage() {
       {
         key: "project_code",
         label: "Code",
-        sort: (r) => r.project_code,
+        sort: (r) => r.program_code || r.project_code,
         className: "font-mono text-xs text-muted-foreground",
-        cell: (r) => r.project_code,
+        cell: (r) => r.program_code || r.project_code,
       },
       {
         key: "customer_id",
@@ -90,7 +90,8 @@ export function ProjectListPage() {
       try {
         const sheetRows = rows.map((r) => ({
           Project: r.project_name,
-          Code: r.project_code,
+          Code: r.program_code || r.project_code,
+          Document: r.project_code,
           Customer: r.customer_name || labels.customerName(r.customer_id),
           Manager: labels.employeeName(r.project_manager_employee_id),
           "Current Step": r.current_stage_label || r.current_stage || "",
@@ -131,6 +132,7 @@ export function ProjectListPage() {
       matches={(r, q) =>
         r.project_name.toLowerCase().includes(q) ||
         r.project_code.toLowerCase().includes(q) ||
+        (r.program_code || "").toLowerCase().includes(q) ||
         (r.customer_name || labels.customerName(r.customer_id)).toLowerCase().includes(q) ||
         (r.current_stage_label || "").toLowerCase().includes(q) ||
         (r.current_stage_owner_name || "").toLowerCase().includes(q)

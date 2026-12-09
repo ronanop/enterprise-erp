@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Paperclip } from "lucide-react";
+import { Eye, Paperclip, X } from "lucide-react";
 
 import { ApproverMultiSelect } from "@/components/crm/sales/approver-multi-select";
 import {
@@ -13,9 +13,22 @@ import { FinanceField, FinanceTextarea } from "@/components/finance/journals/fin
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuthUser } from "@/hooks/use-auth-user";
+import {
+  OUTLOOK_MAIL_ACCEPT,
+  OUTLOOK_MAIL_HINT,
+  isOutlookMailExportFile,
+} from "@/lib/crm/outlook-mail-export";
 import { ApiClientError } from "@/services/api-client";
 import { extractCustomerPo, type CustomerPoExtract } from "@/services/crm-deal-controls-service";
-import { fileToBase64, getNextDealRegNumber, listApprovalStepOwners, listCrmApprovalUsers, type BlueprintActionPayload } from "@/services/sales-crm-service";
+import {
+  fileToBase64,
+  getNextDealRegNumber,
+  getQuoteMargin,
+  listApprovalStepOwners,
+  listCrmApprovalUsers,
+  type BlueprintActionPayload,
+} from "@/services/sales-crm-service";
 
 type FieldType =
   | "text"
@@ -83,6 +96,12 @@ const APPROVAL_DIALOG_FIELDS: FieldConfig[] = [
 
 const APPROVAL_ADMIN_NOTE =
   "A copy is also sent to tenant admins. Any selected approver or an admin can decide in My Jobs.";
+
+const FIXED_APPROVAL_MANAGERS_NOTE =
+  "When margin is at/below threshold, approval managers are set by CRM admin under Users → Default task owners. Sales and ISR cannot add or remove them.";
+
+const QUOTE_SELF_APPROVAL_NOTE =
+  "Margin meets the required threshold. After you send, this quote appears in your My Jobs so you can Approve or Reject it yourself.";
 
 // The customer PO is validated in sequence: Finance checks tax/GST and the
 // commercials, Legal checks terms & conditions, then Management approves.
@@ -197,7 +216,7 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
     label: "Attach Vendor Quotation",
     fields: [{ key: "file_name", label: "Vendor quotation file", type: "file", required: true }],
     description:
-      "Upload an Outlook email export only (.msg on Windows, .eml on Mac / New Outlook / web).",
+      "Upload an Outlook Save As export (.msg / .eml / .oft / .txt / .htm / .mht).",
   },
   attach_po: {
     label: "Attach Customer PO",
@@ -215,7 +234,7 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
   send_for_approval: {
     label: "Send for Approval",
     fields: APPROVAL_DIALOG_FIELDS,
-    description: `Routes this record for approval via My Jobs. ${APPROVAL_ADMIN_NOTE}`,
+    description: `Routes this record for approval via My Jobs. ${FIXED_APPROVAL_MANAGERS_NOTE}`,
   },
   approve_internally: {
     label: "Approve Internally",
@@ -283,19 +302,6 @@ const ATTACH_ACTIONS = new Set([
 
 const OEM_QUOTE_ACTIONS = new Set(["attach_oem_quote"]);
 
-/** Outlook single-message exports — Windows (.msg) and Mac/New Outlook/OWA (.eml). */
-const OUTLOOK_MAIL_EXPORT_EXTENSIONS = new Set([".msg", ".eml"]);
-const OUTLOOK_MAIL_ACCEPT =
-  ".msg,.eml,message/rfc822,application/vnd.ms-outlook";
-const OUTLOOK_MAIL_HINT =
-  "Vendor quotation must be an Outlook email export (.msg or .eml).";
-
-function isOutlookMailExportFile(file: File): boolean {
-  const name = file.name.trim().toLowerCase();
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return OUTLOOK_MAIL_EXPORT_EXTENSIONS.has(name.slice(dot));
-}
 
 const QUOTE_FLOW_ACTIONS = new Set(["send_to_customer", "negotiate", "follow_up"]);
 
@@ -350,6 +356,14 @@ function mergeApproverSelection(
   return [...merged];
 }
 
+/** Quote / OVF send-for-approval: managers are admin-configured only (no picker). */
+function usesFixedApprovalManagers(
+  action: string,
+  entityType?: "quote" | "ovf" | "opportunity",
+): boolean {
+  return action === "send_for_approval" && (entityType === "quote" || entityType === "ovf");
+}
+
 type Props = {
   allowedActions: string[];
   locked?: boolean;
@@ -361,6 +375,8 @@ type Props = {
   opportunityId?: string;
   /** Distinguishes quote vs OVF for send_for_approval step-owner defaults. */
   entityType?: "quote" | "ovf" | "opportunity";
+  /** Quote id — used to decide creator self-approval vs Management for send_for_approval. */
+  quoteId?: string | null;
   /**
    * When Services was selected on the lead, SOW attachment/approval is locked to
    * this user (opportunity owner login) — not Default task owners.
@@ -382,6 +398,7 @@ export function BlueprintActions({
   showDealWonBadge = false,
   opportunityId,
   entityType,
+  quoteId = null,
   servicesSowOwnerUserId = null,
   excludeActions,
   actionLabelOverrides,
@@ -390,6 +407,7 @@ export function BlueprintActions({
   onAction,
   disabled,
 }: Props) {
+  const { user } = useAuthUser();
   const exclude = new Set(excludeActions ?? []);
   const visibleActions = allowedActions.filter((a) => !exclude.has(a));
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -397,6 +415,7 @@ export function BlueprintActions({
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [approverIds, setApproverIds] = useState<string[]>([]);
+  const [quoteSelfApproval, setQuoteSelfApproval] = useState(false);
   const [poStageApprovers, setPoStageApprovers] =
     useState<Record<PoStage, string[]>>(EMPTY_PO_STAGE_APPROVERS);
   const [file, setFile] = useState<File | null>(null);
@@ -550,12 +569,19 @@ export function BlueprintActions({
       const sowLockedToOwner =
         Boolean((servicesSowOwnerUserId || "").trim()) &&
         (action === "send_sow_for_attachment" || action === "send_sow_approval");
+      const fixedManagers = usesFixedApprovalManagers(action, entityType);
+      const selfApproveQuote =
+        quoteSelfApproval && action === "send_for_approval" && entityType === "quote";
       return {
         ...base,
         fields: APPROVAL_DIALOG_FIELDS,
         description: sowLockedToOwner
           ? "Services was selected on the lead — SOW is assigned only to the opportunity owner."
-          : (base.description ?? APPROVAL_ADMIN_NOTE),
+          : selfApproveQuote
+            ? QUOTE_SELF_APPROVAL_NOTE
+            : fixedManagers
+              ? FIXED_APPROVAL_MANAGERS_NOTE
+              : (base.description ?? APPROVAL_ADMIN_NOTE),
       };
     }
     return base;
@@ -574,7 +600,28 @@ export function BlueprintActions({
     }
   }
 
-  function openAction(action: string) {
+  async function openAction(action: string) {
+    // Quote send-for-approval: healthy margin → creator self-approves in My Jobs.
+    let selfApprove = false;
+    if (action === "send_for_approval" && entityType === "quote" && quoteId) {
+      setBusy(true);
+      setError(null);
+      try {
+        const margin = await getQuoteMargin(quoteId);
+        selfApprove = !margin.requires_management_approval && Boolean(user?.id);
+      } catch (err) {
+        selfApprove = false;
+        setError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Failed to check quote margin before approval",
+        );
+      } finally {
+        setBusy(false);
+      }
+    }
+    setQuoteSelfApproval(selfApprove);
+
     const config = resolveConfig(action);
     // No form fields → run immediately (e.g. send_to_customer, share_to_scm, convert).
     if (config.fields.length === 0) {
@@ -593,7 +640,29 @@ export function BlueprintActions({
         }),
       ),
     );
-    setApproverIds(mergeApproverSelection(defaultIds, pinnedIds));
+    if (selfApprove && user?.id) {
+      setApproverIds([user.id]);
+      setApprovalUsers((prev) => {
+        const me = String(user.id);
+        if (prev.some((row) => row.id.toLowerCase() === me.toLowerCase())) return prev;
+        const name = user.displayName || user.email || "You";
+        const email = user.email || "";
+        return [
+          ...prev,
+          {
+            id: me,
+            name,
+            email,
+            label: email ? `${name} (${email}) — you` : `${name} — you`,
+          },
+        ];
+      });
+    } else if (usesFixedApprovalManagers(action, entityType)) {
+      // Quote/OVF management path: admin-configured managers only.
+      setApproverIds(pinnedIds.length > 0 ? pinnedIds : defaultIds);
+    } else {
+      setApproverIds(mergeApproverSelection(defaultIds, pinnedIds));
+    }
     setPoStageApprovers(EMPTY_PO_STAGE_APPROVERS);
     setFile(null);
     setFiles([]);
@@ -622,6 +691,7 @@ export function BlueprintActions({
     setActiveAction(null);
     setValues({});
     setApproverIds([]);
+    setQuoteSelfApproval(false);
     setPoStageApprovers(EMPTY_PO_STAGE_APPROVERS);
     setFile(null);
     setFiles([]);
@@ -640,9 +710,19 @@ export function BlueprintActions({
       dispatchAction === "attach_po" ||
       dispatchAction === "attach_contract";
     const missing: string[] = [];
+    const fixedManagers =
+      activeAction != null && usesFixedApprovalManagers(activeAction, entityType);
     for (const field of config.fields) {
       if (field.required && field.type === "approver") {
-        if (approverIds.length === 0) missing.push(field.label);
+        if (approverIds.length === 0) {
+          missing.push(
+            fixedManagers
+              ? quoteSelfApproval
+                ? "Your user for self-approval"
+                : "Approval managers (ask CRM admin to set Default task owners)"
+              : field.label,
+          );
+        }
         continue;
       }
       if (field.required && field.type === "checkbox") {
@@ -729,14 +809,20 @@ export function BlueprintActions({
       }
       const uploadList = isMultiFile ? files : file ? [file] : [];
       if (uploadList.length > 0) {
-        for (const upload of uploadList) {
-          await onAction(dispatchAction, {
-            ...payloadBase,
+        const encoded = await Promise.all(
+          uploadList.map(async (upload) => ({
             file_name: upload.name,
             content_type: upload.type || "application/octet-stream",
             content_base64: await fileToBase64(upload),
-          });
-        }
+          })),
+        );
+        await onAction(dispatchAction, {
+          ...payloadBase,
+          files: encoded,
+          file_name: encoded[0]?.file_name,
+          content_type: encoded[0]?.content_type,
+          content_base64: encoded[0]?.content_base64,
+        });
       } else {
         await onAction(dispatchAction, payloadBase);
       }
@@ -829,7 +915,7 @@ export function BlueprintActions({
                     variant={variant}
                     className={["cursor-pointer", colorClass].filter(Boolean).join(" ")}
                     disabled={disabled || busy || (locked && action !== "lost")}
-                    onClick={() => openAction(action)}
+                    onClick={() => void openAction(action)}
                   >
                     {label}
                   </Button>
@@ -887,12 +973,51 @@ export function BlueprintActions({
                     placeholder={`Add ${field.label.toLowerCase()}…`}
                   />
                 ) : field.type === "approver" ? (
-                  <ApproverMultiSelect
-                    options={approvalUsers}
-                    value={approverIds}
-                    lockedIds={activePinnedApproverIds}
-                    onChange={(ids) => setApproverIds(mergeApproverSelection(ids, activePinnedApproverIds))}
-                  />
+                  usesFixedApprovalManagers(activeAction ?? "", entityType) ? (
+                    <div className="space-y-2">
+                      {approverIds.length === 0 ? (
+                        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                          {quoteSelfApproval
+                            ? "Could not resolve your user for self-approval. Refresh and try again."
+                            : `No approval managers configured. Ask a CRM admin to set them under Users → Default task owners${
+                                entityType === "ovf"
+                                  ? " (OVF — Send for approval)."
+                                  : " (Quote — Send for approval)."
+                              }`}
+                        </p>
+                      ) : (
+                        <ul className="flex flex-wrap gap-1.5">
+                          {approverIds.map((id) => {
+                            const user =
+                              approvalUsers.find(
+                                (row) => row.id.toLowerCase() === id.toLowerCase(),
+                              ) ?? null;
+                            const label = user?.label || user?.name || "Approval manager";
+                            return (
+                              <li
+                                key={id}
+                                className="inline-flex max-w-full items-center rounded-full border border-border/80 bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-foreground"
+                              >
+                                <span className="truncate">{label}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      <p className="text-[11px] text-muted-foreground">
+                        These managers are fixed by admin. Sales and ISR cannot change this list.
+                      </p>
+                    </div>
+                  ) : (
+                    <ApproverMultiSelect
+                      options={approvalUsers}
+                      value={approverIds}
+                      lockedIds={activePinnedApproverIds}
+                      onChange={(ids) =>
+                        setApproverIds(mergeApproverSelection(ids, activePinnedApproverIds))
+                      }
+                    />
+                  )
                 ) : field.type === "approver_stage" && field.stage ? (
                   <ApproverMultiSelect
                     options={approvalUsers}
@@ -986,15 +1111,49 @@ export function BlueprintActions({
                       </span>
                       {activeAction === "attach_oem_quote" ? (
                         <span className="w-full text-[11px] text-slate-500">
-                          Outlook export only: .msg (Windows) or .eml (Mac / New Outlook / web)
+                          Vendor quotation: Outlook Save As (.msg / .eml / .oft / .txt / .htm / .mht). Nested mail
+                          attachments stay inside the export.
                         </span>
                       ) : null}
                     </div>
-                    {files.length > 1 ? (
-                      <ul className="space-y-0.5 text-[11px] text-slate-500">
-                        {files.map((f) => (
-                          <li key={f.name} className="truncate">
-                            {f.name}
+                    {files.length > 0 ? (
+                      <ul className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+                        {files.map((f, index) => (
+                          <li key={`${f.name}-${index}`} className="flex min-w-0 items-center gap-1">
+                            <span
+                              className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700"
+                              title={f.name}
+                            >
+                              {f.name}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 cursor-pointer px-2"
+                              onClick={() => {
+                                const url = URL.createObjectURL(f);
+                                window.open(url, "_blank", "noopener,noreferrer");
+                                window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                              }}
+                            >
+                              <Eye className="size-3.5" />
+                              View
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                              aria-label={`Remove ${f.name}`}
+                              onClick={() => {
+                                const next = files.filter((_, fileIndex) => fileIndex !== index);
+                                setFiles(next);
+                                setFile(next[0] ?? null);
+                              }}
+                            >
+                              <X className="size-3.5" />
+                            </Button>
                           </li>
                         ))}
                       </ul>

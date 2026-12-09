@@ -107,6 +107,15 @@ export const essService = {
           body,
         }),
 
+  /** iConnect+ social avatar (gallery/camera) — not attendance selfie. */
+  uploadSocialPhoto: (body: { image_base64: string; file_name?: string }) =>
+    env.useMock
+      ? wrapMock(() => mockApi.uploadSocialPhoto(body))
+      : apiClient<EssMe>("/ess/me/social-photo", {
+          method: "POST",
+          body,
+        }),
+
   /** One-time live camera challenge (nonce + pose + session binding). */
   faceCaptureChallenge: (purpose: "enroll" | "punch" | "verify") =>
     env.useMock

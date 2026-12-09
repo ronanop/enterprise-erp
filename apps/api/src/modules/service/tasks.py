@@ -152,7 +152,7 @@ def retry_finance_posting() -> dict:
 def poll_support_mailbox() -> dict:
     """Poll support mailbox and create tickets.
 
-    Priority: MailAPI (demo proxy) → Microsoft Graph → IMAP.
+    Priority: Microsoft Graph (techbank) → MailAPI → IMAP.
     Demo mode (EMAIL_TICKET_ACCEPT_ALL=false) only creates tickets when subject
     matches EMAIL_TICKET_SUBJECT_PATTERNS (default: contains \"ticket\").
     """
@@ -160,6 +160,14 @@ def poll_support_mailbox() -> dict:
 
     if not settings.email_ticket_enabled:
         return {"status": "skipped", "reason": "email automation disabled"}
+
+    if settings.graph_mail_configured:
+        result = _poll_support_mailbox_graph()
+        if result.get("status") != "error":
+            return result
+        # Fall through to MailAPI when Graph fails and MailAPI is configured.
+        if not settings.mailapi_configured:
+            return result
 
     if settings.mailapi_configured:
         from modules.foundation.adapters.mailapi_adapter import MailApiAdapter
@@ -173,23 +181,14 @@ def poll_support_mailbox() -> dict:
                     f"Start MailAPI for {settings.mailapi_mailbox or 'support mailbox'}."
                 ),
             }
-        result = _poll_support_mailbox_mailapi()
-        if result.get("status") != "error":
-            return result
-        return {
-            "status": "error",
-            "source": "mailapi",
-            "reason": str(result.get("reason") or "MailAPI poll failed"),
-        }
-    if settings.graph_mail_configured:
-        return _poll_support_mailbox_graph()
+        return _poll_support_mailbox_mailapi()
     if settings.imap_configured:
         return _poll_support_mailbox_imap()
     return {
         "status": "skipped",
         "reason": (
-            "Configure MAILAPI_ENABLED/BASE_URL/API_KEY (preferred), "
-            "or Microsoft Graph (MICROSOFT_* + GRAPH_MAILBOX_EMAIL), or IMAP credentials"
+            "Configure Microsoft Graph (AZURE_* / MICROSOFT_* + GRAPH_MAILBOX_EMAIL), "
+            "or MAILAPI_*, or IMAP credentials"
         ),
     }
 

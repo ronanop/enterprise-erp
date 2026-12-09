@@ -48,6 +48,12 @@ from modules.service.models.service_sla import SvcServiceSla
 from modules.master_data.models.employee import MasterEmployee
 from modules.service.permissions import SERVICE_FIELD_ENGINEER_PERMISSIONS
 from modules.service.repository.service_request_repository import ServiceRequestRepository
+from modules.service.domain.city_sla_standards import (
+    TIER_SLA,
+    city_sla_snapshot,
+    lookup_city_tier,
+    resolve_city_sla,
+)
 from modules.service.domain.ticket_status import status_label
 from modules.service.service.customer_priority_sla_service import (
     CustomerPrioritySlaService,
@@ -351,7 +357,13 @@ class ServiceRequestTicketService:
         return bool(cls._sla_clock(row, now=now)["is_breached"])
 
     def sla_compliance_summary(
-        self, ctx: TenantContext, *, company_id: UUID | None = None, mine: bool = False
+        self,
+        ctx: TenantContext,
+        *,
+        company_id: UUID | None = None,
+        mine: bool = False,
+        date_from: datetime | None = None,
+        date_to: datetime | None = None,
     ) -> ServiceSlaComplianceSummary:
         """SLA dashboard counts: active breaches plus closed-ticket compliance."""
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -363,6 +375,10 @@ class ServiceRequestTicketService:
             SvcServiceRequest.sla_started_at.isnot(None),
             SvcServiceRequest.status.notin_(("resolved", "closed", "cancelled")),
         )
+        if date_from is not None:
+            active_stmt = active_stmt.where(SvcServiceRequest.created_at >= date_from)
+        if date_to is not None:
+            active_stmt = active_stmt.where(SvcServiceRequest.created_at <= date_to)
         active_stmt = self._scope.apply_svc_filter(active_stmt, SvcServiceRequest, ctx, branch_scoped=True)
         active_stmt = self._apply_roster_visibility_filter(active_stmt, ctx, company_id=cid)
         if mine:
@@ -389,6 +405,12 @@ class ServiceRequestTicketService:
         after_breach = 0
         for row in self._db.scalars(closed_stmt).all():
             ended_at = row.resolved_at or row.closed_at
+            if date_from is not None and ended_at is not None and ended_at < date_from:
+                continue
+            if date_to is not None and ended_at is not None and ended_at > date_to:
+                continue
+            if date_from is not None and ended_at is None:
+                continue
             outcome = self._closed_within_sla(row.due_at, ended_at)
             if outcome is None:
                 continue
@@ -457,6 +479,7 @@ class ServiceRequestTicketService:
         )
         rows = list(self._db.scalars(stmt).all())
         owner_names = self._owner_display_names([r.owner_employee_id for r in rows if r.owner_employee_id])
+        reopen_by_ticket = self._latest_reopen_requests_by_ticket([r.id for r in rows])
         return [
             ServiceRequestResolvedTicketItem(
                 id=row.id,
@@ -472,9 +495,34 @@ class ServiceRequestTicketService:
                 closed_within_sla=self._closed_within_sla(row.due_at, row.resolved_at or row.closed_at),
                 owner_employee_id=row.owner_employee_id,
                 owner_name=owner_names.get(row.owner_employee_id) if row.owner_employee_id else None,
+                reopened_at=row.reopened_at,
+                reopen_request_status=(reopen_by_ticket[row.id].status if row.id in reopen_by_ticket else None),
+                reopen_request_reason=(reopen_by_ticket[row.id].reason if row.id in reopen_by_ticket else None),
+                reopen_rejection_reason=(
+                    reopen_by_ticket[row.id].rejection_reason if row.id in reopen_by_ticket else None
+                ),
             )
             for row in rows
         ]
+
+    def _latest_reopen_requests_by_ticket(
+        self, request_ids: list[UUID]
+    ) -> dict[UUID, SvcTicketReopenRequest]:
+        """Map ticket id → most recent reopen request (any status)."""
+        if not request_ids:
+            return {}
+        unique_ids = list({rid for rid in request_ids})
+        reqs = list(
+            self._db.scalars(
+                select(SvcTicketReopenRequest)
+                .where(SvcTicketReopenRequest.request_id.in_(unique_ids))
+                .order_by(SvcTicketReopenRequest.requested_at.desc())
+            ).all()
+        )
+        out: dict[UUID, SvcTicketReopenRequest] = {}
+        for req in reqs:
+            out.setdefault(req.request_id, req)
+        return out
 
     def _owner_display_names(self, employee_ids: list[UUID]) -> dict[UUID, str]:
         if not employee_ids:
@@ -640,9 +688,24 @@ class ServiceRequestTicketService:
             raise NotFoundException("Service request ticket not found")
         access = self._access.evaluate(ctx, row)
         if not access.can_open:
-            raise AppException("Only the assigned engineer can open this ticket")
+            raise AppException("You cannot open this ticket")
         old = row.status
         now = datetime.now(timezone.utc)
+        # Claim unassigned ticket when engineer opens without NOC TL assignment
+        claimed = False
+        if row.owner_employee_id is None and access.employee_id:
+            prior_owner = row.owner_employee_id
+            self._repo.update(ctx, row_id, owner_employee_id=access.employee_id)
+            row = self._repo.get(ctx, row_id) or row
+            self._record_assignment_history(
+                ctx,
+                row,
+                change_type="assign",
+                old_owner_employee_id=prior_owner,
+                new_owner_employee_id=access.employee_id,
+                reason="Claimed on open (NOC TL assign optional)",
+            )
+            claimed = True
         self._engine.transition(row, "engineer_working")
         updates: dict = {
             "status": row.status,
@@ -657,11 +720,27 @@ class ServiceRequestTicketService:
             sla_msg = "Ticket opened — SLA clock started"
         else:
             sla_msg = "Ticket opened by engineer (SLA already running)"
+        if claimed:
+            sla_msg = f"{sla_msg}; claimed as owner"
         self._repo.update(ctx, row_id, **updates)
         self._record_status(ctx, row, old, row.status, sla_msg)
         self._notify(ctx, row, "ticket_opened", "Ticket opened by owner")
         self._notify_service_heads(ctx, row, "ticket_opened", f"Ticket {row.document_number} opened")
         return self.get_ticket(ctx, row_id)
+
+    def _apply_city_tier_fields(self, fields: dict) -> dict:
+        """Derive city tier + priority (Tier 1=P1, Tier 2=P2, Tier 3=P3) from the sheet."""
+        city = fields.get("end_customer_city")
+        city_type = fields.get("end_customer_city_type")
+        tier = lookup_city_tier(city, city_type)
+        if not tier:
+            return fields
+        meta = TIER_SLA[tier]
+        if not city_type:
+            fields["end_customer_city_type"] = meta["label"]
+        # City-wise SLA sheet drives priority: Tier N → PN
+        fields["priority"] = meta["priority"]
+        return fields
 
     def _resolution_minutes_for(self, row: SvcServiceRequest) -> int:
         policy = CustomerPrioritySlaService(self._db).resolve_policy(
@@ -672,39 +751,66 @@ class ServiceRequestTicketService:
         )
         if policy:
             return policy.duration_minutes
+        city_std = resolve_city_sla(row.end_customer_city, row.end_customer_city_type)
+        if city_std:
+            return city_std.duration_minutes
         if row.sla_id:
             sla = self._db.get(SvcServiceSla, row.sla_id)
             if sla and sla.status == "active":
                 return sla.resolution_minutes
+        # Align with city tiers: P1=8h, P2=16h, P3=24h
         priority_map = {
-            "critical": 240,
-            "p1": 240,
-            "high": 480,
-            "p2": 480,
-            "medium": 1440,
-            "p3": 1440,
+            "critical": TIER_SLA["tier_1"]["duration_minutes"],
+            "p1": TIER_SLA["tier_1"]["duration_minutes"],
+            "high": TIER_SLA["tier_2"]["duration_minutes"],
+            "p2": TIER_SLA["tier_2"]["duration_minutes"],
+            "medium": TIER_SLA["tier_3"]["duration_minutes"],
+            "p3": TIER_SLA["tier_3"]["duration_minutes"],
             "low": 2880,
             "p4": 2880,
         }
-        return priority_map.get((row.priority or "medium").lower(), 1440)
+        return int(priority_map.get((row.priority or "p3").lower(), TIER_SLA["tier_3"]["duration_minutes"]))
 
     def _sla_start_updates(self, row: SvcServiceRequest, start: datetime) -> dict:
-        """Snapshot customer priority SLA on the ticket (immutable after set)."""
+        """Snapshot SLA on the ticket (customer policy → city-wise sheet → fallback)."""
+        city_std = resolve_city_sla(row.end_customer_city, row.end_customer_city_type)
+        # Prefer priority that matches the city tier when the sheet applies.
+        effective_priority = city_std.priority if city_std else row.priority
         policy = CustomerPrioritySlaService(self._db).resolve_policy(
             tenant_id=row.tenant_id,
             company_id=row.company_id,
             customer_id=row.customer_id,
-            priority=row.priority,
+            priority=effective_priority,
         )
-        minutes = self._resolution_minutes_for(row)
-        updates: dict = {"sla_target_minutes": minutes}
+        updates: dict = {}
+
+        if city_std:
+            if not row.end_customer_city_type:
+                updates["end_customer_city_type"] = city_std.label
+            if (row.priority or "").lower() != city_std.priority:
+                updates["priority"] = city_std.priority
+
         if policy:
+            updates["sla_target_minutes"] = policy.duration_minutes
             updates["sla_policy_snapshot"] = policy_snapshot(policy, captured_at=start)
             updates["due_at"] = compute_due_at(start, policy.duration_minutes, policy.calendar_type)
             if policy.sla_id:
                 updates["sla_id"] = policy.sla_id
-        else:
-            updates["due_at"] = start + timedelta(minutes=minutes)
+            return updates
+
+        if city_std:
+            updates["sla_target_minutes"] = city_std.duration_minutes
+            updates["sla_policy_snapshot"] = city_sla_snapshot(
+                city_std, captured_at_iso=start.isoformat()
+            )
+            updates["due_at"] = compute_due_at(
+                start, city_std.duration_minutes, city_std.calendar_type
+            )
+            return updates
+
+        minutes = self._resolution_minutes_for(row)
+        updates["sla_target_minutes"] = minutes
+        updates["due_at"] = start + timedelta(minutes=minutes)
         return updates
 
     @staticmethod
@@ -834,6 +940,7 @@ class ServiceRequestTicketService:
         # Assigned engineer chooses mode/category after opening the ticket
         fields["mode_of_action"] = None
         fields["ticket_category"] = None
+        fields = self._apply_city_tier_fields(fields)
 
         doc = self._numbers.generate(SvcEntityType.REQUEST, cid, SvcServiceRequest, "document_number")
         row = self._repo.create(
@@ -891,6 +998,12 @@ class ServiceRequestTicketService:
             raise AppException("Use the assign endpoint to change ticket owner")
 
         self._enforce_support_selection_rules(row, fields)
+        if "end_customer_city" in fields or "end_customer_city_type" in fields:
+            merged_city = {
+                "end_customer_city": fields.get("end_customer_city", row.end_customer_city),
+                "end_customer_city_type": fields.get("end_customer_city_type", row.end_customer_city_type),
+            }
+            fields.update(self._apply_city_tier_fields(merged_city))
 
         fe_data = fields.pop("field_engineer", None)
         oem_data = fields.pop("oem_support", None)
@@ -1070,7 +1183,7 @@ class ServiceRequestTicketService:
         if row is None:
             raise NotFoundException("Service request ticket not found")
         access = self._access.evaluate(ctx, row)
-        # Stakeholders cannot read comments; Service Head (view_only manager) can.
+        # Stakeholders cannot read comments; NOC TL (view_only manager) can.
         if access.level in (TicketAccessLevel.DENIED, TicketAccessLevel.STAKEHOLDER):
             from core.exceptions import ForbiddenException
             raise ForbiddenException("You do not have access to ticket comments")
@@ -1259,7 +1372,7 @@ class ServiceRequestTicketService:
         if access.level in (TicketAccessLevel.DENIED, TicketAccessLevel.STAKEHOLDER):
             from core.exceptions import ForbiddenException
             raise ForbiddenException("You do not have access to ticket timeline")
-        # Service Head / manager view_only and assign_preview may read timeline.
+        # NOC TL / manager view_only and assign_preview may read timeline.
         if access.level == TicketAccessLevel.VIEW_ONLY and not access.is_manager:
             from core.exceptions import ForbiddenException
             raise ForbiddenException("You do not have access to ticket timeline")
@@ -2173,7 +2286,7 @@ class ServiceRequestTicketService:
         )
 
     def _service_head_user_ids(self, ctx: TenantContext) -> list[UUID]:
-        """Users who triage / assign tickets (Service Head + Service Manager)."""
+        """Users who triage / assign tickets (NOC TL + Service Manager)."""
         from modules.foundation.models.security import SecPermission, SecRole, SecRolePermission, SecUser, SecUserRole
 
         # Prefer assigners: anyone with service.request:approve

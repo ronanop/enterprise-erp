@@ -43,6 +43,7 @@ from modules.ess.schemas import (
     EssFaceCaptureChallengeBody,
     EssFaceCaptureChallengeResponse,
     EssProfilePhotoUploadBody,
+    EssSocialPhotoUploadBody,
     EssFeedAuthorProfile,
     EssFeedCommentCreate,
     EssFeedCommentItem,
@@ -229,13 +230,52 @@ def download_profile_photo(
     )
 
 
+@ess_router.post("/me/social-photo", response_model=APIResponse[EssMeResponse])
+def upload_social_photo(
+    body: EssSocialPhotoUploadBody,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """iConnect+ social avatar — separate from attendance enrollment selfie."""
+    data = EssService(db).upload_social_photo(
+        ctx,
+        image_base64=body.image_base64,
+        file_name=body.file_name,
+    )
+    db.commit()
+    return APIResponse(message="Social photo updated", data=data)
+
+
+@ess_router.get("/me/social-photo")
+def download_social_photo(
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    download = EssService(db).resolve_social_photo_download(ctx)
+    headers = {
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(download.filename)}",
+        "Cache-Control": "private, max-age=300",
+    }
+    if download.path:
+        return FileResponse(
+            download.path,
+            media_type=download.media_type,
+            headers=headers,
+        )
+    return StreamingResponse(
+        BytesIO(download.content or b""),
+        media_type=download.media_type,
+        headers=headers,
+    )
+
+
 @ess_router.get("/employees/{employee_id}/photo")
 def download_colleague_profile_photo(
     employee_id: UUID,
     ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    """Enrolled selfie for a same-company colleague (iConnect+ profile / feed avatar)."""
+    """Same-company iConnect+ social avatar (never attendance selfie)."""
     download = EssService(db).resolve_colleague_profile_photo_download(ctx, employee_id)
     headers = {
         "Content-Disposition": f"inline; filename*=UTF-8''{quote(download.filename)}",

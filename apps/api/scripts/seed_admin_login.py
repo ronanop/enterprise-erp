@@ -2,7 +2,7 @@
 
 Creates or repairs:
   - admin@example.com / Secure1!  (super_admin)
-  - tenant.admin@example.com / Secure1!  (tenant_admin)
+  - connectplus@cachedigitech.com / Connect@123  (tenant_admin)
 
 Uses the BOOTSTRAP tenant. Soft-deletes conflicting non-admin rows with the
 same email so login resolves the admin account.
@@ -35,6 +35,8 @@ from modules.foundation.service.user_service import UserService  # noqa: E402
 from security.password import PasswordHasher  # noqa: E402
 
 DEMO_PASSWORD = "Secure1!"
+TENANT_ADMIN_PASSWORD = "Connect@123"
+LEGACY_TENANT_ADMIN_EMAIL = "tenant.admin@example.com"
 
 ADMIN_SPECS = [
     {
@@ -43,13 +45,15 @@ ADMIN_SPECS = [
         "user_type": "super_admin",
         "role_code": "SUPER_ADMIN",
         "role_name": "Super Admin",
+        "password": DEMO_PASSWORD,
     },
     {
-        "email": "tenant.admin@example.com",
-        "display_name": "Tenant Admin",
+        "email": "connectplus@cachedigitech.com",
+        "display_name": "Connect Plus",
         "user_type": "tenant_admin",
         "role_code": "TENANT_ADMIN",
         "role_name": "Tenant Admin",
+        "password": TENANT_ADMIN_PASSWORD,
     },
 ]
 
@@ -141,10 +145,12 @@ def soft_delete_conflicting_emails(db, emails: list[str], keep_tenant_id) -> int
     return removed
 
 
-def upsert_admin(db, tenant: SecTenant, spec: dict, password_hash: str) -> SecUser:
+def upsert_admin(db, tenant: SecTenant, spec: dict) -> SecUser:
     service = UserService(db)
     role = ensure_role(db, tenant.id, spec["role_code"], spec["role_name"])
     grant_all_permissions(db, tenant.id, role.id)
+    password = spec.get("password", DEMO_PASSWORD)
+    password_hash = PasswordHasher.hash_password(password)
 
     # Prefer an existing row on this tenant (including soft-deleted).
     existing = db.scalar(
@@ -155,10 +161,22 @@ def upsert_admin(db, tenant: SecTenant, spec: dict, password_hash: str) -> SecUs
         )
         .order_by(SecUser.is_deleted.asc(), SecUser.created_at.desc())
     )
+    # Migrate legacy demo tenant admin email onto connectplus identity.
+    if existing is None and spec["email"] == "connectplus@cachedigitech.com":
+        existing = db.scalar(
+            select(SecUser)
+            .where(
+                SecUser.tenant_id == tenant.id,
+                SecUser.email == LEGACY_TENANT_ADMIN_EMAIL,
+                SecUser.user_type == "tenant_admin",
+            )
+            .order_by(SecUser.is_deleted.asc(), SecUser.created_at.desc())
+        )
 
     if existing:
         existing.is_deleted = False
         existing.status = "active"
+        existing.email = spec["email"]
         existing.user_type = spec["user_type"]
         existing.display_name = spec["display_name"]
         existing.password_hash = password_hash
@@ -171,7 +189,7 @@ def upsert_admin(db, tenant: SecTenant, spec: dict, password_hash: str) -> SecUs
         created = service.create_user(
             tenant_id=tenant.id,
             email=spec["email"],
-            password=DEMO_PASSWORD,
+            password=password,
             display_name=spec["display_name"],
             user_type=spec["user_type"],
             created_by=None,
@@ -198,13 +216,12 @@ def upsert_admin(db, tenant: SecTenant, spec: dict, password_hash: str) -> SecUs
 
 
 def main() -> None:
-    password_hash = PasswordHasher.hash_password(DEMO_PASSWORD)
     db = SessionLocal()
     try:
         tenant = get_or_create_bootstrap_tenant(db)
         emails = [s["email"] for s in ADMIN_SPECS]
         removed = soft_delete_conflicting_emails(db, emails, tenant.id)
-        users = [upsert_admin(db, tenant, spec, password_hash) for spec in ADMIN_SPECS]
+        users = [upsert_admin(db, tenant, spec) for spec in ADMIN_SPECS]
         # Soft-delete any remaining active duplicates of these emails.
         for email in emails:
             for row in db.scalars(
@@ -225,14 +242,20 @@ def main() -> None:
         print("=" * 60)
         print(f"Database    : localhost:5433 / erp (PostgreSQL)")
         print(f"Tenant      : {tenant.tenant_code} ({tenant.id})")
-        print(f"Password    : {DEMO_PASSWORD}")
         print(f"Conflicts soft-deleted: {removed}")
         print("-" * 60)
-        for user in users:
-            print(f"  {user.display_name:<18} {user.email:<32} {user.user_type}")
+        for user, spec in zip(users, ADMIN_SPECS, strict=True):
+            print(
+                f"  {user.display_name:<18} {user.email:<32} "
+                f"{user.user_type} / {spec.get('password', DEMO_PASSWORD)}"
+            )
         print("=" * 60)
         print("Sign in at: http://localhost:3000/admin-login")
         print(f'  {{"email":"admin@example.com","password":"{DEMO_PASSWORD}"}}')
+        print(
+            f'  {{"email":"connectplus@cachedigitech.com",'
+            f'"password":"{TENANT_ADMIN_PASSWORD}"}}'
+        )
     except Exception:
         db.rollback()
         raise

@@ -55,6 +55,7 @@ export type EssMe = {
   date_of_joining: string;
   status: string;
   display_name: string;
+  company_name?: string | null;
   department_name?: string | null;
   manager_name?: string | null;
   role_codes?: string[];
@@ -68,6 +69,8 @@ export type EssMe = {
   admin_use_web_portal?: boolean;
   has_profile_photo?: boolean;
   profile_photo_updated_at?: string | null;
+  has_social_photo?: boolean;
+  social_photo_updated_at?: string | null;
 };
 
 export type EssLeaveType = {
@@ -526,6 +529,9 @@ export type EssFeedComment = {
   post_id: string;
   author_employee_id: string;
   author_name: string;
+  author_has_profile_photo?: boolean;
+  author_profile_photo_url?: string | null;
+  author_profile_photo_updated_at?: string | null;
   body: string;
   is_edited: boolean;
   created_at: string;

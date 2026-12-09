@@ -348,6 +348,20 @@ export function IconEdit({ size = 22, color = "#004ac6" }: IconProps) {
   );
 }
 
+export function IconQr({ size = 22, color = "#004ac6" }: IconProps) {
+  return (
+    <Svg {...useBase(size, color)}>
+      <Path d="M4 4h6v6H4z" />
+      <Path d="M14 4h6v6h-6z" />
+      <Path d="M4 14h6v6H4z" />
+      <Path d="M14 14h2v2h-2z" />
+      <Path d="M18 14h2v2h-2z" />
+      <Path d="M14 18h2v2h-2z" />
+      <Path d="M18 18h2v2h-2z" />
+    </Svg>
+  );
+}
+
 export function IconClose({ size = 22, color = "#0b1c30" }: IconProps) {
   return (
     <Svg {...useBase(size, color)}>

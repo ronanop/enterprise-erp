@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Bell,
   CalendarDays,
   Flag,
   KeyRound,
   MessageSquare,
   RefreshCw,
   ScanFace,
+  Settings2,
   Smartphone,
 } from "lucide-react";
 
@@ -22,10 +24,12 @@ import {
 } from "@/services/employee-app-admin-service";
 
 const LINKS = [
+  { href: "/employee-app/app-settings", label: "App settings map", icon: Settings2 },
   { href: "/employee-app/attendance", label: "Attendance & Leave", icon: CalendarDays },
   { href: "/employee-app/feed", label: "Feed moderation", icon: MessageSquare },
   { href: "/employee-app/feature-flags", label: "Feature flags", icon: Flag },
   { href: "/employee-app/face-settings", label: "Face settings", icon: ScanFace },
+  { href: "/employee-app/notifications", label: "Notifications / test push", icon: Bell },
   { href: "/employee-app/device-tokens", label: "Device tokens", icon: Smartphone },
   { href: "/employee-app/integration", label: "Integration key", icon: KeyRound },
 ] as const;

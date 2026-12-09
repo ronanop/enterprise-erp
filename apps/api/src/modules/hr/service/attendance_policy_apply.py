@@ -138,10 +138,15 @@ class AttendancePolicyApplyService:
         early_leave_minutes: int | None = None,
     ) -> str:
         if rule is None:
+            from modules.hr.service.engines.biometric_punch_merge import (
+                FULL_DAY_HOURS_DEFAULT,
+                HALF_DAY_HOURS_DEFAULT,
+            )
+
             return resolve_status_from_hours(
                 total_hours=total_hours,
-                half_day_hours=Decimal("4"),
-                full_day_hours=Decimal("8"),
+                half_day_hours=HALF_DAY_HOURS_DEFAULT,
+                full_day_hours=FULL_DAY_HOURS_DEFAULT,
                 current_status=current_status,
                 early_leave_minutes=early_leave_minutes,
                 early_leave_half_day_minutes=120,

@@ -118,6 +118,7 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("status", "Status"),
         _col("locked", "Locked"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "leads": [
@@ -190,6 +191,7 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("need_text", "Need"),
         _col("timeline_text", "Timeline"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "opportunities": [
@@ -292,6 +294,7 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("owner_employee_id", "Owner Employee"),
         _col("presales_owner_id", "Presales Owner"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "oem_quotes": [
@@ -348,6 +351,7 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("company_account_id", "Company Account ID"),
         _col("contact_id", "Contact ID"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "purchase_orders": [
@@ -402,6 +406,7 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("quote_id", "Quote ID"),
         _col("company_account_id", "Company Account ID"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "contacts": [
@@ -441,13 +446,15 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("related_to", "Related To"),
         _col("lead_id", "Lead"),
         _col("opportunity_id", "Opportunity"),
-        _col("company_account_id", "Company Account"),
+        _col("company_account_id", "Company Account ID"),
+        _col("company_account_name", "Company Name"),
         _col("organizer_employee_id", "Organizer"),
         _col("tagged_employee_id", "Tagged Employee"),
         _col("status", "Status"),
         _col("outcome", "Outcome"),
         _col("repeat_rule", "Repeat Rule"),
         _col("created_at", "Created At"),
+        _col("updated_at", "Updated At"),
         _col("created_by", "Created By"),
     ],
     "customer_followups": [

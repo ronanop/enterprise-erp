@@ -126,12 +126,13 @@ SERVICE_FIELD_ENGINEER_PERMISSIONS = [
 
 # Plan aliases (same permission sets; display / seed names only):
 # Service Delivery Head ≈ SERVICE_COORDINATOR / SERVICE_MANAGER (approve + assign)
-# Knock TL ≈ SERVICE_MANAGER / SERVICE_COORDINATOR (assign + approve)
+# NOC TL (NOC Team Leader) ≈ SERVICE_MANAGER / SERVICE_COORDINATOR (assign + approve)
 # Service Engineer ≈ SERVICE_ENGINEER
 # Admin ≈ SERVICE_ADMIN
 SERVICE_ROLE_ALIASES: dict[str, tuple[str, str]] = {
     "SERVICE_DELIVERY_HEAD": ("SERVICE_COORDINATOR", "Service Delivery Head"),
-    "KNOCK_TL": ("SERVICE_MANAGER", "Knock TL"),
+    "KNOCK_TL": ("SERVICE_MANAGER", "NOC TL"),
+    "NOC_TL": ("SERVICE_MANAGER", "NOC TL"),
     "SERVICE_ENGINEER": ("SERVICE_ENGINEER", "Service Engineer"),
     "SERVICE_ADMIN": ("SERVICE_ADMIN", "Service Admin"),
 }

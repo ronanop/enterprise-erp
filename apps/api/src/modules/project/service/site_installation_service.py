@@ -432,6 +432,7 @@ class SiteInstallationService:
         action_stage: dict[str, str] = {
             "complete_survey": SiteWorkflowStage.SURVEY.value,
             "complete_scm": SiteWorkflowStage.SCM.value,
+            "complete_iut": SiteWorkflowStage.IUT.value,
             "complete_onsite_delivery": SiteWorkflowStage.ONSITE_DELIVERY.value,
             "complete_material_handover": SiteWorkflowStage.MATERIAL_HANDOVER.value,
             "complete_onsite": SiteWorkflowStage.ONSITE.value,
@@ -550,7 +551,42 @@ class SiteInstallationService:
                     line_date = line_date.isoformat()
                 elif line_date is not None:
                     line_date = str(line_date).strip() or None
-                out.append({"type": typ, "quantity": qty, "date": line_date})
+                line: dict = {"type": typ, "quantity": qty, "date": line_date}
+                site_name = str(item.get("site_name") or "").strip() or None
+                if site_name:
+                    line["site_name"] = site_name
+                iut_done = item.get("iut_done")
+                if iut_done is True or str(iut_done).strip().lower() in {
+                    "1",
+                    "true",
+                    "yes",
+                }:
+                    line["iut_done"] = True
+                elif iut_done is False or str(iut_done).strip().lower() in {
+                    "0",
+                    "false",
+                    "no",
+                }:
+                    line["iut_done"] = False
+                else:
+                    line["iut_done"] = None
+                for key in (
+                    "iut_yes_at",
+                    "iut_new_site_name",
+                    "iut_original_site_name",
+                ):
+                    raw_val = item.get(key)
+                    if raw_val is None:
+                        line[key] = None
+                    else:
+                        text = str(raw_val).strip()
+                        line[key] = text or None
+                try:
+                    iut_qty = int(item.get("iut_quantity"))
+                    line["iut_quantity"] = iut_qty if iut_qty >= 0 else None
+                except (TypeError, ValueError):
+                    line["iut_quantity"] = None
+                out.append(line)
         return out
 
     @staticmethod
@@ -559,9 +595,105 @@ class SiteInstallationService:
             return value.isoformat()
         return value
 
+    @staticmethod
+    def _line_qty_int(value: object) -> int:
+        try:
+            n = int(str(value).strip() or "0")
+        except (TypeError, ValueError):
+            return 0
+        return max(0, n)
+
+    @classmethod
+    def _normalize_delivery_waves(
+        cls, raw_waves: object, *, delivered: int, onsite: int, installed: int
+    ) -> list[dict]:
+        """Normalize wave rows; synthesize wave 1 from aggregates when missing."""
+        waves: list[dict] = []
+        if isinstance(raw_waves, list):
+            for index, item in enumerate(raw_waves):
+                if hasattr(item, "model_dump"):
+                    item = item.model_dump(mode="json")
+                if not isinstance(item, dict):
+                    continue
+                scm_qty = cls._line_qty_int(item.get("scm_quantity"))
+                onsite_iut_qty = min(
+                    cls._line_qty_int(item.get("onsite_iut_quantity")), scm_qty
+                )
+                onsite_qty = min(
+                    cls._line_qty_int(item.get("onsite_quantity")),
+                    max(0, scm_qty - onsite_iut_qty),
+                )
+                installed_iut_qty = min(
+                    cls._line_qty_int(item.get("installed_iut_quantity")),
+                    onsite_iut_qty,
+                )
+                installed_qty = min(
+                    cls._line_qty_int(item.get("installed_quantity")), onsite_qty
+                )
+                if (
+                    scm_qty <= 0
+                    and onsite_qty <= 0
+                    and onsite_iut_qty <= 0
+                    and installed_qty <= 0
+                    and installed_iut_qty <= 0
+                ):
+                    continue
+                mo_raw = item.get("mo_request")
+                mo_request = (
+                    True
+                    if mo_raw is True or str(mo_raw).strip().lower() in {"1", "true", "yes"}
+                    else False
+                    if mo_raw is False
+                    or str(mo_raw).strip().lower() in {"0", "false", "no"}
+                    else None
+                )
+                waves.append(
+                    {
+                        "wave_no": index + 1,
+                        "scm_quantity": scm_qty,
+                        "delivery_date": cls._json_safe_value(
+                            item.get("delivery_date")
+                        ),
+                        "onsite_quantity": onsite_qty,
+                        "onsite_iut_quantity": onsite_iut_qty,
+                        "onsite_delivery_date": cls._json_safe_value(
+                            item.get("onsite_delivery_date")
+                        ),
+                        "installed_quantity": installed_qty,
+                        "installed_iut_quantity": installed_iut_qty,
+                        "installed_date": cls._json_safe_value(
+                            item.get("installed_date")
+                        ),
+                        "mo_request": mo_request,
+                        "mo_request_date": cls._json_safe_value(
+                            item.get("mo_request_date")
+                        ),
+                    }
+                )
+        if not waves and (delivered > 0 or onsite > 0 or installed > 0):
+            scm_qty = max(delivered, onsite, installed)
+            onsite_qty = min(max(onsite, installed), scm_qty)
+            installed_qty = min(installed, onsite_qty)
+            waves.append(
+                {
+                    "wave_no": 1,
+                    "scm_quantity": scm_qty,
+                    "delivery_date": None,
+                    "onsite_quantity": onsite_qty,
+                    "onsite_iut_quantity": 0,
+                    "onsite_delivery_date": None,
+                    "installed_quantity": installed_qty,
+                    "installed_iut_quantity": 0,
+                    "installed_date": None,
+                    "mo_request": None,
+                    "mo_request_date": None,
+                }
+            )
+        return waves
+
     @classmethod
     def _normalize_cloud_po_lines(cls, raw: object) -> list[dict]:
-        """Coerce CloudPoLine models/dates into JSONB-safe dicts."""
+        """Coerce CloudPoLine models/dates into JSONB-safe dicts; sync wave aggregates."""
         if not isinstance(raw, list):
             return []
         out: list[dict] = []
@@ -574,6 +706,68 @@ class SiteInstallationService:
                 key: cls._json_safe_value(value)
                 for key, value in item.items()
             }
+            quantity = cls._line_qty_int(line.get("quantity"))
+            delivered = cls._line_qty_int(line.get("delivered_quantity"))
+            onsite = cls._line_qty_int(line.get("onsite_delivered_quantity"))
+            installed = cls._line_qty_int(line.get("installed_quantity"))
+            if quantity > 0:
+                delivered = min(delivered, quantity)
+            waves = cls._normalize_delivery_waves(
+                line.get("delivery_waves"),
+                delivered=delivered,
+                onsite=onsite,
+                installed=installed,
+            )
+            if waves:
+                delivered = sum(int(w["scm_quantity"]) for w in waves)
+                onsite = sum(
+                    int(w["onsite_quantity"]) + int(w.get("onsite_iut_quantity") or 0)
+                    for w in waves
+                )
+                installed = sum(
+                    int(w["installed_quantity"])
+                    + int(w.get("installed_iut_quantity") or 0)
+                    for w in waves
+                )
+                if quantity > 0:
+                    delivered = min(delivered, quantity)
+                onsite = min(onsite, delivered)
+                installed = min(installed, onsite)
+                line["delivery_waves"] = waves
+                line["delivery_date"] = (
+                    waves[-1].get("delivery_date")
+                    if delivered > 0
+                    else None
+                )
+                line["onsite_delivery_date"] = (
+                    next(
+                        (
+                            w.get("onsite_delivery_date")
+                            for w in reversed(waves)
+                            if w.get("onsite_delivery_date")
+                        ),
+                        None,
+                    )
+                    if onsite > 0
+                    else None
+                )
+                line["installed_date"] = (
+                    next(
+                        (
+                            w.get("installed_date")
+                            for w in reversed(waves)
+                            if w.get("installed_date")
+                        ),
+                        None,
+                    )
+                    if installed > 0
+                    else None
+                )
+            else:
+                line.pop("delivery_waves", None)
+            line["delivered_quantity"] = delivered
+            line["onsite_delivered_quantity"] = onsite
+            line["installed_quantity"] = installed
             out.append(line)
         return out
 
@@ -1608,14 +1802,34 @@ class SiteInstallationService:
                 updates["scm_assignee_employee_id"] = scm_owner
             if getattr(row, "scm_assigned_date", None) is None:
                 updates["scm_assigned_date"] = date.today()
-        # Auto-assign Onsite Delivery to the Project Manager when SCM completes
+        # Auto-assign IUT to the Project Manager when SCM completes
         if action == "complete_scm" and project.project_manager_employee_id:
-            if not getattr(row, "onsite_delivery_assignee_employee_id", None):
-                updates["onsite_delivery_assignee_employee_id"] = (
-                    project.project_manager_employee_id
-                )
-            if getattr(row, "onsite_delivery_assigned_date", None) is None:
-                updates["onsite_delivery_assigned_date"] = date.today()
+            if not getattr(row, "iut_assignee_employee_id", None):
+                updates["iut_assignee_employee_id"] = project.project_manager_employee_id
+            if getattr(row, "iut_assigned_date", None) is None:
+                updates["iut_assigned_date"] = date.today()
+        # Apply per-line IUT site overwrite, then auto-assign Onsite Delivery to PM
+        if action == "complete_iut":
+            lines = getattr(row, "cloud_po_lines", None) or []
+            if isinstance(lines, list) and lines:
+                updates["cloud_po_lines"] = engine.apply_iut_site_overwrites(lines)
+            for material_attr in (
+                "cable_lines",
+                "industrial_socket_lines",
+                "lug_lines",
+            ):
+                material_lines = getattr(row, material_attr, None) or []
+                if isinstance(material_lines, list) and material_lines:
+                    updates[material_attr] = engine.apply_iut_site_overwrites(
+                        material_lines, material=True
+                    )
+            if project.project_manager_employee_id:
+                if not getattr(row, "onsite_delivery_assignee_employee_id", None):
+                    updates["onsite_delivery_assignee_employee_id"] = (
+                        project.project_manager_employee_id
+                    )
+                if getattr(row, "onsite_delivery_assigned_date", None) is None:
+                    updates["onsite_delivery_assigned_date"] = date.today()
         if final_stage == SiteWorkflowStage.COMPLETED.value:
             updates["status"] = SiteInstallationStatus.COMPLETED.value
             project = self._projects.get(ctx, project_id)

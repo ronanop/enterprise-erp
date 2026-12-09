@@ -32,7 +32,7 @@ export type QuoteExportInput = {
   paymentTerms?: string | null;
 };
 
-/** Fixed Cache Technologies letterhead from the QT template. */
+/** Fixed Cache Technologies letterhead from the QT template (fallback only). */
 export const CACHE_LETTERHEAD: QuoteExportSeller = {
   companyName: "Cache Technologies",
   companyCode: "CT",
@@ -40,6 +40,80 @@ export const CACHE_LETTERHEAD: QuoteExportSeller = {
   gst: "GST:07AAWPG7418G2ZC",
   orderToName: "Cache technologies",
 };
+
+/** Mirrors ``modules.crm.domain.quote_terms.DEFAULT_GENERAL_TERMS`` for empty-terms PDF fallback. */
+export const QUOTE_DEFAULT_GENERAL_TERMS = `General Terms & Conditions
+1. Price validity: prices are valid for 15 days from the quote date unless stated otherwise.
+2. Taxes: GST and other applicable taxes are extra at the prevailing rate.
+3. Delivery lead time: indicative only and subject to OEM / distributor confirmation; it is confirmed on order acceptance.
+4. Currency fluctuation: prices assume the INR/USD rate on the quote date. A movement of up to 2% is absorbed by us; beyond 2% the price will be renegotiated.
+5. Payment terms: as agreed on the purchase order; delayed payments attract interest at 1% per month.
+6. Warranty: as per OEM warranty terms, starting from the OEM invoice date.
+7. Installation: included only where explicitly quoted.
+8. Orders once placed with the OEM cannot be cancelled or returned.`;
+
+function joinAddressParts(parts: Array<string | null | undefined>): string {
+  return parts
+    .map((part) => (part || "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Seller letterhead from lead-selected Cache Legal Entity on the quote. */
+export function sellerFromQuoteEntity(quote: Quote): QuoteExportSeller {
+  const name = (quote.entity_name || "").trim() || CACHE_LETTERHEAD.companyName;
+  const address = (quote.entity_address || "").trim() || CACHE_LETTERHEAD.address;
+  const gstRaw = (quote.entity_gst || "").trim();
+  const gst = gstRaw
+    ? gstRaw.toUpperCase().startsWith("GST")
+      ? gstRaw
+      : `GST:${gstRaw}`
+    : CACHE_LETTERHEAD.gst;
+  return {
+    companyName: name,
+    companyCode: CACHE_LETTERHEAD.companyCode,
+    address,
+    gst,
+    orderToName: name,
+  };
+}
+
+function normParty(value: string | null | undefined): string {
+  return (value || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** Customer “To” party — account/billing snapshot, never Cache Legal Entity. */
+export function customerPartyFromQuote(
+  quote: Quote,
+  overrides?: { name?: string | null; address?: string | null },
+): { name: string; address: string } {
+  const entityName = normParty(quote.entity_name);
+  const entityAddress = normParty(quote.entity_address);
+
+  let name = (overrides?.name || quote.account_name || "").trim();
+  // Guard: account_name must not accidentally be the selling entity.
+  if (name && entityName && normParty(name) === entityName) {
+    name = "";
+  }
+
+  let address =
+    (overrides?.address || "").trim() ||
+    joinAddressParts([
+      quote.billing_street,
+      quote.billing_city,
+      quote.billing_state,
+      quote.billing_zip,
+      quote.billing_country,
+    ]);
+  if (address && entityAddress && normParty(address) === entityAddress) {
+    address = "";
+  }
+
+  return {
+    name: name || "-",
+    address: address || "-",
+  };
+}
 
 const MARGIN_L = 2.49;
 const MARGIN_R = 2.49;
@@ -162,16 +236,8 @@ function defaultCoverLetter(): string {
   );
 }
 
-function defaultTerms(input: QuoteExportInput): string {
-  const orderOn = input.seller.orderToName || input.seller.companyName;
-  const delivery = input.deliveryPeriod?.trim() || "1-2 Weeks from the date of PO";
-  const payment = input.paymentTerms?.trim() || "30 days from the date of invoice";
-  return [
-    "Prices: In INR, Exclusive of Taxes. Taxes extra as applicable as per Govt. of India.",
-    `Order to be placed on: ${orderOn}`,
-    `Delivery Period : ${delivery}`,
-    `Payment terms: ${payment}`,
-  ].join("\n");
+function defaultTerms(_input: QuoteExportInput): string {
+  return QUOTE_DEFAULT_GENERAL_TERMS;
 }
 
 async function loadImageDataUrl(path: string): Promise<string> {
@@ -219,11 +285,16 @@ function drawFooter(doc: jsPDF): void {
   );
 }
 
-/** Always returns the Cache Technologies QT letterhead. */
+/**
+ * Legacy letterhead helper — prefers quote Cache Legal Entity when provided,
+ * otherwise the fixed Cache Technologies QT template.
+ */
 export async function loadSellerLetterhead(
   _companyId?: string | null,
   _branchId?: string | null,
+  quote?: Quote | null,
 ): Promise<QuoteExportSeller> {
+  if (quote) return sellerFromQuoteEntity(quote);
   return { ...CACHE_LETTERHEAD };
 }
 
@@ -263,16 +334,20 @@ export async function exportQuotePdf(
 
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const { quote, lines } = input;
-  const seller = input.seller?.companyName ? input.seller : CACHE_LETTERHEAD;
+  const seller = input.seller?.companyName
+    ? input.seller
+    : sellerFromQuoteEntity(quote);
   const subject = (input.subject || quote.subject || "Quotation").trim();
   const ownerName = stripEmployeeCodeSuffix(
     (input.ownerName || quote.owner_name || "-").trim(),
   ) || "-";
-  const customerName = (input.customerName || quote.entity_name || quote.account_name || "-")
+  const customerFallback = customerPartyFromQuote(quote);
+  const customerName = (input.customerName || customerFallback.name || "-")
     .trim()
     .toUpperCase();
-  const customerAddress = (input.customerAddress || quote.entity_address || "-").trim();
-  const termsText = (input.termsOverride || quote.terms || "").trim() || defaultTerms({ ...input, seller });
+  const customerAddress = (input.customerAddress || customerFallback.address || "-").trim();
+  const termsText =
+    (input.termsOverride || quote.terms || "").trim() || defaultTerms({ ...input, seller });
   const cover = (input.coverLetter || "").trim() || defaultCoverLetter();
   const ref = buildRef(quote, seller.companyCode || "CT");
   const validity = formatDisplayDate(quote.valid_until);

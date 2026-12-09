@@ -287,8 +287,18 @@ export type FieldSpec = {
   showDate?: boolean;
   /** For type_qty_lines - lock type/qty; only dates editable (SCM). */
   datesOnly?: boolean;
-  /** For cloud_po_lines - SCM / onsite receipt / installation qty tracking. */
-  deliveryMode?: "scm" | "onsite" | "install";
+  /** For cloud_po_lines - SCM / IUT / onsite receipt / installation qty tracking. */
+  deliveryMode?: "scm" | "iut" | "onsite" | "install";
+  /**
+   * IUT mode: sibling type_qty_lines field names rendered inside the PO IUT table
+   * (Cable / Industrial Socket / Lugs).
+   */
+  iutMaterialFields?: {
+    cable?: string;
+    socket?: string;
+    lug?: string;
+    defaultSiteField?: string;
+  };
   /** Force this control disabled even when the form is editable (reference sections). */
   readOnly?: boolean;
   /** Hide field unless predicate returns true. */
@@ -436,7 +446,7 @@ export function ProjectsRecordForm({
   }
 
   /**
-   * Yes → stamp linked `*_date` fields with today (locked in UI).
+   * Yes → stamp linked `*_date` fields with today (editable; future dates blocked).
    * No → clear linked dates so the expected-date picker is empty/editable;
    *      also clear any non-date linked fields (e.g. handover person).
    * Unset → clear all linked fields.
@@ -455,6 +465,31 @@ export function ProjectsRecordForm({
       }
       return next;
     });
+  }
+
+  function isYesLinkedDateField(field: FieldSpec): boolean {
+    if (field.type !== "date") return false;
+    for (const section of sections) {
+      for (const f of section.fields) {
+        if (
+          f.type === "yesno" &&
+          (f.clearFieldsOnChange ?? []).includes(field.name) &&
+          values[f.name] === "true"
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function setDateValue(field: FieldSpec, raw: string) {
+    if (formReadOnly) return;
+    const value = raw.trim();
+    if (isYesLinkedDateField(field) && value && value > todayISODate()) {
+      return;
+    }
+    set(field.name, value);
   }
 
   /** Paired date shows for both Yes and No; other gates (e.g. isServer) still apply. */
@@ -521,6 +556,18 @@ export function ProjectsRecordForm({
   function renderFieldControl(field: FieldSpec) {
     const controlDisabled = formReadOnly || Boolean(field.readOnly);
     if (field.type === "cloud_po_lines") {
+      const materialFields = field.iutMaterialFields;
+      const materials =
+        field.deliveryMode === "iut" && materialFields
+          ? {
+            cable: values[materialFields.cable ?? "cable_lines"] ?? "",
+            socket: values[materialFields.socket ?? "socket_lines"] ?? "",
+            lug: values[materialFields.lug ?? "lug_lines"] ?? "",
+            defaultSite: (
+              values[materialFields.defaultSiteField ?? "intake_site_name"] ?? ""
+            ).trim(),
+          }
+          : undefined;
       return (
         <CloudPoDeliveryLinesEditor
           value={values[field.name] ?? ""}
@@ -530,7 +577,19 @@ export function ProjectsRecordForm({
               ? "onsite"
               : field.deliveryMode === "install"
                 ? "install"
-                : "scm"
+                : field.deliveryMode === "iut"
+                  ? "iut"
+                  : "scm"
+          }
+          materials={materials}
+          onMaterialsChange={
+            materials && materialFields
+              ? (next) => {
+                if (materialFields.cable) set(materialFields.cable, next.cable);
+                if (materialFields.socket) set(materialFields.socket, next.socket);
+                if (materialFields.lug) set(materialFields.lug, next.lug);
+              }
+              : undefined
           }
           onChange={(next) => set(field.name, next)}
         />
@@ -677,6 +736,7 @@ export function ProjectsRecordForm({
       );
     }
     if (field.type === "date") {
+      const yesLinked = isYesLinkedDateField(field);
       return (
         <Input
           className={cn(
@@ -687,9 +747,9 @@ export function ProjectsRecordForm({
           value={values[field.name] ?? ""}
           placeholder={field.placeholder}
           min={field.min}
-          max={field.max}
+          max={yesLinked ? todayISODate() : field.max}
           disabled={formReadOnly}
-          onChange={(e) => set(field.name, e.target.value)}
+          onChange={(e) => setDateValue(field, e.target.value)}
         />
       );
     }
@@ -832,6 +892,22 @@ export function ProjectsRecordForm({
       return;
     }
 
+    const today = todayISODate();
+    const futureYesDates = sections
+      .flatMap((s) => s.fields)
+      .filter((f) => isFieldVisible(f) && isYesLinkedDateField(f))
+      .filter((f) => {
+        const value = (values[f.name] ?? "").trim();
+        return Boolean(value) && value > today;
+      })
+      .map((f) => f.label);
+    if (futureYesDates.length > 0) {
+      setError(
+        `Future dates are not allowed for completed steps: ${futureYesDates.join(", ")}.`,
+      );
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -899,7 +975,6 @@ export function ProjectsRecordForm({
               {groupFieldBlocks(section.fields).map((block) => {
                 if (block.kind === "pair") {
                   if (!isFieldVisible(block.checkbox)) return null;
-                  const answer = values[block.checkbox.name];
                   const dateVisible = isPairedDateVisible(block.checkbox, block.date);
                   return (
                     <div
@@ -907,7 +982,7 @@ export function ProjectsRecordForm({
                       className={cn(
                         "grid min-w-0 grid-cols-1 items-start gap-x-8 gap-y-5",
                         // Always reserve full row width so checkboxes stay in the left column;
-                        // date appears in the right column when Yes (today, locked) or No (expected).
+                        // date appears in the right column when Yes (today default) or No (expected).
                         section.columns === 3
                           ? "sm:col-span-2 xl:col-span-3 sm:grid-cols-2"
                           : "sm:col-span-2 sm:grid-cols-2",
@@ -917,7 +992,6 @@ export function ProjectsRecordForm({
                       {dateVisible ? (
                         renderField(block.date, undefined, {
                           labelOverride: pairedDateLabel(block.checkbox.name, block.date),
-                          forceReadOnly: answer === "true",
                         })
                       ) : (
                         <div className="hidden sm:block" aria-hidden="true" />

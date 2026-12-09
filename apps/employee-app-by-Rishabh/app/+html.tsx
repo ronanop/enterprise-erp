@@ -39,10 +39,30 @@ export default function Root({ children }: { children: ReactNode }) {
 const responsiveBackground = `
 html, body, #root {
   height: 100%;
+  min-height: 100%;
+  min-height: 100dvh;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
 }
 body {
-  margin: 0;
   background-color: #f8f9ff;
   overscroll-behavior: none;
+  /* Avoid mobile browser chrome making the first paint taller than the visual viewport. */
+  position: fixed;
+  inset: 0;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  /* RN-web absolute stacks need a definite containing block from first paint. */
+  position: relative;
+}
+#root > div {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
 }
 `;

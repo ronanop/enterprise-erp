@@ -88,7 +88,15 @@ def create_app() -> FastAPI:
     if settings.cors_origin_regex:
         cors_kwargs["allow_origin_regex"] = settings.cors_origin_regex
     elif settings.is_development:
-        cors_kwargs["allow_origin_regex"] = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+        # Localhost + RFC1918 LAN hosts so phones/laptops on Wi-Fi can open the UI.
+        cors_kwargs["allow_origin_regex"] = (
+            r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+            r"|https?://("
+            r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+            r"|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}"
+            r"|192\.168\.\d{1,3}\.\d{1,3}"
+            r")(:\d+)?"
+        )
     else:
         # Production fallback: any iconnectplus host + local Next rewrites.
         cors_kwargs["allow_origin_regex"] = (

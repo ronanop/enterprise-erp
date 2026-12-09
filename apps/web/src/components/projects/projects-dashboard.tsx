@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  ArrowLeftRight,
   CloudUpload,
   MapPin,
   Package,
@@ -65,6 +66,13 @@ const FLOW_STAGES = [
   { key: "survey", label: "Survey", short: "Survey", href: "/projects/survey", icon: MapPin },
   { key: "scm", label: "SCM / Logistics", short: "SCM", href: "/projects/scm", icon: Package },
   {
+    key: "iut",
+    label: "IUT",
+    short: "IUT",
+    href: "/projects/iut",
+    icon: ArrowLeftRight,
+  },
+  {
     key: "onsite_delivery",
     label: "Onsite Delivery",
     short: "Onsite",
@@ -117,6 +125,7 @@ const ACTIVE_STAGES = new Set([
   "assignment",
   "survey",
   "scm",
+  "iut",
   "onsite",
   "onsite_delivery",
   "material_handover",
@@ -167,6 +176,8 @@ function ProjectsAdminDashboard() {
   const [data, setData] = useState<ProjectsOverview | null>(null);
   const [poQueue, setPoQueue] = useState<ProjectPoQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [programFilter, setProgramFilter] = useState<string>("all");
+  const [siteFilter, setSiteFilter] = useState<string>("all");
   const authenticated = typeof window !== "undefined" ? isAuthenticated() : false;
 
   const load = useCallback(async () => {
@@ -187,7 +198,125 @@ function ProjectsAdminDashboard() {
     void load();
   }, [load]);
 
-  const sites = data?.siteInstallations ?? [];
+  const allProjects = data?.projects ?? [];
+  const allSites = data?.siteInstallations ?? [];
+
+  const programCodes = useMemo(() => {
+    const codes = new Set<string>();
+    for (const p of allProjects) {
+      const code = (p.program_code || "").trim();
+      if (code) codes.add(code);
+    }
+    for (const row of poQueue) {
+      const code = (row.program_code || "").trim();
+      if (code) codes.add(code);
+    }
+    return [...codes].sort((a, b) => a.localeCompare(b));
+  }, [allProjects, poQueue]);
+
+  useEffect(() => {
+    if (programFilter === "all") return;
+    if (!programCodes.some((c) => c.toLowerCase() === programFilter.toLowerCase())) {
+      setProgramFilter("all");
+    }
+  }, [programCodes, programFilter]);
+
+  const programProjects = useMemo(() => {
+    if (programFilter === "all") return allProjects;
+    const needle = programFilter.toLowerCase();
+    return allProjects.filter(
+      (p) => (p.program_code || "").trim().toLowerCase() === needle,
+    );
+  }, [allProjects, programFilter]);
+
+  const programProjectIds = useMemo(
+    () => new Set(programProjects.map((p) => p.id)),
+    [programProjects],
+  );
+
+  const programSites = useMemo(() => {
+    if (programFilter === "all") return allSites;
+    return allSites.filter((s) => programProjectIds.has(s.project_id));
+  }, [allSites, programFilter, programProjectIds]);
+
+  const programPoQueue = useMemo(() => {
+    if (programFilter === "all") return poQueue;
+    const needle = programFilter.toLowerCase();
+    return poQueue.filter(
+      (row) => (row.program_code || "").trim().toLowerCase() === needle,
+    );
+  }, [poQueue, programFilter]);
+
+  const siteNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const site of programSites) {
+      const name = (site.site_name || "").trim();
+      if (name) names.add(name);
+    }
+    for (const row of programPoQueue) {
+      const name = (row.site_name || "").trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [programPoQueue, programSites]);
+
+  useEffect(() => {
+    if (siteFilter === "all") return;
+    if (!siteNames.some((name) => name.toLowerCase() === siteFilter.toLowerCase())) {
+      setSiteFilter("all");
+    }
+  }, [siteFilter, siteNames]);
+
+  // Reset site when project-code filter changes so the site list stays coherent.
+  useEffect(() => {
+    setSiteFilter("all");
+  }, [programFilter]);
+
+  const sites = useMemo(() => {
+    if (siteFilter === "all") return programSites;
+    const needle = siteFilter.toLowerCase();
+    return programSites.filter(
+      (s) => (s.site_name || "").trim().toLowerCase() === needle,
+    );
+  }, [programSites, siteFilter]);
+
+  const filteredPoQueue = useMemo(() => {
+    if (siteFilter === "all") return programPoQueue;
+    const needle = siteFilter.toLowerCase();
+    return programPoQueue.filter(
+      (row) => (row.site_name || "").trim().toLowerCase() === needle,
+    );
+  }, [programPoQueue, siteFilter]);
+
+  const filteredProjects = useMemo(() => {
+    if (siteFilter === "all") return programProjects;
+    const ids = new Set(sites.map((s) => s.project_id));
+    return programProjects.filter((p) => ids.has(p.id));
+  }, [programProjects, siteFilter, sites]);
+
+  const queueCloudCount = useMemo(
+    () =>
+      new Set(
+        filteredPoQueue
+          .map((row) => (row.cloud_name || "").trim().toLowerCase())
+          .filter(Boolean),
+      ).size,
+    [filteredPoQueue],
+  );
+
+  const queueSiteCount = useMemo(
+    () =>
+      new Set(
+        filteredPoQueue
+          .map((row) => (row.site_name || "").trim().toLowerCase())
+          .filter(Boolean),
+      ).size,
+    [filteredPoQueue],
+  );
+
+  const programFilterActive = programFilter !== "all";
+  const siteFilterActive = siteFilter !== "all";
+  const filterActive = programFilterActive || siteFilterActive;
 
   const kpis = useMemo(() => {
     const byStage = (key: string) =>
@@ -198,23 +327,36 @@ function ProjectsAdminDashboard() {
     ).length;
     const completed = byStage("completed");
     const needSurvey = sites.filter(needsSurveyOwner).length;
-    const poClouds = new Set(
-      poQueue
-        .map((row) => (row.cloud_name || "").trim().toLowerCase())
-        .filter(Boolean),
-    ).size;
+
+    // When filters are on, prefer live created sites; if none yet,
+    // fall back to unique Site values from the matching PO queue rows.
+    const totalSites =
+      sites.length > 0
+        ? sites.length
+        : filterActive
+          ? queueSiteCount
+          : 0;
 
     return {
-      total: sites.length,
+      total: filterActive ? totalSites : sites.length,
       active,
       completed,
       needSurvey,
-      poQueueLines: poQueue.length,
-      poClouds,
-      projects: data?.projects.length ?? 0,
+      poQueueLines: filteredPoQueue.length,
+      poClouds: queueCloudCount,
+      poSites: queueSiteCount,
+      projects: filteredProjects.length,
       byStage,
+      usingQueueFallback: filterActive && sites.length === 0 && queueSiteCount > 0,
     };
-  }, [data?.projects.length, poQueue, sites]);
+  }, [
+    filterActive,
+    filteredPoQueue.length,
+    filteredProjects.length,
+    queueCloudCount,
+    queueSiteCount,
+    sites,
+  ]);
 
   const stageFunnel = useMemo(
     () =>
@@ -247,6 +389,7 @@ function ProjectsAdminDashboard() {
       "survey",
       "acceptance",
       "scm",
+      "iut",
       "onsite_delivery",
       "material_handover",
       "installation",
@@ -267,9 +410,9 @@ function ProjectsAdminDashboard() {
 
   const projectById = useMemo(() => {
     const map = new Map<string, Project>();
-    for (const p of data?.projects ?? []) map.set(p.id, p);
+    for (const p of filteredProjects) map.set(p.id, p);
     return map;
-  }, [data?.projects]);
+  }, [filteredProjects]);
 
   const authBlocked =
     Boolean(data?.statusCodes.includes(401)) || (!authenticated && Boolean(data?.partial));
@@ -280,35 +423,40 @@ function ProjectsAdminDashboard() {
         title="Projects Dashboard"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="cursor-pointer transition-colors duration-200"
-              asChild
+            <label className="sr-only" htmlFor="projects-program-filter">
+              Project Code
+            </label>
+            <select
+              id="projects-program-filter"
+              value={programFilter}
+              onChange={(event) => setProgramFilter(event.target.value)}
+              className="h-8 max-w-[11rem] cursor-pointer rounded-md border border-input bg-background px-2 text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={loading}
             >
-              <Link href="/projects/po-queue">
-                <ShoppingCart className="size-3.5" />
-                PO Queue
-                {kpis.poQueueLines > 0 ? (
-                  <Badge variant="secondary" className="ml-1 tabular-nums">
-                    {kpis.poQueueLines}
-                  </Badge>
-                ) : null}
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="cursor-pointer transition-colors duration-200"
-              asChild
+              <option value="all">All project codes</option>
+              {programCodes.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+            <label className="sr-only" htmlFor="projects-site-filter">
+              Site name
+            </label>
+            <select
+              id="projects-site-filter"
+              value={siteFilter}
+              onChange={(event) => setSiteFilter(event.target.value)}
+              className="h-8 max-w-[14rem] cursor-pointer rounded-md border border-input bg-background px-2 text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={loading}
             >
-              <Link href="/projects/projects">
-                <Building2 className="size-3.5" />
-                Projects
-              </Link>
-            </Button>
+              <option value="all">All sites</option>
+              {siteNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
             <Button
               type="button"
               variant="outline"
@@ -342,9 +490,13 @@ function ProjectsAdminDashboard() {
       <ProjectsHeadlineBand>
         <div className="grid divide-y divide-white/10 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
           <ProjectsHeadlineStat
-            label="Total sites"
+            label={kpis.usingQueueFallback ? "Queue sites" : "Total sites"}
             value={String(kpis.total)}
-            sub={`${kpis.projects} projects`}
+            sub={
+              filterActive
+                ? `${kpis.projects} projects · ${kpis.poClouds} PO clouds`
+                : `${kpis.projects} projects`
+            }
             loading={loading}
           />
           <ProjectsHeadlineStat
@@ -354,9 +506,13 @@ function ProjectsAdminDashboard() {
             loading={loading}
           />
           <ProjectsHeadlineStat
-            label="Need Survey owner"
-            value={String(kpis.needSurvey)}
-            sub="Assign from Tracking"
+            label={filterActive ? "PO Queue" : "Need Survey owner"}
+            value={String(filterActive ? kpis.poClouds : kpis.needSurvey)}
+            sub={
+              filterActive
+                ? `${kpis.poQueueLines} lines · ${kpis.poSites} sites`
+                : "Assign from Tracking"
+            }
             loading={loading}
           />
           <ProjectsHeadlineStat
@@ -567,7 +723,27 @@ function ProjectsAdminDashboard() {
                 ) : recentSites.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground">
-                      No sites yet. Start from PO Queue.
+                      {filterActive && kpis.poClouds > 0 ? (
+                        <>
+                          No created sites for{" "}
+                          {[
+                            programFilterActive ? programFilter : null,
+                            siteFilterActive ? siteFilter : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}{" "}
+                          yet.{" "}
+                          <Link
+                            href="/projects/po-queue"
+                            className="cursor-pointer font-medium text-foreground underline underline-offset-2"
+                          >
+                            Open PO Queue
+                          </Link>{" "}
+                          ({kpis.poClouds} clouds · {kpis.poQueueLines} lines).
+                        </>
+                      ) : (
+                        "No sites yet. Start from PO Queue."
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -587,7 +763,9 @@ function ProjectsAdminDashboard() {
                           </Link>
                           <p className="truncate text-[11px] text-muted-foreground">
                             {row.document_number}
-                            {project ? ` · ${project.project_code}` : ""}
+                            {project
+                              ? ` · ${project.program_code || project.project_code}`
+                              : ""}
                             {row.circle ? ` · ${row.circle}` : ""}
                           </p>
                         </td>

@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -42,6 +44,8 @@ export function FeedPostCard({
   const [page, setPage] = useState(0);
   const [width, setWidth] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const heartOpacity = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(0.35)).current;
   const authorPhotoUri = useEmployeeProfilePhotoUri({
     employeeId: post.author_employee_id,
     hasPhoto: post.author_has_profile_photo,
@@ -49,12 +53,58 @@ export function FeedPostCard({
     updatedAt: post.author_profile_photo_updated_at,
   });
   const aspect = aspectToStyle(post.aspect_ratio);
-  const media = [...post.media].sort((a, b) => a.sort_order - b.sort_order);
+  const media = [...(post.media ?? [])].sort(
+    (a, b) => a.sort_order - b.sort_order,
+  );
 
   function onScrollEnd(e: NativeSyntheticEvent<NativeScrollEvent>) {
     if (!width) return;
     const next = Math.round(e.nativeEvent.contentOffset.x / width);
     setPage(next);
+  }
+
+  function playSoftHeart() {
+    heartOpacity.stopAnimation();
+    heartScale.stopAnimation();
+    heartOpacity.setValue(0);
+    heartScale.setValue(0.35);
+    Animated.parallel([
+      Animated.sequence([
+        Animated.spring(heartScale, {
+          toValue: 1.18,
+          friction: 4.2,
+          tension: 140,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heartScale, {
+          toValue: 1,
+          duration: 140,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.sequence([
+        Animated.timing(heartOpacity, {
+          toValue: 1,
+          duration: 90,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.delay(380),
+        Animated.timing(heartOpacity, {
+          toValue: 0,
+          duration: 320,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+  }
+
+  function onDoubleTapLike() {
+    playSoftHeart();
+    // Instagram: double-tap only likes (does not unlike).
+    if (!post.liked_by_me) onLike(post);
   }
 
   const metaParts = [
@@ -84,7 +134,12 @@ export function FeedPostCard({
             pressed && linkToAuthorProfile && styles.pressed,
           ]}
         >
-          <Avatar name={post.author_name} size="sm" uri={authorPhotoUri} />
+          <Avatar
+            name={post.author_name}
+            size="sm"
+            uri={authorPhotoUri}
+            mirrorSelfie={false}
+          />
           <View style={styles.headerText}>
             <Text style={styles.name} numberOfLines={1}>
               {post.author_name}
@@ -107,35 +162,57 @@ export function FeedPostCard({
         </Pressable>
       </View>
 
-      {media.length <= 1 ? (
-        media[0] ? (
-          <FeedMedia item={media[0]} aspectStyle={aspect} />
-        ) : null
-      ) : (
-        <View>
-          <ScrollView
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onMomentumScrollEnd={onScrollEnd}
-            decelerationRate="fast"
-          >
-            {media.map((m) => (
-              <View key={m.id} style={{ width: width || undefined }}>
-                <FeedMedia item={m} aspectStyle={aspect} />
-              </View>
-            ))}
-          </ScrollView>
-          <View style={styles.dots}>
-            {media.map((m, i) => (
-              <View
-                key={m.id}
-                style={[styles.dot, i === page ? styles.dotActive : null]}
-              />
-            ))}
+      <View style={styles.mediaWrap}>
+        {media.length <= 1 ? (
+          media[0] ? (
+            <FeedMedia
+              item={media[0]}
+              aspectStyle={aspect}
+              onDoubleTap={onDoubleTapLike}
+            />
+          ) : null
+        ) : (
+          <View>
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={onScrollEnd}
+              decelerationRate="fast"
+            >
+              {media.map((m) => (
+                <View key={m.id} style={{ width: width || undefined }}>
+                  <FeedMedia
+                    item={m}
+                    aspectStyle={aspect}
+                    onDoubleTap={onDoubleTapLike}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+            <View style={styles.dots}>
+              {media.map((m, i) => (
+                <View
+                  key={m.id}
+                  style={[styles.dot, i === page ? styles.dotActive : null]}
+                />
+              ))}
+            </View>
           </View>
-        </View>
-      )}
+        )}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.heartBurst,
+            {
+              opacity: heartOpacity,
+              transform: [{ scale: heartScale }],
+            },
+          ]}
+        >
+          <IconHeart size={92} color="#ff2d55" filled />
+        </Animated.View>
+      </View>
 
       <View style={styles.actions}>
         <View style={styles.actionGroup}>
@@ -238,6 +315,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 20,
     marginRight: 6,
+  },
+  mediaWrap: {
+    position: "relative",
+    overflow: "hidden",
+  },
+  heartBurst: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 4,
   },
   dots: {
     flexDirection: "row",

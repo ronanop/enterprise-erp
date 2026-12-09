@@ -2,8 +2,9 @@
 
 Product rules enforced here:
   3. Quote ONLY after opp has OEM quote attached + state allows.
-  6. Margin gate (HW/SW >=7%, Services >=20%, mixed => stricter) drives
-     internal-approval routing to Management via My Jobs.
+  6. Margin gate (HW/SW >=7%, Services >=20%, mixed => stricter):
+     at/below threshold → Management Default task owners via My Jobs;
+     above threshold → quote creator self-approves in My Jobs.
   8. "Send for approval" creates a My Jobs task + notification stub and can
      lock the record.
 """
@@ -131,6 +132,16 @@ class QuoteService:
 
     def get(self, ctx: TenantContext, quote_id: UUID) -> CrmQuote:
         row = self._repo.get(ctx, quote_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            from sqlalchemy import select
+
+            row = self._db.scalar(
+                select(CrmQuote).where(
+                    CrmQuote.id == quote_id,
+                    CrmQuote.tenant_id == ctx.tenant_id,
+                    CrmQuote.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Quote not found")
         self._visibility.ensure_quote_access(ctx, row)
@@ -265,12 +276,29 @@ class QuoteService:
                 opp.project_title,
                 opp.opportunity_name,
             ),
+            # Customer party for PDF "To" — never Cache Legal Entity.
+            # sell_through → end customer; else lead company name / CRM account.
             "account_name": _first(
                 current.get("account_name"),
+                (
+                    lead.end_customer_name
+                    if lead is not None
+                    and str(getattr(lead, "sale_type", "") or "").strip().lower()
+                    == "sell_through"
+                    else None
+                ),
+                lead.company_name if lead is not None else None,
+                lead.end_customer_name if lead is not None else None,
                 account.customer_name if account is not None else None,
             ),
             "service_type": service_type,
+            # Signature line on the quote PDF: company Account Manager Owner,
+            # not the lead/opportunity owner who created the deal.
             "owner_name": _first(
+                self._owner_label(
+                    ctx,
+                    getattr(account, "account_owner_id", None) if account is not None else None,
+                ),
                 current.get("owner_name"),
                 self._owner_label(ctx, getattr(opp, "owner_employee_id", None)),
             ),
@@ -367,7 +395,8 @@ class QuoteService:
         """Fill blank quote header fields from opportunity / company / lead for display.
 
         Missing snapshot columns are written back so older quotes keep showing the
-        values that were available when the quote was created.
+        values that were available when the quote was created. ``owner_name`` is
+        always corrected to the company Account Manager Owner when present.
         """
         snapshot_keys = (
             "subject",
@@ -394,27 +423,35 @@ class QuoteService:
             "shipping_country",
             "description",
         )
-        if not any(_first(getattr(quote, key, None)) is None for key in snapshot_keys):
-            return
+        needs_blank_fill = any(_first(getattr(quote, key, None)) is None for key in snapshot_keys)
 
         opp = self._opportunities.get(ctx, quote.opportunity_id)
         if opp is None:
             return
         lead = self._leads.get(ctx, opp.lead_id) if opp.lead_id else None
         account = self._companies.get(ctx, opp.company_account_id) if opp.company_account_id else None
-        resolved = self._snapshot_fields_from_related(
-            ctx,
-            opp=opp,
-            lead=lead,
-            account=account,
-            current={key: getattr(quote, key, None) for key in snapshot_keys},
-        )
 
         patched = False
-        for key, value in resolved.items():
-            if _first(getattr(quote, key, None)) is None and value is not None:
-                setattr(quote, key, value)
+        if needs_blank_fill:
+            resolved = self._snapshot_fields_from_related(
+                ctx,
+                opp=opp,
+                lead=lead,
+                account=account,
+                current={key: getattr(quote, key, None) for key in snapshot_keys},
+            )
+            for key, value in resolved.items():
+                if _first(getattr(quote, key, None)) is None and value is not None:
+                    setattr(quote, key, value)
+                    patched = True
+
+        # Auto-correct signature owner on existing quotes (lead/opp owner → account owner).
+        if account is not None and getattr(account, "account_owner_id", None):
+            account_owner_label = self._owner_label(ctx, account.account_owner_id)
+            if account_owner_label and (quote.owner_name or "").strip() != account_owner_label:
+                quote.owner_name = account_owner_label
                 patched = True
+
         if patched:
             # VersionMixin uses version_id_generator=False — must bump before flush.
             quote.version = int(quote.version or 1) + 1
@@ -858,16 +895,41 @@ class QuoteService:
         self._snapshot_revision(ctx, quote, remark=remarks)
         next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "send_for_approval")
 
+        from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
         from modules.crm.service.approval_task_service import ApprovalTaskService
+
+        # Client picks are ignored — routing is margin-driven.
+        _ = (assigned_user_id, assigned_user_ids)
+        margin = self.margin_summary(ctx, quote_id)
+        needs_management = bool(margin.get("requires_management_approval"))
+        if needs_management:
+            owner_ids = ApprovalStepOwnerService(self._db).list_user_ids(
+                ctx, "quote_send_for_approval"
+            )
+            if not owner_ids:
+                raise ConflictException(
+                    "No Quote approval managers configured. "
+                    "Set them under CRM Users → Default task owners (Quote — Send for approval)."
+                )
+            task_title = f"Approve Quote {quote.quote_no} - margin review"
+            route_team_role = team_role or "management"
+        else:
+            creator_id = ctx.user_id or getattr(quote, "created_by", None)
+            if creator_id is None:
+                raise ConflictException(
+                    "Cannot route self-approval without a signed-in quote owner."
+                )
+            owner_ids = [creator_id]
+            task_title = f"Approve Quote {quote.quote_no} - confirm internal approval"
+            route_team_role = "management"
 
         ApprovalTaskService(self._db).route_approval(
             ctx,
-            assigned_user_id=assigned_user_id,
-            assigned_user_ids=assigned_user_ids,
-            title=f"Approve Quote {quote.quote_no} - margin review",
+            assigned_user_ids=owner_ids,
+            title=task_title,
             entity_type="quote",
             entity_id=quote.id,
-            team_role=team_role,
+            team_role=route_team_role,
             action="approve_internally",
             company_id=quote.company_id,
             branch_id=quote.branch_id,
@@ -937,8 +999,61 @@ class QuoteService:
             return self._customer_action(ctx, quote_id, action, payload)
         raise ConflictException(f"Unsupported quote blueprint action '{action}'")
 
+    def _live_revision_totals(self, ctx: TenantContext, quote: CrmQuote) -> dict[str, Decimal]:
+        """Totals for the active revision.
+
+        Zoho / import rows often leave ``grand_total`` at 0 while line totals are
+        populated — prefer live line sums (plus freight) so Versions UI is accurate.
+        """
+        stored_grand = Decimal(str(quote.grand_total or 0))
+        stored_avg = Decimal(str(quote.avg_margin_pct or 0))
+        stored_margin_amt = Decimal(str(quote.total_margin_amount or 0))
+        lines = self._lines.list_for_quote(ctx, quote.id)
+        if not lines:
+            return {
+                "avg_margin_pct": stored_avg,
+                "grand_total": stored_grand,
+                "total_margin_amount": stored_margin_amt,
+            }
+
+        line_sum = sum((Decimal(str(line.line_total or 0)) for line in lines), Decimal("0"))
+        freight = Decimal(str(quote.freight or 0))
+        live_grand = (line_sum + freight).quantize(_MONEY, rounding=ROUND_HALF_UP)
+        grand_total = stored_grand if stored_grand > 0 else live_grand
+
+        margins = [_quantize_margin_pct(line.margin_pct) for line in lines]
+        if all(margin == 0 for margin in margins):
+            margins = [
+                margin_engine.compute_line_margin(line.qty, line.unit_cost, line.unit_sell).margin_pct
+                for line in lines
+            ]
+        avg_margin_pct = (
+            (sum(margins, Decimal("0")) / Decimal(len(margins))).quantize(
+                _MARGIN_PCT, rounding=ROUND_HALF_UP
+            )
+            if margins
+            else stored_avg
+        )
+        if stored_avg != 0:
+            avg_margin_pct = stored_avg
+
+        margin_amt = sum((Decimal(str(line.margin_amount or 0)) for line in lines), Decimal("0"))
+        if stored_margin_amt > 0:
+            margin_amt = stored_margin_amt
+        elif margin_amt == 0:
+            margin_amt = margin_engine.evaluate_quote_margin(
+                (line.line_type, line.qty, line.unit_cost, line.unit_sell) for line in lines
+            ).total_margin_amount
+
+        return {
+            "avg_margin_pct": avg_margin_pct,
+            "grand_total": grand_total,
+            "total_margin_amount": margin_amt,
+        }
+
     def list_revisions(self, ctx: TenantContext, quote_id: UUID) -> list[dict[str, Any]]:
         quote = self.get(ctx, quote_id)
+        live = self._live_revision_totals(ctx, quote)
         snapshots = self._revisions.list_for_quote(ctx, quote_id)
         rows: list[dict[str, Any]] = []
         seen: set[int] = set()
@@ -965,9 +1080,9 @@ class QuoteService:
             rows.append(
                 {
                     "revision_no": current_rev,
-                    "avg_margin_pct": quote.avg_margin_pct,
-                    "grand_total": quote.grand_total,
-                    "total_margin_amount": quote.total_margin_amount,
+                    "avg_margin_pct": live["avg_margin_pct"],
+                    "grand_total": live["grand_total"],
+                    "total_margin_amount": live["total_margin_amount"],
                     "is_current": True,
                     "snapshotted_at": None,
                     "remark": None,
@@ -978,9 +1093,9 @@ class QuoteService:
             # Prefer live totals for the active revision when it matches a snapshot key.
             for row in rows:
                 if int(row["revision_no"]) == current_rev:
-                    row["avg_margin_pct"] = quote.avg_margin_pct
-                    row["grand_total"] = quote.grand_total
-                    row["total_margin_amount"] = quote.total_margin_amount
+                    row["avg_margin_pct"] = live["avg_margin_pct"]
+                    row["grand_total"] = live["grand_total"]
+                    row["total_margin_amount"] = live["total_margin_amount"]
                     row["is_current"] = True
                     row["has_print_payload"] = True
                     break
@@ -1159,11 +1274,68 @@ class QuoteService:
         return row
 
     def revision_print_payload(self, ctx: TenantContext, quote_id: UUID, revision_no: int) -> dict[str, Any]:
-        """Return quote + lines frozen for ``revision_no`` (live data when current)."""
+        """Return quote + lines for ``revision_no``.
+
+        Prefer a frozen ``payload_json`` snapshot when present (including the
+        current revision after send-for-approval). Live header/lines only when
+        no snapshot exists yet (true draft).
+        """
         quote = self.get(ctx, quote_id)
         rev = max(1, int(revision_no))
         current_rev = max(1, int(quote.quote_revision or 1))
-        if rev == current_rev:
+        is_current = rev == current_rev
+
+        snap = self._revisions.get_for_revision(ctx, quote_id, rev)
+        if snap is not None:
+            payload = snap.payload_json if isinstance(snap.payload_json, dict) else None
+            if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
+                header = dict(payload["quote"])
+                header["quote_revision"] = rev
+                # Signature uses company account owner (refreshed on get), not frozen lead owner.
+                if quote.owner_name:
+                    header["owner_name"] = quote.owner_name
+                return {
+                    "revision_no": rev,
+                    "is_current": is_current,
+                    "quote": header,
+                    "lines": list(payload["lines"]),
+                }
+            if not is_current:
+                # Legacy snapshots without line payload: totals archive only.
+                header = self._quote_print_header(quote, revision_no=rev)
+                header["grand_total"] = str(snap.grand_total or 0)
+                header["avg_margin_pct"] = str(snap.avg_margin_pct or 0)
+                header["total_margin_amount"] = str(snap.total_margin_amount or 0)
+                total = Decimal(str(snap.grand_total or 0))
+                return {
+                    "revision_no": rev,
+                    "is_current": False,
+                    "quote": header,
+                    "lines": [
+                        {
+                            "id": f"archive-{rev}",
+                            "quote_id": str(quote.id),
+                            "line_no": 1,
+                            "product_id": None,
+                            "product_name": f"Version V{rev} archived total",
+                            "hsn_sac": None,
+                            "description": "Line detail was not frozen for this version; grand total only.",
+                            "line_type": "hardware",
+                            "qty": "1",
+                            "unit_cost": "0",
+                            "unit_sell": str(total),
+                            "margin_pct": str(snap.avg_margin_pct or 0),
+                            "margin_amount": str(snap.total_margin_amount or 0),
+                            "gst_pct": "0",
+                            "gst_amount": "0",
+                            "line_total": str(total),
+                            "source_line_id": None,
+                            "version": 1,
+                        }
+                    ],
+                }
+
+        if is_current:
             return {
                 "revision_no": current_rev,
                 "is_current": True,
@@ -1171,52 +1343,7 @@ class QuoteService:
                 "lines": [self._line_print_dict(line) for line in self._lines.list_for_quote(ctx, quote_id)],
             }
 
-        snap = self._revisions.get_for_revision(ctx, quote_id, rev)
-        if snap is None:
-            raise NotFoundException(f"Quote version V{rev} was not found")
-        payload = snap.payload_json if isinstance(snap.payload_json, dict) else None
-        if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
-            header = dict(payload["quote"])
-            header["quote_revision"] = rev
-            return {
-                "revision_no": rev,
-                "is_current": False,
-                "quote": header,
-                "lines": list(payload["lines"]),
-            }
-        # Legacy snapshots without line payload: still printable as a totals archive.
-        header = self._quote_print_header(quote, revision_no=rev)
-        header["grand_total"] = str(snap.grand_total or 0)
-        header["avg_margin_pct"] = str(snap.avg_margin_pct or 0)
-        header["total_margin_amount"] = str(snap.total_margin_amount or 0)
-        total = Decimal(str(snap.grand_total or 0))
-        return {
-            "revision_no": rev,
-            "is_current": False,
-            "quote": header,
-            "lines": [
-                {
-                    "id": f"archive-{rev}",
-                    "quote_id": str(quote.id),
-                    "line_no": 1,
-                    "product_id": None,
-                    "product_name": f"Version V{rev} archived total",
-                    "hsn_sac": None,
-                    "description": "Line detail was not frozen for this version; grand total only.",
-                    "line_type": "hardware",
-                    "qty": "1",
-                    "unit_cost": "0",
-                    "unit_sell": str(total),
-                    "margin_pct": str(snap.avg_margin_pct or 0),
-                    "margin_amount": str(snap.total_margin_amount or 0),
-                    "gst_pct": "0",
-                    "gst_amount": "0",
-                    "line_total": str(total),
-                    "source_line_id": None,
-                    "version": 1,
-                }
-            ],
-        }
+        raise NotFoundException(f"Quote version V{rev} was not found")
 
     def _quote_print_header(self, quote: CrmQuote, *, revision_no: int) -> dict[str, Any]:
         return {
@@ -1248,6 +1375,10 @@ class QuoteService:
             "reason_for_discount": quote.reason_for_discount,
             "terms": quote.terms,
             "description": quote.description,
+            "billing_street": quote.billing_street,
+            "billing_city": quote.billing_city,
+            "billing_state": quote.billing_state,
+            "billing_zip": quote.billing_zip,
             "billing_country": quote.billing_country,
             "shipping_country": quote.shipping_country,
             "sales_order_id": str(quote.sales_order_id) if quote.sales_order_id else None,

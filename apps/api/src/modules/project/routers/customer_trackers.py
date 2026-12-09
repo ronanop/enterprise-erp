@@ -3,8 +3,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from modules.foundation.dependencies import require_permission
@@ -15,6 +15,9 @@ from modules.project.schemas import (
     CustomerTrackerGridCreate,
     CustomerTrackerGridResponse,
     CustomerTrackerResponse,
+)
+from modules.project.service.checkpoint_progress_report_service import (
+    CheckpointProgressReportService,
 )
 from modules.project.service.customer_tracker_service import CustomerTrackerService
 from shared.schemas import APIResponse
@@ -51,6 +54,33 @@ def list_customer_trackers(
 ):
     rows = CustomerTrackerService(db).list(ctx)
     return APIResponse(message="OK", data=[_to_response(r) for r in rows])
+
+
+@customer_trackers_router.get(
+    "/checkpoint-report/program-codes",
+    response_model=APIResponse[list[str]],
+)
+def list_checkpoint_report_program_codes(
+    ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    codes = CheckpointProgressReportService(db).list_program_codes(ctx)
+    return APIResponse(message="OK", data=codes)
+
+
+@customer_trackers_router.get("/checkpoint-report.xlsx")
+def download_checkpoint_progress_report(
+    ctx: Annotated[TenantContext, Depends(require_permission("project.project:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    program_code: Annotated[str, Query(min_length=1, max_length=80)],
+):
+    """Excel: Project Code / Name / Cloud + checkpoint Yes(who)(when) cells + Remarks."""
+    content, filename = CheckpointProgressReportService(db).build_xlsx(ctx, program_code)
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @customer_trackers_router.post("", response_model=APIResponse[CustomerTrackerResponse])

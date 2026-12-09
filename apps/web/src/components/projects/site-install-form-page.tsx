@@ -11,6 +11,7 @@ import {
   serializeCloudPoDeliveryDrafts,
 } from "@/components/projects/cloud-po-delivery-lines";
 import {
+  emptyTypeQtyLine,
   linesFromMaterial,
   serializeTypeQtyLines,
 } from "@/components/projects/material-type-qty-lines";
@@ -54,9 +55,7 @@ import {
 import { useSiteStageFormReadOnlyMeta } from "@/components/projects/site-stage-form-read-only-context";
 import { SiteStageExportButton } from "@/components/projects/site-stage-export-button";
 
-const EMPTY_LINES = serializeTypeQtyLines([
-  { type: "", otherLabel: "", quantity: "", delivered: "", date: "" },
-]);
+const EMPTY_LINES = serializeTypeQtyLines([emptyTypeQtyLine()]);
 
 const EMPTY: FormValues = {
   ...INTAKE_SUMMARY_EMPTY,
@@ -128,9 +127,6 @@ export function SiteInstallFormPage({ projectId }: { projectId: string }) {
   const loadedValuesRef = useRef<FormValues | null>(null);
   const [deliveryType, setDeliveryType] = useState("server_os_rack");
   const isRackOnly = deliveryIsRackOnly(deliveryType);
-  const hasRack = deliveryIncludesRack(deliveryType);
-  const showBios = deliveryIncludesBios(deliveryType);
-  const showOs = deliveryIncludesOs(deliveryType);
 
   const load = useCallback(async () => {
     const [project, site, lookups] = await Promise.all([
@@ -377,98 +373,197 @@ export function SiteInstallFormPage({ projectId }: { projectId: string }) {
   );
 
   const sections = useMemo<FormSection[]>(() => {
-    const installSubtitle = isRackOnly
-      ? "Rack installation at site"
-      : hasRack
-        ? "Rack · Stacking · Power on · DAC/ILO"
-        : "Server stacking · Power on · DAC/ILO";
+    // Wave panels are only for type/qty tracking. Installation & Configuration
+    // checklists are always shown in full (not filtered by wave or delivery type).
+    const installFields: FormSection["fields"] = [
+      {
+        name: "rack_installation_done",
+        label: "Rack Installation",
+        type: "yesno",
+        clearFieldsOnChange: ["rack_installation_date"],
+      },
+      {
+        name: "rack_installation_date",
+        label: "Rack Installation Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.rack_installation_done === "true",
+      },
+      {
+        name: "server_stacking_done",
+        label: "Server Stacking",
+        type: "yesno",
+        clearFieldsOnChange: ["server_stacking_date"],
+      },
+      {
+        name: "server_stacking_date",
+        label: "Server Stacking Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.server_stacking_done === "true",
+      },
+      {
+        name: "rack_power_on_done",
+        label: "Rack Power On",
+        type: "yesno",
+        clearFieldsOnChange: ["rack_power_on_date"],
+      },
+      {
+        name: "rack_power_on_date",
+        label: "Rack Power On Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.rack_power_on_done === "true",
+      },
+      {
+        name: "server_power_on_done",
+        label: "Server Power On",
+        type: "yesno",
+        clearFieldsOnChange: ["server_power_on_date"],
+      },
+      {
+        name: "server_power_on_date",
+        label: "Server Power On Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.server_power_on_done === "true",
+      },
+      {
+        name: "dac_ilo_cabling_done",
+        label: "DAC / ILO Cabling",
+        type: "yesno",
+        clearFieldsOnChange: ["dac_ilo_cabling_date"],
+      },
+      {
+        name: "dac_ilo_cabling_date",
+        label: "DAC / ILO Cabling Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.dac_ilo_cabling_done === "true",
+      },
+    ];
 
-    const installFields: FormSection["fields"] = [];
+    const configFields: FormSection["fields"] = [
+      {
+        name: "lld_done",
+        label: "LLD Availability",
+        type: "yesno",
+        clearFieldsOnChange: ["lld_date"],
+      },
+      {
+        name: "lld_date",
+        label: "LLD Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.lld_done === "true",
+      },
+      {
+        name: "bios_configuration_done",
+        label: "BIOS Configuration",
+        type: "yesno",
+        clearFieldsOnChange: ["bios_configuration_date"],
+      },
+      {
+        name: "bios_configuration_date",
+        label: "BIOS Configuration Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.bios_configuration_done === "true",
+      },
+      {
+        name: "firmware_config_done",
+        label: "Firmware Configuration",
+        type: "yesno",
+        clearFieldsOnChange: ["firmware_config_date"],
+      },
+      {
+        name: "firmware_config_date",
+        label: "Firmware Configuration Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.firmware_config_done === "true",
+      },
+      {
+        name: "os_installation_done",
+        label: "OS Installation",
+        type: "yesno",
+        clearFieldsOnChange: ["os_installation_date"],
+      },
+      {
+        name: "os_installation_date",
+        label: "OS Installation Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.os_installation_done === "true",
+      },
+      {
+        name: "vm_installation_done",
+        label: "VM Installation",
+        type: "yesno",
+        clearFieldsOnChange: ["vm_installation_date"],
+      },
+      {
+        name: "vm_installation_date",
+        label: "VM Installation Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.vm_installation_done === "true",
+      },
+      {
+        name: "nw_config_done",
+        label: "N/W Configuration",
+        type: "yesno",
+        clearFieldsOnChange: ["nw_config_date"],
+      },
+      {
+        name: "nw_config_date",
+        label: "N/W Configuration Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.nw_config_done === "true",
+      },
+      {
+        name: "tools_integration_done",
+        label: "Tools Integration",
+        type: "yesno",
+        clearFieldsOnChange: ["tools_integration_date"],
+      },
+      {
+        name: "tools_integration_date",
+        label: "Tools Integration Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.tools_integration_done === "true",
+      },
+      {
+        name: "mbss_done",
+        label: "MBSS",
+        type: "yesno",
+        clearFieldsOnChange: ["mbss_date"],
+      },
+      {
+        name: "mbss_date",
+        label: "MBSS Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.mbss_done === "true",
+      },
+      {
+        name: "vascan_done",
+        label: "VASCAN",
+        type: "yesno",
+        clearFieldsOnChange: ["vascan_date"],
+      },
+      {
+        name: "vascan_date",
+        label: "VASCAN Date",
+        type: "date",
+        required: true,
+        visibleWhen: (v) => v.vascan_done === "true",
+      },
+    ];
 
-    if (isRackOnly || hasRack) {
-      installFields.push(
-        {
-          name: "rack_installation_done",
-          label: "Rack Installation",
-          type: "yesno",
-          clearFieldsOnChange: ["rack_installation_date"],
-        },
-        {
-          name: "rack_installation_date",
-          label: "Rack Installation Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.rack_installation_done === "true",
-        },
-      );
-    }
-
-    if (!isRackOnly) {
-      installFields.push(
-        {
-          name: "server_stacking_done",
-          label: "Server Stacking",
-          type: "yesno",
-          clearFieldsOnChange: ["server_stacking_date"],
-        },
-        {
-          name: "server_stacking_date",
-          label: "Server Stacking Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.server_stacking_done === "true",
-        },
-      );
-
-      if (hasRack) {
-        installFields.push(
-          {
-            name: "rack_power_on_done",
-            label: "Rack Power On",
-            type: "yesno",
-            clearFieldsOnChange: ["rack_power_on_date"],
-          },
-          {
-            name: "rack_power_on_date",
-            label: "Rack Power On Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.rack_power_on_done === "true",
-          },
-        );
-      }
-
-      installFields.push(
-        {
-          name: "server_power_on_done",
-          label: "Server Power On",
-          type: "yesno",
-          clearFieldsOnChange: ["server_power_on_date"],
-        },
-        {
-          name: "server_power_on_date",
-          label: "Server Power On Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.server_power_on_done === "true",
-        },
-        {
-          name: "dac_ilo_cabling_done",
-          label: "DAC / ILO Cabling",
-          type: "yesno",
-          clearFieldsOnChange: ["dac_ilo_cabling_date"],
-        },
-        {
-          name: "dac_ilo_cabling_date",
-          label: "DAC / ILO Cabling Date",
-          type: "date",
-          required: true,
-          visibleWhen: (v) => v.dac_ilo_cabling_done === "true",
-        },
-      );
-    }
-
-    const sectionsOut: FormSection[] = [
+    return [
       intakeSummarySection(),
       stageOwnerBannerSection(),
       {
@@ -487,7 +582,7 @@ export function SiteInstallFormPage({ projectId }: { projectId: string }) {
       {
         title: "Installation quantities",
         subtitle:
-          "Install only what is on site for this wave. Remaining PO qty stays open for later SCM → Onsite → Install waves. Use Partial completed until every line is fully installed.",
+          "Wave 1 / Wave 2 panels track type quantities only. Remaining PO qty stays open for later SCM → Onsite → Install waves.",
         icon: Package,
         fields: [
           {
@@ -534,169 +629,31 @@ export function SiteInstallFormPage({ projectId }: { projectId: string }) {
       },
       {
         title: "Installation",
-        subtitle: installSubtitle,
+        subtitle:
+          "Always shown for the project — not tied to Wave 1 / Wave 2 quantity panels. Rack · Stacking · Power on · DAC/ILO",
         icon: Server,
         fields: installFields,
       },
-    ];
-
-    if (showBios || showOs) {
-      const configFields: FormSection["fields"] = [];
-      if (showBios) {
-        configFields.push(
-          {
-            name: "lld_done",
-            label: "LLD Availability",
-            type: "yesno",
-            clearFieldsOnChange: ["lld_date"],
-          },
-          {
-            name: "lld_date",
-            label: "LLD Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.lld_done === "true",
-          },
-          {
-            name: "bios_configuration_done",
-            label: "BIOS Configuration",
-            type: "yesno",
-            clearFieldsOnChange: ["bios_configuration_date"],
-          },
-          {
-            name: "bios_configuration_date",
-            label: "BIOS Configuration Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.bios_configuration_done === "true",
-          },
-          {
-            name: "firmware_config_done",
-            label: "Firmware Configuration",
-            type: "yesno",
-            clearFieldsOnChange: ["firmware_config_date"],
-          },
-          {
-            name: "firmware_config_date",
-            label: "Firmware Configuration Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.firmware_config_done === "true",
-          },
-        );
-      }
-      if (showOs) {
-        configFields.push(
-          {
-            name: "os_installation_done",
-            label: "OS Installation",
-            type: "yesno",
-            clearFieldsOnChange: ["os_installation_date"],
-          },
-          {
-            name: "os_installation_date",
-            label: "OS Installation Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.os_installation_done === "true",
-          },
-          {
-            name: "vm_installation_done",
-            label: "VM Installation",
-            type: "yesno",
-            clearFieldsOnChange: ["vm_installation_date"],
-          },
-          {
-            name: "vm_installation_date",
-            label: "VM Installation Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.vm_installation_done === "true",
-          },
-          {
-            name: "nw_config_done",
-            label: "N/W Configuration",
-            type: "yesno",
-            clearFieldsOnChange: ["nw_config_date"],
-          },
-          {
-            name: "nw_config_date",
-            label: "N/W Configuration Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.nw_config_done === "true",
-          },
-          {
-            name: "tools_integration_done",
-            label: "Tools Integration",
-            type: "yesno",
-            clearFieldsOnChange: ["tools_integration_date"],
-          },
-          {
-            name: "tools_integration_date",
-            label: "Tools Integration Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.tools_integration_done === "true",
-          },
-          {
-            name: "mbss_done",
-            label: "MBSS",
-            type: "yesno",
-            clearFieldsOnChange: ["mbss_date"],
-          },
-          {
-            name: "mbss_date",
-            label: "MBSS Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.mbss_done === "true",
-          },
-          {
-            name: "vascan_done",
-            label: "VASCAN",
-            type: "yesno",
-            clearFieldsOnChange: ["vascan_date"],
-          },
-          {
-            name: "vascan_date",
-            label: "VASCAN Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.vascan_done === "true",
-          },
-        );
-      }
-      sectionsOut.push({
+      {
         title: "Configuration",
-        subtitle: showOs
-          ? "LLD · BIOS · Firmware · OS · VM · N/W · Tools · MBSS · VASCAN"
-          : "LLD · BIOS · Firmware",
+        subtitle:
+          "Always shown for the project — not tied to Wave 1 / Wave 2 quantity panels. LLD · BIOS · Firmware · OS · VM · N/W · Tools · MBSS · VASCAN",
         icon: Wrench,
         fields: configFields,
-      });
-    }
-
-    sectionsOut.push(
+      },
       ...stageClosingSections(
         "installation_progress_status",
         "installation_attachment_name",
         "installation_remarks",
         "Installation",
       ),
-    );
-
-    return sectionsOut;
-  }, [hasRack, isRackOnly, showBios, showOs]);
+    ];
+  }, []);
 
   return (
     <ProjectsRecordForm
-      title={isRackOnly ? "Installation" : "Installation & Configuration"}
-      description={
-        isRackOnly
-          ? "Step 6 - Confirm rack installation, then continue to Acceptance."
-          : "Step 6 - Installation and configuration in one step. Next: Acceptance."
-      }
+      title="Installation & Configuration"
+      description="Step 7 - Installation and configuration in one step. Wave panels track quantities only. Next: Acceptance."
       backHref={
         stageFormMeta.readOnly
           ? (stageFormMeta.backHref ?? `/projects/projects/${projectId}`)

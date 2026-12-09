@@ -181,18 +181,18 @@ class Settings(BaseSettings):
         ),
     )
     ess_face_match_threshold: float = Field(
-        default=0.65,
+        default=0.40,
         alias="ESS_FACE_MATCH_THRESHOLD",
         description=(
             "Minimum cosine similarity (0–1) between enrolled profile selfie "
-            "and attendance capture. Product rule: accept at ≥ 65% match."
+            "and attendance capture. AuraFace ArcFace default: ≥ 40% match."
         ),
     )
     ess_face_model_root: str = Field(
         default="",
         alias="ESS_FACE_MODEL_ROOT",
         description=(
-            "OpenCV YuNet/SFace model root (default: apps/api/var/face-models). "
+            "YuNet + AuraFace model root (default: apps/api/var/face-models). "
             "Run scripts/bootstrap_face_models.py once per environment."
         ),
     )
@@ -647,6 +647,14 @@ class Settings(BaseSettings):
     def parse_cors_origin_regex(cls, value: str | None) -> str | None:
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
+        return value
+
+    @field_validator("ess_face_match_threshold", mode="before")
+    @classmethod
+    def parse_ess_face_match_threshold(cls, value: object) -> object:
+        # Coolify often ships KEY= with an empty string; treat as default.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 0.40
         return value
 
     @property

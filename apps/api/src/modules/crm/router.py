@@ -37,9 +37,11 @@ from modules.crm.routers import (
     tasks_router,
     visit_logs_router,
 )
+from modules.crm.routers.search import search_router
 from modules.crm.routers.customer_ledgers import customer_ledgers_router
 from modules.crm.routers.lookups import lookups_router
 from modules.crm.routers.settings import settings_router
+from modules.crm.routers.sales_targets import sales_targets_router
 
 crm_router = APIRouter(prefix="/crm")
 crm_router.include_router(members_router)
@@ -66,8 +68,10 @@ crm_router.include_router(visit_logs_router)
 crm_router.include_router(feedback_router)
 crm_router.include_router(satisfaction_router)
 crm_router.include_router(reports_router)
+crm_router.include_router(sales_targets_router)
 
 # --- Sales CRM (Zoho-replacement) additions ---
+crm_router.include_router(search_router)
 crm_router.include_router(companies_router)
 crm_router.include_router(contacts_router)
 crm_router.include_router(products_router)

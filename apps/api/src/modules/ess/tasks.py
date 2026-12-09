@@ -3,19 +3,12 @@
 from __future__ import annotations
 
 import logging
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 from uuid import UUID
 
 from workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
-
-
-def _ffmpeg_bin() -> str | None:
-    return shutil.which("ffmpeg")
 
 
 @celery_app.task(name="ess.compress_feed_video")
@@ -26,9 +19,15 @@ def compress_feed_video(media_id: str) -> dict:
         load_feed_media_download,
         replace_feed_media_bytes,
     )
+    from modules.ess.media_compress import (
+        FEED_VIDEO_CRF,
+        FEED_VIDEO_MAX_SECONDS,
+        FEED_VIDEO_MAX_WIDTH,
+        compress_video_bytes,
+        ffmpeg_bin,
+    )
     from modules.hr.models.ess_feed import HrEssFeedMedia, HrEssFeedPost
 
-    ffmpeg = _ffmpeg_bin()
     db = SessionLocal()
     try:
         mid = UUID(media_id)
@@ -39,7 +38,7 @@ def compress_feed_video(media_id: str) -> dict:
         media.processing_status = "processing"
         db.commit()
 
-        if ffmpeg is None:
+        if ffmpeg_bin() is None:
             logger.warning("ffmpeg not on PATH — marking feed video ready without compress")
             media.processing_status = "ready"
             post = db.get(HrEssFeedPost, media.post_id)
@@ -57,58 +56,38 @@ def compress_feed_video(media_id: str) -> dict:
             db.commit()
             return {"ok": False, "reason": "empty"}
 
-        with tempfile.TemporaryDirectory(prefix="ess-feed-") as tmp:
-            src = Path(tmp) / "input.bin"
-            out = Path(tmp) / "output.mp4"
-            src.write_bytes(raw)
-            cmd = [
-                ffmpeg,
-                "-y",
-                "-i",
-                str(src),
-                "-t",
-                "60",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "28",
-                "-vf",
-                "scale='min(1280,iw)':-2",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-movflags",
-                "+faststart",
-                str(out),
-            ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            if proc.returncode != 0 or not out.is_file():
-                logger.error("ffmpeg failed: %s", proc.stderr[-800:])
-                media.processing_status = "failed"
-                db.commit()
-                return {"ok": False, "reason": "ffmpeg_failed"}
-
-            compressed = out.read_bytes()
-            post = db.get(HrEssFeedPost, media.post_id)
-            author_id = post.author_employee_id if post else media.company_id
-            uri = replace_feed_media_bytes(
-                company_id=media.company_id,
-                employee_id=author_id,
-                file_name=f"{Path(media.file_name).stem}.mp4",
-                raw=compressed,
-                content_type="video/mp4",
-            )
-            media.processed_storage_uri = uri
-            media.content_type = "video/mp4"
-            media.byte_size = len(compressed)
+        compressed = compress_video_bytes(
+            raw,
+            max_width=FEED_VIDEO_MAX_WIDTH,
+            crf=FEED_VIDEO_CRF,
+            max_seconds=FEED_VIDEO_MAX_SECONDS,
+            timeout_sec=300,
+        )
+        post = db.get(HrEssFeedPost, media.post_id)
+        if compressed is None:
+            # Keep original playable rather than failing the post.
             media.processing_status = "ready"
             if post and post.status == "processing":
                 post.status = "published"
             db.commit()
-            return {"ok": True, "compressed": True, "bytes": len(compressed)}
+            return {"ok": True, "compressed": False}
+
+        author_id = post.author_employee_id if post else media.company_id
+        uri = replace_feed_media_bytes(
+            company_id=media.company_id,
+            employee_id=author_id,
+            file_name=f"{Path(media.file_name).stem}.mp4",
+            raw=compressed,
+            content_type="video/mp4",
+        )
+        media.processed_storage_uri = uri
+        media.content_type = "video/mp4"
+        media.byte_size = len(compressed)
+        media.processing_status = "ready"
+        if post and post.status == "processing":
+            post.status = "published"
+        db.commit()
+        return {"ok": True, "compressed": True, "bytes": len(compressed)}
     except Exception:
         logger.exception("compress_feed_video failed for %s", media_id)
         db.rollback()

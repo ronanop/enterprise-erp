@@ -20,11 +20,29 @@ import {
   Button,
 } from "@/components/ui";
 import { IconClose } from "@/components/icons";
+import { useEmployeeProfilePhotoUri } from "@/hooks/use-employee-profile-photo";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import { colors, radii } from "@/theme/colors";
 import { formatRelativeShort } from "@/utils/datetime";
 import type { EssFeedComment, EssFeedPost } from "@/types/api";
+
+function CommentAvatar({ item }: { item: EssFeedComment }) {
+  const uri = useEmployeeProfilePhotoUri({
+    employeeId: item.author_employee_id,
+    hasPhoto: item.author_has_profile_photo,
+    photoUrl: item.author_profile_photo_url,
+    updatedAt: item.author_profile_photo_updated_at,
+  });
+  return (
+    <Avatar
+      name={item.author_name}
+      size="sm"
+      uri={uri}
+      mirrorSelfie={false}
+    />
+  );
+}
 
 type Props = {
   post: EssFeedPost | null;
@@ -133,7 +151,7 @@ export function FeedCommentsSheet({
               }
               renderItem={({ item }) => (
                 <View style={styles.row}>
-                  <Avatar name={item.author_name} size="sm" />
+                  <CommentAvatar item={item} />
                   <View style={styles.rowBody}>
                     <Text style={styles.rowText}>
                       <Text style={styles.rowName}>{item.author_name} </Text>

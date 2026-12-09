@@ -227,6 +227,16 @@ class OpportunityBlueprintService:
 
     def get(self, ctx: TenantContext, opportunity_id: UUID) -> CrmOpportunity:
         row = self._repo.get(ctx, opportunity_id)
+        if row is None and self._db.info.get("crm_my_jobs_actor"):
+            from sqlalchemy import select
+
+            row = self._db.scalar(
+                select(CrmOpportunity).where(
+                    CrmOpportunity.id == opportunity_id,
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.is_deleted.is_(False),
+                )
+            )
         if row is None:
             raise NotFoundException("Opportunity not found")
         self._visibility.ensure_opportunity_access(ctx, row)
@@ -857,24 +867,26 @@ class OpportunityBlueprintService:
     def _attach(
         self, ctx: TenantContext, opp: CrmOpportunity, payload: dict[str, Any], *, category: str
     ) -> None:
-        if not payload.get("file_name"):
-            raise ConflictException(f"A file is required to attach {category.replace('_', ' ')}")
-        if not payload.get("content_base64") and not payload.get("file_path"):
+        from modules.crm.service.attachment_service import iter_attachment_upload_items
+
+        uploads = iter_attachment_upload_items(payload)
+        if not uploads:
             raise ConflictException(
-                f"Upload file content is required to attach {category.replace('_', ' ')}"
+                f"At least one file is required to attach {category.replace('_', ' ')}"
             )
-        self._attachments.create(
-            ctx,
-            entity_type="opportunity",
-            entity_id=opp.id,
-            file_name=payload["file_name"],
-            category=category,
-            branch_id=opp.branch_id,
-            company_id=opp.company_id,
-            file_path=payload.get("file_path"),
-            content_base64=payload.get("content_base64"),
-            content_type=payload.get("content_type"),
-        )
+        for item in uploads:
+            self._attachments.create(
+                ctx,
+                entity_type="opportunity",
+                entity_id=opp.id,
+                file_name=item["file_name"],
+                category=category,
+                branch_id=opp.branch_id,
+                company_id=opp.company_id,
+                file_path=item.get("file_path"),
+                content_base64=item.get("content_base64"),
+                content_type=item.get("content_type"),
+            )
 
     def _default_doc_approver_ids(self, ctx: TenantContext, doc: str) -> list[UUID]:
         """Resolve Default task owners for BOQ/SOW approval steps."""

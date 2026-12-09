@@ -16,6 +16,12 @@ export const STAGE_ASSIGNEE_FIELDS = [
     assignedDateField: "scm_assigned_date",
   },
   {
+    stage: "iut",
+    name: "iut_assignee_employee_id",
+    label: "IUT assignee",
+    assignedDateField: "iut_assigned_date",
+  },
+  {
     stage: "onsite_delivery",
     name: "onsite_delivery_assignee_employee_id",
     label: "Onsite Delivery assignee",
@@ -49,6 +55,7 @@ const STAGE_ORDER = [
   "assignment",
   "survey",
   "scm",
+  "iut",
   "onsite_delivery",
   "onsite",
   "material_handover",
@@ -60,6 +67,7 @@ const STAGE_ORDER = [
 const ASSIGNABLE_STAGES = [
   "survey",
   "scm",
+  "iut",
   "onsite_delivery",
   "material_handover",
   "installation",
@@ -195,6 +203,7 @@ export function assigneeValuesFromSite(site: SiteInstallation): FormValues {
   return {
     survey_assignee_employee_id: site.survey_assignee_employee_id ?? "",
     scm_assignee_employee_id: site.scm_assignee_employee_id ?? "",
+    iut_assignee_employee_id: site.iut_assignee_employee_id ?? "",
     onsite_delivery_assignee_employee_id:
       site.onsite_delivery_assignee_employee_id ??
       site.onsite_assignee_employee_id ??

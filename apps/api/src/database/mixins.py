@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, event, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
@@ -45,6 +45,13 @@ class VersionMixin:
     @declared_attr.directive
     def __mapper_args__(cls) -> dict:
         return {"version_id_col": cls.version, "version_id_generator": False}
+
+
+@event.listens_for(VersionMixin, "before_insert", propagate=True)
+def _version_mixin_default_on_insert(_mapper, _connection, target) -> None:
+    """``version_id_generator=False`` leaves ``version`` None unless set; avoid NOT NULL 409."""
+    if getattr(target, "version", None) is None:
+        target.version = 1
 
 
 class CompanyMixin:

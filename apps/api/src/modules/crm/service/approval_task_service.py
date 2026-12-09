@@ -13,7 +13,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from core.exceptions import ConflictException, NotFoundException
+from core.exceptions import ConflictException, ForbiddenException, NotFoundException
 from modules.crm.domain.enums import APPROVAL_TEAM_ROLES, CrmEntityType
 from modules.crm.models import CrmApprovalTask
 from modules.crm.repository.approval_task_repository import ApprovalTaskRepository
@@ -51,6 +51,7 @@ _REJECT_DOC_LABEL = {
     "approve_po": "customer PO",
     "approve_internally": "quote",
     "approve": "OVF",
+    "approve_company_access": "company access request",
     "provide_freight": "freight charges",
     "provide_supporting_items": "supporting items",
     "price_supporting_items": "supporting item prices",
@@ -81,13 +82,14 @@ class ApprovalTaskService:
         entity_type: str | None = None,
         entity_id: UUID | None = None,
     ):
-        # ERP / CRM admins always see the full tenant inbox (every assignee,
-        # every company). Session company pin must not hide jobs owned by others.
+        # Full tenant inbox only when the client asks for it (mine=false) and
+        # the caller is a real CRM/ERP admin. Never expand a mine=true request
+        # into every open step — that made non-assignees see all jobs as
+        # “Awaiting” when admin detection disagreed with the UI.
         is_admin = self._is_crm_admin(ctx)
-        if is_admin:
-            my_tasks_only = False
+        tenant_wide = bool(is_admin and not my_tasks_only)
 
-        if is_admin:
+        if tenant_wide:
             cid = company_id  # optional narrow; None = all companies in tenant
         else:
             cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -101,10 +103,10 @@ class ApprovalTaskService:
             assigned_user_id=assigned_user_id,
             entity_type=entity_type,
             entity_id=entity_id,
-            tenant_wide=is_admin,
+            tenant_wide=tenant_wide,
         )
-        # When viewing “Assigned to me”, also surface requests I sent so the
-        # requester can track open approvals - but not every Admin fan-out copy.
+        # Assigned-to-me inbox also surfaces requests I sent (quote internal
+        # approval, BOQ/SOW, etc.) so creators can track step status — not act.
         if my_tasks_only and ctx.user_id is not None:
             sent = self._repo.list_tasks(
                 ctx,
@@ -121,9 +123,11 @@ class ApprovalTaskService:
                 if row.assigned_user_id == ctx.user_id:
                     by_id.setdefault(row.id, row)
                     continue
-                # Skip Admin copies created for other recipients; keep primary tasks.
+                # Skip Admin fan-out copies; keep the primary owner task for tracking.
                 title = (row.title or "").strip()
                 if title.endswith("(Admin)"):
+                    continue
+                if (row.assigned_role or "") == "admin_copy":
                     continue
                 by_id.setdefault(row.id, row)
             rows = sorted(
@@ -131,7 +135,57 @@ class ApprovalTaskService:
                 key=lambda row: row.created_at or utcnow(),
                 reverse=True,
             )
+        rows = self._heal_stale_company_access_tasks(ctx, rows)
         return self._unique_open_tasks(rows, preferred_user_id=ctx.user_id)
+
+    def cancel_open_for_entity(
+        self,
+        ctx: TenantContext,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        action: str | None = None,
+    ) -> None:
+        """Cancel every open My Jobs row for an entity (tenant-wide)."""
+        self._repo.cancel_pending_siblings(
+            ctx,
+            entity_type,
+            entity_id,
+            action,
+            except_id=None,
+            tenant_wide=True,
+        )
+
+    def _heal_stale_company_access_tasks(
+        self,
+        ctx: TenantContext,
+        rows: list[CrmApprovalTask],
+    ) -> list[CrmApprovalTask]:
+        """Drop/cancel company-access jobs whose request is already decided."""
+        access_rows = [
+            row
+            for row in rows
+            if row.entity_type == "company_access_request" and row.status == "pending"
+        ]
+        if not access_rows:
+            return rows
+
+        from modules.crm.repository.company_access_repository import CompanyAccessRepository
+
+        statuses = CompanyAccessRepository(self._db).list_request_statuses(
+            ctx, [row.entity_id for row in access_rows]
+        )
+        stale_ids: set[UUID] = set()
+        for row in access_rows:
+            status = statuses.get(row.entity_id)
+            if status is None or status != "pending":
+                stale_ids.add(row.id)
+                row.status = "cancelled"
+                row.updated_at = utcnow()
+                row.updated_by = ctx.user_id
+        if stale_ids:
+            self._db.flush()
+        return [row for row in rows if row.id not in stale_ids]
 
     @staticmethod
     def _unique_open_tasks(
@@ -231,8 +285,9 @@ class ApprovalTaskService:
         remarks: str | None = None,
         priority: str = "normal",
         email_attachments: list[dict] | None = None,
+        include_admin_copies: bool = False,
     ) -> CrmApprovalTask:
-        """Create My Jobs tasks for selected approvers, CRM module admins, and ERP admins."""
+        """Create My Jobs tasks for step owners only (no admin fan-out by default)."""
         recipient_ids: list[UUID] = []
         seen: set[UUID] = set()
         for uid in assigned_user_ids or []:
@@ -275,24 +330,25 @@ class ApprovalTaskService:
             if primary is None:
                 primary = task
 
-        for admin_id in self._admin_recipient_ids(ctx):
-            if admin_id in seen:
-                continue
-            seen.add(admin_id)
-            self.create_task(
-                ctx,
-                title=f"{title} (Admin)",
-                entity_type=entity_type,
-                entity_id=entity_id,
-                team_role=team_role,
-                action=action,
-                company_id=company_id,
-                branch_id=branch_id,
-                assigned_user_id=admin_id,
-                assigned_role="admin_copy",
-                remarks=remarks,
-                priority=priority,
-            )
+        if include_admin_copies:
+            for admin_id in self._admin_recipient_ids(ctx):
+                if admin_id in seen:
+                    continue
+                seen.add(admin_id)
+                self.create_task(
+                    ctx,
+                    title=f"{title} (Admin)",
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    team_role=team_role,
+                    action=action,
+                    company_id=company_id,
+                    branch_id=branch_id,
+                    assigned_user_id=admin_id,
+                    assigned_role="admin_copy",
+                    remarks=remarks,
+                    priority=priority,
+                )
         assert primary is not None
         return primary
 
@@ -372,12 +428,14 @@ class ApprovalTaskService:
         content_base64: str | None = None,
         content_type: str | None = None,
         file_path: str | None = None,
+        files: list | None = None,
     ) -> CrmApprovalTask:
         if decision not in {"approved", "rejected"}:
             raise ConflictException("decision must be 'approved' or 'rejected'")
         task = self.get(ctx, task_id)
         if task.status != "pending":
             raise ConflictException(f"Task {task.task_code} has already been decided")
+        self._ensure_assignee_or_admin(ctx, task)
 
         if decision == "approved" and task.action == "provide_freight":
             if freight is None:
@@ -395,36 +453,63 @@ class ApprovalTaskService:
             "provide_boq_attachment",
             "provide_sow_attachment",
         }:
-            if not file_name or not (content_base64 or file_path):
-                raise ConflictException("A file upload is required to complete this attachment task")
+            from modules.crm.service.attachment_service import iter_attachment_upload_items
+
+            upload_probe = {
+                "file_name": file_name,
+                "content_base64": content_base64,
+                "content_type": content_type,
+                "file_path": file_path,
+                "files": files,
+            }
+            if not iter_attachment_upload_items(upload_probe):
+                raise ConflictException(
+                    "At least one file upload is required to complete this attachment task"
+                )
 
         is_admin = self._is_crm_admin(ctx)
+        # Company-access fan-out spans every CRM/ERP admin; always clear siblings
+        # tenant-wide so a decided request cannot leave ghost Approve rows.
+        sibling_tenant_wide = is_admin or task.entity_type == "company_access_request"
         # Apply blueprint / side effects while the task is still pending so a
         # failure (e.g. service PO spawn) does not leave My Jobs "approved"
         # while the opportunity stays locked.
-        self._resume(
-            ctx,
-            task,
-            decision,
-            remark,
-            freight=freight,
-            freight_medium=freight_medium,
-            freight_weight_kg=freight_weight_kg,
-            freight_insurance=freight_insurance,
-            supporting_items=supporting_items,
-            service_plan=service_plan,
-            file_name=file_name,
-            content_base64=content_base64,
-            content_type=content_type,
-            file_path=file_path,
-        )
+        #
+        # Default task owners often have no sales-account grant. Mark this
+        # session as a trusted My Jobs actor so nested get/attach/approve
+        # paths skip company-grant checks (assignee already verified above).
+        previous_actor = self._db.info.get("crm_my_jobs_actor")
+        self._db.info["crm_my_jobs_actor"] = True
+        try:
+            self._resume(
+                ctx,
+                task,
+                decision,
+                remark,
+                freight=freight,
+                freight_medium=freight_medium,
+                freight_weight_kg=freight_weight_kg,
+                freight_insurance=freight_insurance,
+                supporting_items=supporting_items,
+                service_plan=service_plan,
+                file_name=file_name,
+                content_base64=content_base64,
+                content_type=content_type,
+                file_path=file_path,
+                files=files,
+            )
+        finally:
+            if previous_actor is None:
+                self._db.info.pop("crm_my_jobs_actor", None)
+            else:
+                self._db.info["crm_my_jobs_actor"] = previous_actor
         self._repo.cancel_pending_siblings(
             ctx,
             task.entity_type,
             task.entity_id,
             task.action,
             except_id=task.id,
-            tenant_wide=is_admin,
+            tenant_wide=sibling_tenant_wide,
         )
 
         task = self._repo.update(
@@ -555,6 +640,7 @@ class ApprovalTaskService:
         content_base64: str | None = None,
         content_type: str | None = None,
         file_path: str | None = None,
+        files: list | None = None,
     ) -> None:
         if task.action == "provide_freight":
             if decision != "approved":
@@ -699,6 +785,14 @@ class ApprovalTaskService:
                 )
             return
 
+        if task.entity_type == "company_access_request":
+            from modules.crm.service.company_access_service import CompanyAccessService
+
+            CompanyAccessService(self._db).apply_my_jobs_decision(
+                ctx, task.entity_id, decision, remark
+            )
+            return
+
         action = task.action if decision == "approved" else _REJECT_ACTION_MAP.get(task.action or "", None)
         if not action:
             return
@@ -714,6 +808,10 @@ class ApprovalTaskService:
             payload["content_type"] = content_type
         if file_path:
             payload["file_path"] = file_path
+        if files:
+            payload["files"] = [
+                row.model_dump() if hasattr(row, "model_dump") else row for row in files
+            ]
 
         if task.entity_type == "opportunity":
             from modules.crm.service.blueprint_service import OpportunityBlueprintService
@@ -744,7 +842,18 @@ class ApprovalTaskService:
         from modules.crm.service.boq_sow_sla_service import BoqSowSlaService
 
         task = self.get(ctx, task_id)
+        self._ensure_assignee_or_admin(ctx, task)
         return BoqSowSlaService(self._db).respond(ctx, task, can_submit=can_submit, reason=reason)
+
+    def _ensure_assignee_or_admin(self, ctx: TenantContext, task: CrmApprovalTask) -> None:
+        """Only the step assignee (or CRM admin) may act on a My Jobs task."""
+        if self._is_crm_admin(ctx):
+            return
+        if ctx.user_id is not None and task.assigned_user_id == ctx.user_id:
+            return
+        raise ForbiddenException(
+            "Only the Default task owner assigned to this step can action this job"
+        )
 
     def list_inbox_for_user(self, ctx: TenantContext, *, limit: int = 30) -> list[dict]:
         from modules.foundation.repository.notification_repository import NotificationRepository

@@ -144,7 +144,14 @@ export function QuoteListPage({
                   <tr key={row.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                     <CrmSerialTd index={index} />
                     <td className="px-4 py-2.5 font-medium text-foreground">
-                      <Link href={`/crm/quotes/${row.id}`} className="cursor-pointer hover:underline">
+                      <Link
+                        href={
+                          companyAccountId
+                            ? `/crm/quotes/${row.id}?company=${encodeURIComponent(companyAccountId)}`
+                            : `/crm/quotes/${row.id}`
+                        }
+                        className="cursor-pointer hover:underline"
+                      >
                         {formatCrmCode(row.quote_no)}
                       </Link>
                     </td>

@@ -9,11 +9,25 @@ import { AuthCardShell, AuthFormError } from "@/components/auth/auth-card-shell"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { erpModules } from "@/config/modules";
 import { getPostLoginRedirect } from "@/config/module-logins";
 import { parseAuthMe } from "@/lib/auth-user";
+import { isErpAdmin } from "@/lib/module-access";
 import { welcomeDisplayName } from "@/lib/welcome-display-name";
 import { queueWelcomeSplash } from "@/lib/welcome-splash-session";
 import { ApiClientError, apiClient, authService } from "@/services/api-client";
+
+/** Non-admins land on their first assigned module (e.g. Incident Tickets only). */
+function redirectForAssignedModules(moduleKeys: string[], adminModuleKeys: string[]): string | null {
+  const assigned = [...new Set([...adminModuleKeys, ...moduleKeys])];
+  if (assigned.length === 0) return null;
+  // Prefer Incident Tickets when that is the only ops module granted.
+  const preferred =
+    assigned.find((key) => key === "incident-tickets") ??
+    assigned.find((key) => key !== "service") ??
+    assigned[0];
+  return erpModules.find((m) => m.key === preferred)?.href ?? null;
+}
 
 function safeReturnPath(value: string | null): string | null {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return null;
@@ -25,8 +39,9 @@ export default function LoginPage() {
   const searchParams = useSearchParams();
   const nextPath = safeReturnPath(searchParams.get("next"));
 
+  // Keep userId lightly synced for forgot-password link only. Username/password
+  // stay mostly uncontrolled so browser autofill is not wiped by React state.
   const [userId, setUserId] = useState("");
-  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -39,12 +54,21 @@ export default function LoginPage() {
     let mustChange = false;
     try {
       const profile = await authService.me();
-      const { user } = parseAuthMe(profile.data);
+      const parsed = parseAuthMe(profile.data);
+      const { user } = parsed;
       const raw = (profile.data as { user?: { must_change_password?: boolean } } | null)?.user;
       mustChange = Boolean(raw?.must_change_password);
       if (user) {
         userName = welcomeDisplayName(user.displayName, user.email);
-        if (!nextPath && user.email) redirect = getPostLoginRedirect(user.email);
+        if (!nextPath) {
+          if (!isErpAdmin(user.userType)) {
+            redirect =
+              redirectForAssignedModules(parsed.moduleKeys, parsed.adminModuleKeys) ??
+              (user.email ? getPostLoginRedirect(user.email) : "/home");
+          } else if (user.email) {
+            redirect = getPostLoginRedirect(user.email);
+          }
+        }
       }
     } catch {
       // Session cookie is set; AuthGate re-validates on the next page.
@@ -61,6 +85,28 @@ export default function LoginPage() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
+    // Prefer live DOM values — browser autofill often fills inputs without firing React onChange,
+    // which left the Sign-in button stuck disabled when it keyed off React state.
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const idValue = String(data.get("username") ?? "").trim();
+    const passwordValue = String(data.get("password") ?? "");
+    const otpValue = String(data.get("otp") ?? otp).trim();
+    if (!idValue) {
+      setError("Enter your email ID or employee code.");
+      return;
+    }
+    if (mfaRequired) {
+      if (otpValue.length !== 6) {
+        setError("Enter the 6-digit authenticator code.");
+        return;
+      }
+    } else if (!passwordValue) {
+      setError("Enter your password.");
+      return;
+    }
+    setUserId(idValue);
+    setOtp(otpValue);
     setError(null);
     setSubmitting(true);
     try {
@@ -69,15 +115,15 @@ export default function LoginPage() {
           method: "POST",
           auth: false,
           body: {
-            email: userId.trim(),
-            user_id: userId.trim(),
-            otp: otp.trim(),
+            email: idValue,
+            user_id: idValue,
+            otp: otpValue,
           },
         });
         await finishSignIn();
         return;
       }
-      const res = await authService.login(userId.trim(), password);
+      const res = await authService.login(idValue, passwordValue);
       if (res.data?.mfa_required) {
         setMfaRequired(true);
         return;
@@ -108,7 +154,13 @@ export default function LoginPage() {
         </Link>
       }
     >
-      <form className="space-y-5" onSubmit={(e) => void onSubmit(e)} noValidate>
+      <form
+        method="post"
+        action="/login"
+        className="space-y-5"
+        onSubmit={(e) => void onSubmit(e)}
+        noValidate
+      >
         <AuthFormError message={error} />
 
         <div className="space-y-1.5">
@@ -121,9 +173,9 @@ export default function LoginPage() {
             autoComplete="username"
             autoFocus
             required
-            value={userId}
+            defaultValue=""
             disabled={mfaRequired || submitting}
-            onChange={(e) => setUserId(e.target.value)}
+            onInput={(e) => setUserId((e.target as HTMLInputElement).value)}
             placeholder="Email ID or Employee Code"
             className="h-11 transition-colors duration-200"
           />
@@ -136,6 +188,7 @@ export default function LoginPage() {
             </Label>
             <Input
               id="login-otp"
+              name="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -167,9 +220,8 @@ export default function LoginPage() {
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 required
-                value={password}
+                defaultValue=""
                 disabled={submitting}
-                onChange={(e) => setPassword(e.target.value)}
                 className="h-11 pr-11 transition-colors duration-200"
               />
               <button
@@ -186,8 +238,8 @@ export default function LoginPage() {
 
         <Button
           type="submit"
-          className="mt-1 h-11 w-full cursor-pointer gap-2 font-medium transition-colors duration-200"
-          disabled={submitting || !userId.trim() || (mfaRequired ? otp.length !== 6 : !password)}
+          className="mt-1 h-11 w-full cursor-pointer gap-2 font-medium transition-colors duration-200 disabled:pointer-events-auto"
+          disabled={submitting}
         >
           <LogIn className="size-4" />
           {submitting ? "Signing in…" : mfaRequired ? "Verify" : "Sign in"}

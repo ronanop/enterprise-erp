@@ -68,6 +68,7 @@ const SUCCESS = new Set([
 ]);
 const WARNING = new Set([
   "draft",
+  "incomplete",
   "pending",
   "in_review",
   "submitted",

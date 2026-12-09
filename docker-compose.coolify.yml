@@ -109,6 +109,9 @@ services:
       ACCESS_CODE_DEMO: ${ACCESS_CODE_DEMO:-ICP-DEMO-2026}
       ACCESS_CODE_CONNECTPLUS: ${ACCESS_CODE_CONNECTPLUS:-ICP-CONNECT-2026}
       ACCESS_GATE_TOKEN_HOURS: ${ACCESS_GATE_TOKEN_HOURS:-12}
+      # ESS face: YuNet + AuraFace (ArcFace). 0.40 is the ArcFace 1:1 default.
+      ESS_FACE_MATCH_THRESHOLD: ${ESS_FACE_MATCH_THRESHOLD:-0.40}
+      BOOTSTRAP_FACE_MODELS: ${BOOTSTRAP_FACE_MODELS:-true}
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
       REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
       SSL_CERT_DIR: /etc/ssl/certs

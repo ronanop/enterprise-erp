@@ -256,7 +256,10 @@ export function LeadDetailsCard({
                   value={displayLeadSourcingChannels(lead.deal_type, lead.product_type)}
                 />
               ) : null}
-              <LeadReadOnlyField label="Lead Owner *" value={employeeName(lead.owner_employee_id)} />
+              <LeadReadOnlyField
+                label="Account Manager *"
+                value={employeeName(company?.account_owner_id ?? lead.owner_employee_id)}
+              />
 
               <LeadReadOnlyField
                 label="Expected Order Value *"

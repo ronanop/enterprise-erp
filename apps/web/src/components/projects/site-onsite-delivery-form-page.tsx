@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { Package, Truck } from "lucide-react";
+import { Package } from "lucide-react";
 
 import {
+  aggregateSiteMoFromDrafts,
   cloudPoLinesFullyDeliveredOnsite,
+  cloudPoWavesMoComplete,
   draftsFromCloudPoLines,
   draftsToCloudPoLines,
   parseCloudPoDeliveryDrafts,
   serializeCloudPoDeliveryDrafts,
 } from "@/components/projects/cloud-po-delivery-lines";
 import {
+  emptyTypeQtyLine,
   linesFromMaterial,
   serializeTypeQtyLines,
   parseTypeQtyLines,
@@ -23,10 +26,8 @@ import {
   deliveryIncludesRack,
 } from "@/components/projects/projects-domain";
 import {
-  dateIfAnswered,
   orNull,
   ProjectsRecordForm,
-  yesNoFromBoolDate,
   type FormSection,
   type FormValues,
 } from "@/components/projects/projects-record-form";
@@ -53,16 +54,12 @@ import {
 import { useSiteStageFormReadOnlyMeta } from "@/components/projects/site-stage-form-read-only-context";
 import { SiteStageExportButton } from "@/components/projects/site-stage-export-button";
 
-const EMPTY_LINES = serializeTypeQtyLines([
-  { type: "", otherLabel: "", quantity: "", delivered: "", date: "" },
-]);
+const EMPTY_LINES = serializeTypeQtyLines([emptyTypeQtyLine()]);
 
 const EMPTY: FormValues = {
   ...INTAKE_SUMMARY_EMPTY,
   delivery_type: "",
   stage_assignee_label: "",
-  mo_request: "",
-  mo_request_date: "",
   cloud_po_lines: "[]",
   cable_lines: EMPTY_LINES,
   socket_lines: EMPTY_LINES,
@@ -71,14 +68,6 @@ const EMPTY: FormValues = {
   onsite_delivery_attachment_name: "",
   onsite_delivery_remarks: "",
 };
-
-function asBool(v: string | undefined): boolean {
-  return v === "true";
-}
-
-function dateOrEmpty(v: string | null | undefined): string {
-  return v ? String(v).slice(0, 10) : "";
-}
 
 function isRack(values: FormValues): boolean {
   return deliveryIncludesRack(values.delivery_type);
@@ -106,8 +95,6 @@ export function SiteOnsiteDeliveryFormPage({ projectId }: { projectId: string })
       }),
       delivery_type: site.delivery_type ?? "",
       stage_assignee_label: owner.stage_assignee_label,
-      mo_request: yesNoFromBoolDate(site.mo_request, site.mo_request_date),
-      mo_request_date: dateOrEmpty(site.mo_request_date),
       cloud_po_lines: serializeCloudPoDeliveryDrafts(draftsFromCloudPoLines(site)),
       cable_lines: serializeTypeQtyLines(
         linesFromMaterial(site.cable_lines, CABLE_TYPES),
@@ -132,26 +119,33 @@ export function SiteOnsiteDeliveryFormPage({ projectId }: { projectId: string })
     async (v: FormValues) => {
       const drafts = parseCloudPoDeliveryDrafts(v.cloud_po_lines);
       const fullyOnsite = cloudPoLinesFullyDeliveredOnsite(drafts);
+      const moComplete = cloudPoWavesMoComplete(drafts);
       const rack = isRack(v);
+      const siteMo = aggregateSiteMoFromDrafts(drafts);
 
       if (isProgressCompleteForAdvance(v.onsite_delivery_progress_status) && !fullyOnsite) {
         throw new Error(
           "Cannot mark Onsite Delivery Completed until every PO quantity is received on site. Use Partial completed so the next stage can still be assigned.",
         );
       }
+      if (isProgressCompleteForAdvance(v.onsite_delivery_progress_status) && !moComplete) {
+        throw new Error(
+          "Cannot mark Onsite Delivery Completed until MO Request is Yes for every delivery wave.",
+        );
+      }
 
       await updateSiteInstallationByProject(projectId, {
-        mo_request: asBool(v.mo_request),
-        mo_request_date: dateIfAnswered(v.mo_request, v.mo_request_date),
+        mo_request: siteMo.mo_request,
+        mo_request_date: siteMo.mo_request_date,
         cloud_po_lines: draftsToCloudPoLines(drafts),
         ...(rack
           ? {
-              cable_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.cable_lines)),
-              industrial_socket_lines: typeQtyLinesToMaterial(
-                parseTypeQtyLines(v.socket_lines),
-              ),
-              lug_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.lug_lines)),
-            }
+            cable_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.cable_lines)),
+            industrial_socket_lines: typeQtyLinesToMaterial(
+              parseTypeQtyLines(v.socket_lines),
+            ),
+            lug_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.lug_lines)),
+          }
           : {}),
         onsite_delivery_progress_status: orNull(v.onsite_delivery_progress_status),
         onsite_delivery_attachment_name: orNull(v.onsite_delivery_attachment_name),
@@ -160,7 +154,11 @@ export function SiteOnsiteDeliveryFormPage({ projectId }: { projectId: string })
 
       loadedValuesRef.current = v;
 
-      if (isProgressCompleteForAdvance(v.onsite_delivery_progress_status) && fullyOnsite) {
+      if (
+        isProgressCompleteForAdvance(v.onsite_delivery_progress_status) &&
+        fullyOnsite &&
+        moComplete
+      ) {
         await advanceSiteInstallation(projectId, "complete_onsite_delivery");
       }
 
@@ -174,27 +172,9 @@ export function SiteOnsiteDeliveryFormPage({ projectId }: { projectId: string })
       intakeSummarySection(),
       stageOwnerBannerSection(),
       {
-        title: "Material order",
-        subtitle: "Raise the MO and confirm it was placed.",
-        icon: Truck,
-        fields: [
-          {
-            name: "mo_request",
-            label: "MO Request",
-            type: "yesno",
-            clearFieldsOnChange: ["mo_request_date"],
-          },
-          {
-            name: "mo_request_date",
-            label: "MO Request Date",
-            type: "date",
-            required: true,
-            visibleWhen: (v) => v.mo_request === "true" || v.mo_request === "false",
-          },
-        ],
-      },
-      {
         title: "On-site types & quantities",
+        subtitle:
+          "Each wave has its own MO Request. Raise MO for that wave’s SCM qty, then record on-site receipt.",
         icon: Package,
         fields: [
           {
@@ -252,7 +232,7 @@ export function SiteOnsiteDeliveryFormPage({ projectId }: { projectId: string })
   return (
     <ProjectsRecordForm
       title="Onsite Delivery"
-      description="Step 4 - MO request and on-site receipt of all PO quantities and site materials."
+      description="Step 5 - Per-wave MO request and on-site receipt of PO quantities and site materials."
       backHref={
         stageFormMeta.readOnly
           ? (stageFormMeta.backHref ?? `/projects/projects/${projectId}`)

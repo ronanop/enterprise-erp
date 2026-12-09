@@ -158,7 +158,8 @@ export function CrmDefaultTaskOwnersPanel() {
           <div>
             <p className="text-sm font-semibold text-foreground">Default task owners</p>
             <p className="text-[11px] text-muted-foreground">
-              Search any active org user — ordered by CRM sales flow
+              Admin-only. Below-threshold Quote send-for-approval and OVF send-for-approval
+              use these managers; healthy-margin quotes go to the creator’s My Jobs.
             </p>
           </div>
         </div>
