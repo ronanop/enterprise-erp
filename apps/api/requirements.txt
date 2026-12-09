@@ -26,6 +26,11 @@ pillow==11.3.0
 pyzk==0.9
 # Web Push (PWA desktop notifications on Windows / macOS browsers)
 pywebpush==2.0.3
+# MCP server mount is imported from main.py at import time (tests need this).
+# Pin Starlette range so mcp's loose sse-starlette pin does not backtrack.
+starlette==0.41.3
+sse-starlette==3.0.3
+mcp==1.28.1
 -r requirements-ocr.txt
 -r requirements-face.txt
 
