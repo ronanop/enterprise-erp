@@ -128,7 +128,7 @@ describe("ReturnWizardContainer — load", () => {
     await waitFor(() => expect(screen.getByText(/AST-1/i)).toBeInTheDocument());
     expect(screen.getByText(/Laptop/i)).toBeInTheDocument();
     expect(screen.getByText(/Emp One/i)).toBeInTheDocument();
-    expect(screen.getByText(/DR-42/i)).toBeInTheDocument();
+    expect(screen.getByText(/ASN-1/i)).toBeInTheDocument();
   });
 
   it("shows error when no active assignment for asset", async () => {

@@ -79,7 +79,7 @@ describe("AssetRegistrationQueueWorkspace", () => {
     await waitFor(() => expect(summaryMock).toHaveBeenCalled());
     expect(screen.getByText("Dell Laptop")).toBeInTheDocument();
     expect(screen.getByText("IN-0001")).toBeInTheDocument();
-    const add = screen.getByRole("link", { name: "Add Asset" });
+    const add = screen.getByRole("button", { name: "Add Asset" });
     expect(add).toHaveAttribute(
       "href",
       "/assets/assets/new?incomingUnitId=u1&incomingLineId=l1",

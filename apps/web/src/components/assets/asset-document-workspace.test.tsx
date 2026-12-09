@@ -36,6 +36,7 @@ const assetA = {
   asset_name: "MacBook",
   asset_type: "Laptop",
   asset_type_name: "Laptop",
+  serial_number: "SN-MBP-001",
 };
 
 const assetB = {
@@ -44,6 +45,7 @@ const assetB = {
   asset_name: "Lenovo Laptop",
   asset_type: "Laptop",
   asset_type_name: "Laptop",
+  serial_number: "SN-LEN-007",
 };
 
 const existingDoc = {
@@ -89,7 +91,8 @@ const uploadedWarranty = {
 };
 
 async function openAddDocumentDialog(user: ReturnType<typeof userEvent.setup>) {
-  await waitFor(() => expect(screen.getByText("MacBook")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("SN-MBP-001")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("button", { name: "View Documents" })).toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "View Documents" }));
   const dialog = await screen.findByTestId("asset-document-upload-dialog");
   await waitFor(() => {
@@ -141,9 +144,9 @@ describe("AssetDocumentWorkspace", () => {
     render(<AssetDocumentWorkspace />);
 
     await waitFor(() => {
-      expect(screen.getByText("MacBook")).toBeInTheDocument();
+      expect(screen.getByText("SN-MBP-001")).toBeInTheDocument();
     });
-    expect(screen.getByText("AST-2026-000001")).toBeInTheDocument();
+    expect(screen.getByText("SN-LEN-007")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Asset Documents" })).toBeInTheDocument();
     expect(screen.queryByTestId("asset-documents-detail")).not.toBeInTheDocument();
     expect(screen.getByTestId("asset-documents-asset-table")).toBeInTheDocument();
@@ -455,7 +458,7 @@ describe("AssetDocumentWorkspace", () => {
   it("opens add form for an asset with no documents", async () => {
     const user = userEvent.setup();
     render(<AssetDocumentWorkspace />);
-    await waitFor(() => expect(screen.getByText("Lenovo Laptop")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("SN-LEN-007")).toBeInTheDocument());
 
     const row = screen.getByTestId("asset-documents-row-AST-2026-000007");
     await user.click(within(row).getByRole("button", { name: "Add Document" }));

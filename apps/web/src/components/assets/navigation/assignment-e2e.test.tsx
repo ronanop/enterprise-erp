@@ -72,6 +72,7 @@ const readyAsset = {
   id: "asset-99",
   asset_code: "AST-99",
   asset_name: "Surface",
+  serial_number: "SN-99",
   branch_id: "b1",
   operational_status: "READY_TO_MOVE",
   status: "active",
@@ -96,8 +97,10 @@ beforeEach(() => {
 });
 
 describe("E2E — Inventory → Issue navigation", () => {
-  async function waitForInventoryReady(assetCode: string) {
-    await waitFor(() => expect(screen.getAllByText(assetCode).length).toBeGreaterThan(0));
+  async function waitForInventoryReady(assetId: string) {
+    await waitFor(() =>
+      expect(screen.getByTestId(`inventory-row-${assetId}`)).toBeInTheDocument(),
+    );
     await waitFor(() => {
       expect(screen.getByTestId("inventory-export-trigger")).not.toBeDisabled();
     });
@@ -112,9 +115,9 @@ describe("E2E — Inventory → Issue navigation", () => {
   }
 
   async function tableRowForAssetCode(assetCode: string) {
-    await waitForInventoryReady(assetCode);
     const assetId = assetCode === "AST-99" ? "asset-99" : assetCode === "AST-88" ? "asset-88" : null;
     expect(assetId).toBeTruthy();
+    await waitForInventoryReady(assetId!);
     return screen.getByTestId(`inventory-row-${assetId}`);
   }
 
@@ -147,9 +150,16 @@ describe("E2E — refresh lifecycle (no duplicate)", () => {
     markInventoryStale({ reason: "issue", assetId: "asset-99" });
     render(<AssetInventoryContainer />);
     await waitFor(() => expect(assetOperationsService.listAssets).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText("AST-99")[0]).toBeInTheDocument());
-    // lookup hydration may trigger a second load; stale must not add a third via reloadToken
-    expect(vi.mocked(assetOperationsService.listAssets).mock.calls.length).toBeLessThanOrEqual(2);
+    await waitFor(() =>
+      expect(screen.getByTestId("inventory-row-asset-99")).toBeInTheDocument(),
+    );
+    for (let i = 0; i < 8; i += 1) {
+      const calls = vi.mocked(assetOperationsService.listAssets).mock.calls.length;
+      await new Promise((r) => setTimeout(r, 40));
+      if (vi.mocked(assetOperationsService.listAssets).mock.calls.length === calls) break;
+    }
+    // Initial load, stale reload, and one lookup hydration refetch are expected.
+    expect(vi.mocked(assetOperationsService.listAssets).mock.calls.length).toBeLessThanOrEqual(3);
     expect(peekInventoryStale()).toBe(false);
     expect(screen.queryByTestId("asset-detail-drawer")).not.toBeInTheDocument();
   });

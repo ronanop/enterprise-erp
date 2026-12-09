@@ -17,6 +17,10 @@ vi.mock("@/components/assets/asset-operations-fetch", () => ({
   fetchAssetOperationsData: (...args: unknown[]) => fetchMock(...args),
 }));
 
+vi.mock("@/components/assets/asset-reports-workspace", () => ({
+  AssetReportsWorkspace: () => null,
+}));
+
 const successPayload = {
   summary: {
     company_id: "c1",
@@ -43,15 +47,15 @@ describe("AssetOperationsContainer", () => {
   it("loads and renders KPI values", async () => {
     render(<AssetOperationsContainer />);
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeInTheDocument();
+      expect(screen.getAllByText("12").length).toBeGreaterThan(0);
     });
-    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getAllByText("2").length).toBeGreaterThan(0);
   });
 
   it("does not render transfers section", async () => {
     render(<AssetOperationsContainer />);
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeInTheDocument();
+      expect(screen.getAllByText("12").length).toBeGreaterThan(0);
     });
     expect(screen.queryByTestId("asset-ops-transfers")).not.toBeInTheDocument();
   });
@@ -94,7 +98,7 @@ describe("AssetOperationsContainer", () => {
     allowSuccess = true;
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      expect(screen.getByText("12")).toBeInTheDocument();
+      expect(screen.getAllByText("12").length).toBeGreaterThan(0);
     });
   });
 

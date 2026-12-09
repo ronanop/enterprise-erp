@@ -33,9 +33,9 @@ describe("Phase 5E reinstate helpers", () => {
 describe("inventory reinstate / custody gates", () => {
   const base = buildInventoryActionPermissions(() => true);
 
-  it("shows Reinstate only when PENDING_DISPOSAL", () => {
+  it("keeps Reinstate gated off (Pending Disposal queue removed)", () => {
     const pending = applyOperationalGatesToInventoryPermissions(base, "PENDING_DISPOSAL");
-    expect(pending.reinstate).toBe(true);
+    expect(pending.reinstate).toBe(false);
     expect(pending.startDisposal).toBe(false);
     expect(pending.assign).toBe(false);
     expect(pending.transfer).toBe(false);

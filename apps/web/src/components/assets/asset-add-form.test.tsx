@@ -238,8 +238,9 @@ describe("AssetAddForm single-page registration", () => {
     await user.click(screen.getByRole("button", { name: /^Add Asset$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Asset name is required/i)).toBeInTheDocument();
+      expect(screen.getByText(/Location is required/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/Please fix the highlighted fields/i)).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -304,12 +305,19 @@ describe("AssetAddForm single-page registration", () => {
     15000,
   );
 
-  it("preserves form data when create API fails and prevents duplicate submit", async () => {
+  it(
+    "preserves form data when create API fails and prevents duplicate submit",
+    async () => {
     const user = userEvent.setup();
     create.mockRejectedValue(new ApiClientError("Create failed", 500));
 
     render(<AssetAddForm />);
     await fillMinimalLaptopForm(user);
+
+    const make = screen.getByLabelText(/^Make$/i);
+    await user.type(make, "Dell");
+    const model = screen.getByLabelText(/^Model/i);
+    await user.type(model, "Latitude 5440");
 
     const addBtn = screen.getByRole("button", { name: /^Add Asset$/i });
     await user.click(addBtn);
@@ -318,10 +326,14 @@ describe("AssetAddForm single-page registration", () => {
       expect(screen.getByText(/Create failed/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByDisplayValue("Dell Latitude")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Dell")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Latitude 5440")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Asset Name/i })).toHaveTextContent("Laptop");
     expect(create).toHaveBeenCalledTimes(1);
     expect(addBtn).not.toBeDisabled();
-  });
+    },
+    15000,
+  );
 
   it("does not allow concurrent double-submit while saving", async () => {
     const user = userEvent.setup();

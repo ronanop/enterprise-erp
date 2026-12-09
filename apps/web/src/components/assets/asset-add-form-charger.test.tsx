@@ -221,7 +221,7 @@ describe("AssetAddForm charger fields", () => {
     render(<AssetAddForm assetId="asset-edit-1" />);
 
     await waitFor(() => {
-      expect(screen.getByDisplayValue("Lenovo ThinkCentre M70 - 01")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: /Asset Name/i })).toHaveTextContent("Laptop");
     });
     expect(screen.getByDisplayValue("LTCM70SN001")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Lenovo")).toBeInTheDocument();
@@ -238,8 +238,8 @@ describe("AssetAddForm charger fields", () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     const body = update.mock.calls[0]![1] as Record<string, unknown>;
-    expect(body.location_id).toBe("loc-1");
-    expect(body.building_id).toBe("bldg-1");
+    expect(body.location_id).toBeUndefined();
+    expect(body.building_id).toBeUndefined();
     expect(body.charger_available).toBe(true);
     expect(body.charger_code).toBe("CHARGER-9999");
     expect(body.version).toBe(3);

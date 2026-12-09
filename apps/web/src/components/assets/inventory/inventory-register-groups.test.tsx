@@ -287,7 +287,7 @@ describe("mapAssetToInventoryRow — 4E sources", () => {
 
     expect(row.manufacturer).toBe("Dell");
     expect(row.model).toBe("5420");
-    expect(row.configuration).toBe("i5 / 16GB");
+    expect(row.configuration).toBe("i5 16GB");
     expect(row.currentHolder).toBe("Rahul Sharma");
     expect(row.employeeId).toBe("EMP-1024");
     expect(row.location).toBe("Cubicle A1");

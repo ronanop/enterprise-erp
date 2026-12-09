@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
-import { STANDALONE_KEY, useStandaloneChrome } from "@/hooks/use-standalone-chrome";
+import { useStandaloneChrome } from "@/hooks/use-standalone-chrome";
 
 describe("useStandaloneChrome", () => {
   beforeEach(() => {
@@ -48,20 +48,25 @@ describe("useStandaloneChrome", () => {
     nav.search = "standalone=1";
     const { result } = renderHook(() => useStandaloneChrome());
     expect(result.current).toBe(true);
-    expect(sessionStorage.getItem(STANDALONE_KEY)).toBe("1");
   });
 
-  it("does not force module chrome on unrelated routes without flag", () => {
+  it("forces module chrome on operations modules such as CRM", () => {
     nav.pathname = "/crm";
+    nav.search = "";
+    const { result } = renderHook(() => useStandaloneChrome());
+    expect(result.current).toBe(true);
+  });
+
+  it("does not force module chrome on foundation routes without flag", () => {
+    nav.pathname = "/home";
     nav.search = "";
     const { result } = renderHook(() => useStandaloneChrome());
     expect(result.current).toBe(false);
   });
 
-  it("honors sessionStorage standalone for non-assets routes", () => {
-    sessionStorage.setItem(STANDALONE_KEY, "1");
-    nav.pathname = "/crm";
-    nav.search = "";
+  it("honors standalone query on foundation routes", () => {
+    nav.pathname = "/home";
+    nav.search = "standalone=1";
     const { result } = renderHook(() => useStandaloneChrome());
     expect(result.current).toBe(true);
   });

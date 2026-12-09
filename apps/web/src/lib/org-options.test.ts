@@ -66,6 +66,8 @@ describe("listEmployeeDirectory", () => {
         label: "Asha Almia (CT5329) · Sales",
         employeeCode: "CT5329",
         mobile: null,
+        companyId: null,
+        branchId: null,
       },
     ]);
   });

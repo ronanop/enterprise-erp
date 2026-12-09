@@ -22,7 +22,8 @@ function item(partial: Partial<InboxNotification> & Pick<InboxNotification, "id"
 describe("notification-inbox module scope", () => {
   it("resolves module scopes from pathname", () => {
     expect(resolveNotificationModuleScope("/home")).toBe("all");
-    expect(resolveNotificationModuleScope("/hr/leave")).toBe("hr");
+    // HRMS is retired in this ERP; leftover /hr paths stay platform-wide.
+    expect(resolveNotificationModuleScope("/hr/leave")).toBe("all");
     expect(resolveNotificationModuleScope("/finance/journals")).toBe("finance");
     expect(resolveNotificationModuleScope("/procurement/orders")).toBe("procurement");
     expect(resolveNotificationModuleScope("/service/service-slas")).toBe("service");

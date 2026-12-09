@@ -199,7 +199,7 @@ describe("AssetInventoryWorkspace", () => {
   it("shows empty state copy for ready preset", () => {
     renderWorkspace({ preset: "ready", rows: [] });
     const table = screen.getByTestId("inventory-table");
-    expect(within(table).getByText("No ready assets")).toBeInTheDocument();
+    expect(within(table).getByText("No in-stock assets")).toBeInTheDocument();
   });
 
   it("does not expose status preset pills for onPresetChange", () => {
