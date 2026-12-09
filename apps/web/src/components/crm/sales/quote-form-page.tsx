@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Building2, FileInput, FileText, ListOrdered, MapPin, Plus, Scale, Trash2 } from "lucide-react";
+import { ArrowLeft, Building2, Eye, FileText, ListOrdered, MapPin, Paperclip, Plus, Scale, Trash2, X } from "lucide-react";
 
 import { CrmErrorBanner, CrmIconBadge, CrmListPanel, CrmPage, CrmSection } from "@/components/crm/crm-ui";
 import { CrmCustomFieldsSection } from "@/components/crm/sales/crm-custom-fields-section";
@@ -35,12 +35,13 @@ import {
   parseLeadSubProductCategories,
 } from "@/lib/crm/lead-product-options";
 import { ApiClientError } from "@/services/api-client";
-import { extractVendorQuoteLines, getDefaultQuoteTerms } from "@/services/crm-deal-controls-service";
+import { getDefaultQuoteTerms } from "@/services/crm-deal-controls-service";
 import {
   addQuoteLine,
   createAttachment,
   createContact,
   createQuote,
+  deleteAttachment,
   deleteQuoteLine,
   fileToBase64,
   formatInrPrecise,
@@ -50,20 +51,39 @@ import {
   getOpportunityBlueprint,
   getQuote,
   getSalesLead,
+  listAttachments,
   listContacts,
   listCrmMemberOptions,
   listQuoteLines,
   formatMarginPctInput,
+  openAttachmentInNewTab,
   peekNextQuoteNumber,
   quoteLineMarkupPct,
   updateQuote,
   updateQuoteLine,
+  type Attachment,
   type Company,
   type Contact,
   type Opportunity,
   type Quote,
   type SalesLead,
 } from "@/services/sales-crm-service";
+
+const OUTLOOK_MAIL_ACCEPT = ".msg,.eml,application/vnd.ms-outlook,message/rfc822";
+const OUTLOOK_MAIL_HINT =
+  "Vendor quotation must be an Outlook email export (.msg or .eml). Nested mail attachments stay inside that export.";
+
+function isOutlookMailExportFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith(".msg") || name.endsWith(".eml");
+}
+
+type VendorQuoteAttachment = {
+  key: string;
+  fileName: string;
+  file?: File;
+  attachment?: Attachment;
+};
 
 type QuoteDraft = {
   project_title: string;
@@ -111,7 +131,6 @@ type LineDraft = {
   unit_sell: string;
   margin_pct: string;
   gst_pct: string;
-  vendorFile: File | null;
 };
 
 const EMPTY_FORM: QuoteDraft = {
@@ -160,7 +179,6 @@ function newLine(lineType: string = "hardware"): LineDraft {
     unit_sell: "0",
     margin_pct: "0",
     gst_pct: "18",
-    vendorFile: null,
   };
 }
 
@@ -280,9 +298,10 @@ export function QuoteFormPage({
   const [mandateOpen, setMandateOpen] = useState(false);
   const [mandateMessage, setMandateMessage] = useState("");
   const [nextQuoteNo, setNextQuoteNo] = useState("");
-  const vendorImportRef = useRef<HTMLInputElement>(null);
-  const [importingVendor, setImportingVendor] = useState(false);
-  const [vendorImportNote, setVendorImportNote] = useState<string | null>(null);
+  const vendorQuoteRef = useRef<HTMLInputElement>(null);
+  const [vendorQuotes, setVendorQuotes] = useState<VendorQuoteAttachment[]>([]);
+  const [vendorQuoteNote, setVendorQuoteNote] = useState<string | null>(null);
+  const [openingVendorKey, setOpeningVendorKey] = useState<string | null>(null);
   const [leadProductType, setLeadProductType] = useState<string | null>(null);
   const [leadSubProductCategories, setLeadSubProductCategories] = useState<string[]>([]);
 
@@ -298,13 +317,14 @@ export function QuoteFormPage({
         if (quoteRow.quote_stage === "accepted" || quoteRow.quote_stage === "lost") {
           throw new ApiClientError("Accepted or lost quotes cannot be edited.", 409);
         }
-        const [opportunityRow, lineRows, contactRows, employeeRows] = await Promise.all([
+        const [opportunityRow, lineRows, contactRows, employeeRows, attachmentRows] = await Promise.all([
           getOpportunity(quoteRow.opportunity_id),
           listQuoteLines(quoteId).catch(() => []),
           quoteRow.company_account_id
             ? listContacts(quoteRow.company_account_id).catch(() => [])
             : Promise.resolve([]),
           listCrmMemberOptions().catch(() => []),
+          listAttachments("quote", quoteId).catch(() => [] as Attachment[]),
         ]);
         const leadRow = opportunityRow.lead_id
           ? await getSalesLead(opportunityRow.lead_id).catch(() => null)
@@ -368,11 +388,20 @@ export function QuoteFormPage({
                   : quoteLineMarkupPct(line.unit_cost, line.unit_sell, line.margin_pct),
               ),
               gst_pct: String(line.gst_pct ?? 0),
-              vendorFile: null,
             }))
             : [newLine()];
         setLines(mappedLines);
         setInitialLineIds(lineRows.map((line) => line.id));
+        setVendorQuotes(
+          attachmentRows
+            .filter((row) => row.category === "vendor_quote")
+            .map((row) => ({
+              key: row.id,
+              fileName: row.file_name,
+              attachment: row,
+            })),
+        );
+        setVendorQuoteNote(null);
         return;
       }
 
@@ -493,6 +522,8 @@ export function QuoteFormPage({
           : [{ ...newLine("hardware"), sub_product_category: defaultSub }],
       );
       setInitialLineIds([]);
+      setVendorQuotes([]);
+      setVendorQuoteNote(null);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load quote details");
     } finally {
@@ -538,61 +569,77 @@ export function QuoteFormPage({
     setCopyAddressAction("");
   }
 
-  async function importVendorQuote(file: File | undefined) {
-    if (vendorImportRef.current) vendorImportRef.current.value = "";
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".msg") && !lower.endsWith(".eml")) {
-      setVendorImportNote(
-        "Vendor quotation must be an Outlook email export (.msg or .eml). Nested attachments stay inside that export.",
-      );
+  function addVendorQuoteFiles(selected: FileList | null) {
+    if (vendorQuoteRef.current) vendorQuoteRef.current.value = "";
+    if (!selected?.length) return;
+    const picked = Array.from(selected);
+    const valid = picked.filter(isOutlookMailExportFile);
+    if (picked.length > 0 && valid.length === 0) {
+      setVendorQuoteNote(OUTLOOK_MAIL_HINT);
       return;
     }
-    setImportingVendor(true);
-    setVendorImportNote(null);
+    if (valid.length < picked.length) {
+      setVendorQuoteNote(
+        `${OUTLOOK_MAIL_HINT} Skipped ${picked.length - valid.length} unsupported file(s).`,
+      );
+    } else {
+      setVendorQuoteNote(
+        valid.length === 1
+          ? `${valid[0].name} ready — will upload when you save the quote.`
+          : `${valid.length} vendor quotations ready — will upload when you save the quote.`,
+      );
+    }
+    setVendorQuotes((current) => {
+      const keys = new Set(
+        current.map((row) =>
+          row.file
+            ? `${row.file.name}:${row.file.size}:${row.file.lastModified}`
+            : `id:${row.attachment?.id ?? row.key}`,
+        ),
+      );
+      const next = [...current];
+      for (const file of valid) {
+        const key = `${file.name}:${file.size}:${file.lastModified}`;
+        if (keys.has(key)) continue;
+        next.push({ key: crypto.randomUUID(), fileName: file.name, file });
+      }
+      return next;
+    });
+  }
+
+  async function viewVendorQuote(row: VendorQuoteAttachment) {
+    setOpeningVendorKey(row.key);
     try {
-      const result = await extractVendorQuoteLines(file.name, await fileToBase64(file));
-      if (result.lines.length === 0) {
-        setVendorImportNote(
-          result.text_extracted
-            ? `No item rows found in ${file.name} - rows need a quantity, rate and amount. Add the lines manually.`
-            : result.ocr_available
-              ? `Could not read any text from ${file.name}. Try a clearer scan or the vendor's PDF.`
-              : `${file.name} looks scanned and OCR is not installed on the server. Upload a text PDF or Excel.`,
-        );
+      if (row.attachment) {
+        await openAttachmentInNewTab(row.attachment);
         return;
       }
-      const imported = result.lines.map((row, index): LineDraft => {
-        const cost = String(Number(row.unit_cost));
-        return {
-          ...newLine("hardware"),
-          product_name: row.product_name,
-          hsn_sac: row.hsn_sac ?? "",
-          qty: String(Number(row.qty)),
-          unit_cost: cost,
-          unit_sell: cost,
-          gst_pct: row.gst_pct != null ? String(Number(row.gst_pct)) : "18",
-          vendorFile: index === 0 ? file : null,
-        };
-      });
-      setLines((current) => [
-        ...current.filter(
-          (line) =>
-            isServiceLine(line) || line.serverId || line.product_name.trim(),
-        ),
-        ...imported,
-      ]);
-      setVendorImportNote(
-        `Added ${imported.length} line(s) from ${file.name} at vendor cost - set the margin % on each. The quote file is attached to the first line.`,
-      );
-    } catch (err) {
-      setVendorImportNote(err instanceof ApiClientError ? err.message : "Could not read the vendor quote.");
+      if (row.file) {
+        const url = URL.createObjectURL(row.file);
+        window.open(url, "_blank", "noopener,noreferrer");
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+    } catch {
+      window.alert(`Could not open ${row.fileName}.`);
     } finally {
-      setImportingVendor(false);
+      setOpeningVendorKey(null);
     }
   }
 
-  function setLine(key: string, field: keyof Omit<LineDraft, "key">, value: string | File | null) {
+  async function removeVendorQuote(row: VendorQuoteAttachment) {
+    if (row.attachment) {
+      if (!window.confirm(`Remove "${row.fileName}" from this quote?`)) return;
+      try {
+        await deleteAttachment(row.attachment.id);
+      } catch (err) {
+        window.alert(err instanceof ApiClientError ? err.message : "Failed to remove attachment");
+        return;
+      }
+    }
+    setVendorQuotes((current) => current.filter((item) => item.key !== row.key));
+  }
+
+  function setLine(key: string, field: keyof Omit<LineDraft, "key">, value: string) {
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, [field]: value } : line)),
     );
@@ -828,12 +875,11 @@ export function QuoteFormPage({
             await addQuoteLine(saved.id, linePayload(line));
           }
         }
-        const files = lines.flatMap((line) =>
-          line.vendorFile
-            ? [{ file: line.vendorFile, category: "vendor_quote" as const }]
-            : [],
+        await Promise.all(
+          vendorQuotes
+            .filter((row) => row.file)
+            .map((row) => uploadFile(saved.id, row.file!, "vendor_quote")),
         );
-        await Promise.all(files.map(({ file, category }) => uploadFile(saved.id, file, category)));
         savedId = saved.id;
       } else {
         const created = await createQuote({
@@ -844,12 +890,11 @@ export function QuoteFormPage({
         for (const line of lines) {
           await addQuoteLine(created.id, linePayload(line));
         }
-        const files = lines.flatMap((line) =>
-          line.vendorFile
-            ? [{ file: line.vendorFile, category: "vendor_quote" as const }]
-            : [],
+        await Promise.all(
+          vendorQuotes
+            .filter((row) => row.file)
+            .map((row) => uploadFile(created.id, row.file!, "vendor_quote")),
         );
-        await Promise.all(files.map(({ file, category }) => uploadFile(created.id, file, category)));
         savedId = created.id;
       }
 
@@ -1057,6 +1102,86 @@ export function QuoteFormPage({
         </div>
       </CrmSection>
 
+      <CrmSection title="Vendor Quotation" icon={Paperclip} className="min-w-0 overflow-x-clip">
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Attach Outlook email export(s) only (.msg / .eml). Line items are entered manually below —
+            this file is the vendor proof document.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="cursor-pointer"
+              onClick={() => vendorQuoteRef.current?.click()}
+            >
+              <Paperclip className="size-3.5" />
+              Attach vendor quote
+            </Button>
+            <input
+              ref={vendorQuoteRef}
+              type="file"
+              multiple
+              accept={OUTLOOK_MAIL_ACCEPT}
+              className="hidden"
+              aria-label="Vendor quote Outlook export (.msg or .eml)"
+              onChange={(e) => addVendorQuoteFiles(e.target.files)}
+            />
+            <span className="text-[11px] text-muted-foreground">
+              {vendorQuotes.length === 0
+                ? "No vendor quotation attached"
+                : `${vendorQuotes.length} file(s)`}
+            </span>
+          </div>
+          {vendorQuoteNote ? (
+            <p className="text-xs text-muted-foreground" role="status">
+              {vendorQuoteNote}
+            </p>
+          ) : null}
+          {vendorQuotes.length > 0 ? (
+            <ul className="space-y-1 rounded-lg border border-border/70 bg-muted/20 p-2">
+              {vendorQuotes.map((row) => (
+                <li key={row.key} className="flex min-w-0 items-center gap-1">
+                  <span
+                    className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
+                    title={row.fileName}
+                  >
+                    {row.fileName}
+                    {row.file && !row.attachment ? (
+                      <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                        (pending save)
+                      </span>
+                    ) : null}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 cursor-pointer px-2"
+                    disabled={openingVendorKey === row.key}
+                    onClick={() => void viewVendorQuote(row)}
+                  >
+                    <Eye className="size-3.5" />
+                    View
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                    aria-label={`Remove ${row.fileName}`}
+                    onClick={() => void removeVendorQuote(row)}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </CrmSection>
+
       {showProductsTable ? (
         <CrmListPanel className="min-w-0 max-w-full overflow-x-clip">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
@@ -1070,39 +1195,12 @@ export function QuoteFormPage({
                 variant="outline"
                 size="sm"
                 className="cursor-pointer"
-                disabled={importingVendor}
-                onClick={() => vendorImportRef.current?.click()}
-              >
-                <FileInput className="size-3.5" />{" "}
-                {importingVendor ? "Reading quote…" : "Import vendor quote (.msg/.eml)"}
-              </Button>
-              <input
-                ref={vendorImportRef}
-                type="file"
-                accept=".msg,.eml,application/vnd.ms-outlook,message/rfc822"
-                className="hidden"
-                aria-label="Vendor quote Outlook export (.msg or .eml)"
-                onChange={(e) => void importVendorQuote(e.target.files?.[0])}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="cursor-pointer"
                 onClick={() => addLineRow("hardware")}
               >
                 <Plus className="size-3.5" /> Add row
               </Button>
             </div>
           </div>
-          {vendorImportNote ? (
-            <p
-              className="border-b border-border/70 bg-muted/30 px-4 py-2 text-xs text-muted-foreground"
-              role="status"
-            >
-              {vendorImportNote}
-            </p>
-          ) : null}
           <div className="erp-scroll min-w-0 overflow-x-auto">
             <table className="w-max min-w-full text-left text-xs">
               <thead>
@@ -1121,7 +1219,7 @@ export function QuoteFormPage({
                       colSpan={LINE_TABLE_HEADERS.length}
                       className="px-4 py-6 text-center text-muted-foreground"
                     >
-                      No product lines yet. Add a row or import from a vendor quote.
+                      No product lines yet. Add a row and enter pricing manually.
                     </td>
                   </tr>
                 ) : (
