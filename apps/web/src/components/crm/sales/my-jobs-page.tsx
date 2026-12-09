@@ -233,6 +233,10 @@ export function MyJobsPage({
   const [downloadingDocKey, setDownloadingDocKey] = useState<string | null>(null);
   const [poDocsByTask, setPoDocsByTask] = useState<Record<string, PoApprovalDocs>>({});
   const [docApprovalByTask, setDocApprovalByTask] = useState<Record<string, DocApprovalFile>>({});
+  /** Quote-create vendor quotations only (entity_type=quote, category=vendor_quote). */
+  const [quoteVendorQuotesByTask, setQuoteVendorQuotesByTask] = useState<
+    Record<string, Attachment[]>
+  >({});
   const [pricingDrafts, setPricingDrafts] = useState<PricingDraft[]>([]);
   const [loadingPricing, setLoadingPricing] = useState(false);
   const [responding, setResponding] = useState(false);
@@ -334,6 +338,34 @@ export function MyJobsPage({
     setPoDocsByTask(Object.fromEntries(entries));
   }, []);
 
+  const loadQuoteVendorQuotes = useCallback(async (tasks: ApprovalTask[]) => {
+    const relevant = tasks.filter((task) => task.entity_type === "quote");
+    if (relevant.length === 0) {
+      setQuoteVendorQuotesByTask({});
+      return;
+    }
+    const byQuoteId = new Map<string, Attachment[]>();
+    async function vendorQuotesForQuote(quoteId: string): Promise<Attachment[]> {
+      const cached = byQuoteId.get(quoteId);
+      if (cached) return cached;
+      // Only quote-create attachments — never opportunity OEM / early vendor step files.
+      const rows = await listAttachments("quote", quoteId).catch(() => [] as Attachment[]);
+      const vendorQuotes = rows.filter((row) => row.category === "vendor_quote");
+      byQuoteId.set(quoteId, vendorQuotes);
+      return vendorQuotes;
+    }
+    const entries = await Promise.all(
+      relevant.map(async (task) => {
+        try {
+          return [task.id, await vendorQuotesForQuote(task.entity_id)] as const;
+        } catch {
+          return [task.id, [] as Attachment[]] as const;
+        }
+      }),
+    );
+    setQuoteVendorQuotesByTask(Object.fromEntries(entries));
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -365,16 +397,21 @@ export function MyJobsPage({
 
       setRows(visible);
       setLoadedAt(Date.now());
-      await Promise.all([loadPoDocs(visible), loadDocApprovalFiles(visible)]);
+      await Promise.all([
+        loadPoDocs(visible),
+        loadDocApprovalFiles(visible),
+        loadQuoteVendorQuotes(visible),
+      ]);
     } catch (err) {
       setRows([]);
       setPoDocsByTask({});
       setDocApprovalByTask({});
+      setQuoteVendorQuotesByTask({});
       setError(err instanceof ApiClientError ? err.message : "Failed to load My Jobs");
     } finally {
       setLoading(false);
     }
-  }, [mineOnly, companyAccountId, loadPoDocs, loadDocApprovalFiles]);
+  }, [mineOnly, companyAccountId, loadPoDocs, loadDocApprovalFiles, loadQuoteVendorQuotes]);
 
   useEffect(() => {
     if (!mineFilterReady) return;
@@ -516,6 +553,19 @@ export function MyJobsPage({
       await downloadAttachment(target.id, target.file_name, target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to download document");
+    } finally {
+      setDownloadingDocKey(null);
+    }
+  }
+
+  async function downloadQuoteVendorQuote(task: ApprovalTask, attachment: Attachment) {
+    const key = `${task.id}-vq-${attachment.id}`;
+    setDownloadingDocKey(key);
+    setError(null);
+    try {
+      await downloadAttachment(attachment.id, attachment.file_name, attachment);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to download vendor quotation");
     } finally {
       setDownloadingDocKey(null);
     }
@@ -854,17 +904,42 @@ export function MyJobsPage({
                         ) : task.status === "pending" && canAction ? (
                           <div className="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
                             {task.entity_type === "quote" ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={downloadingQuoteId === task.id}
-                                className="cursor-pointer"
-                                onClick={() => void downloadQuotePdf(task)}
-                              >
-                                <Download className="size-3.5" />
-                                {downloadingQuoteId === task.id ? "PDF…" : "PDF"}
-                              </Button>
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={downloadingQuoteId === task.id}
+                                  title="Download quotation PDF"
+                                  className="cursor-pointer"
+                                  onClick={() => void downloadQuotePdf(task)}
+                                >
+                                  <Download className="size-3.5" />
+                                  {downloadingQuoteId === task.id ? "PDF…" : "PDF"}
+                                </Button>
+                                {(quoteVendorQuotesByTask[task.id] ?? []).map((row) => {
+                                  const vqKey = `${task.id}-vq-${row.id}`;
+                                  return (
+                                    <Button
+                                      key={row.id}
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={downloadingDocKey === vqKey}
+                                      title={row.file_name}
+                                      className="cursor-pointer"
+                                      onClick={() => void downloadQuoteVendorQuote(task, row)}
+                                    >
+                                      <Download className="size-3.5" />
+                                      {downloadingDocKey === vqKey
+                                        ? "…"
+                                        : row.file_name.length > 16
+                                          ? `VQ ${row.file_name.slice(0, 12)}…`
+                                          : `VQ ${row.file_name}`}
+                                    </Button>
+                                  );
+                                })}
+                              </>
                             ) : null}
                             {task.entity_type === "ovf" ? (
                               <Button
@@ -1032,18 +1107,41 @@ export function MyJobsPage({
                             Awaiting step owners
                           </span>
                         ) : task.entity_type === "quote" ? (
-                          <div className="flex justify-end">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
                               disabled={downloadingQuoteId === task.id}
+                              title="Download quotation PDF"
                               className="cursor-pointer"
                               onClick={() => void downloadQuotePdf(task)}
                             >
                               <Download className="size-3.5" />
                               {downloadingQuoteId === task.id ? "PDF…" : "PDF"}
                             </Button>
+                            {(quoteVendorQuotesByTask[task.id] ?? []).map((row) => {
+                              const vqKey = `${task.id}-vq-${row.id}`;
+                              return (
+                                <Button
+                                  key={row.id}
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={downloadingDocKey === vqKey}
+                                  title={row.file_name}
+                                  className="cursor-pointer"
+                                  onClick={() => void downloadQuoteVendorQuote(task, row)}
+                                >
+                                  <Download className="size-3.5" />
+                                  {downloadingDocKey === vqKey
+                                    ? "…"
+                                    : row.file_name.length > 16
+                                      ? `VQ ${row.file_name.slice(0, 12)}…`
+                                      : `VQ ${row.file_name}`}
+                                </Button>
+                              );
+                            })}
                           </div>
                         ) : task.entity_type === "ovf" ? (
                           <div className="flex justify-end">
