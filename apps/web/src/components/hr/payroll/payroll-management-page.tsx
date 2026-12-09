@@ -648,8 +648,8 @@ export function PayrollManagementPage() {
                 Bulk upload needs only{" "}
                 <span className="font-medium text-foreground">employee_code</span> +{" "}
                 <span className="font-medium text-foreground">monthly_ctc</span>. Basic / HRA /
-                Special / Employee PF / Employer PF (13%) calculate automatically (Excel 60/50
-                split), then assign by code.
+                Special / Employee PF / Employer PF (12%, Excel MIN 3000) calculate automatically
+                (Excel 60/50 split), then assign by code.
               </div>
               <Input
                 value={assignQuery}

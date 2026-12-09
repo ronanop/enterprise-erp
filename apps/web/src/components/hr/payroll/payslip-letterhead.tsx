@@ -213,7 +213,7 @@ export function PayslipLetterhead({
           ) : null}
           {figures.employerPf > 0 ? (
             figures.employerEps > 0 || figures.employerEpf > 0 ? (
-              <p>PF Employer Total (13%) {formatInr(figures.employerPf)}</p>
+              <p>PF Employer Total (12%) {formatInr(figures.employerPf)}</p>
             ) : (
               <p>PF (Employer) {formatInr(figures.employerPf)}</p>
             )

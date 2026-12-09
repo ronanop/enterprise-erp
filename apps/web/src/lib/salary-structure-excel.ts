@@ -307,8 +307,10 @@ export type PayablePreview = {
 };
 
 /**
- * Suggest employer CTC bucket (M) = Excel 13% of PF wage used.
- * Iterates a few times because Special depends on M and PF wage depends on Special.
+ * Suggest employer CTC bucket (M) — matches Cache Excel:
+ *   IF(PF Yes, MIN(3000, …) / 12% of PF wage used, 0)
+ * = EPS 8.33% + EPF 3.67% (= EE PF amount when ceiling-restricted).
+ * EDLI 0.5% + Admin 0.5% (₹250 at ₹25k) are NOT in CTC — slip info only.
  */
 export function suggestEmployerContributionFromCtc(input: {
   grossCtc: number;
@@ -344,7 +346,8 @@ export function suggestEmployerContributionFromCtc(input: {
       ) + 1,
     );
     const pf = calculatePf(codeWages, start, end, days);
-    const next = pf.erTotalExcel13Pct;
+    // 12% employer to PF a/c (EPS+EPF) — same as Excel MIN(3000, …) at ₹25k ceiling.
+    const next = pf.erEps + pf.erEpf;
     if (next === employerContribution) break;
     employerContribution = next;
   }
@@ -385,7 +388,8 @@ export function computePayablePreview(split: CtcSplit, statutory: StatutoryInput
   const pf = pfCalc.eePf;
   const esi = esiCalc.eeEsi;
   const employerEsi = esiCalc.erEsi;
-  const employerPf = pfCalc.erTotalExcel13Pct;
+  // CTC / Excel employer column = 12% (EPS+EPF). EDLI+Admin shown separately on slip.
+  const employerPf = pfCalc.erEps + pfCalc.erEpf;
 
   // Excel AE = N×12; AH = ROUNDUP(AG/12) (or remaining tax ÷ remaining months when provided)
   const annualSalary = rupee(split.ctc * 12);

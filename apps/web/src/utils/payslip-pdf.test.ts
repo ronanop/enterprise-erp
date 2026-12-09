@@ -136,9 +136,9 @@ describe("payslipFigures", () => {
     expect(bonus?.yearly).toBe(5000);
     expect(figures.yearlyGross).toBe(65000 * 12 + 5000);
     expect(figures.deductions.map((row) => row.label)).toEqual(["Employee PF", "Professional Tax"]);
-    // Dec 2025 ceiling ₹15k → ER 13% = 1950 (ignore stale labeled 3600)
-    expect(figures.employerPf).toBe(1950);
-    expect(figures.employerContribution).toBe(1950 + figures.employerEsi);
+    // Dec 2025 ceiling ₹15k → ER 12% (EPS+EPF) = 1800 (ignore stale labeled 3600)
+    expect(figures.employerPf).toBe(1800);
+    expect(figures.employerContribution).toBe(1800 + figures.employerEsi);
     expect(figures.costToCompany).toBe(70000 + figures.employerContribution);
     expect(figures.employerEps).toBeGreaterThanOrEqual(0);
     expect(figures.net).toBe(66200);
@@ -276,10 +276,10 @@ describe("payslipProjection", () => {
         net: 26400,
       }),
     );
-    expect(figures.employerPf).toBe(1950);
+    expect(figures.employerPf).toBe(1800);
     // Code wages ≤ ₹21k → ESI employer applies (CEIL)
     expect(figures.employerEsi).toBeGreaterThan(0);
-    expect(figures.costToCompany).toBe(28200 + 1950 + figures.employerEsi);
+    expect(figures.costToCompany).toBe(28200 + 1800 + figures.employerEsi);
   });
 
   it("uses ₹25k ceiling for employer PF after 17 Sep 2026", () => {
@@ -297,19 +297,21 @@ describe("payslipProjection", () => {
         net: 194000,
       }),
     );
-    // MIN(code_wages, 25000)×13% = 3250 = EPS 2083 + EPF 917 + EDLI 125 + Admin 125
-    expect(figures.employerPf).toBe(3250);
+    // CTC employer = 12% (EPS+EPF) = 3000; EDLI+Admin info-only (₹250), not in CTC total
+    expect(figures.employerPf).toBe(3000);
     expect(figures.employerEps).toBe(2083);
     expect(figures.employerEpf).toBe(917);
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
+    expect(figures.employerEps + figures.employerEpf).toBe(3000);
     expect(
       figures.employerEps +
         figures.employerEpf +
         figures.employerEdli +
         figures.employerAdmin,
     ).toBe(3250);
-    expect(figures.costToCompany).toBe(197000 + 3250);
+    expect(figures.employerContribution).toBe(3000 + figures.employerEsi);
+    expect(figures.costToCompany).toBe(197000 + 3000);
   });
 
   it("counts no-slip months since joining in projection (Scenario A)", () => {

@@ -686,19 +686,22 @@ export function payslipFigures(slip: PayslipRecord): PayslipFigures {
   const endIso = `${monthKey}-${String(daysInMonth).padStart(2, "0")}`;
   const pf = calculatePf(codeWages || monthlyBasic + monthlySpecial, startIso, endIso, daysInMonth);
   const esi = calculateEsi(codeWages || monthlyGross, codeWages || monthlyGross, daysInMonth);
-  // Prefer statutory ECR/Excel employer; never keep stale fixed 1800/1900.
-  let employerPf = pf.erTotalExcel13Pct > 0 ? pf.erTotalExcel13Pct : Math.round(labeledEmployerPf);
-  if (
-    employerPf <= 0 &&
-    postedEmployer > 0 &&
-    ![1800, 1900, 3000, 3700].includes(postedEmployer)
-  ) {
-    employerPf = Math.round(postedEmployer);
-  }
+  // Excel employer contribution = 12% (EPS+EPF). EDLI+Admin are slip info only (not CTC / not net).
   const employerEps = pf.erEps;
   const employerEpf = pf.erEpf;
   const employerEdli = pf.erEdli;
   const employerAdmin = pf.erAdmin;
+  let employerPf =
+    employerEps + employerEpf > 0
+      ? employerEps + employerEpf
+      : Math.round(labeledEmployerPf);
+  if (
+    employerPf <= 0 &&
+    postedEmployer > 0 &&
+    ![1800, 1900, 3700].includes(postedEmployer)
+  ) {
+    employerPf = Math.round(postedEmployer);
+  }
   let employerEsi = esi.erEsi > 0 ? esi.erEsi : Math.round(labeledEmployerEsi);
   const employerContribution = employerPf + employerEsi;
   return {
@@ -1061,7 +1064,7 @@ function drawSlipPage(
   if (figures.employerPf > 0) {
     const pfLabel =
       figures.employerEps > 0 || figures.employerEpf > 0
-        ? "PF Employer Total (13%)"
+        ? "PF Employer Total (12%)"
         : "PF (Employer)";
     summaryLines.push([pfLabel, money(figures.employerPf)]);
   }

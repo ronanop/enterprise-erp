@@ -173,7 +173,7 @@ export function AssignSalaryBulkImportDrawer({
       onClose={resetAndClose}
       wide
       title="Bulk assign salary"
-      description="Upload Excel/CSV with employee_code + monthly_ctc only. Basic / HRA / Special / Employee PF / Employer PF (13%) auto-calculate and assign."
+      description="Upload Excel/CSV with employee_code + monthly_ctc only. Basic / HRA / Special / Employee PF / Employer PF (12%, Excel MIN 3000) auto-calculate and assign."
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <Button
@@ -256,7 +256,7 @@ export function AssignSalaryBulkImportDrawer({
         <p className="text-xs text-muted-foreground">
           Required: <span className="font-medium text-foreground">employee_code</span>,{" "}
           <span className="font-medium text-foreground">monthly_ctc</span>. PF / ESI / Basic /
-          HRA / Special / Employer 13% calculate automatically. Optional: employee_name,
+          HRA / Special / Employer 12% (EPS+EPF) calculate automatically. Optional: employee_name,
           effective_date, employer_contribution (override). Sample:{" "}
           <code className="rounded bg-muted px-1 py-0.5 text-[10px]">
             {SALARY_ASSIGN_IMPORT_SAMPLE_CSV.split("\n")[1]}

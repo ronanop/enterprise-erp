@@ -2301,7 +2301,7 @@ export type BulkAssignSalaryResult = {
 
 /**
  * For each Excel row: create/update a salary structure from employee code + Monthly CTC
- * (Excel 60/50 split; employer PF auto 13% unless sheet overrides), then assign by code.
+ * (Excel 60/50 split; employer PF auto 12% EPS+EPF / MIN 3000 unless sheet overrides).
  */
 export type BulkAssignSalaryProgress = {
   done: number;

@@ -242,7 +242,7 @@ export function SalaryStructureFormPage({
         description={
           readOnly
             ? "Read-only CTC template. Use Edit to change Gross CTC and formulas."
-            : "Enter Monthly / Gross CTC only — Basic, HRA, Special, Employee PF and Employer PF (13%) auto-calculate. Live payroll uses the same statutory formulas (code wages, PF ceiling ₹25k)."
+            : "Enter Monthly / Gross CTC only — Basic, HRA, Special, Employee PF and Employer PF (12%, Excel MIN 3000) auto-calculate. EDLI/Admin show on slip as info only (not in CTC / not in net)."
         }
         backHref={LIST_HREF}
         backLabel="Salary structure"
@@ -331,10 +331,10 @@ export function SalaryStructureFormPage({
               />
             </SetupField>
             <SetupField
-              label="Employer PF in CTC (13%)"
+              label="Employer PF in CTC (12%)"
               hint={
                 autoEmployerPf
-                  ? `Auto from PF wage × 13% → ${formatInr(suggestedEmployer)}`
+                  ? `Auto EPS+EPF (Excel MIN 3000) → ${formatInr(suggestedEmployer)}`
                   : "Manual CTC bucket (not employee PF)"
               }
             >
@@ -346,7 +346,7 @@ export function SalaryStructureFormPage({
                     checked={autoEmployerPf}
                     onChange={(e) => setAutoEmployerPf(e.target.checked)}
                   />
-                  Auto from statutory PF (EPS+EPF+EDLI+Admin)
+                  Auto from statutory PF (EPS+EPF = 12%; EDLI/Admin not in CTC)
                 </label>
                 <SetupInput
                   type="number"
@@ -433,8 +433,8 @@ export function SalaryStructureFormPage({
           <section className="rounded-xl border border-border/80 bg-card p-4 shadow-sm">
             <h2 className="mb-1 text-sm font-semibold text-foreground">Sample month preview</h2>
             <p className="mb-3 text-xs text-muted-foreground">
-              Same statutory pack as payroll / payslip: Sec 2(88) code wages, EE PF 12%, ER PF 13%
-              (EPS + EPF + EDLI + Admin). Employer lines are informational — not in Net.
+              Same pack as payroll / payslip: Sec 2(88) code wages, EE PF 12%, ER PF in CTC = 12%
+              (EPS + EPF). EDLI + Admin shown as info only — not in CTC employer / not in Net.
             </p>
             <div className="mb-3 grid grid-cols-2 gap-3">
               <div>
@@ -482,7 +482,7 @@ export function SalaryStructureFormPage({
                 <ComputedRow label="EPF Employer" hint="3.67%" value={preview.employerEpf} />
                 <ComputedRow label="EDLI" hint="0.5%" value={preview.employerEdli} />
                 <ComputedRow label="PF Admin" hint="0.5%" value={preview.employerAdmin} />
-                <ComputedRow label="PF Employer Total" hint="13%" value={preview.employerPf} />
+                <ComputedRow label="PF Employer Total" hint="12% CTC" value={preview.employerPf} />
                 <ComputedRow label="Employee ESI" hint="0.75%" value={preview.esi} />
                 <ComputedRow label="Employer ESI" hint="3.25%" value={preview.employerEsi} />
                 <ComputedRow label="TDS (year)" hint="AE=N×12" value={preview.tdsYear} />

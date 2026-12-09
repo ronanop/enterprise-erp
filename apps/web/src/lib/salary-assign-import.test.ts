@@ -61,8 +61,8 @@ describe("salary-assign-import", () => {
     }
   });
 
-  it("auto employer for capped CTC is 13% of ₹25k (= 3250)", () => {
-    // High CTC → PF wage capped → ER = ROUND(25000 × 0.13) = 3250
-    expect(autoEmployerContributionForCtc(200000)).toBe(3250);
+  it("auto employer for capped CTC is 12% of ₹25k (= 3000, Excel MIN 3000)", () => {
+    // High CTC → PF wage capped → EPS+EPF = 3000 (EDLI+Admin not in CTC)
+    expect(autoEmployerContributionForCtc(200000)).toBe(3000);
   });
 });

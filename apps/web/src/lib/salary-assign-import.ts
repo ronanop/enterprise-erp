@@ -1,5 +1,6 @@
 /** Parse Excel/CSV rows for bulk assign-salary (employee code + monthly CTC).
- * Employer PF / Basic / HRA / Special / EE PF are computed from CTC (Excel 60/50 + statutory 13%).
+ * Employer PF / Basic / HRA / Special / EE PF are computed from CTC
+ * (Excel 60/50 + employer 12% EPS+EPF / MIN 3000; EDLI+Admin not in CTC).
  */
 
 import { suggestEmployerContributionFromCtc, EXCEL_DEFAULTS } from "@/lib/salary-structure-excel";
@@ -15,7 +16,7 @@ export type SalaryAssignImportFieldKey =
 export type NormalizedSalaryAssignRow = {
   employeeCode: string;
   monthlyCtc: number;
-  /** Statutory 13% (auto) unless sheet explicitly mapped employer_contribution. */
+  /** Statutory 12% EPS+EPF (auto) unless sheet explicitly mapped employer_contribution. */
   employerContribution: number;
   /** True when employer came from statutory auto (not from sheet). */
   employerAuto: boolean;
@@ -39,7 +40,7 @@ export const SALARY_ASSIGN_IMPORT_FIELD_OPTIONS: {
   { value: "monthly_ctc", label: "Monthly CTC (required)" },
   {
     value: "employer_contribution",
-    label: "Employer contribution (optional — else auto 13%)",
+    label: "Employer contribution (optional — else auto 12%)",
   },
   { value: "employee_name", label: "Employee name (optional)" },
   { value: "effective_date", label: "Effective date (optional)" },
@@ -117,7 +118,7 @@ function parseMoney(raw: unknown): number {
   return Number.isFinite(n) ? Math.round(n) : NaN;
 }
 
-/** Auto employer PF (13%) from monthly CTC — same as salary-structure form. */
+/** Auto employer PF (12% EPS+EPF) from monthly CTC — same as salary-structure form / Excel. */
 export function autoEmployerContributionForCtc(monthlyCtc: number): number {
   if (!(monthlyCtc > 0)) return 0;
   return suggestEmployerContributionFromCtc({
