@@ -151,9 +151,13 @@ def _looks_like_html_or_svg(raw: bytes) -> bool:
 def _looks_like_outlook_mail_export(ext: str, raw: bytes) -> bool:
     """Lightweight content check for Outlook single-message exports."""
     if ext == ".msg":
-        return raw.startswith(_OLE_CFB_MAGIC)
+        # Classic Outlook .msg is OLE Compound File Binary. Some exporters pad a
+        # few bytes; accept magic at the start or within the first 16 bytes.
+        if raw.startswith(_OLE_CFB_MAGIC):
+            return True
+        return _OLE_CFB_MAGIC in raw[:16]
     if ext == ".eml":
-        head = raw[:4096].lstrip().lower()
+        head = raw[:8192].lstrip().lower()
         if head.startswith(b"\xef\xbb\xbf"):
             head = head[3:]
         markers = (
@@ -167,8 +171,11 @@ def _looks_like_outlook_mail_export(ext: str, raw: bytes) -> bool:
             b"message-id:",
             b"x-mimeole:",
             b"x-ms-",
+            b"x-microsoft-",
+            b"return-path:",
+            b"delivered-to:",
         )
-        sample = head[:1024]
+        sample = head[:4096]
         return any(marker in sample for marker in markers)
     return False
 
@@ -221,7 +228,8 @@ def validate_upload(
             raise UnsafeUploadError(
                 f"Uploaded file exceeds the maximum size of {max_bytes // (1024 * 1024)} MB"
             )
-        if _looks_like_html_or_svg(raw):
+        # .eml often embeds HTML bodies — do not treat that as a blocked HTML upload.
+        if not outlook_only and _looks_like_html_or_svg(raw):
             raise UnsafeUploadError(
                 "File content looks like HTML/SVG and cannot be uploaded"
             )

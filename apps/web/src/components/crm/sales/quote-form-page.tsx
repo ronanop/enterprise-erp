@@ -78,6 +78,13 @@ function isOutlookMailExportFile(file: File): boolean {
   return name.endsWith(".msg") || name.endsWith(".eml");
 }
 
+function outlookContentType(file: File): string {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".msg")) return "application/vnd.ms-outlook";
+  if (name.endsWith(".eml")) return "message/rfc822";
+  return file.type || "application/octet-stream";
+}
+
 type VendorQuoteAttachment = {
   key: string;
   fileName: string;
@@ -716,22 +723,49 @@ export function QuoteFormPage({
     };
   }, [form.freight, lines]);
 
-  async function uploadFile(
-    targetQuoteId: string,
-    file: File,
-    category: "boq" | "vendor_quote",
-  ) {
-    if (!opportunity) return;
+  async function uploadVendorQuoteFile(targetQuoteId: string, file: File) {
+    if (!opportunity) {
+      throw new Error("Opportunity is required to upload vendor quotations");
+    }
+    if (!isOutlookMailExportFile(file)) {
+      throw new Error(OUTLOOK_MAIL_HINT);
+    }
+    const content_base64 = await fileToBase64(file);
+    if (!content_base64) {
+      throw new Error(`Could not read ${file.name}`);
+    }
     await createAttachment({
       entity_type: "quote",
       entity_id: targetQuoteId,
       branch_id: opportunity.branch_id,
       company_id: opportunity.company_id,
       file_name: file.name,
-      category,
-      content_base64: await fileToBase64(file),
-      content_type: file.type || "application/octet-stream",
+      category: "vendor_quote",
+      content_base64,
+      content_type: outlookContentType(file),
     });
+  }
+
+  async function uploadPendingVendorQuotes(targetQuoteId: string) {
+    const pending = vendorQuotes.filter((row) => row.file);
+    if (pending.length === 0) return;
+    const failures: string[] = [];
+    for (const row of pending) {
+      try {
+        await uploadVendorQuoteFile(targetQuoteId, row.file!);
+      } catch (err) {
+        failures.push(
+          `${row.fileName}: ${err instanceof ApiClientError ? err.message : err instanceof Error ? err.message : "upload failed"}`,
+        );
+      }
+    }
+    if (failures.length > 0) {
+      throw new Error(
+        failures.length === pending.length
+          ? `Vendor quotation upload failed. ${failures.join(" · ")}`
+          : `Some vendor quotations failed to upload. ${failures.join(" · ")}`,
+      );
+    }
   }
 
   function linePayload(line: LineDraft) {
@@ -875,11 +909,7 @@ export function QuoteFormPage({
             await addQuoteLine(saved.id, linePayload(line));
           }
         }
-        await Promise.all(
-          vendorQuotes
-            .filter((row) => row.file)
-            .map((row) => uploadFile(saved.id, row.file!, "vendor_quote")),
-        );
+        await uploadPendingVendorQuotes(saved.id);
         savedId = saved.id;
       } else {
         const created = await createQuote({
@@ -890,11 +920,18 @@ export function QuoteFormPage({
         for (const line of lines) {
           await addQuoteLine(created.id, linePayload(line));
         }
-        await Promise.all(
-          vendorQuotes
-            .filter((row) => row.file)
-            .map((row) => uploadFile(created.id, row.file!, "vendor_quote")),
-        );
+        try {
+          await uploadPendingVendorQuotes(created.id);
+        } catch (uploadErr) {
+          // Quote already exists — open edit so the user can re-attach files.
+          const message =
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Vendor quotation upload failed after quote create";
+          window.alert(message);
+          router.push(`/crm/quotes/${created.id}/edit`);
+          return;
+        }
         savedId = created.id;
       }
 
@@ -903,9 +940,11 @@ export function QuoteFormPage({
       setError(
         err instanceof ApiClientError
           ? err.message
-          : isEdit
-            ? "Failed to update quote"
-            : "Failed to create quote",
+          : err instanceof Error
+            ? err.message
+            : isEdit
+              ? "Failed to update quote"
+              : "Failed to create quote",
       );
     } finally {
       setSaving(false);
@@ -1117,7 +1156,7 @@ export function QuoteFormPage({
               onClick={() => vendorQuoteRef.current?.click()}
             >
               <Paperclip className="size-3.5" />
-              Attach vendor quote
+              Attach vendor quote(s)
             </Button>
             <input
               ref={vendorQuoteRef}

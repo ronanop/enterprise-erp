@@ -2204,7 +2204,7 @@ class AttachmentCreate(BaseModel):
     entity_id: UUID
     branch_id: UUID
     company_id: UUID | None = None
-    file_name: str = Field(min_length=1, max_length=255)
+    file_name: str = Field(min_length=1, max_length=500)
     category: str = Field(default="other", max_length=50)
     source: str = Field(default="upload", pattern="^(upload|link|google_drive|onedrive|dropbox|box)$")
     file_path: str | None = Field(default=None, max_length=1000)
