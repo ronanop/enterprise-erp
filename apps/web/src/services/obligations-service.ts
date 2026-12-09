@@ -4,27 +4,43 @@ import { apiClient, apiGetBlob, apiUpload } from "@/services/api-client";
 /**
  * Finance payables / receivables derived from procurement:
  * - payable: a PO with a posted GRN (due = GRN date + PO payment terms)
- * - receivable: a delivery marked Delivered (due = delivered date + customer payment terms)
+ * - receivable: Accounts invoice generation (due = invoice date + customer payment terms)
  *
  * Finance records payments (to vendors) and receipts (from customers) against them, each
- * with a proof document. Procurement's Delivery Status screen only reads the result.
+ * with proof document(s). Cash + TDS together close a document.
  */
 const OBLIGATIONS_API = "/finance/obligations";
 
 export type ObligationKind = "payable" | "receivable";
-export type ObligationStatus = "overdue" | "due_soon" | "upcoming" | "no_terms" | "settled";
+export type ObligationStatus = "overdue" | "due_soon" | "upcoming" | "received" | "paid";
 export type SettlementStatus = "pending" | "partial" | "settled";
 export type PartyKind = "customer" | "vendor";
+
+export const SETTLEMENT_BANK_OPTIONS = ["ICICI-428", "ICICI-427", "BOB-006"] as const;
+export type SettlementBankCode = (typeof SETTLEMENT_BANK_OPTIONS)[number];
 
 export type ObligationRow = {
   id: string;
   kind: ObligationKind;
+  /** Company PO for payables; customer PO for receivables. */
   po_number: string;
+  /** GRN number for payables; customer invoice number for receivables. */
   document_number: string;
+  /** Vendor invoice for payables; unused for receivables. */
   secondary_reference: string | null;
+  /** Our company PO. */
+  company_po_number?: string | null;
+  /** Customer invoice date (AR) or vendor invoice date (AP). */
+  invoice_date?: string | null;
   party_name: string;
+  sales_employee_name?: string | null;
+  /** Issuing company entity code (CDT / CT / CMT). */
+  entity_code?: string | null;
+  /** Human-readable company entity from Create PO. */
+  company_entity?: string | null;
   party_key: string;
   reference_date: string;
+  delivered_on?: string | null;
   terms_label: string | null;
   terms_days: number | null;
   due_date: string | null;
@@ -35,11 +51,17 @@ export type ObligationRow = {
   currency_code: string;
   settled_amount: number;
   settled_amount_base: number;
+  tds_amount?: number;
+  tds_amount_base?: number;
   outstanding_amount: number | null;
   outstanding_amount_base: number | null;
   settlement_status: SettlementStatus;
   settlement_count: number;
   last_settled_on: string | null;
+  /** Proof file names on settlements for this document. */
+  proof_document_names?: string[];
+  /** Banks used when paid / received. */
+  bank_codes?: string[];
 };
 
 export type ObligationSideSummary = {
@@ -81,6 +103,9 @@ export type SettlementRow = {
   party_key: string;
   amount: number;
   amount_base: number;
+  tds_amount?: number;
+  tds_amount_base?: number;
+  bank_code?: string | null;
   currency_code: string;
   settled_on: string;
   reference: string | null;
@@ -97,10 +122,14 @@ export type PartySummary = {
   open_count: number;
   total_amount: number;
   settled_amount: number;
+  tds_amount?: number;
   outstanding_amount: number;
   overdue_count: number;
   overdue_amount: number;
   unvalued_count: number;
+  sales_employee_name?: string | null;
+  entity_code?: string | null;
+  company_entity?: string | null;
   last_settled_on: string | null;
   next_due_date: string | null;
 };
@@ -126,8 +155,27 @@ export async function listObligations(): Promise<ObligationRow[]> {
   return res.data ?? [];
 }
 
-export async function getObligationSummary(): Promise<ObligationSummary> {
-  const res = await apiClient<ObligationSummary>(`${OBLIGATIONS_API}/summary`);
+export type ObligationDateRange = {
+  /** YYYY-MM-DD inclusive start (optional). */
+  fromDate?: string;
+  /** YYYY-MM-DD inclusive end / as-of (optional). */
+  toDate?: string;
+};
+
+function dateRangeQuery(range?: ObligationDateRange): Record<string, string> | undefined {
+  if (!range) return undefined;
+  const query: Record<string, string> = {};
+  if (range.fromDate) query.from_date = range.fromDate;
+  if (range.toDate) query.to_date = range.toDate;
+  return Object.keys(query).length ? query : undefined;
+}
+
+export async function getObligationSummary(
+  range?: ObligationDateRange,
+): Promise<ObligationSummary> {
+  const res = await apiClient<ObligationSummary>(`${OBLIGATIONS_API}/summary`, {
+    query: dateRangeQuery(range),
+  });
   if (!res.data) throw new Error("Summary is not available");
   return res.data;
 }
@@ -145,15 +193,18 @@ export async function listSettlements(kind: ObligationKind): Promise<SettlementR
 export type RecordSettlementInput = {
   /** YYYY-MM-DD */
   settledOn: string;
-  /** Omit to settle whatever is still outstanding. */
+  /** Cash paid / received. Omit to settle remaining after TDS. */
   amount?: number | null;
+  /** TDS withheld — counts toward closing the document with cash. */
+  tdsAmount?: number | null;
+  bankCode?: string | null;
   reference?: string;
   remarks?: string;
-  /** Proof of payment / receipt (required). */
-  file: File;
+  /** One or more proof documents. */
+  files: File[];
 };
 
-/** Mark (part of) a payable as paid / a receivable as received, with the proof document. */
+/** Mark (part of) a payable as paid / a receivable as received, with proof document(s). */
 export async function recordSettlement(
   kind: ObligationKind,
   obligationId: string,
@@ -164,9 +215,15 @@ export async function recordSettlement(
   if (input.amount != null && Number.isFinite(input.amount)) {
     form.append("amount", String(input.amount));
   }
+  if (input.tdsAmount != null && Number.isFinite(input.tdsAmount) && input.tdsAmount > 0) {
+    form.append("tds_amount", String(input.tdsAmount));
+  }
+  if (input.bankCode?.trim()) form.append("bank_code", input.bankCode.trim());
   if (input.reference?.trim()) form.append("reference", input.reference.trim());
   if (input.remarks?.trim()) form.append("remarks", input.remarks.trim());
-  form.append("file", input.file, input.file.name || "proof");
+  for (const file of input.files) {
+    form.append("files", file, file.name || "proof");
+  }
   const res = await apiUpload<ObligationRow>(
     `${OBLIGATIONS_API}/${KIND_PATH[kind]}/${encodeURIComponent(obligationId)}/settlements`,
     form,
@@ -196,15 +253,62 @@ export async function downloadSettlementDocument(
 
 const PARTY_PATH: Record<PartyKind, string> = { customer: "customers", vendor: "vendors" };
 
-export async function listParties(kind: PartyKind): Promise<PartySummary[]> {
-  const res = await apiClient<PartySummary[]>(`${OBLIGATIONS_API}/${PARTY_PATH[kind]}`);
+export async function listParties(
+  kind: PartyKind,
+  range?: ObligationDateRange,
+): Promise<PartySummary[]> {
+  const res = await apiClient<PartySummary[]>(`${OBLIGATIONS_API}/${PARTY_PATH[kind]}`, {
+    query: dateRangeQuery(range),
+  });
   return res.data ?? [];
 }
 
-export async function getParty(kind: PartyKind, key: string): Promise<PartyDetail> {
+export async function getParty(
+  kind: PartyKind,
+  key: string,
+  range?: ObligationDateRange,
+): Promise<PartyDetail> {
   const res = await apiClient<PartyDetail>(
     `${OBLIGATIONS_API}/${PARTY_PATH[kind]}/${encodeURIComponent(key)}`,
+    { query: dateRangeQuery(range) },
   );
   if (!res.data) throw new Error("Not found");
   return res.data;
+}
+
+export type ObligationImportResult = {
+  imported: number;
+  created?: number;
+  updated?: number;
+  matched?: number;
+  settlements?: number;
+  errors: string[];
+};
+
+/** Upload spreadsheet rows into AR / AP (headers match the on-screen table columns). */
+export async function importObligations(
+  kind: ObligationKind,
+  rows: Record<string, string | number | boolean | null | undefined>[],
+): Promise<ObligationImportResult> {
+  const res = await apiClient<ObligationImportResult>(
+    `${OBLIGATIONS_API}/${KIND_PATH[kind]}/import`,
+    { method: "POST", body: { rows } },
+  );
+  if (!res.data) throw new Error("Import did not return a result");
+  return res.data;
+}
+
+export type ObligationResetResult = {
+  deleted_deliveries?: number;
+  deleted_settlements?: number;
+  cleared_batches?: number;
+};
+
+/** Soft-delete AR/AP table data so a fresh Excel import can replace it. */
+export async function resetObligations(kind: ObligationKind): Promise<ObligationResetResult> {
+  const res = await apiClient<ObligationResetResult>(
+    `${OBLIGATIONS_API}/${KIND_PATH[kind]}/reset`,
+    { method: "POST" },
+  );
+  return res.data ?? {};
 }

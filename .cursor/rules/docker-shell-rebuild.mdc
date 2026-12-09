@@ -1,0 +1,31 @@
+---
+description: Avoid Docker rebuilds and long shell waits unless the user says rebuild
+alwaysApply: true
+---
+
+# Docker / shell — no auto-rebuild
+
+Long `docker compose ... --build` runs (especially web `next build --webpack`) block every later prompt with “Waiting for shell”. Do not trigger them by default.
+
+## Hard rules
+
+- Never run `docker compose ... --build` (or any image rebuild) unless the user explicitly says **rebuild** (e.g. `rebuild`, `rebuild web`, `rebuild api`).
+- Prefer `docker cp` + `docker restart` for API code changes.
+- Prefer **no Docker action** for web UI edits unless the user asks.
+- Do not wait on long builds. Background a rebuild only when the user requested it; keep working or finish the turn without blocking.
+- For Docker/shell commands, request full permissions and avoid `workspace_readonly` sandbox (Windows cannot enforce it; shells fail or hang).
+- Never chain a rebuild into verify/test commands unless the user asks.
+
+## Allowed without “rebuild”
+
+- `docker cp <host-file> <container:path>`
+- `docker restart <container>`
+- Short `docker exec` checks / one-off scripts
+- Reading logs (`docker logs`, compose logs) when diagnosing
+
+## Not allowed unless user says rebuild
+
+- `docker compose ... up --build`
+- `docker compose ... build`
+- `docker build ...`
+- Rebuilding web just to “pick up” frontend edits

@@ -41,61 +41,47 @@ export function termsLabel(row: Pick<ObligationRow, "terms_days" | "terms_label"
   return `${row.terms_days} days`;
 }
 
-/** Human wording for the distance to the due date. */
-export function dueCaption(daysToDue: number | null): string {
-  if (daysToDue == null) return "No payment terms";
-  if (daysToDue < 0) {
-    const days = Math.abs(daysToDue);
-    return `${days} ${days === 1 ? "day" : "days"} overdue`;
-  }
-  if (daysToDue === 0) return "Due today";
-  return `Due in ${daysToDue} ${daysToDue === 1 ? "day" : "days"}`;
+/** Signed days column: remaining as negative, overdue as positive. */
+export function formatDaysBalance(daysToDue: number | null | undefined): string {
+  if (daysToDue == null) return "-";
+  const display = -daysToDue;
+  if (display > 0) return `+${display}`;
+  return String(display);
 }
 
 const STATUS_VARIANT: Record<ObligationStatus, "destructive" | "warning" | "success" | "outline"> = {
   overdue: "destructive",
   due_soon: "warning",
   upcoming: "success",
-  no_terms: "outline",
-  settled: "success",
+  received: "success",
+  paid: "success",
 };
 
 const STATUS_DOT: Record<ObligationStatus, string> = {
   overdue: "bg-destructive",
   due_soon: "bg-amber-500",
   upcoming: "bg-emerald-500",
-  no_terms: "bg-muted-foreground/60",
-  settled: "bg-emerald-500",
+  received: "bg-emerald-500",
+  paid: "bg-emerald-500",
 };
 
 export const OBLIGATION_STATUS_LABEL: Record<ObligationStatus, string> = {
   overdue: "Overdue",
-  due_soon: "Due soon",
-  upcoming: "Upcoming",
-  no_terms: "No terms",
-  settled: "Settled",
+  due_soon: "Not yet due",
+  upcoming: "Following due",
+  received: "Received",
+  paid: "Paid",
 };
 
 export function ObligationStatusBadge({ row }: { row: ObligationRow }) {
-  if (row.status === "settled") {
-    return (
-      <Badge variant="success" className="gap-1.5 font-medium whitespace-nowrap">
-        <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-        {row.kind === "payable" ? "Paid" : "Received"}
-      </Badge>
-    );
-  }
-  const badge = (
-    <Badge variant={STATUS_VARIANT[row.status]} className="gap-1.5 font-medium whitespace-nowrap">
-      <span
-        className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.status]}`}
-        aria-hidden
-      />
-      {dueCaption(row.days_to_due)}
-    </Badge>
-  );
-  if (row.settlement_status === "partial") {
-    // Part of the money has come in / gone out: say so, and keep the due caption underneath.
+  const label =
+    row.status === "received" || row.status === "paid"
+      ? row.kind === "payable"
+        ? "Paid"
+        : "Received"
+      : OBLIGATION_STATUS_LABEL[row.status];
+
+  if (row.settlement_status === "partial" && row.status !== "received" && row.status !== "paid") {
     return (
       <div className="flex flex-col items-start gap-0.5">
         <Badge variant="warning" className="gap-1.5 font-medium whitespace-nowrap">
@@ -103,12 +89,18 @@ export function ObligationStatusBadge({ row }: { row: ObligationRow }) {
           {row.kind === "payable" ? "Partially paid" : "Partially received"}
         </Badge>
         <span className="text-[11px] whitespace-nowrap text-muted-foreground">
-          {dueCaption(row.days_to_due)}
+          {OBLIGATION_STATUS_LABEL[row.status]}
         </span>
       </div>
     );
   }
-  return badge;
+
+  return (
+    <Badge variant={STATUS_VARIANT[row.status]} className="gap-1.5 font-medium whitespace-nowrap">
+      <span className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.status]}`} aria-hidden />
+      {label}
+    </Badge>
+  );
 }
 
 /** Amount in the document currency (base-currency value underneath when different). */
@@ -131,7 +123,6 @@ export function AmountCell({ row }: { row: ObligationRow }) {
     </span>
   );
 }
-
 
 export function formatInrFull(value: number | null | undefined): string {
   return formatMoney(value ?? 0, "INR");
@@ -177,6 +168,14 @@ export function SettledCell({ row }: { row: ObligationRow }) {
       </span>
     </span>
   );
+}
+
+export function TdsCell({ row }: { row: ObligationRow }) {
+  const tds = row.tds_amount ?? 0;
+  if (tds <= 0) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+  return <span className="tabular-nums">{formatMoney(tds, row.currency_code)}</span>;
 }
 
 export function OutstandingCell({ row }: { row: ObligationRow }) {

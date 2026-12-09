@@ -21,6 +21,7 @@ import {
   OutstandingCell,
   SettledCell,
   SettlementBadge,
+  TdsCell,
   formatInrCompact,
   formatMoney,
   formatObligationDate,
@@ -181,46 +182,104 @@ export function PartyDetailPage({ kind }: { kind: PartyKind }) {
         sortValue: (row) => row.settled_amount_base,
       },
       {
+        key: "tds",
+        header: "TDS",
+        align: "right",
+        cell: (row) => <TdsCell row={row} />,
+        sortValue: (row) => row.tds_amount ?? 0,
+      },
+      {
         key: "outstanding",
-        header: "Outstanding",
+        header: "Pending",
         align: "right",
         cell: (row) => <OutstandingCell row={row} />,
         sortValue: (row) => row.outstanding_amount_base,
       },
       {
+        key: "sales_employee",
+        header: "Sales employee",
+        cell: (row) => row.sales_employee_name || "-",
+        searchValue: (row) => row.sales_employee_name ?? "",
+        sortValue: (row) => row.sales_employee_name,
+      },
+      {
+        key: "company_entity",
+        header: "Company entity",
+        cell: (row) => row.company_entity || row.entity_code || "-",
+        searchValue: (row) => row.company_entity ?? row.entity_code ?? "",
+        sortValue: (row) => row.company_entity || row.entity_code,
+      },
+      {
         key: "actions",
-        header: "Action",
+        header: "Documents",
         align: "right",
-        cell: (row) => (
-          <div className="flex items-center justify-end gap-1.5">
-            {row.settlement_count > 0 ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 cursor-pointer gap-1 px-2 text-xs"
-                aria-label={`Documents for ${row.po_number}`}
-                onClick={() => setHistoryRow(row)}
-              >
-                <FileText className="size-3.5" aria-hidden />
-                Documents
-              </Button>
-            ) : null}
-            {row.settlement_status !== "settled" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant={kind === "vendor" ? "outline" : "default"}
-                className="h-7 cursor-pointer gap-1 px-2.5 text-xs transition-colors duration-150"
-                aria-label={`Mark ${copy.action.toLowerCase()}: ${row.po_number}`}
-                onClick={() => setSettleRow(row)}
-              >
-                <BadgeCheck className="size-3.5" aria-hidden />
-                {copy.action}
-              </Button>
-            ) : null}
-          </div>
-        ),
+        cell: (row) => {
+          const proofs = (row.proof_document_names ?? []).filter(Boolean);
+          const banks = (row.bank_codes ?? []).filter(Boolean);
+          const hasProofs = proofs.length > 0 || row.settlement_count > 0;
+          return (
+            <div className="flex flex-col items-end gap-1.5">
+              {hasProofs ? (
+                <button
+                  type="button"
+                  className="max-w-[14rem] cursor-pointer rounded-md px-1.5 py-1 text-right transition-colors duration-150 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title="Open proof documents"
+                  aria-label={`Proof documents for ${row.po_number}`}
+                  onClick={() => setHistoryRow(row)}
+                >
+                  {proofs.length > 0 ? (
+                    <span className="block space-y-0.5">
+                      {proofs.slice(0, 2).map((name) => (
+                        <span
+                          key={name}
+                          className="flex items-center justify-end gap-1 text-xs font-medium text-foreground"
+                        >
+                          <FileText className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                          <span className="truncate">{name}</span>
+                        </span>
+                      ))}
+                      {proofs.length > 2 ? (
+                        <span className="block text-[11px] text-muted-foreground">
+                          +{proofs.length - 2} more
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
+                      <FileText className="size-3.5" aria-hidden />
+                      {row.settlement_count} proof{row.settlement_count === 1 ? "" : "s"}
+                    </span>
+                  )}
+                  {banks.length > 0 ? (
+                    <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
+                      Bank: {banks.join(", ")}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">Bank: —</span>
+                  )}
+                </button>
+              ) : (
+                <span className="text-xs text-muted-foreground">—</span>
+              )}
+              {row.settlement_status !== "settled" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={kind === "vendor" ? "outline" : "default"}
+                  className="h-7 cursor-pointer gap-1 px-2.5 text-xs transition-colors duration-150"
+                  aria-label={`Mark ${copy.action.toLowerCase()}: ${row.po_number}`}
+                  onClick={() => setSettleRow(row)}
+                >
+                  <BadgeCheck className="size-3.5" aria-hidden />
+                  {copy.action}
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+        searchValue: (row) =>
+          [...(row.proof_document_names ?? []), ...(row.bank_codes ?? [])].join(" "),
+        sortValue: (row) => row.proof_document_names?.[0] ?? row.bank_codes?.[0] ?? "",
       },
     ],
     [copy.action, copy.settledShort, kind],
@@ -320,7 +379,7 @@ export function PartyDetailPage({ kind }: { kind: PartyKind }) {
                   {copy.settledShort} {formatMoney(party.settled_amount)} of {formatMoney(party.total_amount)}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {formatMoney(party.outstanding_amount)} outstanding
+                  {formatMoney(party.outstanding_amount)} pending
                   {party.unvalued_count > 0 ? ` · ${party.unvalued_count} without a value` : ""}
                 </span>
               </div>
@@ -342,7 +401,7 @@ export function PartyDetailPage({ kind }: { kind: PartyKind }) {
             pageSize={25}
             loading={loading}
             onRetry={() => void load()}
-            minWidth={1180}
+            minWidth={1380}
             empty={<EmptyState title="No documents" compact />}
           />
 

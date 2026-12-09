@@ -9,7 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { formatApiError } from "@/services/api-client";
-import { recordSettlement, type ObligationRow } from "@/services/obligations-service";
+import {
+  recordSettlement,
+  SETTLEMENT_BANK_OPTIONS,
+  type ObligationRow,
+} from "@/services/obligations-service";
 
 type SettlementDialogProps = {
   /** The document being paid / received; the dialog is closed when null. */
@@ -31,6 +35,8 @@ const COPY = {
     party: "Vendor",
     date: "Payment date",
     amount: "Amount paid",
+    tds: "TDS deducted",
+    bank: "Paid from bank",
     reference: "Payment reference (UTR / cheque no.)",
     document: "Proof of payment",
     submit: "Mark as paid",
@@ -42,6 +48,8 @@ const COPY = {
     party: "Customer",
     date: "Date received",
     amount: "Amount received",
+    tds: "TDS deducted by customer",
+    bank: "Received in bank",
     reference: "Receipt reference (UTR / cheque no.)",
     document: "Proof of receipt",
     submit: "Mark as received",
@@ -56,23 +64,26 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  const [tdsAmount, setTdsAmount] = useState("");
+  const [bankCode, setBankCode] = useState("");
   const [settledOn, setSettledOn] = useState(todayIso());
   const [reference, setReference] = useState("");
   const [remarks, setRemarks] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Reset the form whenever a different document is opened.
   useEffect(() => {
     if (!row) return;
     setAmount(row.outstanding_amount != null ? String(row.outstanding_amount) : "");
+    setTdsAmount("");
+    setBankCode("");
     setSettledOn(todayIso());
     setReference("");
     setRemarks("");
-    setFile(null);
+    setFiles([]);
     setError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [row]);
@@ -90,58 +101,107 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
   const copy = COPY[row.kind];
   const outstanding = row.outstanding_amount;
 
-  const typedAmount = Number(amount);
-  // Less than the outstanding balance = an instalment, so the document stays open.
+  const typedAmount = Number(amount || 0);
+  const typedTds = Number(tdsAmount || 0);
+  const applied =
+    (Number.isFinite(typedAmount) ? Math.max(typedAmount, 0) : 0) +
+    (Number.isFinite(typedTds) ? Math.max(typedTds, 0) : 0);
   const isPartial =
     outstanding != null &&
-    amount.trim() !== "" &&
-    Number.isFinite(typedAmount) &&
-    typedAmount > 0 &&
-    typedAmount < outstanding - 0.005;
+    applied > 0 &&
+    applied < outstanding - 0.005;
 
-  /** The amount can never go above what is still outstanding. */
   function onAmountChange(next: string) {
     setError(null);
-    const value = Number(next);
-    if (outstanding != null && next.trim() !== "" && Number.isFinite(value) && value > outstanding) {
-      setAmount(String(outstanding));
+    const cash = Number(next);
+    const tds = Number(tdsAmount || 0);
+    if (
+      outstanding != null &&
+      next.trim() !== "" &&
+      Number.isFinite(cash) &&
+      Number.isFinite(tds) &&
+      cash + Math.max(tds, 0) > outstanding
+    ) {
+      setAmount(String(Math.max(outstanding - Math.max(tds, 0), 0)));
       return;
     }
     setAmount(next);
   }
 
-  function pickFile(next: File | null) {
+  function onTdsChange(next: string) {
     setError(null);
-    if (!next) {
-      setFile(null);
+    const tds = Number(next);
+    const cash = Number(amount || 0);
+    if (
+      outstanding != null &&
+      next.trim() !== "" &&
+      Number.isFinite(tds) &&
+      tds >= 0 &&
+      Number.isFinite(cash) &&
+      cash + tds > outstanding
+    ) {
+      setTdsAmount(next);
+      setAmount(String(Math.max(outstanding - tds, 0)));
       return;
     }
-    try {
-      assertSafeUploadFile(next);
-      setFile(next);
-    } catch (err) {
-      setFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      setError(err instanceof Error ? err.message : "This file type is not allowed");
+    setTdsAmount(next);
+  }
+
+  function addFiles(list: FileList | null) {
+    setError(null);
+    if (!list?.length) return;
+    const next: File[] = [...files];
+    for (const file of Array.from(list)) {
+      try {
+        assertSafeUploadFile(file);
+        if (!next.some((existing) => existing.name === file.name && existing.size === file.size)) {
+          next.push(file);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "This file type is not allowed");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
+      }
     }
+    setFiles(next);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  function removeFile(index: number) {
+    setFiles((current) => current.filter((_, i) => i !== index));
   }
 
   async function submit() {
     if (!row) return;
-    const value = Number(amount);
-    if (!amount.trim() || !Number.isFinite(value) || value <= 0) {
-      setError("Enter an amount greater than zero.");
+    const cash = Number(amount || 0);
+    const tds = Number(tdsAmount || 0);
+    if ((!amount.trim() && !tdsAmount.trim()) || (!Number.isFinite(cash) && !Number.isFinite(tds))) {
+      setError("Enter a payment amount and/or TDS.");
       return;
     }
-    if (outstanding != null && value > outstanding + 0.01) {
-      setError(`The amount cannot be more than the outstanding ${formatMoney(outstanding, row.currency_code)}.`);
+    if (cash < 0 || tds < 0) {
+      setError("Amounts cannot be negative.");
+      return;
+    }
+    if (cash <= 0 && tds <= 0) {
+      setError("Enter a payment amount and/or TDS greater than zero.");
+      return;
+    }
+    if (outstanding != null && cash + tds > outstanding + 0.01) {
+      setError(
+        `Cash + TDS cannot be more than the outstanding ${formatMoney(outstanding, row.currency_code)}.`,
+      );
       return;
     }
     if (!settledOn) {
       setError("Choose the date.");
       return;
     }
-    if (!file) {
+    if (!bankCode.trim()) {
+      setError("Select the bank.");
+      return;
+    }
+    if (files.length === 0) {
       setError(`Upload the ${copy.document.toLowerCase()} first.`);
       return;
     }
@@ -150,21 +210,30 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
     try {
       const updated = await recordSettlement(row.kind, row.id, {
         settledOn,
-        amount: value,
+        amount: cash,
+        tdsAmount: tds > 0 ? tds : 0,
+        bankCode,
         reference,
         remarks,
-        file,
+        files,
       });
       onRecorded(updated);
       onClose();
     } catch (err) {
-      setError(formatApiError(err, "Could not save. Try again."));
+      const message = formatApiError(err, "Could not save. Try again.");
+      setError(message);
+      if (/not found|cleared by reset|refresh the page/i.test(message)) {
+        // Stale row after Reset data — close so the list can be refreshed.
+        window.setTimeout(() => onClose(), 1600);
+      }
     } finally {
       setSaving(false);
     }
   }
 
   const idPrefix = `settle-${row.kind}`;
+  const remainingAfter =
+    outstanding != null && Number.isFinite(applied) ? Math.max(outstanding - applied, 0) : null;
 
   return createPortal(
     <div
@@ -215,7 +284,7 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
 
           <dl className="grid grid-cols-3 gap-2 rounded-lg border border-border/60 bg-muted/30 p-3 text-xs">
             <div>
-              <dt className="text-muted-foreground">Document value</dt>
+              <dt className="text-muted-foreground">Invoice value</dt>
               <dd className="mt-0.5 font-medium tabular-nums text-foreground">
                 {formatMoney(row.amount, row.currency_code)}
               </dd>
@@ -227,7 +296,7 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Outstanding</dt>
+              <dt className="text-muted-foreground">Pending</dt>
               <dd className="mt-0.5 font-medium tabular-nums text-foreground">
                 {outstanding != null ? formatMoney(outstanding, row.currency_code) : "Not known"}
               </dd>
@@ -237,34 +306,53 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-amount`}>
-                {copy.amount} ({row.currency_code}) *
+                {copy.amount} ({row.currency_code})
               </label>
               <Input
                 id={`${idPrefix}-amount`}
                 type="number"
                 inputMode="decimal"
                 min="0"
-                max={outstanding ?? undefined}
                 step="0.01"
                 className="h-8 tabular-nums"
                 disabled={saving}
                 value={amount}
                 onChange={(event) => onAmountChange(event.target.value)}
               />
-              {outstanding != null && outstanding > 0 ? (
-                <p
-                  className={
-                    isPartial
-                      ? "text-[11px] font-medium text-amber-700"
-                      : "text-[11px] text-muted-foreground"
-                  }
-                >
-                  {isPartial
-                    ? `Part payment: this will be recorded as ${copy.partialWord}. ${formatMoney(outstanding - typedAmount, row.currency_code)} will stay outstanding.`
-                    : `Full amount. Type a smaller amount if only part came in (maximum ${formatMoney(outstanding, row.currency_code)}).`}
-                </p>
-              ) : null}
             </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-tds`}>
+                {copy.tds} ({row.currency_code})
+              </label>
+              <Input
+                id={`${idPrefix}-tds`}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                className="h-8 tabular-nums"
+                disabled={saving}
+                value={tdsAmount}
+                onChange={(event) => onTdsChange(event.target.value)}
+              />
+            </div>
+          </div>
+
+          {outstanding != null && outstanding > 0 ? (
+            <p
+              className={
+                isPartial
+                  ? "text-[11px] font-medium text-amber-700"
+                  : "text-[11px] text-muted-foreground"
+              }
+            >
+              {isPartial
+                ? `Part settlement: cash + TDS will leave ${formatMoney(remainingAfter, row.currency_code)} pending.`
+                : `Cash + TDS together close the document (maximum ${formatMoney(outstanding, row.currency_code)}).`}
+            </p>
+          ) : null}
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-date`}>
                 {copy.date} *
@@ -278,6 +366,25 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
                 value={settledOn}
                 onChange={(event) => setSettledOn(event.target.value)}
               />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground" htmlFor={`${idPrefix}-bank`}>
+                {copy.bank} *
+              </label>
+              <select
+                id={`${idPrefix}-bank`}
+                className="flex h-8 w-full cursor-pointer rounded-md border border-input bg-background px-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={saving}
+                value={bankCode}
+                onChange={(event) => setBankCode(event.target.value)}
+              >
+                <option value="">Select bank</option>
+                {SETTLEMENT_BANK_OPTIONS.map((bank) => (
+                  <option key={bank} value={bank}>
+                    {bank}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -314,10 +421,11 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               className="sr-only"
               accept=".pdf,.png,.jpg,.jpeg,.webp,.xls,.xlsx,.doc,.docx,application/pdf,image/*"
               disabled={saving}
-              onChange={(event) => pickFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => addFiles(event.target.files)}
             />
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -329,28 +437,36 @@ export function SettlementDialog({ row, onClose, onRecorded }: SettlementDialogP
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip className="size-3.5" aria-hidden />
-                {file ? "Replace file" : "Upload document"}
+                {files.length ? "Add more files" : "Upload documents"}
               </Button>
-              {file ? (
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/30 px-2 py-1 text-xs text-foreground">
-                  <FileUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="truncate" title={file.name}>
-                    {file.name}
-                  </span>
-                  <button
-                    type="button"
-                    className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label="Remove document"
-                    disabled={saving}
-                    onClick={() => pickFile(null)}
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                </span>
-              ) : (
-                <span className="text-xs text-muted-foreground">PDF, image or Office file</span>
-              )}
+              {files.length === 0 ? (
+                <span className="text-xs text-muted-foreground">PDF, image or Office — multiple allowed</span>
+              ) : null}
             </div>
+            {files.length > 0 ? (
+              <ul className="space-y-1.5 pt-1">
+                {files.map((file, index) => (
+                  <li
+                    key={`${file.name}-${file.size}-${index}`}
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-muted/30 px-2 py-1 text-xs text-foreground"
+                  >
+                    <FileUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="truncate" title={file.name}>
+                      {file.name}
+                    </span>
+                    <button
+                      type="button"
+                      className="cursor-pointer rounded p-0.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={saving}
+                      onClick={() => removeFile(index)}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         </div>
 

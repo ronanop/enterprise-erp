@@ -178,6 +178,42 @@ export function DataTable<T>({
   const showToolbar = Boolean(title || actions || filters || searchPlaceholder);
   const showError = !loading && Boolean(error);
   const showEmpty = !loading && !error && sorted.length === 0;
+  const showPager = paginated && !loading && !error && pageCount > 1;
+
+  const pager = showPager ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs text-muted-foreground sm:px-4">
+      <span className="tabular-nums">
+        {pageStart + 1}–{Math.min(pageStart + pageSize, sorted.length)} of {sorted.length}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 cursor-pointer px-2"
+          onClick={() => setPage(safePage - 1)}
+          disabled={safePage === 0}
+          aria-label="Previous page"
+        >
+          <ChevronLeft className="size-3.5" aria-hidden />
+        </Button>
+        <span className="px-2 tabular-nums">
+          Page {safePage + 1} of {pageCount}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 cursor-pointer px-2"
+          onClick={() => setPage(safePage + 1)}
+          disabled={safePage >= pageCount - 1}
+          aria-label="Next page"
+        >
+          <ChevronRight className="size-3.5" aria-hidden />
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div className={cn(dataTableClasses.shell, className)}>
@@ -202,6 +238,7 @@ export function DataTable<T>({
           }
         />
       ) : null}
+      {showPager ? <div className="border-b border-border/70">{pager}</div> : null}
 
       {selectable && selectedRows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-primary/5 px-3 py-2 text-sm sm:px-4">
@@ -356,40 +393,7 @@ export function DataTable<T>({
         </div>
       )}
 
-      {paginated && !loading && !error && pageCount > 1 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground sm:px-4">
-          <span className="tabular-nums">
-            {pageStart + 1}–{Math.min(pageStart + pageSize, sorted.length)} of {sorted.length}
-          </span>
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 cursor-pointer px-2"
-              onClick={() => setPage(safePage - 1)}
-              disabled={safePage === 0}
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="size-3.5" aria-hidden />
-            </Button>
-            <span className="px-2 tabular-nums">
-              Page {safePage + 1} of {pageCount}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 cursor-pointer px-2"
-              onClick={() => setPage(safePage + 1)}
-              disabled={safePage >= pageCount - 1}
-              aria-label="Next page"
-            >
-              <ChevronRight className="size-3.5" aria-hidden />
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      {showPager ? <div className="border-t border-border/70">{pager}</div> : null}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import {
   createInvoiceGenerationTasks,
   getInvoiceGenerationTaskForBatch,
+  getPurchaseOrder,
   listInvoiceGenerationTasks,
   listInvoiceGenerationTasksForOrder,
   listOrderReceiptBatches,
@@ -79,6 +80,12 @@ type BillingInvoiceReadyMap = Record<
     itemsSummary?: string;
     quantity?: number;
     amount?: number;
+    /** Customer-side taxable amount (excl. tax). */
+    customerAmount?: number;
+    /** Customer-side tax. */
+    customerTaxAmount?: number;
+    /** Customer-side total with tax. */
+    customerTotalAmount?: number;
     grnNumber?: string;
     status?: string;
     receiptBatchId?: string;
@@ -635,6 +642,10 @@ export function DeliveryChallanListPage() {
       ),
     ];
     const tasksByOrder = new Map<string, ProcInvoiceGenerationTask[]>();
+    const customerTotalsByOrder = new Map<
+      string,
+      { amount?: number; tax?: number; total?: number }
+    >();
     await Promise.all(
       orderIds.map(async (orderId) => {
         try {
@@ -642,6 +653,24 @@ export function DeliveryChallanListPage() {
           tasksByOrder.set(orderId, tasks);
         } catch {
           tasksByOrder.set(orderId, []);
+        }
+        try {
+          const order = await getPurchaseOrder(orderId, { includeCommercial: true });
+          const amount = Number(order.customer_total);
+          const tax = Number(order.customer_tax_amount);
+          const total = Number(order.customer_total_with_tax);
+          customerTotalsByOrder.set(orderId, {
+            amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+            tax: Number.isFinite(tax) && tax > 0 ? tax : undefined,
+            total:
+              Number.isFinite(total) && total > 0
+                ? total
+                : Number.isFinite(amount) && amount > 0
+                  ? amount + (Number.isFinite(tax) && tax > 0 ? tax : 0)
+                  : undefined,
+          });
+        } catch {
+          /* customer totals optional when PO commercial is unavailable */
         }
       }),
     );
@@ -702,6 +731,10 @@ export function DeliveryChallanListPage() {
           }
         }
         const meta = taskBillingMeta(task);
+        const customerTotals = orderId ? customerTotalsByOrder.get(orderId) : undefined;
+        if (customerTotals?.amount != null) meta.customerAmount = customerTotals.amount;
+        if (customerTotals?.tax != null) meta.customerTaxAmount = customerTotals.tax;
+        if (customerTotals?.total != null) meta.customerTotalAmount = customerTotals.total;
         if (!meta.itemsSummary && row.itemsSummary?.trim()) {
           meta.itemsSummary = stripQuoteTag(row.itemsSummary);
         }
@@ -1016,9 +1049,10 @@ function PendingGrnQueueCard({
       </h2>
       <div className={procurementUi.tableShell} aria-label={label}>
         <div className={procurementUi.tableScroll}>
-          <table className={cn(procurementUi.table, isBilling ? "min-w-[1100px]" : "min-w-[980px]")}>
+          <table className={cn(procurementUi.table, isBilling ? "min-w-[1280px]" : "min-w-[980px]")}>
             <thead className={procurementUi.thead}>
               <tr>
+                {isBilling ? <th className={procurementUi.th}>Customer name</th> : null}
                 <th className={procurementUi.th}>{isBilling ? "Invoice number" : "Challan number"}</th>
                 <th className={procurementUi.th}>{isBilling ? "Invoice date" : "Challan date"}</th>
                 <th className={procurementUi.th}>
@@ -1029,17 +1063,19 @@ function PendingGrnQueueCard({
                     <th className={procurementUi.th}>Items</th>
                     <th className={procurementUi.th}>Qty</th>
                     <th className={procurementUi.th}>Amount</th>
+                    <th className={procurementUi.th}>Tax amount</th>
+                    <th className={procurementUi.th}>Total amount</th>
                   </>
                 ) : null}
                 <th className={procurementUi.th}>Vendor name</th>
-                <th className={procurementUi.th}>Customer name</th>
+                {isBilling ? null : <th className={procurementUi.th}>Customer name</th>}
                 <th className={procurementUi.th}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={isBilling ? 9 : 6} className={procurementUi.empty}>
+                  <td colSpan={isBilling ? 11 : 6} className={procurementUi.empty}>
                     {emptyLabel}
                   </td>
                 </tr>
@@ -1131,6 +1167,9 @@ function PendingGrnQueueCard({
                         }
                       }}
                     >
+                      {isBilling ? (
+                        <td className={procurementUi.td}>{row.customerName?.trim() || "-"}</td>
+                      ) : null}
                       <td className={cn(procurementUi.td, "font-medium tabular-nums", isSaved || canOpen ? "text-foreground" : "text-muted-foreground")}>
                         {isBilling ? displayInvoiceNumber : row.docNumber || "-"}
                       </td>
@@ -1151,12 +1190,20 @@ function PendingGrnQueueCard({
                             {formatBillingQty(invoiceMeta?.quantity)}
                           </td>
                           <td className={cn(procurementUi.tdNumeric, "tabular-nums")}>
-                            {formatBillingAmount(invoiceMeta?.amount)}
+                            {formatBillingAmount(invoiceMeta?.customerAmount)}
+                          </td>
+                          <td className={cn(procurementUi.tdNumeric, "tabular-nums")}>
+                            {formatBillingAmount(invoiceMeta?.customerTaxAmount)}
+                          </td>
+                          <td className={cn(procurementUi.tdNumeric, "tabular-nums")}>
+                            {formatBillingAmount(invoiceMeta?.customerTotalAmount)}
                           </td>
                         </>
                       ) : null}
                       <td className={procurementUi.tdMuted}>{row.vendorName || "-"}</td>
-                      <td className={procurementUi.td}>{row.customerName?.trim() || "-"}</td>
+                      {isBilling ? null : (
+                        <td className={procurementUi.td}>{row.customerName?.trim() || "-"}</td>
+                      )}
                       <td className={procurementUi.td} onClick={(e) => e.stopPropagation()}>
                         <div className={procurementUi.rowActions}>
                           {canOpen ? (

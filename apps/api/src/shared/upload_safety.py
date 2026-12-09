@@ -190,6 +190,7 @@ def validate_upload(
     raw: bytes | None = None,
     max_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
     allowed_extensions: frozenset[str] | None = None,
+    skip_antivirus: bool = False,
 ) -> tuple[str, str | None]:
     """Validate upload metadata/bytes. Returns (safe_name, normalized_content_type)."""
     safe_name = sanitize_filename(file_name)
@@ -230,18 +231,20 @@ def validate_upload(
                 "File content does not look like an Outlook email export (.msg/.eml)."
             )
         # Antivirus (ClamAV) — VAPT 7.1.25
-        try:
-            from shared.antivirus import (
-                AntivirusUnavailableError,
-                MalwareDetectedError,
-                scan_bytes,
-            )
+        # System-generated Excel-import stubs skip the scan (ClamAV timeouts hang bulk import).
+        if not skip_antivirus:
+            try:
+                from shared.antivirus import (
+                    AntivirusUnavailableError,
+                    MalwareDetectedError,
+                    scan_bytes,
+                )
 
-            scan_bytes(raw)
-        except MalwareDetectedError as exc:
-            raise UnsafeUploadError(str(exc)) from exc
-        except AntivirusUnavailableError as exc:
-            raise UnsafeUploadError(str(exc)) from exc
+                scan_bytes(raw)
+            except MalwareDetectedError as exc:
+                raise UnsafeUploadError(str(exc)) from exc
+            except AntivirusUnavailableError as exc:
+                raise UnsafeUploadError(str(exc)) from exc
 
     if outlook_only:
         media = _default_outlook_content_type(ext, media)

@@ -238,6 +238,7 @@ async function apiClientExecute<T>(
     payload = (await response.json()) as ApiResponse<T> | ErrorResponse;
   } catch {
     const isLongSync = path.includes("/hrms-integration/sync");
+    const isAuth = path.includes("/auth/");
     const hint =
       response.status === 413
         ? "Upload is too large for the proxy. Try a smaller file."
@@ -248,7 +249,9 @@ async function apiClientExecute<T>(
               ? "HRMS sync took too long for the web proxy. Retry — the API may still finish in the background."
               : "Gateway timeout. The request took too long; try again."
             : response.status >= 500
-              ? "Server error while saving. Try again."
+              ? isAuth
+                ? "Cannot reach the API (it may still be starting). Wait a few seconds and try again."
+                : "Server error while saving. Try again."
               : "Invalid API response";
     throw new ApiClientError(hint, response.status);
   }

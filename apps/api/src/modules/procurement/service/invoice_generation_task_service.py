@@ -569,5 +569,21 @@ class ProcInvoiceGenerationTaskService:
             company_id=task.company_id,
         )
 
+        # Raise Accounts Receivable immediately — do not wait for Delivery Status.
+        from modules.procurement.service.customer_delivery_service import CustomerDeliveryService
+
+        CustomerDeliveryService(self._db).upsert_from_invoice(
+            ctx,
+            receipt_batch_id=task.receipt_batch_id,
+            order_id=task.order_header_id,
+            purchase_order_number=task.purchase_order_number or "",
+            grn_summary=task.grn_number or "",
+            customer_name=task.customer_name or "",
+            quantity=float(qty) if qty else None,
+            invoice_number=number,
+            invoice_date=invoice_date,
+            billed_amount=float(amount) if amount else None,
+        )
+
         self._db.flush()
         return task

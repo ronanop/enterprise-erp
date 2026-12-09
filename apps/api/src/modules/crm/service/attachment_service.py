@@ -140,6 +140,7 @@ class AttachmentService:
         content_base64: str | None = None,
         content_type: str | None = None,
         replace_existing_category: bool = False,
+        skip_antivirus: bool = False,
     ):
         cid = self._scope.resolve_company_id(ctx, company_id)
         size: int | None = None
@@ -160,6 +161,7 @@ class AttachmentService:
                         if category in _OUTLOOK_ONLY_CATEGORIES
                         else None
                     ),
+                    skip_antivirus=skip_antivirus,
                 )
             except UnsafeUploadError as exc:
                 raise ValidationException(str(exc)) from exc

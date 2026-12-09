@@ -126,6 +126,7 @@ export function ProcurementInvoiceJobsPage() {
               <tr className="border-b border-border/80 bg-muted/30 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 <th className="px-4 py-2.5">GRN</th>
                 <th className="px-4 py-2.5">PO</th>
+                <th className="px-4 py-2.5">Customer name</th>
                 <th className="px-4 py-2.5">Sent by</th>
                 <th className="px-4 py-2.5 text-right">Action</th>
               </tr>
@@ -182,6 +183,9 @@ export function ProcurementInvoiceJobsPage() {
                           </Button>
                         ) : null}
                       </div>
+                    </td>
+                    <td className="px-4 py-3 text-foreground">
+                      {task.customer_name?.trim() || "—"}
                     </td>
                     <td className="px-4 py-3 text-foreground">
                       {task.requested_by_name?.trim() || "—"}

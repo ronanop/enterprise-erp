@@ -51,6 +51,24 @@ def normalize_entity_code(entity_code: str | None) -> str:
     return code
 
 
+def entity_code_from_company_po(number: str | None) -> str | None:
+    """Best-effort entity from a company PO number (``CDT PO/…``, ``CT PO/…``, legacy ``PO/CDT/…``)."""
+    text = (number or "").strip().upper()
+    if not text:
+        return None
+    legacy = re.match(r"^PO/(CDT|CMT|CT)/", text)
+    if legacy:
+        return legacy.group(1)
+    if text.startswith("CT PO/"):
+        return "CT"
+    if text.startswith("CDT PO/"):
+        # Mumbai series keeps the CDT prefix and ends with M after the counter.
+        if re.search(r"/\d+M$", text):
+            return "CMT"
+        return "CDT"
+    return None
+
+
 def financial_year_label(on: date | None = None) -> str:
     """Indian financial year label, e.g. ``26-27`` for April 2026 to March 2027."""
     day = on or date.today()

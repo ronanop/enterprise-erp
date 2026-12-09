@@ -46,7 +46,7 @@ const COPY: Record<
     settled: "Received to date",
     settledShort: "Received",
     outstanding: "Still to receive",
-    search: "Search customers...",
+    search: "Search customers, sales employee, entity...",
     emptyTitle: "No customers yet",
     emptyHint: "A customer appears here once one of their deliveries is marked Delivered.",
     basePath: "/finance/customers",
@@ -57,7 +57,7 @@ const COPY: Record<
     settled: "Paid to date",
     settledShort: "Paid",
     outstanding: "Still to pay",
-    search: "Search vendors...",
+    search: "Search vendors, sales employee, entity...",
     emptyTitle: "No vendors yet",
     emptyHint: "A vendor appears here once a GRN is recorded against one of their purchase orders.",
     basePath: "/finance/vendors",
@@ -123,8 +123,24 @@ function buildColumns(kind: PartyKind): DataTableColumn<PartySummary>[] {
       sortValue: (row) => row.settled_amount,
     },
     {
+      key: "tds",
+      header: "TDS",
+      align: "right",
+      cell: (row) => (
+        <span
+          className={cn(
+            "tabular-nums",
+            (row.tds_amount ?? 0) > 0 ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {formatMoney(row.tds_amount ?? 0)}
+        </span>
+      ),
+      sortValue: (row) => row.tds_amount ?? 0,
+    },
+    {
       key: "outstanding",
-      header: "Outstanding",
+      header: "Pending",
       align: "right",
       cell: (row) => (
         <span className={cn("tabular-nums", row.outstanding_amount > 0 && "font-medium")}>
@@ -149,6 +165,20 @@ function buildColumns(kind: PartyKind): DataTableColumn<PartySummary>[] {
         <SettledProgress settled={row.settled_amount} total={row.total_amount} tone={tone} />
       ),
       sortValue: (row) => (row.total_amount > 0 ? row.settled_amount / row.total_amount : 0),
+    },
+    {
+      key: "sales_employee",
+      header: "Sales employee",
+      cell: (row) => row.sales_employee_name || "-",
+      searchValue: (row) => row.sales_employee_name ?? "",
+      sortValue: (row) => row.sales_employee_name,
+    },
+    {
+      key: "company_entity",
+      header: "Company entity",
+      cell: (row) => row.company_entity || row.entity_code || "-",
+      searchValue: (row) => row.company_entity ?? row.entity_code ?? "",
+      sortValue: (row) => row.company_entity || row.entity_code,
     },
     {
       key: "overdue",
@@ -309,7 +339,7 @@ export function PartiesListPage() {
         loading={loading}
         error={error}
         onRetry={() => void load()}
-        minWidth={980}
+        minWidth={1280}
         onRowClick={(row) => router.push(`${copy.basePath}/${encodeURIComponent(row.key)}`)}
         empty={<EmptyState title={copy.emptyTitle} description={copy.emptyHint} compact />}
       />

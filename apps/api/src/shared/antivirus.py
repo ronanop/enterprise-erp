@@ -66,20 +66,31 @@ def scan_bytes(raw: bytes | None) -> ScanResult:
     if raw is None or len(raw) == 0:
         return ScanResult(clean=True, skipped=True, reason="empty")
 
-    host = (settings.clamav_host or "clamav").strip()
+    primary = (settings.clamav_host or "clamav").strip()
+    # Container name fallback when the service alias is missing on the Docker network.
+    hosts = [primary]
+    if primary != "erp-clamav":
+        hosts.append("erp-clamav")
     port = int(settings.clamav_port or 3310)
     timeout = float(settings.clamav_timeout_seconds or 30)
     fail_open = bool(getattr(settings, "clamav_fail_open", False))
 
-    try:
-        result = _clamd_instream(raw, host=host, port=port, timeout=timeout)
-    except (OSError, TimeoutError, AntivirusUnavailableError) as exc:
-        logger.warning("ClamAV scan unavailable: %s", exc)
+    last_exc: Exception | None = None
+    result: ScanResult | None = None
+    for host in hosts:
+        try:
+            result = _clamd_instream(raw, host=host, port=port, timeout=timeout)
+            last_exc = None
+            break
+        except (OSError, TimeoutError, AntivirusUnavailableError) as exc:
+            last_exc = exc
+            logger.warning("ClamAV scan unavailable via %s: %s", host, exc)
+    if result is None:
         if fail_open:
-            return ScanResult(clean=True, skipped=True, reason=str(exc))
+            return ScanResult(clean=True, skipped=True, reason=str(last_exc))
         raise AntivirusUnavailableError(
             "Antivirus service is unavailable; upload rejected"
-        ) from exc
+        ) from last_exc
 
     if not result.clean:
         raise MalwareDetectedError(

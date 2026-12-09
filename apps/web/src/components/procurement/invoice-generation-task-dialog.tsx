@@ -215,6 +215,7 @@ export function InvoiceGenerationTaskDialog({
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {[
+                task?.customer_name,
                 task?.purchase_order_number,
                 task?.grn_number,
                 task?.vendor_name,

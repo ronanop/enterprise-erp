@@ -32,13 +32,17 @@ class ProcObligationSettlement(Base, *ProcTransactionMixin):
     )
     # Delivery Status challan the receivable came from (receivables only).
     challan_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
-    # In the obligation's own currency.
+    # Cash paid / received, in the obligation's own currency.
     amount: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False)
+    # TDS withheld; counts toward settling the document together with amount.
+    tds_amount: Mapped[float] = mapped_column(Numeric(18, 4), nullable=False, default=0)
+    # Paying / receiving bank (e.g. ICICI428).
+    bank_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     exchange_rate: Mapped[float] = mapped_column(Numeric(18, 8), nullable=False, default=1)
     settled_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Proof of payment / receipt (CRM attachment record).
+    # Primary proof of payment / receipt (CRM attachment). Extra files share entity_id.
     document_attachment_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
     document_file_name: Mapped[str] = mapped_column(String(255), nullable=False)

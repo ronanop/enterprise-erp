@@ -35,7 +35,9 @@ class ProcCustomerDelivery(Base, *ProcTransactionMixin):
     quantity: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    # The day the shipment was marked Delivered.
+    # Explicit invoice value from Accounts invoice generation (preferred over OVF allocation).
+    billed_amount: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
+    # The day the shipment was marked Delivered (optional once invoice exists).
     delivered_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    # 'delivered' | 'reverted' (status later changed away from Delivered).
+    # 'delivered' | 'invoiced' | 'reverted'.
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="delivered", index=True)

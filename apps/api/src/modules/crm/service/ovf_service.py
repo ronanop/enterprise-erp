@@ -247,19 +247,49 @@ class OvfService:
     ) -> dict[UUID, dict[str, str | date | int | None]]:
         """Lightweight OVF fields for Procurement list enrichment (no ORM leak)."""
         rows = self._repo.list_by_ids(ctx, list(ovf_ids))
-        return {
-            row.id: {
+        if not rows:
+            return {}
+
+        # Prefer stored snapshot; fall back to opportunity owner employee name.
+        from sqlalchemy import select
+
+        from modules.master_data.published import EmployeeRead
+
+        opp_ids = [row.opportunity_id for row in rows if row.opportunity_id is not None]
+        owner_by_opp: dict[UUID, UUID] = {}
+        if opp_ids:
+            for opp_id, owner_id in self._db.execute(
+                select(CrmOpportunity.id, CrmOpportunity.owner_employee_id).where(
+                    CrmOpportunity.id.in_(opp_ids)
+                )
+            ).all():
+                if owner_id is not None:
+                    owner_by_opp[opp_id] = owner_id
+
+        owner_ids = list({oid for oid in owner_by_opp.values()})
+        names: dict[UUID, str] = {}
+        if owner_ids:
+            for emp in self._db.scalars(
+                select(EmployeeRead).where(EmployeeRead.id.in_(owner_ids))
+            ).all():
+                names[emp.id] = f"{emp.first_name} {emp.last_name or ''}".strip()
+
+        out: dict[UUID, dict[str, str | date | int | None]] = {}
+        for row in rows:
+            stored = (row.owner_name or "").strip() or None
+            owner_id = owner_by_opp.get(row.opportunity_id) if row.opportunity_id else None
+            resolved = stored or (names.get(owner_id) if owner_id else None)
+            out[row.id] = {
                 "ovf_no": row.ovf_no,
                 "po_number": row.po_number,
                 "customer_name": row.customer_name,
-                "owner_name": row.owner_name,
+                "owner_name": resolved,
                 "account_name": row.account_name,
                 "po_date": self._resolve_customer_po_display_date(ctx, row),
                 "customer_payment_days": int(row.customer_payment_days or 0),
                 "vendor_payment_days": int(row.vendor_payment_days or 0),
             }
-            for row in rows
-        }
+        return out
 
     def get(self, ctx: TenantContext, ovf_id: UUID) -> CrmOvf:
         row = self._repo.get(ctx, ovf_id)

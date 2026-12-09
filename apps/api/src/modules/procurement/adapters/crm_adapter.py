@@ -44,6 +44,21 @@ class ProcurementCrmAdapter:
     ) -> Any:
         return self._ovfs.set_scm_on_hold(ctx, ovf_id, on_hold=on_hold, remark=remark)
 
+    def request_scm_hold(self, ctx: TenantContext, ovf_id: UUID, *, remark: str) -> Any:
+        return self._ovfs.request_scm_hold(ctx, ovf_id, remark=remark)
+
+    def decide_scm_hold(self, ctx: TenantContext, ovf_id: UUID, *, accept: bool) -> Any:
+        return self._ovfs.decide_scm_hold(ctx, ovf_id, accept=accept)
+
+    def list_scm_hold_requests(self, ctx: TenantContext) -> list[Any]:
+        return self._ovfs.list_scm_hold_requests(ctx)
+
+    def list_scm_charge_requests(self, ctx: TenantContext) -> list[Any]:
+        return self._ovfs.list_scm_charge_requests(ctx)
+
+    def decide_scm_charge_change(self, ctx: TenantContext, ovf_id: UUID, *, accept: bool) -> Any:
+        return self._ovfs.decide_scm_charge_change(ctx, ovf_id, accept=accept)
+
     def update_scm_charges(
         self,
         ctx: TenantContext,

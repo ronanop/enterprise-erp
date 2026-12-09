@@ -52,15 +52,16 @@ export function SettlementTable({
         </p>
       ) : null}
       <div className="overflow-x-auto rounded-lg border border-border/70">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[720px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-border/70 bg-muted/30 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               <th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">PO / document</th>
               {showParty ? <th className="px-3 py-2">Party</th> : null}
               <th className="px-3 py-2 text-right">Amount</th>
+              <th className="px-3 py-2">Bank</th>
               <th className="px-3 py-2">Reference</th>
-              <th className="px-3 py-2 text-right">Document</th>
+              <th className="px-3 py-2 text-right">Proof</th>
             </tr>
           </thead>
           <tbody>
@@ -83,6 +84,9 @@ export function SettlementTable({
                     </span>
                   ) : null}
                 </td>
+                <td className="px-3 py-2 whitespace-nowrap tabular-nums">
+                  {row.bank_code?.trim() || "—"}
+                </td>
                 <td className="px-3 py-2">
                   {row.reference || "-"}
                   {row.remarks ? (
@@ -92,19 +96,24 @@ export function SettlementTable({
                   ) : null}
                 </td>
                 <td className="px-3 py-2 text-right">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-150"
-                    disabled={busyId === row.id}
-                    title={row.document_name}
-                    aria-label={`Download ${row.document_name}`}
-                    onClick={() => void download(row)}
-                  >
-                    <Download className="size-3.5" aria-hidden />
-                    {busyId === row.id ? "Opening..." : "Download"}
-                  </Button>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="max-w-[12rem] truncate text-xs font-medium" title={row.document_name}>
+                      {row.document_name || "Proof"}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-150"
+                      disabled={busyId === row.id}
+                      title={row.document_name}
+                      aria-label={`Download ${row.document_name}`}
+                      onClick={() => void download(row)}
+                    >
+                      <Download className="size-3.5" aria-hidden />
+                      {busyId === row.id ? "Opening..." : "Download"}
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}

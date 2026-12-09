@@ -12,15 +12,20 @@ from sqlalchemy.orm import Session
 from core.exceptions import ValidationException
 from database.session import get_db
 from modules.finance.obligation_schemas import (
+    ObligationImportRequest,
+    ObligationImportResult,
+    ObligationResetResult,
     ObligationRowResponse,
     ObligationSummaryResponse,
     PartyDetailResponse,
     PartySummaryResponse,
     SettlementResponse,
 )
+from modules.finance.service.obligations_import_service import ObligationsImportService
 from modules.finance.service.obligations_service import ObligationsService
 from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
+from modules.procurement.service.obligation_settlement_service import SettlementProof
 from shared.schemas import APIResponse
 from shared.upload_safety import content_disposition_type
 
@@ -32,6 +37,7 @@ _REQUIRE_AP = Depends(require_permission("finance.ap:read"))
 
 # Proof-of-payment uploads are read fully into memory; keep them modest.
 _MAX_PROOF_BYTES = 15 * 1024 * 1024
+_MAX_PROOF_FILES = 10
 
 
 async def _read_proof(file: UploadFile) -> bytes:
@@ -41,6 +47,24 @@ async def _read_proof(file: UploadFile) -> bytes:
     if len(raw) > _MAX_PROOF_BYTES:
         raise ValidationException("The document is too large (15 MB maximum)")
     return raw
+
+
+async def _read_proofs(files: list[UploadFile]) -> list[SettlementProof]:
+    if not files:
+        raise ValidationException("A supporting document is required")
+    if len(files) > _MAX_PROOF_FILES:
+        raise ValidationException(f"Upload at most {_MAX_PROOF_FILES} documents")
+    proofs: list[SettlementProof] = []
+    for file in files:
+        raw = await _read_proof(file)
+        proofs.append(
+            SettlementProof(
+                file_name=file.filename or "proof",
+                content=raw,
+                content_type=file.content_type,
+            )
+        )
+    return proofs
 
 
 def _document_response(download: tuple) -> Response:
@@ -71,6 +95,42 @@ def list_payables(
     return APIResponse(message="Payables retrieved", data=rows)
 
 
+@obligations_router.post(
+    "/payables/import",
+    response_model=APIResponse[ObligationImportResult],
+)
+def import_payables(
+    body: ObligationImportRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("finance.ap:payment"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[ObligationImportResult]:
+    result = ObligationsImportService(db).import_payables(ctx, body.rows, company_id=company_id)
+    db.commit()
+    return APIResponse(
+        message="Payables import completed",
+        data=ObligationImportResult.model_validate(result),
+    )
+
+
+@obligations_router.post(
+    "/payables/reset",
+    response_model=APIResponse[ObligationResetResult],
+)
+def reset_payables(
+    ctx: Annotated[TenantContext, Depends(require_permission("finance.ap:payment"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[ObligationResetResult]:
+    # Wipe AR + AP together so Excel can be re-imported on either side.
+    result = ObligationsImportService(db).reset_all(ctx, company_id=company_id)
+    db.commit()
+    return APIResponse(
+        message="Accounts Receivable and Payable data reset",
+        data=ObligationResetResult.model_validate(result),
+    )
+
+
 @obligations_router.get("/receivables", response_model=APIResponse[list[ObligationRowResponse]])
 def list_receivables(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:read"))],
@@ -79,7 +139,45 @@ def list_receivables(
     as_of: date | None = None,
 ) -> APIResponse[list[ObligationRowResponse]]:
     rows = ObligationsService(db).list_receivables(ctx, company_id, as_of=as_of)
+    # Persist invoice-amount backfill from completed Invoice Generation tasks.
+    db.commit()
     return APIResponse(message="Receivables retrieved", data=rows)
+
+
+@obligations_router.post(
+    "/receivables/import",
+    response_model=APIResponse[ObligationImportResult],
+)
+def import_receivables(
+    body: ObligationImportRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:payment"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[ObligationImportResult]:
+    result = ObligationsImportService(db).import_receivables(ctx, body.rows, company_id=company_id)
+    db.commit()
+    return APIResponse(
+        message="Receivables import completed",
+        data=ObligationImportResult.model_validate(result),
+    )
+
+
+@obligations_router.post(
+    "/receivables/reset",
+    response_model=APIResponse[ObligationResetResult],
+)
+def reset_receivables(
+    ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:payment"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[ObligationResetResult]:
+    # Wipe AR + AP together so Excel can be re-imported on either side.
+    result = ObligationsImportService(db).reset_all(ctx, company_id=company_id)
+    db.commit()
+    return APIResponse(
+        message="Accounts Receivable and Payable data reset",
+        data=ObligationResetResult.model_validate(result),
+    )
 
 
 @obligations_router.get(
@@ -92,8 +190,16 @@ def obligations_summary(
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
     as_of: date | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
 ) -> APIResponse[ObligationSummaryResponse]:
-    data = ObligationsService(db).summary(ctx, company_id, as_of=as_of)
+    data = ObligationsService(db).summary(
+        ctx,
+        company_id,
+        as_of=as_of,
+        from_date=from_date,
+        to_date=to_date,
+    )
     return APIResponse(message="Obligations summary retrieved", data=data)
 
 
@@ -134,12 +240,14 @@ async def record_payment(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ap:payment"))],
     db: Annotated[Session, Depends(get_db)],
     settled_on: Annotated[date, Form(description="Date the vendor was paid")],
-    file: Annotated[UploadFile, File(description="Proof of payment")],
-    amount: Annotated[Decimal | None, Form(gt=0)] = None,
+    files: Annotated[list[UploadFile], File(description="Proof of payment (one or more)")],
+    amount: Annotated[Decimal | None, Form(ge=0)] = None,
+    tds_amount: Annotated[Decimal | None, Form(ge=0)] = None,
+    bank_code: Annotated[str | None, Form(max_length=40)] = None,
     reference: Annotated[str | None, Form(max_length=120)] = None,
     remarks: Annotated[str | None, Form(max_length=2000)] = None,
 ) -> APIResponse[ObligationRowResponse]:
-    raw = await _read_proof(file)
+    proofs = await _read_proofs(files)
     row = ObligationsService(db).record_settlement(
         ctx,
         "payable",
@@ -148,9 +256,9 @@ async def record_payment(
         settled_on=settled_on,
         reference=reference,
         remarks=remarks,
-        file_name=file.filename or "payment-proof",
-        content=raw,
-        content_type=file.content_type,
+        proofs=proofs,
+        tds_amount=tds_amount,
+        bank_code=bank_code,
     )
     db.commit()
     return APIResponse(message="Payment recorded", data=row)
@@ -189,12 +297,14 @@ async def record_receipt(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:payment"))],
     db: Annotated[Session, Depends(get_db)],
     settled_on: Annotated[date, Form(description="Date the customer's money was received")],
-    file: Annotated[UploadFile, File(description="Proof of receipt")],
-    amount: Annotated[Decimal | None, Form(gt=0)] = None,
+    files: Annotated[list[UploadFile], File(description="Proof of receipt (one or more)")],
+    amount: Annotated[Decimal | None, Form(ge=0)] = None,
+    tds_amount: Annotated[Decimal | None, Form(ge=0)] = None,
+    bank_code: Annotated[str | None, Form(max_length=40)] = None,
     reference: Annotated[str | None, Form(max_length=120)] = None,
     remarks: Annotated[str | None, Form(max_length=2000)] = None,
 ) -> APIResponse[ObligationRowResponse]:
-    raw = await _read_proof(file)
+    proofs = await _read_proofs(files)
     row = ObligationsService(db).record_settlement(
         ctx,
         "receivable",
@@ -203,9 +313,9 @@ async def record_receipt(
         settled_on=settled_on,
         reference=reference,
         remarks=remarks,
-        file_name=file.filename or "receipt-proof",
-        content=raw,
-        content_type=file.content_type,
+        proofs=proofs,
+        tds_amount=tds_amount,
+        bank_code=bank_code,
     )
     db.commit()
     return APIResponse(message="Receipt recorded", data=row)
@@ -228,8 +338,19 @@ def list_customers(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
+    as_of: date | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
 ) -> APIResponse[list[PartySummaryResponse]]:
-    rows = ObligationsService(db).list_parties(ctx, "customer", company_id)
+    rows = ObligationsService(db).list_parties(
+        ctx,
+        "customer",
+        company_id,
+        as_of=as_of,
+        from_date=from_date,
+        to_date=to_date,
+    )
+    db.commit()
     return APIResponse(message="Customers retrieved", data=rows)
 
 
@@ -239,8 +360,19 @@ def get_customer(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ar:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
+    as_of: date | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
 ) -> APIResponse[PartyDetailResponse]:
-    data = ObligationsService(db).party_detail(ctx, "customer", key, company_id)
+    data = ObligationsService(db).party_detail(
+        ctx,
+        "customer",
+        key,
+        company_id,
+        as_of=as_of,
+        from_date=from_date,
+        to_date=to_date,
+    )
     return APIResponse(message="Customer retrieved", data=data)
 
 
@@ -249,8 +381,18 @@ def list_vendors(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ap:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
+    as_of: date | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
 ) -> APIResponse[list[PartySummaryResponse]]:
-    rows = ObligationsService(db).list_parties(ctx, "vendor", company_id)
+    rows = ObligationsService(db).list_parties(
+        ctx,
+        "vendor",
+        company_id,
+        as_of=as_of,
+        from_date=from_date,
+        to_date=to_date,
+    )
     return APIResponse(message="Vendors retrieved", data=rows)
 
 
@@ -260,6 +402,17 @@ def get_vendor(
     ctx: Annotated[TenantContext, Depends(require_permission("finance.ap:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
+    as_of: date | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
 ) -> APIResponse[PartyDetailResponse]:
-    data = ObligationsService(db).party_detail(ctx, "vendor", key, company_id)
+    data = ObligationsService(db).party_detail(
+        ctx,
+        "vendor",
+        key,
+        company_id,
+        as_of=as_of,
+        from_date=from_date,
+        to_date=to_date,
+    )
     return APIResponse(message="Vendor retrieved", data=data)
