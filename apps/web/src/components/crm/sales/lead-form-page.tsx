@@ -50,7 +50,6 @@ import {
   normalizeSourceMatchKey,
   sortLeadSourcesByCompanyOrder,
 } from "@/lib/crm/company-lead-sources";
-import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import {
   formatLeadProductTypes,
@@ -200,17 +199,16 @@ export function LeadFormPage({
   leadId?: string;
 }) {
   const router = useRouter();
-  const { user, adminModuleKeys } = useAuthUser();
+  const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const leadFields = formFieldsMap(settings, "lead");
-  const isAdmin = isCrmModuleAdmin(adminModuleKeys, user?.userType);
   const isEdit = Boolean(leadId);
   const [company, setCompany] = useState<Company | null>(null);
   const [companyGstin, setCompanyGstin] = useState("");
   const [existingLead, setExistingLead] = useState<SalesLead | null>(null);
   const [leadSources, setLeadSources] = useState<Option[]>([]);
   const [marketingEvents, setMarketingEvents] = useState<Option[]>([]);
-  const [leadOwnerLabel, setLeadOwnerLabel] = useState("");
+  const [accountManagerLabel, setAccountManagerLabel] = useState("");
   const [form, setForm] = useState<LeadCreateFromCompanyInput>(EMPTY);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
@@ -349,19 +347,21 @@ export function LeadFormPage({
       } else {
         meUser = mePayload as UserProfile | undefined;
       }
-      const loggedInLabel =
-        meUser?.display_name?.trim() ||
-        meUser?.full_name?.trim() ||
-        meUser?.email?.trim() ||
-        "";
-      setLeadOwnerLabel(loggedInLabel);
+      const accountManagerFromCompany =
+        companyRow.account_owner_id
+          ? memberOptions.find((member) => member.id === companyRow.account_owner_id)?.label ?? ""
+          : "";
+      setAccountManagerLabel(accountManagerFromCompany);
       const ownerFromEmployee =
-        meUser?.employee_id && memberOptions.some((member) => member.id === meUser.employee_id)
-          ? meUser.employee_id
-          : memberOptions.find(
-            (member) =>
-              member.email?.trim().toLowerCase() === meUser?.email?.trim().toLowerCase(),
-          )?.id ?? "";
+        companyRow.account_owner_id &&
+        memberOptions.some((member) => member.id === companyRow.account_owner_id)
+          ? companyRow.account_owner_id
+          : meUser?.employee_id && memberOptions.some((member) => member.id === meUser.employee_id)
+            ? meUser.employee_id
+            : memberOptions.find(
+              (member) =>
+                member.email?.trim().toLowerCase() === meUser?.email?.trim().toLowerCase(),
+            )?.id ?? "";
       setCompany(companyRow);
       setCompanyGstin(
         (gstRows.find((row) => row.is_head_office) ?? gstRows[0])?.gstin?.trim() ?? "",
@@ -752,6 +752,7 @@ export function LeadFormPage({
         const text = String(value).trim();
         return text ? text : null;
       };
+      const accountOwnerId = company?.account_owner_id || form.owner_employee_id || null;
       const payload = {
         ...leadBody,
         ...oemFields,
@@ -769,6 +770,9 @@ export function LeadFormPage({
         expected_closure_date: emptyToNull(form.expected_closure_date),
         sale_type: resolvedSaleType || null,
         end_customer_name: emptyToNull(endCustomerName),
+        // On create, persist account manager as lead owner. Updates cannot change
+        // owner unless CRM admin (server-enforced) — keep display-only on edit.
+        ...(!isEdit && accountOwnerId ? { owner_employee_id: accountOwnerId } : {}),
         presales_owner_id: emptyToNull(form.presales_owner_id),
         portal_link: emptyToNull(form.portal_link),
         sub_product: emptyToNull(form.sub_product),
@@ -781,13 +785,8 @@ export function LeadFormPage({
         custom_fields: Object.keys(customFields).length > 0 ? customFields : null,
       };
       if (isEdit && leadId && existingLead) {
-        const ownerPatch =
-          isAdmin && form.owner_employee_id
-            ? { owner_employee_id: form.owner_employee_id }
-            : {};
         await updateSalesLead(leadId, {
           ...payload,
-          ...ownerPatch,
           version: existingLead.version,
         });
         if (existingLead.converted_opportunity_id) {
@@ -821,8 +820,12 @@ export function LeadFormPage({
     }
   }
 
-  const ownerDisplayLabel =
-    crmMembers.find((member) => member.id === form.owner_employee_id)?.label ?? leadOwnerLabel;
+  const accountManagerDisplay =
+    (company?.account_owner_id
+      ? crmMembers.find((member) => member.id === company.account_owner_id)?.label
+      : "") ||
+    accountManagerLabel ||
+    "-";
   const isOpportunityEdit = Boolean(existingLead?.converted_opportunity_id);
 
   if (loading) {
@@ -1075,27 +1078,14 @@ export function LeadFormPage({
             </FinanceField>
           ) : null}
 
-          <FinanceField label="Lead Owner *">
-            {isAdmin ? (
-              <FinanceSelect
-                value={form.owner_employee_id ?? ""}
-                onChange={(e) => set("owner_employee_id", e.target.value)}
-              >
-                <option value="">Select owner</option>
-                {crmMembers.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.label}
-                  </option>
-                ))}
-              </FinanceSelect>
-            ) : (
-              <Input
-                value={ownerDisplayLabel || "-"}
-                disabled
-                aria-readonly="true"
-                title="Assigned from your logged-in user account"
-              />
-            )}
+          <FinanceField label="Account Manager *">
+            <Input
+              value={accountManagerDisplay}
+              disabled
+              aria-readonly="true"
+              title="Taken from the sales account manager owner"
+              className={accountManagerDisplay === "-" ? "text-muted-foreground" : undefined}
+            />
           </FinanceField>
 
           <FinanceField label="Presales Owner">

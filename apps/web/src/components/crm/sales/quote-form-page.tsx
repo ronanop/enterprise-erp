@@ -467,12 +467,15 @@ export function QuoteFormPage({
           .filter(Boolean)
           .join(", ")
         : "";
-      const ownerLabel =
-        resolveSessionEmployeeLabel(employeeRows, user) ||
-        stripEmployeeCodeSuffix(
-          employeeRows.find((employee) => employee.id === opportunityRow.owner_employee_id)?.label ||
+      const ownerLabel = stripEmployeeCodeSuffix(
+        (companyRow?.account_owner_id
+          ? employeeRows.find((employee) => employee.id === companyRow.account_owner_id)?.label
+          : "") ||
+          resolveSessionEmployeeLabel(employeeRows, user) ||
+          employeeRows.find((employee) => employee.id === opportunityRow.owner_employee_id)
+            ?.label ||
           "",
-        );
+      );
       setForm({
         project_title: opportunityRow.project_title || opportunityRow.opportunity_name || "",
         account_name: companyRow?.customer_name ?? "",
@@ -1026,7 +1029,7 @@ export function QuoteFormPage({
               ))}
             </FinanceSelect>
           </FinanceField>
-          <CrmSessionEmployeeField label="Quote Owner" value={form.owner_name} />
+          <CrmSessionEmployeeField label="Account Owner" value={form.owner_name} />
           <FinanceField label="Quote No.">
             <Input
               value={

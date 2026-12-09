@@ -167,6 +167,97 @@ class AttachmentService:
             removed += 1
         return removed
 
+    def _resolve_write_scope(
+        self,
+        ctx: TenantContext,
+        *,
+        entity_type: str,
+        entity_id: UUID,
+        company_id: UUID | None,
+        branch_id: UUID,
+    ) -> tuple[UUID, UUID]:
+        """Company/branch for attachment writes.
+
+        CRM sales users often reach a lead/opp/quote via record visibility (creator,
+        account owner, grant) without the parent org company in ``scoped_company_ids``.
+        Quote/lead create already trusts that visibility path; attachment create must
+        not re-fail with ``Company scope mismatch`` after the parent is accessible.
+        """
+        et = (entity_type or "").strip().lower()
+        if et in {"lead", "opportunity", "quote", "ovf"}:
+            company_id_from_parent, branch_id_from_parent = self._parent_scope_after_access(
+                ctx, et, entity_id
+            )
+            if company_id_from_parent is not None and branch_id_from_parent is not None:
+                return company_id_from_parent, branch_id_from_parent
+        return self._scope.resolve_company_id(ctx, company_id), branch_id
+
+    def _load_parent_row(self, ctx: TenantContext, entity_type: str, entity_id: UUID):
+        """Tenant-scoped load that does not re-apply org company allowlist.
+
+        Record visibility (creator / account owner / grant) already gates access;
+        org-scoped repository ``get`` would hide the same row and break attach.
+        """
+        from sqlalchemy import select
+
+        if entity_type == "lead":
+            from modules.crm.models.lead import CrmLead
+
+            return self._db.scalar(
+                select(CrmLead).where(
+                    CrmLead.id == entity_id,
+                    CrmLead.tenant_id == ctx.tenant_id,
+                    CrmLead.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "opportunity":
+            from modules.crm.models.opportunity import CrmOpportunity
+
+            return self._db.scalar(
+                select(CrmOpportunity).where(
+                    CrmOpportunity.id == entity_id,
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "quote":
+            from modules.crm.models import CrmQuote
+
+            return self._db.scalar(
+                select(CrmQuote).where(
+                    CrmQuote.id == entity_id,
+                    CrmQuote.tenant_id == ctx.tenant_id,
+                    CrmQuote.is_deleted.is_(False),
+                )
+            )
+        if entity_type == "ovf":
+            from modules.crm.models import CrmOvf
+
+            return self._db.scalar(
+                select(CrmOvf).where(
+                    CrmOvf.id == entity_id,
+                    CrmOvf.tenant_id == ctx.tenant_id,
+                    CrmOvf.is_deleted.is_(False),
+                )
+            )
+        return None
+
+    def _parent_scope_after_access(
+        self, ctx: TenantContext, entity_type: str, entity_id: UUID
+    ) -> tuple[UUID | None, UUID | None]:
+        row = self._load_parent_row(ctx, entity_type, entity_id)
+        if row is None:
+            raise NotFoundException(f"{entity_type.capitalize()} not found")
+        if entity_type == "lead":
+            self._visibility.ensure_lead_access(ctx, row)
+        elif entity_type == "opportunity":
+            self._visibility.ensure_opportunity_access(ctx, row)
+        elif entity_type == "quote":
+            self._visibility.ensure_quote_access(ctx, row)
+        elif entity_type == "ovf":
+            self._visibility.ensure_ovf_access(ctx, row)
+        return row.company_id, row.branch_id
+
     def create(
         self,
         ctx: TenantContext,
@@ -183,7 +274,13 @@ class AttachmentService:
         content_type: str | None = None,
         replace_existing_category: bool = False,
     ):
-        cid = self._scope.resolve_company_id(ctx, company_id)
+        cid, branch_id = self._resolve_write_scope(
+            ctx,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
         size: int | None = None
         stored_path = file_path
         safe_name = sanitize_filename(file_name)
