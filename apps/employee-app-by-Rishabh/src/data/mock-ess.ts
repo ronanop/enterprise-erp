@@ -792,6 +792,7 @@ export const mockApi = {
     end_date: string;
     days_count: string | number;
     reason?: string;
+    portion?: "full_day" | "first_half" | "second_half";
   }) {
     const row: EssLeaveRequest = {
       id: `lr-${Date.now()}`,
