@@ -136,7 +136,7 @@ class AuthService:
         demo_password = "Secure1!"
         demo_emails = {
             "admin@example.com",
-            "tenant.admin@example.com",
+            "tenant.admin@example.com",  # legacy demo identity
         }
         allow_demo = settings.allow_demo_login
         identifier = _sanitize_login_text(identifier)

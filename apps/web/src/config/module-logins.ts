@@ -44,8 +44,8 @@ export const adminLoginAccounts: AdminLoginAccount[] = [
     kind: "platform",
   },
   {
-    email: "tenant.admin@example.com",
-    displayName: "Tenant Admin",
+    email: "connectplus@cachedigitech.com",
+    displayName: "Connect Plus",
     href: "/admin",
     kind: "tenant",
   },
