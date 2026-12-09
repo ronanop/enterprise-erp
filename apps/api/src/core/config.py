@@ -649,6 +649,14 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("ess_face_match_threshold", mode="before")
+    @classmethod
+    def parse_ess_face_match_threshold(cls, value: object) -> object:
+        # Coolify often ships KEY= with an empty string; treat as default.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 0.40
+        return value
+
     @property
     def is_development(self) -> bool:
         return self.environment.lower() == "development"
