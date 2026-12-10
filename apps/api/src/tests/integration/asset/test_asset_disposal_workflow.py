@@ -326,7 +326,7 @@ def test_int_dsp_open_disposal_exclusivity_blocks_second_create(wf_db, tenant_id
         ),
         patch.object(svc._validator._transfers, "find_pending_for_asset", return_value=None),
     ):
-        with pytest.raises(DisposalValidationError, match="open disposal"):
+        with pytest.raises(DisposalValidationError, match=r"already has an open disposal"):
             svc.create(
                 creator_ctx,
                 branch_id=tenant_ids["branch_id"],
@@ -334,6 +334,8 @@ def test_int_dsp_open_disposal_exclusivity_blocks_second_create(wf_db, tenant_id
                 asset_id=asset.id,
                 disposal_type="scrap",
                 disposal_date=date.today(),
+                remarks="Duplicate disposal should be blocked",
+                management_approved=True,
             )
     assert first.status == "draft"
 

@@ -39,6 +39,7 @@ from modules.asset.models.asset_maintenance import AstAssetMaintenance
 from modules.asset.models.asset_revaluation import AstAssetRevaluation
 from modules.asset.models.asset_service_history import AstAssetServiceHistory
 from modules.asset.models.asset_transfer import AstAssetTransfer
+from modules.asset.models.asset_type import AstAssetType
 from modules.asset.models.assignment_component import AstAssignmentComponent
 from modules.asset.models.dc_challan import AstDcChallan
 from modules.foundation.models.workflow import WfAction, WfDefinition, WfInstance, WfStep
@@ -111,6 +112,7 @@ def wf_db() -> Generator[Session, None, None]:
         WfAction.__table__,
         AstAsset.__table__,
         AstAssetCategory.__table__,
+        AstAssetType.__table__,
         AstAssetTransfer.__table__,
         AstAssetAssignment.__table__,
         AstDcChallan.__table__,
@@ -149,6 +151,7 @@ def tenant_ids() -> dict[str, UUID]:
         "creator_id": uuid4(),
         "approver_id": uuid4(),
         "category_id": uuid4(),
+        "asset_type_id": uuid4(),
     }
 
 
@@ -337,6 +340,23 @@ def insert_draft_asset(db: Session, ids: dict[str, UUID]) -> AstAsset:
         updated_by=ids["creator_id"],
     )
     db.merge(category)
+    type_id = ids.get("asset_type_id", uuid4())
+    asset_type = AstAssetType(
+        id=type_id,
+        tenant_id=ids["tenant_id"],
+        company_id=ids["company_id"],
+        name="Laptop",
+        active=True,
+        requires_hardware_config=False,
+        eligible_as_component=True,
+        is_deleted=False,
+        version=1,
+        created_at=now,
+        updated_at=now,
+        created_by=ids["creator_id"],
+        updated_by=ids["creator_id"],
+    )
+    db.merge(asset_type)
     code = f"AST-TEST-{uuid4().hex[:8]}"
     row = AstAsset(
         id=uuid4(),
@@ -347,6 +367,7 @@ def insert_draft_asset(db: Session, ids: dict[str, UUID]) -> AstAsset:
         asset_code=code,
         asset_name="WF Integration Asset",
         asset_category_id=ids["category_id"],
+        asset_type_id=type_id,
         asset_type="fixed",
         status="draft",
         purchase_date=date.today(),

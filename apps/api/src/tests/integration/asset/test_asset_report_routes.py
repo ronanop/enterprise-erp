@@ -10,17 +10,28 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import JSON, create_engine, event
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database.session import get_db as session_get_db
 from main import create_app
 from modules.asset.dependencies import get_db as asset_get_db
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
+    return compiler.visit_JSON(JSON())
+
+
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_category import AstAssetCategory
+from modules.asset.models.asset_component import AstAssetComponent
 from modules.asset.models.asset_depreciation import AstAssetDepreciation
+from modules.asset.models.asset_disposal import AstAssetDisposal
 from modules.asset.models.asset_document import AstAssetDocument
 from modules.asset.models.asset_insurance import AstAssetInsurance
 from modules.asset.models.asset_maintenance import AstAssetMaintenance
@@ -42,9 +53,11 @@ _TABLES = [
     AstAssetMaintenance.__table__,
     AstAssetDepreciation.__table__,
     AstAssetTransfer.__table__,
-    AstAssetDocument.__table__,
     AstAssetNotification.__table__,
     AstAssetReport.__table__,
+    AstAssetDocument.__table__,
+    AstAssetComponent.__table__,
+    AstAssetDisposal.__table__,
 ]
 
 
