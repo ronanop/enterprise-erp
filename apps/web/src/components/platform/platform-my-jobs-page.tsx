@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Briefcase,
@@ -67,6 +67,22 @@ type PendingDecision = {
   job: PlatformMyJobRow;
   outcome: "approved" | "rejected";
 };
+
+/** Keep jobs that share a groupKey adjacent (first-seen order), ungrouped jobs stay in place. */
+function orderJobsByGroup(jobs: PlatformMyJobRow[]): PlatformMyJobRow[] {
+  const placed = new Set<string>();
+  const out: PlatformMyJobRow[] = [];
+  for (const job of jobs) {
+    if (!job.groupKey) {
+      out.push(job);
+      continue;
+    }
+    if (placed.has(job.groupKey)) continue;
+    placed.add(job.groupKey);
+    out.push(...jobs.filter((row) => row.groupKey === job.groupKey));
+  }
+  return out;
+}
 
 export function PlatformMyJobsPage() {
   const { moduleKeys, adminModuleKeys, user, loading: authLoading } = useAuthUser();
@@ -573,16 +589,39 @@ export function PlatformMyJobsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {section.jobs.map((job) => {
+                      {orderJobsByGroup(section.jobs).map((job, jobIndex, ordered) => {
                         const showPdf = Boolean(job.showPoDownload && job.orderId);
                         const showQuote = Boolean(job.showQuoteDownload && job.quoteId);
                         const poBusy = pdfBusyKey === `po-${job.id}`;
                         const grnBusy = pdfBusyKey === `grn-${job.id}`;
                         const quoteBusy = pdfBusyKey === `quote-${job.id}`;
+                        const startsGroup =
+                          Boolean(job.groupKey) && ordered[jobIndex - 1]?.groupKey !== job.groupKey;
+                        const groupSize = job.groupKey
+                          ? ordered.filter((row) => row.groupKey === job.groupKey).length
+                          : 0;
                         return (
+                          <Fragment key={job.id}>
+                          {startsGroup ? (
+                            <tr className="border-b border-border/60 bg-muted/50">
+                              <td colSpan={5} className="px-4 py-2 sm:px-5">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                                  <span className="font-semibold text-foreground">
+                                    {job.groupLabel || "Grouped jobs"}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    {job.groupHint ? `${job.groupHint} · ` : ""}
+                                    {groupSize} destination{groupSize === 1 ? "" : "s"}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          ) : null}
                           <tr
-                            key={job.id}
-                            className="border-b border-border/50 last:border-0 transition-colors duration-150 hover:bg-muted/30"
+                            className={cn(
+                              "border-b border-border/50 last:border-0 transition-colors duration-150 hover:bg-muted/30",
+                              job.groupKey && "border-l-2 border-l-primary/30",
+                            )}
                           >
                             <td className="px-4 py-3 font-medium text-foreground sm:px-5">
                               {job.title}
@@ -659,6 +698,7 @@ export function PlatformMyJobsPage() {
                               {renderJobActions(job)}
                             </td>
                           </tr>
+                          </Fragment>
                         );
                       })}
                     </tbody>

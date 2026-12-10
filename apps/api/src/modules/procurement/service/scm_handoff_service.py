@@ -705,6 +705,7 @@ class ScmHandoffService:
             "customer_bill_to": handoff.get("billing_address"),
             "customer_ship_to": handoff.get("shipping_address"),
             "customer_gst": handoff.get("customer_gst"),
+            # Multi-PO OVFs: header po_number is the joined list; ship-to lists every PO's address.
             "po_number": handoff.get("po_number"),
             "po_date": handoff.get("po_date"),
             "kind_attn": " / ".join([p for p in attn_parts if p]) or None,

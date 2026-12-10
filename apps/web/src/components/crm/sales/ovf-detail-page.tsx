@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ClipboardCheck, IndianRupee, RefreshCw, Trophy } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, RefreshCw, Trophy } from "lucide-react";
 
 import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
 
@@ -557,6 +557,55 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
         </CrmDetailGrid>
       </CrmSection>
 
+      {(ovf.customer_pos?.length ?? 0) > 1 ? (
+        <CrmSection title="Customer POs & Ship-to" icon={MapPin}>
+          <div className="space-y-3">
+            {(ovf.customer_pos ?? []).map((po) => {
+              const items = customerRows.filter(
+                (row) => row.product_name.trim() && row.poKey === po.id,
+              );
+              return (
+                <div key={po.id} className="rounded-lg border border-border/80 bg-background p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span className="font-semibold">
+                      PO #{po.seq} · {textOrDash(po.po_number)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Freight:{" "}
+                      {po.freight_amount != null
+                        ? formatInr(po.freight_amount)
+                        : po.freight_requested_at
+                          ? "Requested from SCM"
+                          : "Not requested"}
+                    </span>
+                  </div>
+                  <CrmDetailGrid>
+                    <CrmDetailItem label="Customer PO Date">
+                      {po.po_date ? String(po.po_date).slice(0, 10) : "-"}
+                    </CrmDetailItem>
+                    <CrmDetailItem label="Shipping Contact Person">
+                      {textOrDash(po.shipping_contact_person)}
+                    </CrmDetailItem>
+                    <CrmDetailItem label="Shipping Address">
+                      <span className="whitespace-pre-wrap">{textOrDash(po.shipping_address)}</span>
+                    </CrmDetailItem>
+                    <CrmDetailItem label="State / Country">
+                      {[po.shipping_state, po.shipping_country].filter(Boolean).join(", ") || "-"}
+                    </CrmDetailItem>
+                  </CrmDetailGrid>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Items:{" "}
+                    {items.length > 0
+                      ? items.map((row) => `${row.product_name} × ${row.qty}`).join("; ")
+                      : "none assigned"}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </CrmSection>
+      ) : null}
+
       <CrmSection title="Charges and Details" icon={IndianRupee}>
         <CrmDetailGrid>
           <CrmDetailItem label="Total Margin in Amount">
@@ -586,6 +635,10 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
           supportingRows.map((row) => row.description.trim()).find(Boolean) ?? ""
         }
         additionalChargeRows={additionalChargeRows}
+        customerPoOptions={(ovf.customer_pos ?? []).map((po) => ({
+          key: po.id,
+          label: `PO #${po.seq}${po.po_number ? ` · ${po.po_number}` : ""}`,
+        }))}
         disabled
         attachmentsPanel={
           <EntityAttachmentsList

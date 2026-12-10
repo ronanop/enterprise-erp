@@ -50,6 +50,8 @@ export type CustomerChargeRow = {
   total_gst: string;
   total_with_gst: string;
   poFiles: ChargeRowFile[];
+  /** Draft key of the customer PO / ship-to this item ships under (OVF form state). */
+  poKey?: string;
 };
 
 export type VendorChargeRow = {
@@ -445,6 +447,7 @@ export function customerRowsFromOvfLines(
       total_gst: money.total_gst,
       total_with_gst: money.total_with_gst,
       poFiles: [],
+      poKey: line.customer_po_id ?? undefined,
     } satisfies CustomerChargeRow;
   });
 }
@@ -670,11 +673,19 @@ export function vendorFromQuote(
   };
 }
 
-function customerLinePayload(row: CustomerChargeRow): OvfLineFormInput {
+/** Resolved server ids for draft customer-PO keys (draft key → persisted PO id). */
+export type CustomerPoIdByKey = ReadonlyMap<string, string>;
+
+function customerLinePayload(
+  row: CustomerChargeRow,
+  poIdByKey?: CustomerPoIdByKey,
+): OvfLineFormInput {
   const qty = Math.round(Number(row.qty)) || 1;
   const unitPrice = Number(moneyAsFixed(Number(row.unit_price) || 0)) || 0;
   const total = Number(moneyAsFixed(Number(row.total) || qty * unitPrice)) || 0;
+  const customerPoId = row.poKey ? poIdByKey?.get(row.poKey) : undefined;
   return {
+    ...(customerPoId ? { customer_po_id: customerPoId } : {}),
     product_name: row.product_name.trim(),
     description: row.description.trim() || null,
     distributor_name: null,
@@ -1034,6 +1045,11 @@ type OvfOrderLinesSectionProps = {
   readOnlyLines?: boolean;
   /** Optional panel rendered beside Customer PO Summary (e.g. related attachments). */
   attachmentsPanel?: ReactNode;
+  /**
+   * Customer PO / ship-to destinations. With 2+ options each customer item must be
+   * assigned to exactly one (items never mix across POs).
+   */
+  customerPoOptions?: ReadonlyArray<{ key: string; label: string }>;
 };
 
 export function OvfOrderLinesSection({
@@ -1050,8 +1066,10 @@ export function OvfOrderLinesSection({
   disabled = false,
   readOnlyLines = false,
   attachmentsPanel,
+  customerPoOptions,
 }: OvfOrderLinesSectionProps) {
   const linesLocked = disabled || readOnlyLines;
+  const showPoColumn = (customerPoOptions?.length ?? 0) > 1;
   /** Distributor can still be set while quote-derived line amounts stay locked. */
   const distributorLocked = disabled || !onVendorRowsChange;
   const totalSaleValue = sumLineTotals(customerRows);
@@ -1072,7 +1090,8 @@ export function OvfOrderLinesSection({
   function updateCustomerRow(key: string, patch: Partial<CustomerChargeRow>, recalc = false) {
     if (!onCustomerRowsChange || disabled) return;
     const fileOnly = Object.keys(patch).length === 1 && "poFiles" in patch;
-    if (linesLocked && !fileOnly) return;
+    const poOnly = Object.keys(patch).length === 1 && "poKey" in patch;
+    if (linesLocked && !fileOnly && !poOnly) return;
     onCustomerRowsChange(
       customerRows.map((row) => {
         if (row.key !== key) return row;
@@ -1157,6 +1176,7 @@ export function OvfOrderLinesSection({
           <table className="w-max max-w-none border-collapse text-left">
             <thead>
               <tr className="bg-[#eef2f6]">
+                {showPoColumn ? <th className={thClass()}>Customer PO / Ship-to</th> : null}
                 <th className={thClass()}>Product Name</th>
                 <th className={thClass()}>Description</th>
                 <th className={thClass()}>Quantity</th>
@@ -1172,7 +1192,7 @@ export function OvfOrderLinesSection({
             <tbody>
               {customerRows.length === 0 ? (
                 <tr>
-                  <td colSpan={linesLocked ? 9 : 10} className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+                  <td colSpan={(linesLocked ? 9 : 10) + (showPoColumn ? 1 : 0)} className="px-3 py-6 text-center text-[12px] text-muted-foreground">
                     {linesLocked
                       ? "No customer charge rows."
                       : "No customer charge rows. Click + Add row to create one."}
@@ -1181,6 +1201,29 @@ export function OvfOrderLinesSection({
               ) : (
                 customerRows.map((row) => (
                   <tr key={row.key} className="border-t border-[#e8edf3]">
+                    {showPoColumn ? (
+                      <td className={tdClass()}>
+                        <select
+                          aria-label="Customer PO / ship-to for this item"
+                          value={row.poKey ?? ""}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            updateCustomerRow(row.key, { poKey: event.target.value || undefined })
+                          }
+                          className={cn(
+                            "h-8 min-w-[10rem] cursor-pointer rounded-md border bg-background px-2 text-[13px] transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                            row.poKey ? "border-input" : "border-amber-400 bg-amber-50",
+                          )}
+                        >
+                          <option value="">Assign PO…</option>
+                          {customerPoOptions?.map((option) => (
+                            <option key={option.key} value={option.key}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    ) : null}
                     <td className={tdClass()}>
                       <ChargesField
                         readOnly={linesLocked}
@@ -1623,6 +1666,7 @@ export async function persistOvfOrderLinesAfterCreate(
     createAttachment: AttachmentUploadDeps["createAttachment"];
     fileToBase64: AttachmentUploadDeps["fileToBase64"];
   },
+  poIdByKey?: CustomerPoIdByKey,
 ) {
   const existing = await deps.listOvfLines(ovfId);
   const customerPool = existing
@@ -1634,7 +1678,7 @@ export async function persistOvfOrderLinesAfterCreate(
 
   for (const row of customerRows) {
     if (!row.product_name.trim()) continue;
-    const payload = customerLinePayload(row);
+    const payload = customerLinePayload(row, poIdByKey);
     const match = takeMatchingLine(customerPool, row);
     if (match) {
       await deps.updateOvfLine(match.id, payload);
@@ -1713,11 +1757,12 @@ export async function persistOvfOrderLinesOnUpdate(
     createAttachment: AttachmentUploadDeps["createAttachment"];
     fileToBase64: AttachmentUploadDeps["fileToBase64"];
   },
+  poIdByKey?: CustomerPoIdByKey,
 ) {
   const customerLineKeys = new Map<string, string>();
   for (const row of customerRows) {
     if (!row.product_name.trim()) continue;
-    const payload = customerLinePayload(row);
+    const payload = customerLinePayload(row, poIdByKey);
     if (row.serverId) {
       await deps.updateOvfLine(row.serverId, payload);
       customerLineKeys.set(row.key, row.serverId);

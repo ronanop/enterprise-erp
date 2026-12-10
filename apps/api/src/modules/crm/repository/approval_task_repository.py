@@ -10,6 +10,9 @@ from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.foundation.domain.value_objects import TenantContext
 
 
+ANY_SUB_ENTITY = object()
+
+
 class ApprovalTaskRepository(CrmScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
@@ -75,6 +78,7 @@ class ApprovalTaskRepository(CrmScopedRepository):
         *,
         except_id: UUID | None = None,
         tenant_wide: bool = False,
+        sub_entity_id: UUID | None | object = ANY_SUB_ENTITY,
     ) -> None:
         if not action:
             return
@@ -85,6 +89,11 @@ class ApprovalTaskRepository(CrmScopedRepository):
             CrmApprovalTask.status == "pending",
             CrmApprovalTask.is_deleted.is_(False),
         )
+        if sub_entity_id is not ANY_SUB_ENTITY:
+            if sub_entity_id is None:
+                stmt = stmt.where(CrmApprovalTask.sub_entity_id.is_(None))
+            else:
+                stmt = stmt.where(CrmApprovalTask.sub_entity_id == sub_entity_id)
         if except_id is not None:
             stmt = stmt.where(CrmApprovalTask.id != except_id)
         stmt = self._apply_job_scope(stmt, ctx, tenant_wide=tenant_wide)

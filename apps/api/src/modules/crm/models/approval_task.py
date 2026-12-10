@@ -48,6 +48,10 @@ class CrmApprovalTask(Base, *CrmDetailMixin):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notification_sent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     action: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Optional child scope under entity_id (e.g. OVF customer PO for per-ship-to freight).
+    sub_entity_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True, index=True
+    )
 
     # BOQ/SOW SLA: assignee must say whether they can submit by
     # ``response_due_at``; the document itself is due by ``due_at``.

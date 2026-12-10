@@ -1593,10 +1593,44 @@ export type Ovf = {
   freight_medium?: string | null;
   freight_weight_kg?: number | null;
   freight_insurance?: boolean;
+  /** One row per customer PO + ship-to (1:1) under this OVF. */
+  customer_pos?: OvfCustomerPo[];
   custom_fields?: Record<string, unknown> | null;
   version: number;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type OvfCustomerPo = {
+  id: string;
+  ovf_id: string;
+  seq: number;
+  po_number: string | null;
+  po_date: string | null;
+  shipping_address: string | null;
+  shipping_state: string | null;
+  shipping_country: string | null;
+  shipping_contact_person: string | null;
+  notes?: string | null;
+  needs_review?: boolean;
+  freight_amount?: number | null;
+  freight_medium?: string | null;
+  freight_weight_kg?: number | null;
+  freight_insurance?: boolean;
+  freight_requested_at?: string | null;
+  freight_provided_at?: string | null;
+  version?: number;
+};
+
+export type OvfCustomerPoInput = {
+  id?: string | null;
+  po_number?: string | null;
+  po_date?: string | null;
+  shipping_address?: string | null;
+  shipping_state?: string | null;
+  shipping_country?: string | null;
+  shipping_contact_person?: string | null;
+  notes?: string | null;
 };
 
 /**
@@ -1638,6 +1672,7 @@ export type OvfScmSavings = {
 export type OvfFormInput = {
   quote_id: string;
   branch_id: string;
+  customer_pos?: OvfCustomerPoInput[];
   po_number?: string | null;
   delivery_period?: string | null;
   customer_name?: string | null;
@@ -1687,12 +1722,14 @@ export type OvfLine = {
   gst_pct?: number | null;
   line_total: number;
   source_line_id?: string | null;
+  customer_po_id?: string | null;
   version: number;
 };
 
 export type OvfLineFormInput = {
   side?: string;
   source_line_id?: string | null;
+  customer_po_id?: string | null;
   product_name: string;
   item_code?: string | null;
   description?: string | null;
@@ -1778,6 +1815,22 @@ export async function updateOvf(id: string, body: Partial<OvfFormInput>): Promis
 
 export async function deleteOvf(id: string): Promise<void> {
   await apiClient(`${CRM_OVF_API}/${id}`, { method: "DELETE" });
+}
+
+export async function listOvfCustomerPos(ovfId: string): Promise<OvfCustomerPo[]> {
+  const res = await apiClient<OvfCustomerPo[]>(`${CRM_OVF_API}/${ovfId}/customer-pos`);
+  return asArray(res.data);
+}
+
+export async function saveOvfCustomerPos(
+  ovfId: string,
+  customerPos: OvfCustomerPoInput[],
+): Promise<OvfCustomerPo[]> {
+  const res = await apiClient<OvfCustomerPo[]>(`${CRM_OVF_API}/${ovfId}/customer-pos`, {
+    method: "PUT",
+    body: { customer_pos: customerPos },
+  });
+  return asArray(res.data);
 }
 
 export async function listOvfLines(ovfId: string): Promise<OvfLine[]> {
@@ -1890,6 +1943,8 @@ export type ApprovalTask = {
   due_at: string | null;
   notification_sent: boolean;
   action: string | null;
+  /** Child scope under entity_id (OVF customer PO for per-ship-to freight). */
+  sub_entity_id?: string | null;
   company_id: string;
   branch_id: string;
   response_due_at?: string | null;
@@ -1999,6 +2054,8 @@ export type OvfFreightRequestInput = {
   weight_kg?: number | null;
   insurance?: boolean | null;
   remarks?: string | null;
+  /** Limit to these customer POs / ship-tos (default: every PO without a pending request). */
+  customer_po_ids?: string[] | null;
 };
 
 export async function requestOvfFreight(ovfId: string, body: OvfFreightRequestInput = {}): Promise<Ovf> {

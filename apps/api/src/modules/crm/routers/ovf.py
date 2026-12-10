@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from modules.crm.dependencies import PaginationParams, extract_update_fields, get_db, get_pagination, paginate
 from modules.crm.schemas import (
     OvfCreate,
+    OvfCustomerPoReplaceRequest,
+    OvfCustomerPoResponse,
     OvfDealWonRequest,
     OvfDeliveryDatesUpdate,
     OvfExpenseCreate,
@@ -150,6 +152,30 @@ def list_ovf_lines(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="OK", data=OvfService(db).list_lines(ctx, ovf_id))
+
+
+@ovf_router.get("/{ovf_id}/customer-pos", response_model=APIResponse[list[OvfCustomerPoResponse]])
+def list_ovf_customer_pos(
+    ovf_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:read"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=OvfService(db).list_customer_pos(ctx, ovf_id))
+
+
+@ovf_router.put("/{ovf_id}/customer-pos", response_model=APIResponse[list[OvfCustomerPoResponse]])
+def replace_ovf_customer_pos(
+    ovf_id: UUID,
+    body: OvfCustomerPoReplaceRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Ordered customer PO / ship-to list for this OVF (seq 1..N follows list order)."""
+    items = [item.model_dump() for item in body.customer_pos]
+    return APIResponse(
+        message="Customer POs saved",
+        data=OvfService(db).replace_customer_pos(ctx, ovf_id, items),
+    )
 
 
 @ovf_router.post("/{ovf_id}/lines", response_model=APIResponse[OvfLineResponse])

@@ -325,6 +325,31 @@ export type ScmVendorLine = {
   distributor_name?: string | null;
   /** inventory when distributor is IN STOCK; otherwise purchase_order. */
   fulfillment_source?: "inventory" | "purchase_order" | string | null;
+  /** CRM customer PO / ship-to this item belongs to (multi-PO OVFs). */
+  customer_po_id?: string | null;
+};
+
+/** One customer PO + ship-to under an OVF with its own items and freight. */
+export type ScmCustomerPoGroup = {
+  id: string;
+  seq: number;
+  po_number: string | null;
+  po_date: string | null;
+  shipping_address: string | null;
+  shipping_state: string | null;
+  shipping_country: string | null;
+  shipping_contact_person: string | null;
+  ship_to: string | null;
+  freight_amount: number | null;
+  freight_medium: string | null;
+  freight_weight_kg: number | null;
+  freight_insurance: boolean;
+  freight_requested_at: string | null;
+  freight_provided_at: string | null;
+  freight_status: "not_requested" | "requested" | "provided" | string;
+  customer_total: number;
+  customer_lines: ScmVendorLine[];
+  vendor_line_ids: string[];
 };
 
 export type ScmMarginLine = {
@@ -455,6 +480,8 @@ export type ScmOvfPreview = {
   company_po_number: string | null;
   vendor_lines: ScmVendorLine[];
   customer_lines: ScmVendorLine[];
+  /** Customer POs under this OVF (ship-to, items, freight). Length > 1 = multi-PO. */
+  customer_pos?: ScmCustomerPoGroup[];
   margin_lines: ScmMarginLine[];
   purchase_order_id: string | null;
   purchase_order_number: string | null;

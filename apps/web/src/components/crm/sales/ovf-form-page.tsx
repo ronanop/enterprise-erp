@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ClipboardCheck, IndianRupee } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, Plus, Trash2 } from "lucide-react";
 
 import { CrmErrorBanner, CrmPage, CrmSection } from "@/components/crm/crm-ui";
 import { CrmCustomFieldsSection } from "@/components/crm/sales/crm-custom-fields-section";
@@ -71,11 +71,14 @@ import {
   listQuotes,
   requestOvfFreight,
   requestOvfSupportingItems,
+  saveOvfCustomerPos,
   updateOvf,
   updateOvfLine,
   type Attachment,
   type Opportunity,
   type Ovf,
+  type OvfCustomerPo,
+  type OvfCustomerPoInput,
   type Quote,
 } from "@/services/sales-crm-service";
 
@@ -113,6 +116,71 @@ type OvfDraft = {
   freight_weight_kg: string;
   freight_insurance: boolean;
 };
+
+/** One customer PO + its ship-to (1:1). `key` is stable client-side; `id` is the server row. */
+type PoDraft = {
+  key: string;
+  id?: string;
+  po_number: string;
+  po_date: string;
+  shipping_address: string;
+  shipping_state: string;
+  shipping_country: string;
+  shipping_contact_person: string;
+  freight_amount?: number | null;
+  freight_requested_at?: string | null;
+  freight_provided_at?: string | null;
+};
+
+function newPoKey(): string {
+  return `po-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function emptyPoDraft(seed: Partial<PoDraft> = {}): PoDraft {
+  return {
+    key: newPoKey(),
+    po_number: "",
+    po_date: "",
+    shipping_address: "",
+    shipping_state: "",
+    shipping_country: "",
+    shipping_contact_person: "",
+    ...seed,
+  };
+}
+
+function poDraftFromServer(row: OvfCustomerPo): PoDraft {
+  return {
+    key: row.id,
+    id: row.id,
+    po_number: row.po_number ?? "",
+    po_date: row.po_date ? String(row.po_date).slice(0, 10) : "",
+    shipping_address: row.shipping_address ?? "",
+    shipping_state: row.shipping_state ?? "",
+    shipping_country: row.shipping_country ?? "",
+    shipping_contact_person: row.shipping_contact_person ?? "",
+    freight_amount: row.freight_amount ?? null,
+    freight_requested_at: row.freight_requested_at ?? null,
+    freight_provided_at: row.freight_provided_at ?? null,
+  };
+}
+
+function poDraftInput(draft: PoDraft): OvfCustomerPoInput {
+  return {
+    id: draft.id ?? null,
+    po_number: draft.po_number.trim() || null,
+    po_date: draft.po_date || null,
+    shipping_address: draft.shipping_address.trim() || null,
+    shipping_state: draft.shipping_state.trim() || null,
+    shipping_country: draft.shipping_country.trim() || null,
+    shipping_contact_person: draft.shipping_contact_person.trim() || null,
+  };
+}
+
+function poLabel(draft: PoDraft, index: number): string {
+  const number = draft.po_number.trim();
+  return number ? `PO #${index + 1} · ${number}` : `PO #${index + 1}`;
+}
 
 function weeksFromDeliveryPeriod(value: string | null | undefined): [string, string] {
   const match = /(\d{1,3})\s*(?:(?:-|–|to)\s*(\d{1,3}))?\s*(?:weeks?|wks?|w)\b/i.exec(value ?? "");
@@ -227,6 +295,8 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   const [requestingSupporting, setRequestingSupporting] = useState(false);
   const [poReadNote, setPoReadNote] = useState<string | null>(null);
   const [freightPending, setFreightPending] = useState(false);
+  const [poDrafts, setPoDrafts] = useState<PoDraft[]>(() => [emptyPoDraft()]);
+  const [pendingFreightPoIds, setPendingFreightPoIds] = useState<Set<string>>(() => new Set());
   const [supportingPending, setSupportingPending] = useState(false);
   const [supportingPricesPending, setSupportingPricesPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,6 +310,14 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   const [marginInputsDirty, setMarginInputsDirty] = useState(false);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
   const showSupportingItems = opportunityIncludesServices(opportunity, leadProductType);
+  const freightBlocked =
+    freightPending ||
+    (poDrafts.length > 0 &&
+      poDrafts.every((draft) => Boolean(draft.id) && pendingFreightPoIds.has(draft.id as string)));
+  const customerPoOptions = useMemo(
+    () => poDrafts.map((draft, index) => ({ key: draft.key, label: poLabel(draft, index) })),
+    [poDrafts],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -319,7 +397,16 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           entity_id: ovfId,
           status: "pending",
         }).catch(() => []);
-        setFreightPending(pendingTasks.some((task) => task.action === "provide_freight"));
+        const freightTasks = pendingTasks.filter((task) => task.action === "provide_freight");
+        // A task without sub_entity_id is the legacy single OVF-wide request.
+        setFreightPending(freightTasks.some((task) => !task.sub_entity_id));
+        setPendingFreightPoIds(
+          new Set(
+            freightTasks
+              .map((task) => task.sub_entity_id)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        );
         setSupportingPending(
           pendingTasks.some((task) => task.action === "provide_supporting_items"),
         );
@@ -394,6 +481,22 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           freight_weight_kg: ovfRow.freight_weight_kg != null ? String(ovfRow.freight_weight_kg) : "",
           freight_insurance: Boolean(ovfRow.freight_insurance),
         });
+        setPoDrafts(
+          ovfRow.customer_pos && ovfRow.customer_pos.length > 0
+            ? ovfRow.customer_pos.map(poDraftFromServer)
+            : [
+              emptyPoDraft({
+                po_number: ovfRow.po_number ?? extracted?.po_number ?? "",
+                po_date: ovfRow.po_date
+                  ? String(ovfRow.po_date).slice(0, 10)
+                  : extracted?.po_date ?? "",
+                shipping_address: ovfRow.shipping_address ?? extracted?.shipping_address ?? "",
+                shipping_state: ovfRow.shipping_state ?? "",
+                shipping_country: ovfRow.shipping_country ?? "",
+                shipping_contact_person: ovfRow.shipping_contact_person ?? "",
+              }),
+            ],
+        );
         if (extracted?.fields_found?.length) {
           setPoReadNote(
             `Filled from attached customer PO: ${extracted.fields_found.join(", ").replaceAll("_", " ")}.`,
@@ -576,6 +679,17 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
             ? String(extracted.delivery_weeks_max)
             : current.delivery_weeks_max,
       }));
+      const firstPo = emptyPoDraft({
+        po_number: extracted?.po_number ?? "",
+        po_date: extracted?.po_date ?? "",
+        shipping_address: shippingAddress || extracted?.shipping_address || "",
+        shipping_state: companyRow?.shipping_state ?? "",
+        shipping_country: displayQuote.shipping_country ?? companyRow?.shipping_country ?? "",
+        shipping_contact_person: contactName || displayQuote.entity_contact || "",
+      });
+      setPoDrafts([firstPo]);
+      setPendingFreightPoIds(new Set());
+      setCustomerRows((rows) => rows.map((row) => ({ ...row, poKey: firstPo.key })));
       if (extracted?.fields_found?.length) {
         setPoReadNote(
           `Filled from attached customer PO: ${extracted.fields_found.join(", ").replaceAll("_", " ")}.`,
@@ -680,9 +794,10 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   function ovfPayload() {
     const weeksMin = Number(form.delivery_weeks_min) || Number(form.delivery_weeks_max) || null;
     const weeksMax = Number(form.delivery_weeks_max) || Number(form.delivery_weeks_min) || null;
+    const primaryPo = poDrafts[0] ?? emptyPoDraft();
     return {
-      po_number: form.po_number.trim(),
-      po_date: form.po_date || null,
+      po_number: primaryPo.po_number.trim(),
+      po_date: primaryPo.po_date || null,
       delivery_period:
         weeksMax != null
           ? weeksMin === weeksMax
@@ -701,10 +816,10 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       billing_country: form.billing_country.trim() || null,
       owner_name: form.owner_name.trim() || null,
       billing_contact_person: form.billing_contact_person.trim() || null,
-      shipping_address: form.shipping_address.trim() || null,
-      shipping_state: form.shipping_state.trim() || null,
-      shipping_country: form.shipping_country.trim() || null,
-      shipping_contact_person: form.shipping_contact_person.trim() || null,
+      shipping_address: primaryPo.shipping_address.trim() || null,
+      shipping_state: primaryPo.shipping_state.trim() || null,
+      shipping_country: primaryPo.shipping_country.trim() || null,
+      shipping_contact_person: primaryPo.shipping_contact_person.trim() || null,
       account_name: form.account_name.trim() || null,
       technology_segment: form.technology_segment.trim() || null,
       sub_technology_segment: form.sub_technology_segment.trim() || null,
@@ -719,6 +834,110 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
     };
   }
 
+  function updatePoDraft(key: string, patch: Partial<PoDraft>) {
+    setPoDrafts((current) =>
+      current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)),
+    );
+  }
+
+  function addPoDraft() {
+    if (saving) return;
+    const anchor = poDrafts[0];
+    const next = emptyPoDraft({
+      // Same customer: start from the first ship-to's state/country, user edits the address.
+      shipping_state: anchor?.shipping_state ?? "",
+      shipping_country: anchor?.shipping_country ?? "",
+    });
+    setPoDrafts((current) => [...current, next]);
+    // Existing items stay on PO #1 until the user moves them.
+    if (anchor) {
+      setCustomerRows((rows) =>
+        rows.map((row) => (row.poKey ? row : { ...row, poKey: anchor.key })),
+      );
+    }
+  }
+
+  function removePoDraft(key: string) {
+    if (saving || poDrafts.length <= 1) return;
+    const remaining = poDrafts.filter((draft) => draft.key !== key);
+    setPoDrafts(remaining);
+    setCustomerRows((rows) =>
+      rows.map((row) => {
+        if (remaining.length === 1) return { ...row, poKey: remaining[0].key };
+        return row.poKey === key ? { ...row, poKey: undefined } : row;
+      }),
+    );
+  }
+
+  /** Return a human-readable problem with the PO / ship-to / item mapping, or null. */
+  function poMappingProblem(): string | null {
+    if (poDrafts.length <= 1) return null;
+    const seen = new Set<string>();
+    for (const [index, draft] of poDrafts.entries()) {
+      const number = draft.po_number.trim();
+      if (!number) return `PO #${index + 1}: enter the customer PO number.`;
+      if (!draft.shipping_address.trim()) return `${poLabel(draft, index)}: enter the ship-to address.`;
+      const dedupeKey = number.toLowerCase();
+      if (seen.has(dedupeKey)) return `Customer PO number ${number} is used more than once.`;
+      seen.add(dedupeKey);
+    }
+    const assignable = customerRows.filter((row) => row.product_name.trim());
+    const unassigned = assignable.find((row) => !row.poKey);
+    if (unassigned) {
+      return `Assign "${unassigned.product_name}" to a customer PO — items cannot be left unassigned.`;
+    }
+    for (const [index, draft] of poDrafts.entries()) {
+      if (!assignable.some((row) => row.poKey === draft.key)) {
+        return `${poLabel(draft, index)} has no items. In Order Lines → "Customer PO / Ship-to" column, pick this PO for the items that ship to it (use "Add row" to split a quantity), or remove the PO.`;
+      }
+    }
+    return null;
+  }
+
+  /** Merge server rows into drafts (by id, else by position) and keep freight status fresh. */
+  function applyServerPos(serverPos: OvfCustomerPo[] | undefined) {
+    if (!serverPos || serverPos.length === 0) return;
+    setPoDrafts((current) =>
+      current.map((draft, index) => {
+        const match = serverPos.find((row) => row.id === draft.id) ?? serverPos[index];
+        if (!match) return draft;
+        return {
+          ...draft,
+          id: match.id,
+          freight_amount: match.freight_amount ?? null,
+          freight_requested_at: match.freight_requested_at ?? null,
+          freight_provided_at: match.freight_provided_at ?? null,
+        };
+      }),
+    );
+  }
+
+  function poIdMapFrom(serverPos: OvfCustomerPo[] | undefined): Map<string, string> {
+    const map = new Map<string, string>();
+    poDrafts.forEach((draft, index) => {
+      const match = serverPos?.find((row) => row.id === draft.id) ?? serverPos?.[index];
+      if (match) map.set(draft.key, match.id);
+    });
+    return map;
+  }
+
+  /** Persist the PO list and each item's PO on an existing OVF (used before Ask SCM). */
+  async function syncCustomerPosToServer(targetId: string): Promise<Map<string, string>> {
+    const saved = await saveOvfCustomerPos(targetId, poDrafts.map(poDraftInput));
+    const map = poIdMapFrom(saved);
+    applyServerPos(saved);
+    for (const row of customerRows) {
+      const poId = row.poKey ? map.get(row.poKey) : undefined;
+      if (row.serverId && poId && row.product_name.trim()) {
+        await updateOvfLine(row.serverId, {
+          product_name: row.product_name.trim(),
+          customer_po_id: poId,
+        });
+      }
+    }
+    return map;
+  }
+
   async function ensureOvfTargetId(): Promise<string | null> {
     if (!quote || !opportunity) return null;
     let targetId = ovfId ?? ovf?.id ?? null;
@@ -728,7 +947,9 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         quote_id: quote.id,
         branch_id: opportunity.branch_id,
         ...ovfPayload(),
+        customer_pos: poDrafts.map(poDraftInput),
       });
+      applyServerPos(created.customer_pos);
       await persistOvfOrderLinesAfterCreate(
         created.id,
         created.branch_id,
@@ -736,6 +957,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         customerRows,
         vendorRows,
         { listOvfLines, addOvfLine, updateOvfLine, createAttachment, fileToBase64 },
+        poIdMapFrom(created.customer_pos),
       ).catch(() => undefined);
       targetId = created.id;
       setOvf(created);
@@ -750,16 +972,41 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }
 
   async function onAskScmFreight() {
-    if (!quote || !opportunity || freightPending || requestingFreight || saving) return;
+    if (!quote || !opportunity || freightBlocked || requestingFreight || saving) return;
+    const mappingProblem = poMappingProblem();
+    if (mappingProblem) {
+      setError(mappingProblem);
+      return;
+    }
+    const primaryPo = poDrafts[0];
+    if (!primaryPo?.shipping_address.trim()) {
+      setError("Enter the ship-to address before asking SCM for freight.");
+      return;
+    }
     setRequestingFreight(true);
     setError(null);
     try {
+      const existedBefore = Boolean(ovfId ?? ovf?.id);
       const targetId = await ensureOvfTargetId();
       if (!targetId) return;
+      // Existing OVF: push the latest PO / ship-to / item mapping before SCM prices it.
+      if (existedBefore) await syncCustomerPosToServer(targetId);
 
       const updated = await requestOvfFreight(targetId, {});
       setOvf(updated);
-      setFreightPending(true);
+      applyServerPos(updated.customer_pos);
+      const freshTasks = await listMyJobs({
+        entity_type: "ovf",
+        entity_id: targetId,
+        status: "pending",
+      }).catch(() => []);
+      const freightTasks = freshTasks.filter((task) => task.action === "provide_freight");
+      setFreightPending(freightTasks.some((task) => !task.sub_entity_id));
+      setPendingFreightPoIds(
+        new Set(
+          freightTasks.map((task) => task.sub_entity_id).filter((id): id is string => Boolean(id)),
+        ),
+      );
       setForm((f) => ({
         ...f,
         freight: updated.freight != null ? String(updated.freight) : f.freight,
@@ -806,11 +1053,17 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
     if (!quote || !opportunity) return;
     const missing: string[] = [];
     const ovfFields = formFieldsMap(settings, "ovf");
-    pushRequired(missing, ovfFields, "po_number", "PO Number", !form.po_number.trim(), true);
-    if (!form.shipping_address.trim()) missing.push("Shipping Address");
+    const primaryPo = poDrafts[0];
+    pushRequired(missing, ovfFields, "po_number", "PO Number", !primaryPo?.po_number.trim(), true);
+    if (!primaryPo?.shipping_address.trim()) missing.push("Shipping Address");
     if (missing.length > 0) {
       setMandateMessage(missingRequiredMessage(missing));
       setMandateOpen(true);
+      return;
+    }
+    const mappingProblem = poMappingProblem();
+    if (mappingProblem) {
+      setError(mappingProblem);
       return;
     }
     const chargeError = validateChargeAttachments(customerRows, vendorRows);
@@ -824,6 +1077,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       if (isEdit && ovfId) {
         const payload = ovfPayload();
         const saved = await updateOvf(ovfId, payload);
+        const savedPos = await saveOvfCustomerPos(saved.id, poDrafts.map(poDraftInput));
         await persistOvfOrderLinesOnUpdate(
           saved.id,
           saved.branch_id,
@@ -831,6 +1085,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           customerRows,
           vendorRows,
           { addOvfLine, updateOvfLine, createAttachment, fileToBase64 },
+          poIdMapFrom(savedPos),
         );
         await updateOvf(saved.id, {
           additional_charges: payload.additional_charges,
@@ -846,6 +1101,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         quote_id: quote.id,
         branch_id: opportunity.branch_id,
         ...ovfPayload(),
+        customer_pos: poDrafts.map(poDraftInput),
       });
       await persistOvfOrderLinesAfterCreate(
         created.id,
@@ -854,6 +1110,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         customerRows,
         vendorRows,
         { listOvfLines, addOvfLine, updateOvfLine, createAttachment, fileToBase64 },
+        poIdMapFrom(created.customer_pos),
       );
       router.push(`/crm/ovf/${created.id}`);
     } catch (err) {
@@ -907,24 +1164,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           <FinanceField label="Billing State"><Input value={form.billing_state} onChange={(event) => setField("billing_state", event.target.value)} /></FinanceField>
           <CrmSessionEmployeeField label="OVF Module Owner" value={form.owner_name} />
           <FinanceField label="Billing Contact Person"><Input value={form.billing_contact_person} onChange={(event) => setField("billing_contact_person", event.target.value)} /></FinanceField>
-          <FinanceField label="Shipping Address *"><Input value={form.shipping_address} onChange={(event) => setField("shipping_address", event.target.value)} /></FinanceField>
           <FinanceField label="Billing Country"><Input value={form.billing_country} onChange={(event) => setField("billing_country", event.target.value)} /></FinanceField>
-          <FinanceField label="Shipping State"><Input value={form.shipping_state} onChange={(event) => setField("shipping_state", event.target.value)} /></FinanceField>
-          <FinanceField label="PO Number *">
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Input value={form.po_number} onChange={(event) => setField("po_number", event.target.value)} />
-              {poReadNote ? <p className="text-[11px] text-muted-foreground">{poReadNote}</p> : null}
-            </div>
-          </FinanceField>
-          <FinanceField label="Customer PO Date">
-            <Input type="date" value={form.po_date} onChange={(event) => setField("po_date", event.target.value)} />
-          </FinanceField>
-          <FinanceField label="Shipping Contact Person">
-            <Input value={form.shipping_contact_person} onChange={(event) => setField("shipping_contact_person", event.target.value)} />
-          </FinanceField>
-          <FinanceField label="Shipping Country">
-            <Input value={form.shipping_country} onChange={(event) => setField("shipping_country", event.target.value)} />
-          </FinanceField>
           <FinanceField label="OVF sent to SCM team">
             <Input value={ovf?.shared_to_scm ? "Yes" : "No"} disabled />
           </FinanceField>
@@ -932,6 +1172,124 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
             <FinanceTextarea value={form.installation_details} onChange={(event) => setField("installation_details", event.target.value)} />
           </FinanceField>
         </div>
+      </CrmSection>
+
+      <CrmSection title="Customer POs & Ship-to" icon={MapPin}>
+        <p className="mb-3 text-xs text-muted-foreground">
+          One OVF for this opportunity. Each customer PO maps to its own ship-to address; assign every
+          item to exactly one PO in Order Lines.
+        </p>
+        <div className="space-y-3">
+          {poDrafts.map((draft, index) => {
+            const itemCount = customerRows.filter(
+              (row) => row.product_name.trim() && row.poKey === draft.key,
+            ).length;
+            const freightPendingHere = Boolean(draft.id && pendingFreightPoIds.has(draft.id));
+            return (
+              <div
+                key={draft.key}
+                className="rounded-lg border border-border/80 bg-background p-3"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    <span>PO #{index + 1}</span>
+                    {poDrafts.length > 1 ? (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {itemCount} item{itemCount === 1 ? "" : "s"}
+                      </span>
+                    ) : null}
+                    {freightPendingHere ? (
+                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                        Freight requested
+                      </span>
+                    ) : draft.freight_amount != null ? (
+                      <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                        Freight ₹
+                        {Number(draft.freight_amount).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                  {poDrafts.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 cursor-pointer gap-1 px-2 text-xs text-destructive transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
+                      disabled={saving}
+                      aria-label={`Remove PO #${index + 1}`}
+                      onClick={() => removePoDraft(draft.key)}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden /> Remove
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="grid gap-x-10 gap-y-3 md:grid-cols-2">
+                  <FinanceField label="PO Number *">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Input
+                        value={draft.po_number}
+                        onChange={(event) => updatePoDraft(draft.key, { po_number: event.target.value })}
+                      />
+                      {index === 0 && poReadNote ? (
+                        <p className="text-[11px] text-muted-foreground">{poReadNote}</p>
+                      ) : null}
+                    </div>
+                  </FinanceField>
+                  <FinanceField label="Customer PO Date">
+                    <Input
+                      type="date"
+                      value={draft.po_date}
+                      onChange={(event) => updatePoDraft(draft.key, { po_date: event.target.value })}
+                    />
+                  </FinanceField>
+                  <FinanceField label="Shipping Address *">
+                    <Input
+                      value={draft.shipping_address}
+                      onChange={(event) =>
+                        updatePoDraft(draft.key, { shipping_address: event.target.value })
+                      }
+                    />
+                  </FinanceField>
+                  <FinanceField label="Shipping Contact Person">
+                    <Input
+                      value={draft.shipping_contact_person}
+                      onChange={(event) =>
+                        updatePoDraft(draft.key, { shipping_contact_person: event.target.value })
+                      }
+                    />
+                  </FinanceField>
+                  <FinanceField label="Shipping State">
+                    <Input
+                      value={draft.shipping_state}
+                      onChange={(event) => updatePoDraft(draft.key, { shipping_state: event.target.value })}
+                    />
+                  </FinanceField>
+                  <FinanceField label="Shipping Country">
+                    <Input
+                      value={draft.shipping_country}
+                      onChange={(event) =>
+                        updatePoDraft(draft.key, { shipping_country: event.target.value })
+                      }
+                    />
+                  </FinanceField>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3 cursor-pointer gap-1.5 transition-colors duration-200"
+          disabled={saving}
+          onClick={addPoDraft}
+        >
+          <Plus className="size-3.5" aria-hidden /> Add another customer PO
+        </Button>
       </CrmSection>
 
       <CrmSection title="Charges and Details" icon={IndianRupee}>
@@ -990,9 +1348,10 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
                     : "—"
                 }
               />
-              {freightPending ? (
+              {freightBlocked ? (
                 <p className="text-xs text-muted-foreground">
-                  Waiting on SCM to enter freight in Procurement → My Jobs.
+                  Waiting on SCM to enter freight in Procurement → My Jobs
+                  {poDrafts.length > 1 ? " (one request per customer PO / ship-to)." : "."}
                 </p>
               ) : (
                 <Button
@@ -1003,7 +1362,11 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
                   disabled={requestingFreight || saving || !quote || !opportunity}
                   onClick={() => void onAskScmFreight()}
                 >
-                  {requestingFreight ? "Requesting…" : "Ask SCM for freight"}
+                  {requestingFreight
+                    ? "Requesting…"
+                    : poDrafts.length > 1
+                      ? `Ask SCM for freight (${poDrafts.length} ship-tos)`
+                      : "Ask SCM for freight"}
                 </Button>
               )}
             </div>
@@ -1085,6 +1448,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
             supportingRows.every((row) => (Number(row.unit_price) || 0) <= 0))
         }
         additionalChargeRows={additionalChargeRows}
+        customerPoOptions={customerPoOptions}
         readOnlyLines
         disabled={saving}
       />

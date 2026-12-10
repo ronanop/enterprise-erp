@@ -570,9 +570,10 @@ export function QuoteFormPage({
   }
 
   function addVendorQuoteFiles(selected: FileList | null) {
+    // Copy first: `input.files` is a live FileList and is emptied when value is reset.
+    const picked = selected ? Array.from(selected) : [];
     if (vendorQuoteRef.current) vendorQuoteRef.current.value = "";
-    if (!selected?.length) return;
-    const picked = Array.from(selected);
+    if (picked.length === 0) return;
     const valid = picked.filter(isOutlookMailExportFile);
     if (picked.length > 0 && valid.length === 0) {
       setVendorQuoteNote(OUTLOOK_MAIL_HINT);
