@@ -101,9 +101,17 @@ export function UserTransferDestinationPanel({
   const assignBlockedByCondition = verificationResult.physical_condition !== "good";
 
   useEffect(() => {
+    let cancelled = false;
     void listSiteLocations()
-      .then(setSiteLocations)
-      .catch(() => setSiteLocations([]));
+      .then((rows) => {
+        if (!cancelled) setSiteLocations(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSiteLocations([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

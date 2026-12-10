@@ -68,6 +68,10 @@ vi.mock("@/services/asset-site-location-service", () => ({
   listSiteLocations: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("@/services/asset-type-service", () => ({
+  listItAssetTypes: vi.fn().mockResolvedValue([]),
+}));
+
 const readyAsset = {
   id: "asset-99",
   asset_code: "AST-99",

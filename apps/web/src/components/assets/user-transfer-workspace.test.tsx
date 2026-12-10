@@ -12,6 +12,11 @@ import {
 import { UserTransferWorkspace } from "@/components/assets/user-transfer-workspace";
 import type { UserTransferContext } from "@/services/assets-service";
 
+vi.mock("@/services/asset-site-location-service", () => ({
+  listSiteLocations: vi.fn().mockResolvedValue([]),
+  listSiteBuildings: vi.fn().mockResolvedValue([]),
+}));
+
 afterEach(() => cleanup());
 
 const sample: UserTransferContext = {

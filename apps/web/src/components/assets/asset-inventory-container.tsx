@@ -269,6 +269,7 @@ export function AssetInventoryContainer({
   const [employeeLookup, setEmployeeLookup] = useState<EmployeeLookup>({});
 
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       const [branchOpts, deptOpts, siteLocOpts, empDir, catRes, types] = await Promise.all([
         listBranchOptions().catch(() => []),
@@ -280,6 +281,7 @@ export function AssetInventoryContainer({
           .catch(() => ({ items: [] })),
         listItAssetTypes({ active: true }).catch(() => []),
       ]);
+      if (cancelled) return;
       setBranches(branchOpts);
       setDepartments(deptOpts);
       setSiteLocations(
@@ -303,6 +305,9 @@ export function AssetInventoryContainer({
         ...types.map((t) => ({ value: t.id, label: t.name })),
       ]);
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const branchLabels = useMemo(() => branchLookupFromOrgOptions(branches), [branches]);
