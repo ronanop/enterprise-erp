@@ -138,16 +138,24 @@ export function vendorFormFromOption(row: {
   const addressBlocks =
     entries.length > 0
       ? entries.map((entry, index) => {
-          const vendorAddress =
-            entry.billing ||
-            entry.shipping ||
-            emptyPostalAddress({
-              street: entry.address || row.addresses?.[index] || "",
-            });
+          const base = entry.billing || entry.shipping;
+          const streetFallback =
+            (base?.street || "").trim() ||
+            (entry.address || "").trim() ||
+            (row.addresses?.[index] || "").trim();
+          const vendorAddress = emptyPostalAddress({
+            country: base?.country,
+            street: streetFallback,
+            city: base?.city,
+            state: base?.state,
+            pincode: base?.pincode,
+          });
           return emptyVendorFormAddressBlock({
             billing: vendorAddress,
             shipping: emptyPostalAddress(vendorAddress),
-            gstNumber: entry.gstNumber || (index === 0 ? row.taxNumber || "" : ""),
+            gstNumber:
+              entry.gstNumber ||
+              (index === 0 ? (row.taxNumber || "").replace(/^enc:v1:/, "") : ""),
             sourceOfSupply: entry.sourceOfSupply || "",
             destinationOfSupply: entry.destinationOfSupply || "",
           });
@@ -157,7 +165,7 @@ export function vendorFormFromOption(row: {
             billing: emptyPostalAddress({
               street: row.addresses?.[0] || "",
             }),
-            gstNumber: row.taxNumber || "",
+            gstNumber: (row.taxNumber || "").replace(/^enc:v1:/, ""),
           }),
         ];
 

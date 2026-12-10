@@ -97,16 +97,18 @@ export function VendorImportDialog({
             state: row.state,
             pincode: row.pincode,
           });
-          const hasAddress = [
-            row.country,
-            row.street,
-            row.city,
-            row.state,
-            row.pincode,
+          const composed = composePostalAddress(address) || row.street.trim();
+          const hasAddressOrGst = [
+            composed,
             row.gstNumber,
             row.sourceOfSupply,
             row.destinationOfSupply,
           ].some((part) => part.trim());
+          // Always send free-form street on billing so edit form shows Excel address.
+          const billing = emptyPostalAddress({
+            ...address,
+            street: address.street.trim() || composed,
+          });
           return {
             vendor_name: row.vendorName,
             company_id: scope.company_id,
@@ -117,15 +119,15 @@ export function VendorImportDialog({
             contactFirstName: row.contactFirstName,
             contactLastName: row.contactLastName,
             tax_number: row.gstNumber || null,
-            addressEntries: hasAddress
+            addressEntries: hasAddressOrGst
               ? [
                   {
-                    address: composePostalAddress(address),
+                    address: composed,
                     gstNumber: row.gstNumber,
-                    sourceOfSupply: row.sourceOfSupply,
+                    sourceOfSupply: row.sourceOfSupply || row.state,
                     destinationOfSupply: row.destinationOfSupply,
-                    billing: address,
-                    shipping: emptyPostalAddress(address),
+                    billing,
+                    shipping: emptyPostalAddress(billing),
                   },
                 ]
               : [],
@@ -217,24 +219,35 @@ export function VendorImportDialog({
                 <thead className="text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 font-medium">Vendor name</th>
-                    <th className="px-3 py-2 font-medium">Contact</th>
-                    <th className="px-3 py-2 font-medium">Type</th>
+                    <th className="px-3 py-2 font-medium">GST</th>
+                    <th className="px-3 py-2 font-medium">Address</th>
                     <th className="px-3 py-2 font-medium">Email</th>
                     <th className="px-3 py-2 font-medium">Phone</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.slice(0, 8).map((row) => (
+                  {rows.slice(0, 8).map((row) => {
+                    const addressPreview = [
+                      row.street,
+                      row.city,
+                      row.state,
+                      row.pincode,
+                      row.country,
+                    ]
+                      .filter(Boolean)
+                      .join(", ");
+                    return (
                     <tr key={row.line} className="border-t border-border/70">
                       <td className="px-3 py-2">{row.vendorName || "—"}</td>
-                      <td className="px-3 py-2">
-                        {[row.contactFirstName, row.contactLastName].filter(Boolean).join(" ") || "—"}
+                      <td className="px-3 py-2 tabular-nums">{row.gstNumber || "—"}</td>
+                      <td className="max-w-[220px] truncate px-3 py-2" title={addressPreview || undefined}>
+                        {addressPreview || "—"}
                       </td>
-                      <td className="px-3 py-2 capitalize">{row.vendorType || "Domestic"}</td>
                       <td className="px-3 py-2">{row.email || "—"}</td>
                       <td className="px-3 py-2 tabular-nums">{row.mobile || "—"}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -2589,10 +2589,18 @@ export function buildVendorAddressJson(
         ? emptyAddressEntry({ address: entry })
         : emptyAddressEntry(entry),
     )
-    .filter((entry) => entry.address);
+    .filter((entry) => entry.address || entry.gstNumber);
   if (entries.length === 0) return null;
   const primary = entries[0];
-  const billing = primary.billing || emptyPostalAddress({ street: primary.address });
+  const billing =
+    primary.billing ||
+    emptyPostalAddress({
+      street: primary.address || "",
+    });
+  // Free-form Excel address often lands only on `address` — keep it on street/line1.
+  if (!billing.street.trim() && primary.address.trim()) {
+    billing.street = primary.address.trim();
+  }
   const documents = (extras?.documents || [])
     .map((doc) => ({
       doc_type: (doc.doc_type || "").trim(),
@@ -2602,11 +2610,11 @@ export function buildVendorAddressJson(
     }))
     .filter((doc) => doc.file_name);
   return {
-    line1: billing.street || primary.address,
+    line1: billing.street || primary.address || "",
     city: billing.city || "",
     country_code: billing.country === "India" || !billing.country ? "IN" : billing.country.slice(0, 3).toUpperCase(),
     postal_code: billing.pincode || null,
-    state: primary.sourceOfSupply || null,
+    state: billing.state || primary.sourceOfSupply || null,
     contact: {
       first_name: extras?.contactFirstName?.trim() || null,
       last_name: extras?.contactLastName?.trim() || null,
@@ -2781,8 +2789,9 @@ export type VendorOptionInput = {
 };
 
 function vendorCreateBody(input: VendorOptionInput) {
+  // Keep rows that have either a postal address or a GST — GST-only must still persist.
   const addressEntries =
-    input.addressEntries?.filter((e) => e.address.trim()) ||
+    input.addressEntries?.filter((e) => e.address.trim() || e.gstNumber.trim()) ||
     (input.addresses || []).map((address) => emptyAddressEntry({ address }));
   return {
     addressEntries,
@@ -2888,7 +2897,7 @@ export async function updateVendorOption(input: {
   documents?: VendorDocument[];
 }): Promise<VendorOption> {
   const addressEntries =
-    input.addressEntries?.filter((e) => e.address.trim()) ||
+    input.addressEntries?.filter((e) => e.address.trim() || e.gstNumber.trim()) ||
     (input.addresses || []).map((address) => emptyAddressEntry({ address }));
   const res = await apiClient<Record<string, unknown>>(`/vendors/${input.vendor_id}`, {
     method: "PUT",

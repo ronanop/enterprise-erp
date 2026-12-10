@@ -46,4 +46,46 @@ describe("parseVendorImportMatrix", () => {
     expect(parsed.rows.map((row) => row.vendorName)).toEqual(["Good"]);
     expect(parsed.errors[0]).toContain("Row 3");
   });
+
+  it("maps Zoho-style address and GSTIN headers into street + gst", () => {
+    const parsed = parseVendorImportMatrix([
+      [
+        "Company Name",
+        "Billing Address",
+        "Billing City",
+        "Billing State",
+        "Billing Code",
+        "GST Identification Number (GSTIN)",
+      ],
+      [
+        "Cache Parts",
+        "12 MG Road",
+        "Bengaluru",
+        "Karnataka",
+        "560001",
+        "29AAAAA0000A1Z5",
+      ],
+    ]);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({
+      vendorName: "Cache Parts",
+      street: "12 MG Road",
+      city: "Bengaluru",
+      state: "Karnataka",
+      pincode: "560001",
+      gstNumber: "29AAAAA0000A1Z5",
+    });
+  });
+
+  it("appends address line 2 onto street", () => {
+    const parsed = parseVendorImportMatrix([
+      ["Vendor name", "Address Line 1", "Address Line 2", "GST No"],
+      ["Acme", "Plot 9", "Sector 18", "07BBBBB0000B1Z5"],
+    ]);
+    expect(parsed.rows[0]).toMatchObject({
+      street: "Plot 9, Sector 18",
+      gstNumber: "07BBBBB0000B1Z5",
+    });
+  });
 });

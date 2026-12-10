@@ -42,35 +42,79 @@ const FIELD_ALIASES: Record<string, keyof VendorImportRow> = {
   "primary contact last name": "contactLastName",
   "vendor name": "vendorName",
   "vendor": "vendorName",
+  "company name": "vendorName",
+  "display name": "vendorName",
   "name": "vendorName",
   "vendor type": "vendorType",
   "type": "vendorType",
   "email": "email",
   "email id": "email",
+  "email address": "email",
   "phone": "mobile",
   "mobile": "mobile",
   "mobile number": "mobile",
   "phone number": "mobile",
   "contact number": "mobile",
+  "contact phone": "mobile",
   "country": "country",
+  "billing country": "country",
+  "shipping country": "country",
   "pincode": "pincode",
   "pin code": "pincode",
   "postal code": "pincode",
   "zip": "pincode",
+  "zip code": "pincode",
+  "zip postal code": "pincode",
+  "billing code": "pincode",
+  "billing pincode": "pincode",
+  "billing postal code": "pincode",
   "street": "street",
   "address": "street",
   "street address": "street",
+  "address line 1": "street",
+  "address line1": "street",
+  "address 1": "street",
+  "line 1": "street",
+  "billing address": "street",
+  "billing street": "street",
+  "vendor address": "street",
+  "registered address": "street",
+  "office address": "street",
+  "full address": "street",
+  "location": "street",
   "city": "city",
+  "billing city": "city",
+  "town": "city",
   "state": "state",
+  "billing state": "state",
+  "province": "state",
   "gst number": "gstNumber",
+  "gst no": "gstNumber",
   "gst": "gstNumber",
   "gstin": "gstNumber",
+  "gstin number": "gstNumber",
+  "gst number gstin": "gstNumber",
+  "gst identification number": "gstNumber",
+  "gst identification number gstin": "gstNumber",
   "tax number": "gstNumber",
+  "tax id": "gstNumber",
+  "vat number": "gstNumber",
   "source of supply": "sourceOfSupply",
   "source": "sourceOfSupply",
+  "place of supply": "sourceOfSupply",
   "destination of supply": "destinationOfSupply",
   "destination": "destinationOfSupply",
 };
+
+/** Second address line is appended to street after the primary map pass. */
+const STREET_APPEND_ALIASES = new Set([
+  "address line 2",
+  "address line2",
+  "address 2",
+  "line 2",
+  "billing address line 2",
+  "street 2",
+]);
 
 const VENDOR_TYPES = new Set(["domestic", "international", "service"]);
 
@@ -79,8 +123,10 @@ function normalizeHeader(value: string): string {
     .trim()
     .toLowerCase()
     .replace(/\*/g, "")
-    .replace(/[_./]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/[()[\]{}]/g, " ")
+    .replace(/[_./\\-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function cell(value: string | undefined): string {
@@ -103,7 +149,10 @@ export function parseVendorImportMatrix(matrix: string[][]): {
   errors: string[];
 } {
   const headerIndex = matrix.findIndex((row) =>
-    row.some((item) => FIELD_ALIASES[normalizeHeader(item)] != null),
+    row.some((item) => {
+      const key = normalizeHeader(item);
+      return FIELD_ALIASES[key] != null || STREET_APPEND_ALIASES.has(key);
+    }),
   );
   if (headerIndex < 0) {
     return {
@@ -112,8 +161,12 @@ export function parseVendorImportMatrix(matrix: string[][]): {
     };
   }
 
-  const headers = matrix[headerIndex].map((item) => FIELD_ALIASES[normalizeHeader(item)] ?? null);
-  if (!headers.some(Boolean)) {
+  const rawHeaders = matrix[headerIndex].map((item) => normalizeHeader(item));
+  const headers = rawHeaders.map((item) => FIELD_ALIASES[item] ?? null);
+  const appendStreetAt = rawHeaders
+    .map((item, index) => (STREET_APPEND_ALIASES.has(item) ? index : -1))
+    .filter((index) => index >= 0);
+  if (!headers.some(Boolean) && appendStreetAt.length === 0) {
     return {
       rows: [],
       errors: ["Could not match any vendor columns. Download the template and try again."],
@@ -145,8 +198,17 @@ export function parseVendorImportMatrix(matrix: string[][]): {
 
     headers.forEach((field, index) => {
       if (!field || field === "line") return;
-      draft[field] = cell(source[index]);
+      const value = cell(source[index]);
+      if (!value) return;
+      // Prefer the first non-empty value when duplicate headers map to one field.
+      if (!draft[field]) draft[field] = value;
     });
+
+    for (const index of appendStreetAt) {
+      const extra = cell(source[index]);
+      if (!extra) continue;
+      draft.street = draft.street ? `${draft.street}, ${extra}` : extra;
+    }
 
     const filled = [
       draft.contactFirstName,
