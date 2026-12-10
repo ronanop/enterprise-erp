@@ -152,7 +152,11 @@ function applyVendorAddressFields(
   return {
     vendorAddress: entry?.address || "",
     vendorGstNumber: entry?.gstNumber || fallbackGst || "",
-    sourceOfSupply: entry?.sourceOfSupply || "",
+    sourceOfSupply:
+      entry?.sourceOfSupply ||
+      entry?.billing?.state ||
+      entry?.shipping?.state ||
+      "",
     destinationOfSupply: entry?.destinationOfSupply || "",
   };
 }

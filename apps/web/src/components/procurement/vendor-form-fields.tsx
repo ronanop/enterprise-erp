@@ -389,13 +389,22 @@ export function VendorAddressBlockFields({
       <PostalAddressFields
         title={fieldLabel("Vendor address", markRequired)}
         value={block.billing}
-        onChange={(vendorAddress) =>
+        onChange={(vendorAddress) => {
+          const prevState = (block.billing.state || "").trim();
+          const nextState = (vendorAddress.state || "").trim();
+          const prevSource = (block.sourceOfSupply || "").trim();
+          // Address State drives vendor place-of-supply for CGST/SGST vs IGST.
+          const syncSource =
+            !prevSource ||
+            prevSource.toLowerCase() === prevState.toLowerCase() ||
+            Boolean(nextState && !prevSource);
           onChange({
             ...block,
             billing: vendorAddress,
             shipping: emptyPostalAddress(vendorAddress),
-          })
-        }
+            sourceOfSupply: syncSource ? nextState || block.sourceOfSupply : block.sourceOfSupply,
+          });
+        }}
         disabled={disabled}
         markRequired={markRequired}
       />

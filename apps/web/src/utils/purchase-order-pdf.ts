@@ -266,6 +266,9 @@ export function purchaseOrderPdfInputFromOrder(
     taxPct?: number;
     billingAddress?: string;
     shippingAddress?: string;
+    sourceOfSupply?: string;
+    destinationOfSupply?: string;
+    taxes?: Array<{ label: string; amountInr: number }>;
   },
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
@@ -298,6 +301,17 @@ export function purchaseOrderPdfInputFromOrder(
     (options?.billingAddress || "").trim() || KAILASH_BILLING;
   const shipping =
     (options?.shippingAddress || "").trim() || KAILASH_BILLING;
+  const taxes =
+    options?.taxes && options.taxes.length > 0
+      ? options.taxes
+      : allUsd
+        ? []
+        : buildDefaultPoTaxes({
+            taxableAmount,
+            taxPct,
+            sourceOfSupply: options?.sourceOfSupply,
+            destinationOfSupply: options?.destinationOfSupply,
+          });
   return {
     company: {
       name: DEFAULT_CACHE_COMPANY.name,
@@ -321,7 +335,7 @@ export function purchaseOrderPdfInputFromOrder(
     paymentTerms: order.payment_terms || "Net 30 Days",
     authorizedSignatoryName: (order.approved_by_name || "").trim() || undefined,
     lines,
-    taxes: allUsd ? [] : buildDefaultPoTaxes({ taxableAmount, taxPct }),
+    taxes,
     termsAndConditions: [...CACHE_PO_TERMS],
   };
 }

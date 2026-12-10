@@ -48,6 +48,7 @@ import {
   isGrnNonBilledStockRow,
 } from "@/utils/procurement-inventory-report";
 import {
+  buildPoTaxesFromBuckets,
   downloadPurchaseOrderPdf,
   purchaseOrderPdfInputFromOrder,
 } from "@/utils/purchase-order-pdf";
@@ -501,6 +502,29 @@ export function ProcurementManualCreatePoPage() {
   const gstAmount = itemsGst + freightGst;
   const grandTotal = itemsSubtotal + freight + gstAmount;
 
+  const taxBreakdown = useMemo(() => {
+    const buckets = poLines
+      .filter((line) => (line.productName || "").trim())
+      .map((line) => ({
+        taxableAmount: Math.max(0, line.quantity) * Math.max(0, line.unitCost),
+        taxPct: toNumber(line.taxPercentage),
+      }));
+    if (freightTaxable && freight > 0) {
+      buckets.push({ taxableAmount: freight, taxPct: 18 });
+    }
+    return buildPoTaxesFromBuckets({
+      buckets,
+      sourceOfSupply: vendorSupplyState,
+      destinationOfSupply: companyLocation.gstState,
+    });
+  }, [
+    poLines,
+    freightTaxable,
+    freight,
+    vendorSupplyState,
+    companyLocation.gstState,
+  ]);
+
   function updatePoLine(
     id: string,
     patch: Partial<
@@ -611,6 +635,9 @@ export function ProcurementManualCreatePoPage() {
           taxPct,
           billingAddress,
           shippingAddress,
+          sourceOfSupply: vendorSupplyState,
+          destinationOfSupply: companyLocation.gstState,
+          taxes: taxBreakdown,
         },
       );
       input.customerGstin = vendorGstNumber.trim() || undefined;
@@ -1150,10 +1177,19 @@ export function ProcurementManualCreatePoPage() {
             <span className="text-muted-foreground">Freight</span>
             <span>{freight.toFixed(2)}</span>
           </div>
-          <div className="flex justify-between tabular-nums">
-            <span className="text-muted-foreground">GST</span>
-            <span>{gstAmount.toFixed(2)}</span>
-          </div>
+          {taxBreakdown.length > 0 ? (
+            taxBreakdown.map((tax) => (
+              <div key={tax.label} className="flex justify-between tabular-nums">
+                <span className="text-muted-foreground">{tax.label}</span>
+                <span>{tax.amountInr.toFixed(2)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="flex justify-between tabular-nums">
+              <span className="text-muted-foreground">GST</span>
+              <span>{gstAmount.toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t border-border/60 pt-2 text-base font-semibold tabular-nums">
             <span>Estimated total</span>
             <span>{grandTotal.toFixed(2)}</span>

@@ -38,6 +38,8 @@ import {
   formatCompanyShippingAddress,
   shippingOptionsForLocation,
 } from "@/utils/company-po-locations";
+import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
+import { vendorSupplyStates } from "@/utils/vendor-oem-match";
 
 const TAX_OPTIONS = ["0", "5", "12", "18", "28"] as const;
 
@@ -284,6 +286,24 @@ export function ProcurementInventoryCreatePoPage() {
   const taxableBase = freightTaxable ? itemsSubtotal + freight : itemsSubtotal;
   const gstAmount = (taxableBase * taxPct) / 100;
   const grandTotal = itemsSubtotal + freight + finance + gstAmount;
+
+  const selectedVendor = useMemo(
+    () => vendors.find((v) => v.id === vendorId) ?? null,
+    [vendors, vendorId],
+  );
+  const vendorSupplyState = useMemo(
+    () => vendorSupplyStates(selectedVendor)[0] || "",
+    [selectedVendor],
+  );
+  const taxBreakdown = useMemo(
+    () =>
+      buildPoTaxesFromBuckets({
+        buckets: [{ taxableAmount: taxableBase, taxPct }],
+        sourceOfSupply: vendorSupplyState,
+        destinationOfSupply: companyLocation.gstState,
+      }),
+    [taxableBase, taxPct, vendorSupplyState, companyLocation.gstState],
+  );
 
   function updatePoLine(id: string, patch: Partial<Pick<PoLineDraft, "quantity" | "unitCost">>) {
     setPoLines((current) =>
@@ -726,10 +746,19 @@ export function ProcurementInventoryCreatePoPage() {
             <span className="text-muted-foreground">Finance</span>
             <span>{finance.toFixed(2)}</span>
           </div>
-          <div className="flex justify-between tabular-nums">
-            <span className="text-muted-foreground">GST ({taxPct}%)</span>
-            <span>{gstAmount.toFixed(2)}</span>
-          </div>
+          {taxBreakdown.length > 0 ? (
+            taxBreakdown.map((tax) => (
+              <div key={tax.label} className="flex justify-between tabular-nums">
+                <span className="text-muted-foreground">{tax.label}</span>
+                <span>{tax.amountInr.toFixed(2)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="flex justify-between tabular-nums">
+              <span className="text-muted-foreground">GST ({taxPct}%)</span>
+              <span>{gstAmount.toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t border-border/60 pt-2 text-base font-semibold tabular-nums">
             <span>Estimated total</span>
             <span>{grandTotal.toFixed(2)}</span>
