@@ -888,7 +888,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
     }
     for (const [index, draft] of poDrafts.entries()) {
       if (!assignable.some((row) => row.poKey === draft.key)) {
-        return `${poLabel(draft, index)} has no items. Assign items to it or remove the PO.`;
+        return `${poLabel(draft, index)} has no items. In Order Lines → "Customer PO / Ship-to" column, pick this PO for the items that ship to it (use "Add row" to split a quantity), or remove the PO.`;
       }
     }
     return null;
