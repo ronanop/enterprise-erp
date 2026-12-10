@@ -33,7 +33,7 @@ from modules.asset.models import (
 )
 from modules.asset.models.asset_category import AstAssetCategory
 from modules.asset.repository.base import AstScopedRepository, utcnow
-from modules.asset.service.report_validator import DEFAULT_HORIZON_DAYS, MAX_EXPORT_ROWS
+from modules.asset.domain.report_limits import DEFAULT_HORIZON_DAYS, MAX_EXPORT_ROWS
 from modules.foundation.domain.value_objects import TenantContext
 
 SORT_COLUMNS = {
@@ -468,7 +468,9 @@ class AssetReportRepository(AstScopedRepository):
     def group_asset_registrations_by_month(
         self, ctx: TenantContext, company_id: UUID | None, *, months: int = 6
     ) -> list[dict[str, Any]]:
-        # Postgres date_trunc; fall back to empty if dialect lacks it.
+        # Postgres date_trunc; fall back to empty if dialect lacks it (e.g. SQLite).
+        if self.db.bind is not None and self.db.bind.dialect.name == "sqlite":
+            return []
         month_bucket = func.date_trunc("month", AstAsset.created_at)
         start = date.today().replace(day=1) - timedelta(days=31 * max(months - 1, 0))
         stmt = (

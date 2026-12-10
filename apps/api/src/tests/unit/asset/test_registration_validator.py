@@ -33,7 +33,7 @@ def _category(company_id):
 
 
 def test_active_update_ignores_unchanged_asset_type_id() -> None:
-    """Edit Asset echoes asset_type_id; unchanged value must not fail draft-only lock."""
+    """Edit Asset may echo asset_type_id; unchanged value stays editable on active assets."""
     validator = RegistrationValidator(MagicMock())
     ctx = _ctx()
     type_id = uuid4()
@@ -57,7 +57,7 @@ def test_active_update_ignores_unchanged_asset_type_id() -> None:
     fields = {"asset_name": "Laptop", "asset_type_id": str(type_id), "make": "Apple"}
     with patch.object(validator, "_validate_common") as common:
         validator.validate_update_fields(ctx, row, fields)
-    assert "asset_type_id" not in fields
+    assert fields["asset_type_id"] == str(type_id)
     assert fields["make"] == "Apple"
     common.assert_called_once()
 

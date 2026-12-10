@@ -46,7 +46,7 @@ def test_search_syncs_then_lists() -> None:
     ctx = _ctx()
     rows = [SimpleNamespace(id=uuid4())]
     with (
-        patch.object(svc._scope, "resolve_company_id", return_value=ctx.company_id) as resolve,
+        patch.object(svc._scope, "resolve_list_company_id", return_value=ctx.company_id) as resolve,
         patch.object(svc, "_sync_from_procurement") as sync,
         patch.object(svc._repo, "search", return_value=(rows, 1)) as search,
     ):

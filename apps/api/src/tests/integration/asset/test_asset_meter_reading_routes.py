@@ -14,7 +14,8 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from database.session import get_db
+from database.session import get_db as session_get_db
+from modules.asset.dependencies import get_db as asset_get_db
 from main import create_app
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_category import AstAssetCategory
@@ -151,13 +152,20 @@ def _authed_client(route_db: Session, ctx: TenantContext):
         finally:
             pass
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[session_get_db] = override_db
+    app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=True,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=True,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             yield client
     finally:
@@ -179,13 +187,20 @@ def test_create_requires_create_permission(route_db: Session, route_ids: dict[st
         finally:
             pass
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[session_get_db] = override_db
+    app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=False,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=False,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             response = client.post(
                 BASE,
@@ -209,7 +224,7 @@ def test_create_success_and_void(route_db: Session, route_ids: dict[str, object]
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.meter_reading_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -239,7 +254,7 @@ def test_list_returns_paginated_result(route_db: Session, route_ids: dict[str, o
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.meter_reading_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -265,7 +280,7 @@ def test_tenant_isolation(route_db: Session, route_ids: dict[str, object]) -> No
     with (
         _authed_client(route_db, owner_ctx) as client,
         patch(
-            "modules.asset.service.meter_reading_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -316,7 +331,7 @@ def _create_recorded(route_db: Session, route_ids: dict[str, object]) -> str:
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.meter_reading_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -343,13 +358,20 @@ def test_void_requires_update_permission(route_db: Session, route_ids: dict[str,
         finally:
             pass
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[session_get_db] = override_db
+    app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=False,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=False,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             response = client.post(f"{BASE}/{row_id}/void")
         assert response.status_code == 403

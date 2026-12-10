@@ -13,14 +13,13 @@ from modules.asset.domain.enums import (
     AssetReportStatus,
 )
 from modules.asset.domain.exceptions import ReportValidationError
+from modules.asset.domain.report_limits import DEFAULT_HORIZON_DAYS, MAX_EXPORT_ROWS
 from modules.asset.models import AstAssetReport
 from modules.foundation.domain.value_objects import TenantContext
 
 LIVE_REPORT_KEYS = frozenset(k.value for k in AssetLiveReportKey)
 SNAPSHOT_TYPES = frozenset(t.value for t in AssetReportSnapshotType)
-MAX_EXPORT_ROWS = 5_000
 MAX_PAGE_SIZE = 100
-DEFAULT_HORIZON_DAYS = 30
 
 REPORT_CATALOG: list[dict[str, str]] = [
     {"key": "asset_summary", "title": "Asset Summary", "category": "register"},

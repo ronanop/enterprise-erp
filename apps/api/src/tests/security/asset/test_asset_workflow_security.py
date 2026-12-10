@@ -144,7 +144,11 @@ def test_creator_cannot_approve_maintenance(_flag) -> None:
     row = MagicMock()
     row.created_by = user_id
     row.workflow_instance_id = uuid4()
-    with patch.object(svc, "get", return_value=row):
+    row.status = "submitted"
+    with (
+        patch.object(svc, "get", return_value=row),
+        patch.object(svc._validator, "validate_approve_readiness"),
+    ):
         with pytest.raises(SegregationOfDutiesError):
             svc.approve(ctx, uuid4())
 
@@ -161,7 +165,11 @@ def test_maintenance_approve_requires_workflow_instance(_flag) -> None:
     row = MagicMock()
     row.created_by = uuid4()
     row.workflow_instance_id = None
-    with patch.object(svc, "get", return_value=row):
+    row.status = "submitted"
+    with (
+        patch.object(svc, "get", return_value=row),
+        patch.object(svc._validator, "validate_approve_readiness"),
+    ):
         with pytest.raises(InvalidAssetWorkflowState):
             svc.approve(ctx, uuid4())
 
@@ -188,13 +196,13 @@ def test_creator_cannot_approve_disposal(_flag) -> None:
     row.workflow_instance_id = uuid4()
     with patch.object(svc, "get", return_value=row):
         with pytest.raises(SegregationOfDutiesError):
-            svc.approve(ctx, uuid4())
+            svc.approve(ctx, uuid4(), ceo_instruction="Proceed with disposal")
 
 
 @patch(
     "modules.asset.service.disposal_service.asset_workflow_governance_enabled", return_value=True
 )
-def test_disposal_approve_requires_workflow_instance(_flag) -> None:
+def test_disposal_approve_without_workflow_instance_uses_legacy_finalize(_flag) -> None:
     from modules.asset.service.disposal_service import DisposalService
 
     db = MagicMock()
@@ -203,9 +211,16 @@ def test_disposal_approve_requires_workflow_instance(_flag) -> None:
     row = MagicMock()
     row.created_by = uuid4()
     row.workflow_instance_id = None
-    with patch.object(svc, "get", return_value=row):
-        with pytest.raises(InvalidAssetWorkflowState):
-            svc.approve(ctx, uuid4())
+    sentinel = object()
+    with (
+        patch.object(svc, "get", return_value=row),
+        patch.object(svc._validator, "validate_approve_readiness"),
+        patch.object(svc, "_assert_no_active_components"),
+        patch.object(svc, "_finalize_approval", return_value=sentinel) as finalize,
+    ):
+        result = svc.approve(ctx, uuid4(), ceo_instruction="Proceed with disposal")
+    assert result is sentinel
+    finalize.assert_called_once()
 
 
 def test_disposal_update_permission_is_catalogued() -> None:

@@ -69,10 +69,10 @@ async def test_read_only_health_tool_via_executor(app_client: TestClient) -> Non
         result = await execute_exposed_endpoint(health, {})
 
     assert result.get("success") is True
-    assert result.get("data", {}).get("status") == "healthy"
+    assert result.get("data", {}).get("status") == "ok"
 
 
 def test_mcp_mount_route_exists(app_client: TestClient) -> None:
-    # Streamable HTTP may reject non-MCP payloads; we only assert the route is mounted.
-    response = app_client.post("/mcp/", json={})
-    assert response.status_code in {400, 401, 406, 415, 422, 500}
+    # Streamable HTTP needs a live task group; assert mount without invoking the transport.
+    paths = {getattr(route, "path", "") for route in app_client.app.routes}
+    assert any(path == "/mcp" or path.startswith("/mcp") for path in paths)

@@ -5,6 +5,7 @@ RECRUITMENT_PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("recruitment.report:create", "recruitment.report", "create", "recruitment"),
     ("recruitment.requisition:read", "recruitment.requisition", "read", "recruitment"),
     ("recruitment.requisition:create", "recruitment.requisition", "create", "recruitment"),
+    ("recruitment.job_requisition:create", "recruitment.job_requisition", "create", "recruitment"),
     ("recruitment.requisition:update", "recruitment.requisition", "update", "recruitment"),
     ("recruitment.requisition:submit", "recruitment.requisition", "submit", "recruitment"),
     ("recruitment.requisition:approve", "recruitment.requisition", "approve", "recruitment"),

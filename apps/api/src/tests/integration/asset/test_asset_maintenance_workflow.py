@@ -41,15 +41,15 @@ def _enable_governance():
 def _silence_side_channels():
     return (
         patch(
-            "modules.asset.service.governance_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(
-            "modules.asset.service.maintenance_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(
-            "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(

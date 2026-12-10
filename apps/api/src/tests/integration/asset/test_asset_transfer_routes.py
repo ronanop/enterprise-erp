@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from main import create_app
+from database.session import get_db as session_get_db
 from modules.asset.dependencies import get_db as asset_get_db
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment
@@ -160,13 +161,20 @@ def _authed_client(route_db: Session, ctx: TenantContext, *, allowed: bool = Tru
         finally:
             pass
 
+    app.dependency_overrides[session_get_db] = override_db
     app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=allowed,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=allowed,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             yield client
     finally:
@@ -180,7 +188,7 @@ def _create_side_channel_patches(company_id):
             side_effect=lambda *a, **k: f"ATRF-{uuid4().hex[:8]}",
         ),
         patch(
-            "modules.asset.service.transfer_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         ),
         patch(
             "modules.asset.adapters.organization_port.AssetOrganizationAdapter.get_branch",

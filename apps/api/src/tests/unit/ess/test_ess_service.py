@@ -75,6 +75,15 @@ def test_get_me_maps_employee(monkeypatch):
 
     svc = EssService(db=_FakeDb())
     monkeypatch.setattr(svc._employees, "get_by_user_id", lambda c, u: emp)
+    monkeypatch.setattr(svc._profiles, "get_orm_by_employee_id", lambda c, eid: None)
+    monkeypatch.setattr(
+        "modules.ess.adapters.hr_adapter.EssHrAdapter.list_direct_report_ids",
+        lambda self, **k: [],
+    )
+    monkeypatch.setattr(
+        "modules.ess.ess_credential_service.EssCredentialService.must_change_password",
+        lambda self, eid: False,
+    )
 
     class _FakeRbac:
         def __init__(self, db):

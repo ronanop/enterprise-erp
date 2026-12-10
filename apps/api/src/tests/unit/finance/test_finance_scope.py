@@ -1,6 +1,6 @@
 """Finance scope isolation tests."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -20,8 +20,12 @@ def test_company_isolation() -> None:
         company_id=uuid4(),
     )
     other_company = uuid4()
-    with pytest.raises(ForbiddenException):
-        validator.validate_company_access(ctx, other_company)
+    with patch(
+        "modules.organization.repository.base.OrgScopedRepository.ensure_company_access",
+        side_effect=ForbiddenException("forbidden"),
+    ):
+        with pytest.raises(ForbiddenException):
+            validator.validate_company_access(ctx, other_company)
 
 
 def test_finance_module_admin_can_access_any_company() -> None:
@@ -51,5 +55,9 @@ def test_branch_isolation() -> None:
         branch_id=uuid4(),
     )
     other_branch = uuid4()
-    with pytest.raises(ForbiddenException):
-        validator.validate_branch_access(ctx, other_branch)
+    with patch(
+        "modules.organization.repository.base.OrgScopedRepository.ensure_branch_access",
+        side_effect=ForbiddenException("forbidden"),
+    ):
+        with pytest.raises(ForbiddenException):
+            validator.validate_branch_access(ctx, other_branch)

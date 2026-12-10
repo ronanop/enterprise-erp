@@ -16,6 +16,7 @@ def test_save_and_resolve_roundtrip(tmp_path, monkeypatch):
     import modules.ess.employee_document_storage as storage
 
     monkeypatch.setattr(storage, "UPLOAD_ROOT", tmp_path)
+    monkeypatch.setattr(storage.object_storage, "is_enabled", lambda: False)
     cid = uuid.uuid4()
     eid = uuid.uuid4()
     uri = save_employee_document_bytes(
@@ -33,6 +34,7 @@ def test_rejects_oversized_file(tmp_path, monkeypatch):
     import modules.ess.employee_document_storage as storage
 
     monkeypatch.setattr(storage, "UPLOAD_ROOT", tmp_path)
+    monkeypatch.setattr(storage.object_storage, "is_enabled", lambda: False)
     monkeypatch.setattr(storage, "MAX_UPLOAD_BYTES", 10)
     with pytest.raises(AppException):
         save_employee_document_bytes(

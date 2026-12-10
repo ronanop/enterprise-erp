@@ -34,7 +34,6 @@ def test_allowed_transitions_resolve(current: str, target: str) -> None:
 @pytest.mark.parametrize(
     ("current", "target"),
     [
-        (Ready, Disposed),
         (Ready, Retired),
         (Retired, Assigned),
         (Retired, Ready),
@@ -64,9 +63,7 @@ def test_disposed_to_disposed_raises_invalid_not_terminal_first() -> None:
     [
         (Ready, Ready),
         (Assigned, Assigned),
-        (Retired, Disposed),
         (Retired, Ready),
-        (Assigned, Disposed),
     ],
 )
 def test_other_disallowed_transitions(current: str, target: str) -> None:

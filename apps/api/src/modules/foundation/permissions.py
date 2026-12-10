@@ -25,6 +25,7 @@ FOUNDATION_PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("foundation.setting:read", "foundation.setting", "read", "foundation"),
     ("foundation.setting:update", "foundation.setting", "update", "foundation"),
     ("foundation.setting:delete", "foundation.setting", "delete", "foundation"),
+    ("erp_users.activity:read", "erp_users.activity", "read", "foundation"),
 ]
 
 SYSTEM_ROLE_CODES = ("SUPER_ADMIN", "TENANT_ADMIN")

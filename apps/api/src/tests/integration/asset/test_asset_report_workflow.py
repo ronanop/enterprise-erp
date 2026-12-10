@@ -15,7 +15,10 @@ from sqlalchemy.pool import StaticPool
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_category import AstAssetCategory
+from modules.asset.models.asset_component import AstAssetComponent
 from modules.asset.models.asset_depreciation import AstAssetDepreciation
+from modules.asset.models.asset_disposal import AstAssetDisposal
+from modules.asset.models.asset_document import AstAssetDocument
 from modules.asset.models.asset_insurance import AstAssetInsurance
 from modules.asset.models.asset_maintenance import AstAssetMaintenance
 from modules.asset.models.asset_notification import AstAssetNotification
@@ -36,6 +39,9 @@ _TABLES = [
     AstAssetTransfer.__table__,
     AstAssetNotification.__table__,
     AstAssetReport.__table__,
+    AstAssetDocument.__table__,
+    AstAssetComponent.__table__,
+    AstAssetDisposal.__table__,
 ]
 
 

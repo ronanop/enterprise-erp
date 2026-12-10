@@ -8,15 +8,25 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import JSON, create_engine, event
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from modules.asset.models.asset import AstAsset
+from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_category import AstAssetCategory
 from modules.asset.models.asset_component import AstAssetComponent
+from modules.asset.models.assignment_component import AstAssignmentComponent
 from modules.asset.service.component_service import AssetComponentService
 from modules.foundation.domain.value_objects import TenantContext
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
+    return compiler.visit_JSON(JSON())
+
 
 
 @pytest.fixture
@@ -50,7 +60,9 @@ def db():
     for table in [
         AstAssetCategory.__table__,
         AstAsset.__table__,
+        AstAssetAssignment.__table__,
         AstAssetComponent.__table__,
+        AstAssignmentComponent.__table__,
     ]:
         table.create(bind=engine, checkfirst=True)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False)()
@@ -134,11 +146,11 @@ def test_replace_preserves_code_history(db: Session, ids: dict[str, object]) -> 
             component_name="Seal v1",
             quantity=Decimal("1"),
         )
-        result = svc.replace(ctx, first.id, component_name="Seal v2", serial_number="S2")
-    assert result["replaced"].status == "replaced"
-    assert result["successor"].status == "active"
-    assert result["successor"].component_code == "SEAL"
-    hist = svc.history(ctx, result["successor"].id)
+        result = svc.replace(ctx, first["id"], component_name="Seal v2", serial_number="S2")
+    assert result["replaced"]["status"] == "replaced"
+    assert result["successor"]["status"] == "active"
+    assert result["successor"]["component_code"] == "SEAL"
+    hist = svc.history(ctx, result["successor"]["id"])
     assert len(hist["lineage"]) == 2
     statuses = [e["status"] for e in hist["lineage"]]
     assert statuses == ["replaced", "active"]
@@ -155,16 +167,16 @@ def test_dispose_is_terminal(db: Session, ids: dict[str, object]) -> None:
             component_code="FILTER",
             component_name="Filter",
         )
-        disposed = svc.dispose(ctx, row.id)
-    assert disposed.status == "disposed"
+        disposed = svc.dispose(ctx, row["id"])
+    assert disposed["status"] == "disposed"
     from modules.asset.domain.exceptions import ComponentValidationError
 
     with pytest.raises(ComponentValidationError):
-        svc.dispose(ctx, disposed.id)
+        svc.dispose(ctx, disposed["id"])
     with pytest.raises(ComponentValidationError):
-        svc.replace(ctx, disposed.id)
+        svc.replace(ctx, disposed["id"])
     with pytest.raises(ComponentValidationError):
-        svc.update(ctx, disposed.id, component_name="X", version=disposed.version)
+        svc.update(ctx, disposed["id"], component_name="X", version=disposed["version"])
 
 
 def test_duplicate_active_code_blocked(db: Session, ids: dict[str, object]) -> None:

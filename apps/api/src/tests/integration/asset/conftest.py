@@ -156,7 +156,7 @@ def seed_ast_asset_approval(db: Session, tenant_id: UUID, created_by: UUID) -> U
     """Seed AST_ASSET_APPROVAL definition matching migration 0266 (3 steps)."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(
@@ -184,7 +184,7 @@ def seed_ast_transfer_approval(db: Session, tenant_id: UUID, created_by: UUID) -
     """Seed AST_TRANSFER_APPROVAL definition matching FP-ASSET-002."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(
@@ -212,7 +212,7 @@ def seed_ast_assignment_approval(db: Session, tenant_id: UUID, created_by: UUID)
     """Seed AST_ASSIGNMENT_APPROVAL definition matching migration 0266."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(
@@ -240,7 +240,7 @@ def seed_ast_maintenance_approval(db: Session, tenant_id: UUID, created_by: UUID
     """Seed AST_MAINTENANCE_APPROVAL definition matching migration 0266."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(
@@ -268,7 +268,7 @@ def seed_ast_disposal_approval(db: Session, tenant_id: UUID, created_by: UUID) -
     """Seed AST_DISPOSAL_APPROVAL definition matching migration 0266."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(
@@ -296,7 +296,7 @@ def seed_ast_revaluation_approval(db: Session, tenant_id: UUID, created_by: UUID
     """Seed AST_REVALUATION_APPROVAL definition matching FP-ASSET-007."""
     wf = WorkflowService(db)
     with patch(
-        "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+        "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
         return_value=None,
     ):
         definition = wf.create_definition(

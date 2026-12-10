@@ -25,6 +25,7 @@ from modules.asset.service.dc_challan_validator import (
     is_manual_entry_challan,
 )
 from modules.foundation.domain.value_objects import TenantContext
+from tests.unit.asset.assignment_mocks import no_open_maintenance
 from modules.foundation.models.workflow import WfInstance
 
 
@@ -79,6 +80,7 @@ def test_manual_entry_create_succeeds_with_required_fields() -> None:
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._transfers, "find_pending_for_asset", return_value=None),
         patch.object(validator._assignments, "find_pending_or_active_for_asset", return_value=None),
+        no_open_maintenance(validator),
     ):
         validator.validate_create_fields(
             ctx,
@@ -115,6 +117,7 @@ def test_manual_entry_create_fails_without_required_field(missing: str) -> None:
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._transfers, "find_pending_for_asset", return_value=None),
         patch.object(validator._assignments, "find_pending_or_active_for_asset", return_value=None),
+        no_open_maintenance(validator),
     ):
         with pytest.raises(AssignmentValidationError, match="manual_employee"):
             validator.validate_create_fields(ctx, company_id=ctx.company_id, fields=fields)
@@ -128,6 +131,7 @@ def test_manual_entry_rejects_employee_id() -> None:
         patch.object(validator._assets, "get", return_value=asset),
         patch.object(validator._transfers, "find_pending_for_asset", return_value=None),
         patch.object(validator._assignments, "find_pending_or_active_for_asset", return_value=None),
+        no_open_maintenance(validator),
     ):
         with pytest.raises(AssignmentValidationError, match="employee_id must be empty"):
             validator.validate_create_fields(

@@ -270,7 +270,7 @@ def test_ops_service_start_disposal_action_from_retired() -> None:
     audit.assert_called_once()
 
 
-def test_ops_service_blocks_start_disposal_from_ready() -> None:
+def test_ops_service_allows_start_disposal_from_ready() -> None:
     from modules.asset.service.asset_operational_status_service import (
         AssetOperationalStatusService,
     )
@@ -279,8 +279,9 @@ def test_ops_service_blocks_start_disposal_from_ready() -> None:
     row = SimpleNamespace(id=uuid4(), operational_status=Ready, version=1)
     with (
         patch.object(service._repo, "lock_for_update", return_value=row),
-        patch.object(service._repo, "set_operational_status") as set_status,
-        pytest.raises(InvalidTransition),
+        patch.object(service._repo, "set_operational_status", return_value=row) as set_status,
+        patch.object(service._audit, "log_entity_change"),
     ):
-        service.apply_action(_ctx(), row.id, action="start_disposal")
-    set_status.assert_not_called()
+        result = service.apply_action(_ctx(), row.id, action="start_disposal")
+    assert result == Pending
+    set_status.assert_called_once()

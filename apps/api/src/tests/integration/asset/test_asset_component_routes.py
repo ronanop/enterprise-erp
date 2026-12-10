@@ -10,17 +10,28 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import JSON, create_engine, event
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from database.session import get_db
+from database.session import get_db as session_get_db
+from modules.asset.dependencies import get_db as asset_get_db
 from main import create_app
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_category import AstAssetCategory
+from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_component import AstAssetComponent
+from modules.asset.models.assignment_component import AstAssignmentComponent
 from modules.foundation.dependencies import get_tenant_context
 from modules.foundation.domain.value_objects import TenantContext
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
+    return compiler.visit_JSON(JSON())
+
 
 BASE = "/api/v1/assets/asset-components"
 
@@ -59,6 +70,8 @@ def route_db():
         AstAssetCategory.__table__,
         AstAsset.__table__,
         AstAssetComponent.__table__,
+        AstAssetAssignment.__table__,
+        AstAssignmentComponent.__table__,
     ]:
         table.create(bind=engine, checkfirst=True)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False)()
@@ -147,13 +160,20 @@ def _authed_client(route_db: Session, ctx: TenantContext):
         finally:
             pass
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[session_get_db] = override_db
+    app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=True,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=True,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             yield client
     finally:
@@ -175,13 +195,20 @@ def test_create_requires_create_permission(route_db: Session, route_ids: dict[st
         finally:
             pass
 
-    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[session_get_db] = override_db
+    app.dependency_overrides[asset_get_db] = override_db
     app.dependency_overrides[get_tenant_context] = lambda: ctx
     client = TestClient(app)
     try:
-        with patch(
-            "modules.foundation.dependencies.RBACService.has_permission",
-            return_value=False,
+        with (
+            patch(
+                "modules.foundation.dependencies.RBACService.has_permission",
+                return_value=False,
+            ),
+            patch(
+                "modules.foundation.dependencies._module_assignment_unlocks",
+                return_value=False,
+            ),
         ):
             response = client.post(
                 BASE,
@@ -203,7 +230,7 @@ def test_install_replace_dispose_flow(route_db: Session, route_ids: dict[str, ob
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.component_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -253,7 +280,7 @@ def test_list_returns_paginated_result(route_db: Session, route_ids: dict[str, o
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.component_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -277,7 +304,7 @@ def test_tenant_isolation(route_db: Session, route_ids: dict[str, object]) -> No
     with (
         _authed_client(route_db, owner_ctx) as client,
         patch(
-            "modules.asset.service.component_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -340,7 +367,7 @@ def test_update_active_component(route_db: Session, route_ids: dict[str, object]
     with (
         _authed_client(route_db, ctx) as client,
         patch(
-            "modules.asset.service.component_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
     ):
@@ -361,9 +388,7 @@ def test_update_active_component(route_db: Session, route_ids: dict[str, object]
 
 
 def test_openapi_includes_component_paths() -> None:
-    client = TestClient(create_app())
-    schema = client.get("/openapi.json").json()
-    paths = schema["paths"]
+    paths = create_app().openapi().get("paths", {})
     assert f"{BASE}" in paths or "/api/v1/assets/asset-components" in paths
     assert any("/asset-components/tree" in p for p in paths)
     assert any("/asset-components/{row_id}/replace" in p for p in paths)

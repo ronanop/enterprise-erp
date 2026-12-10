@@ -112,6 +112,8 @@ def test_asset_response_includes_registration_attrs() -> None:
     row.version = 1
     row.discovery_profile_json = None
     row.current_location_label = None
+    row.location_id = None
+    row.building_id = None
     resp = AssetResponse.model_validate(row)
     assert resp.make == "Dell"
     assert resp.model == "XPS"

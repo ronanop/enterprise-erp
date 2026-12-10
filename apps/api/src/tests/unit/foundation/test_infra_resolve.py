@@ -35,6 +35,7 @@ def _reset_module_state() -> None:
 def test_keeps_vm_primary_when_reachable(monkeypatch) -> None:
     _reset_module_state()
     monkeypatch.setattr(infra_resolve, "primary_infra_reachable", lambda _s, timeout=2.0: True)
+    monkeypatch.setattr(infra_resolve, "_fallback_unreachable_redis", lambda _s: None)
     settings = _settings()
 
     source = infra_resolve.apply_infra_fallback(settings)
@@ -71,6 +72,7 @@ def test_resyncs_to_vm_when_primary_returns(monkeypatch) -> None:
     assert "localhost" in settings.database_url
 
     monkeypatch.setattr(infra_resolve, "primary_infra_reachable", lambda _s, timeout=2.0: True)
+    monkeypatch.setattr(infra_resolve, "_fallback_unreachable_redis", lambda _s: None)
     assert infra_resolve.apply_infra_fallback(settings) == "primary"
     assert "172.16.200.30" in settings.database_url
     assert settings.redis_url == "redis://172.16.200.30:6379/0"

@@ -9,6 +9,7 @@ import pytest
 from modules.asset.domain.exceptions import AssignmentValidationError
 from modules.asset.service.assignment_validator import AssignmentValidator
 from modules.foundation.domain.value_objects import TenantContext
+from tests.unit.asset.assignment_mocks import no_open_maintenance
 
 
 def _ctx() -> TenantContext:
@@ -136,7 +137,7 @@ def test_create_blocks_non_ready_operational_status(ops: str | None, match: str)
             with patch.object(validator._transfers, "find_pending_for_asset", return_value=None):
                 with patch.object(
                     validator._assignments, "find_pending_or_active_for_asset", return_value=None
-                ):
+                ), no_open_maintenance(validator):
                     with pytest.raises(AssignmentValidationError, match=match):
                         validator.validate_create_fields(
                             ctx,
@@ -158,7 +159,7 @@ def test_create_allows_ready_to_move() -> None:
             with patch.object(validator._transfers, "find_pending_for_asset", return_value=None):
                 with patch.object(
                     validator._assignments, "find_pending_or_active_for_asset", return_value=None
-                ):
+                ), no_open_maintenance(validator):
                     result = validator.validate_create_fields(
                         ctx,
                         company_id=ctx.company_id,
@@ -196,6 +197,6 @@ def test_activate_blocks_when_ops_changed_to_assigned() -> None:
             with patch.object(validator._transfers, "find_pending_for_asset", return_value=None):
                 with patch.object(
                     validator._assignments, "find_pending_or_active_for_asset", return_value=None
-                ):
+                ), no_open_maintenance(validator):
                     with pytest.raises(AssignmentValidationError, match="already assigned"):
                         validator.validate_activate_readiness(ctx, row)

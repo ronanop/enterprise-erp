@@ -45,9 +45,9 @@ def test_onboarded_employee_requires_active_lifecycle() -> None:
 
 
 def test_onboarded_employee_requires_code_and_allows_placeholder_email() -> None:
-    # Missing / placeholder work emails still onboard via employee-code login.
-    assert is_onboarded_employee(_employee(email=""))
-    assert is_onboarded_employee(_employee(email="NA"))
+    # Placeholder work emails are not onboarded into Organization Users.
+    assert not is_onboarded_employee(_employee(email=""))
+    assert not is_onboarded_employee(_employee(email="NA"))
     assert login_email_for_employee(_employee(email="NA", employee_code="CT5329")) == (
         "ct5329@hr-login.local"
     )

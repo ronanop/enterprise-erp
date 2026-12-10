@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from modules.project.domain.enums import PrjEntityType
+from modules.project.models.project import PrjProject
 from modules.project.repository.code_sequence_repository import CodeSequenceRepository
 
 
@@ -31,14 +32,7 @@ def test_next_code_advances_past_soft_deleted_codes(monkeypatch):
     codes = [f"PRJ-{year}-{n:06d}" for n in (1, 2, 3, 4, 5, 6, 7, 12)]
     repo = CodeSequenceRepository(_FakeDb(codes))
 
-    model = SimpleNamespace(
-        company_id=SimpleNamespace(),
-        project_code=SimpleNamespace(),
-        is_deleted=SimpleNamespace(),
-    )
-    # CodeSequenceRepository only uses model attributes in the SQL expression;
-    # our fake db ignores the statement and returns the seeded codes.
-    got = repo.next_code(PrjEntityType.PROJECT, company_id, model, "project_code")
+    got = repo.next_code(PrjEntityType.PROJECT, company_id, PrjProject, "project_code")
     assert got == f"PRJ-{year}-000013"
 
 
@@ -47,10 +41,5 @@ def test_next_code_parses_tombstone_suffix(monkeypatch):
     company_id = uuid4()
     codes = [f"PRJ-{year}-000081~ec3354", f"PRJ-{year}-000005"]
     repo = CodeSequenceRepository(_FakeDb(codes))
-    model = SimpleNamespace(
-        company_id=SimpleNamespace(),
-        project_code=SimpleNamespace(),
-        is_deleted=SimpleNamespace(),
-    )
-    got = repo.next_code(PrjEntityType.PROJECT, company_id, model, "project_code")
+    got = repo.next_code(PrjEntityType.PROJECT, company_id, PrjProject, "project_code")
     assert got == f"PRJ-{year}-000082"

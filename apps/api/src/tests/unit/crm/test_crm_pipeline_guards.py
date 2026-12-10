@@ -306,6 +306,7 @@ def test_blueprint_shows_attach_boq_after_sow_approved_without_boq() -> None:
         customer_po_attached=False,
         customer_po_approved=False,
         opportunity_name="Test Opp",
+        status="open",
         deal_reg_number=None,
         opportunity_code=None,
     )
@@ -338,7 +339,7 @@ def test_attach_requires_file_content() -> None:
     service._require_blueprint = MagicMock(return_value="open")
     service._attachments = MagicMock()
 
-    with pytest.raises(ConflictException, match="Upload file content"):
+    with pytest.raises(ConflictException, match="At least one file is required"):
         service.perform_action(
             ctx,
             opp.id,

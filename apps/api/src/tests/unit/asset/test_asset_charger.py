@@ -80,6 +80,7 @@ def test_sync_yes_installs_charger() -> None:
     installed = MagicMock()
     with (
         patch.object(svc, "find_active_charger", return_value=None),
+        patch.object(svc._components, "find_active_by_serial", return_value=None),
         patch("modules.asset.service.asset_charger_service.ComponentService") as mock_cls,
     ):
         mock_cls.return_value.install.return_value = installed

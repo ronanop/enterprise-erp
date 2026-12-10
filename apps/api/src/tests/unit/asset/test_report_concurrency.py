@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import JSON, create_engine, event
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -12,6 +14,11 @@ from core.exceptions import ConflictException
 from modules.asset.models.asset_report import AstAssetReport
 from modules.asset.repository.asset_report_repository import AssetReportRepository
 from modules.foundation.domain.value_objects import TenantContext
+
+
+@compiles(JSONB, "sqlite")
+def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
+    return compiler.visit_JSON(JSON())
 
 
 def test_repository_rejects_stale_version() -> None:
@@ -27,7 +34,9 @@ def test_repository_rejects_stale_version() -> None:
         cursor.execute("PRAGMA foreign_keys=OFF")
         cursor.close()
 
-    engine = raw.execution_options(schema_translate_map={"asset": None, "foundation": None})
+    engine = raw.execution_options(
+        schema_translate_map={"asset": None, "foundation": None, "organization": None}
+    )
     AstAssetReport.__table__.create(bind=engine, checkfirst=True)
     session: Session = sessionmaker(bind=engine, autocommit=False, autoflush=False)()
     ctx = TenantContext(

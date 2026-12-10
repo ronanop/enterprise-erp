@@ -2,6 +2,7 @@
 
 from datetime import date
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -105,7 +106,7 @@ def test_finalize_allows_inventory_initiated(monkeypatch):
     assert result.status == OrderStatus.SENT.value
 
 
-def test_create_po_blocks_duplicate(monkeypatch):
+def test_create_po_reuses_open_vendor_draft(monkeypatch):
     ovf_id = uuid4()
     vendor_id = uuid4()
     existing = SimpleNamespace(
@@ -113,27 +114,50 @@ def test_create_po_blocks_duplicate(monkeypatch):
         document_number="PO-000001",
         vendor_id=vendor_id,
         status=OrderStatus.SENT.value,
+        entity_code="CT",
+        document_date=date.today(),
+        company_po_number="PO-CO-1",
     )
     svc = ScmHandoffService.__new__(ScmHandoffService)
+    handoff = {
+        "ovf_id": ovf_id,
+        "vendor_lines": [{"product_name": "X", "qty": 1, "unit_price": 10, "line_total": 10}],
+        "company_id": uuid4(),
+        "branch_id": uuid4(),
+    }
     svc._crm = SimpleNamespace(
-        get_handoff=lambda *_a, **_k: {
-            "ovf_id": ovf_id,
-            "vendor_lines": [{"product_name": "X", "qty": 1, "unit_price": 10, "line_total": 10}],
-            "company_id": uuid4(),
-            "branch_id": uuid4(),
-        }
+        get_handoff=lambda *_a, **_k: handoff,
+        set_scm_on_hold=lambda *_a, **_k: None,
+    )
+    svc._scope = SimpleNamespace(
+        validate_company_access=lambda *_a, **_k: None,
+        validate_branch_access=lambda *_a, **_k: None,
+    )
+    svc._master = SimpleNamespace(get_vendor=lambda *_a, **_k: SimpleNamespace())
+    svc._db = SimpleNamespace(flush=lambda: None)
+    svc._audit = SimpleNamespace(log_entity_change=lambda **_k: None)
+    svc._order_service = SimpleNamespace(
+        create=MagicMock(),
+        add_lines=MagicMock(return_value=([], existing)),
+        replace_draft_lines=MagicMock(),
     )
     repo = _FakeOrdersRepo()
     repo.by_source = existing
     svc._orders = repo
-    with pytest.raises(ConflictException, match="already exists"):
-        svc.create_po_from_ovf(
-            SimpleNamespace(),
+    existing.status = OrderStatus.DRAFT.value
+    ctx = SimpleNamespace(tenant_id=uuid4(), user_id=uuid4())
+    with patch(
+        "modules.procurement.service.scm_handoff_service.peek_next_company_po_number",
+        return_value="PO-CO-2",
+    ):
+        result = svc.create_po_from_ovf(
+            ctx,
             ovf_id=ovf_id,
             vendor_id=vendor_id,
             document_date=date.today(),
             entity_code="CT",
         )
+    assert result is existing
 
 
 def test_inventory_stock_lots_excludes_billed_and_dc():

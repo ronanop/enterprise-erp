@@ -15,6 +15,7 @@ from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.repository.asset_assignment_repository import AssetAssignmentRepository
 from modules.asset.service.assignment_validator import AssignmentValidator
 from modules.foundation.domain.value_objects import TenantContext
+from tests.unit.asset.assignment_mocks import no_open_maintenance
 from modules.foundation.models.workflow import WfInstance
 
 
@@ -89,11 +90,14 @@ def test_shared_asset_allows_multiple_assignments() -> None:
     with patch.object(validator._assets, "get", return_value=asset):
         with patch.object(validator._master, "get_employee", return_value=MagicMock()):
             with patch.object(validator._transfers, "find_pending_for_asset", return_value=None):
-                with patch.object(
-                    validator._assignments,
-                    "find_pending_or_active_for_asset",
-                    return_value=SimpleNamespace(document_number="AASN-OTHER"),
-                ) as find_pending:
+                with (
+                    patch.object(
+                        validator._assignments,
+                        "find_pending_or_active_for_asset",
+                        return_value=SimpleNamespace(document_number="AASN-OTHER"),
+                    ) as find_pending,
+                    no_open_maintenance(validator),
+                ):
                     validator.validate_create_fields(
                         ctx,
                         company_id=ctx.company_id,

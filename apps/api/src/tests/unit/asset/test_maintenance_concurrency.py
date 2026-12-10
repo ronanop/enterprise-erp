@@ -88,6 +88,8 @@ def test_open_work_order_exclusivity_allows_exclude_self() -> None:
         status="draft",
         asset_id=asset.id,
         maintenance_type="preventive",
+        reason="Annual service",
+        expected_duration_days=7,
         vendor_id=None,
         technician_employee_id=None,
         maintenance_plan_id=None,

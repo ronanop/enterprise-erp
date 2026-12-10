@@ -19,4 +19,6 @@ def test_roles_have_permissions():
     assert "crm.lead:convert" in CRM_SALES_MANAGER_PERMISSIONS
     assert "crm.lead:convert" not in CRM_SALES_REP_PERMISSIONS
     assert "crm.campaign:create" in CRM_MARKETING_PERMISSIONS
-    assert len(CRM_ADMIN_PERMISSIONS) == len(CRM_PERMISSIONS)
+    assert len(CRM_ADMIN_PERMISSIONS) == len(
+        [p for p in CRM_PERMISSIONS if not p[0].startswith("crm.settings:")]
+    )

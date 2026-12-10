@@ -395,7 +395,7 @@ def test_in_maintenance_starts_via_maintenance_service() -> None:
     assert kwargs["expected_duration_days"] == 7
 
 
-def test_in_maintenance_requires_reason() -> None:
+def test_in_maintenance_defaults_reason_when_missing() -> None:
     engine, assets, _, _ = _engine()
     asset_id = uuid4()
     assets.find_by_asset_code.return_value = None
@@ -403,15 +403,20 @@ def test_in_maintenance_requires_reason() -> None:
     assets.create_for_import.return_value = SimpleNamespace(id=asset_id)
     assets.submit.return_value = SimpleNamespace(id=asset_id)
     assets.approve.return_value = SimpleNamespace(id=asset_id, version=1)
+    engine._maintenances.start_from_asset.return_value = (
+        SimpleNamespace(id=uuid4()),
+        "started",
+        None,
+    )
     result = engine.import_row(
         _ctx(),
         _row(operational_status=InMaintenance, maintenance_reason=None),
         defaults=_defaults(),
         confirm_warnings=False,
     )
-    assert result.outcome == ExcelImportRowOutcome.FAILED.value
-    assert "maintenance_reason" in (result.reason or "")
-    engine._maintenances.start_from_asset.assert_not_called()
+    assert result.outcome != ExcelImportRowOutcome.FAILED.value
+    engine._maintenances.start_from_asset.assert_called_once()
+    assert engine._maintenances.start_from_asset.call_args.kwargs["reason"] == "excel_import"
 
 
 def test_disposed_rejected_without_complete_disposal() -> None:

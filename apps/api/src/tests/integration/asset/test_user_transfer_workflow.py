@@ -19,6 +19,7 @@ from modules.asset.models.asset_component import AstAssetComponent
 from modules.asset.models.asset_transfer import AstAssetTransfer
 from modules.asset.models.assignment_component import AstAssignmentComponent
 from modules.asset.schemas import UserTransferAssignRequest, UserTransferReturnToStockRequest
+from modules.asset.service.assignment_service import AssignmentService
 from modules.asset.service.transfer_service import TransferService
 from modules.asset.service.user_transfer_completion_service import (
     UserTransferCompletionService,
@@ -206,6 +207,18 @@ def _count_active_assignments(db, asset_id: UUID) -> int:
     return len(rows)
 
 
+def _submit_without_legacy_auto_activate(
+    svc: AssignmentService, ctx: TenantContext, row_id: UUID
+) -> AstAssetAssignment:
+    """Submit only — same as governance-on ``submit``, not dev legacy auto-activate."""
+    row = svc.get(ctx, row_id)
+    svc._validator.validate_submit_readiness(ctx, row)
+    svc._engine.submit(row)
+    updated = svc._repo.update(ctx, row_id, status=row.status)
+    assert updated is not None
+    return updated
+
+
 def _count_completed_transfers(db, asset_id: UUID) -> int:
     rows = list(
         db.scalars(
@@ -231,7 +244,8 @@ def _assign_finalize_patches(
 ):
     """Infrastructure patches required by SQLite harness (no master/audit/site tables).
 
-    Real assignment create → submit → activate_submitted_immediately still runs.
+    ``submit`` is stubbed to leave ``submitted`` (avoids legacy auto-activate when
+    governance is off). Product path: create → submit → activate_submitted_immediately.
     """
     emp = MagicMock(department_id=department_id, first_name="New", last_name="Holder")
     dept = SimpleNamespace(company_id=company_id, department_name="IT")
@@ -255,6 +269,13 @@ def _assign_finalize_patches(
             "modules.asset.service.assignment_service.asset_workflow_governance_enabled",
             return_value=False,
         ),
+        patch.object(
+            completion._assignment_svc,
+            "submit",
+            side_effect=lambda ctx, row_id: _submit_without_legacy_auto_activate(
+                completion._assignment_svc, ctx, row_id
+            ),
+        ),
         patch.object(completion._numbers, "generate", side_effect=_trf_doc),
         patch.object(completion._assignment_svc._numbers, "generate", side_effect=_asn_doc),
         patch.object(completion._audit, "log_entity_change") as audit_mock,
@@ -263,7 +284,7 @@ def _assign_finalize_patches(
             return_value=None,
         ),
         patch(
-            "modules.foundation.service.audit_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch.object(completion._validator._master, "get_employee", return_value=emp),
@@ -465,7 +486,7 @@ def test_user_transfer_return_to_stock_closes_assignment(wf_db, tenant_ids) -> N
             return_value=None,
         ),
         patch(
-            "modules.foundation.service.audit_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(
@@ -899,7 +920,7 @@ def test_user_transfer_assign_rollback_on_new_assignment_failure(wf_db, tenant_i
             return_value=None,
         ),
         patch(
-            "modules.foundation.service.audit_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch.object(

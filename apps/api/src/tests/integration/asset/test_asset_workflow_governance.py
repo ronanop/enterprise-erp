@@ -40,15 +40,15 @@ def _silence_side_channels():
     """Audit/notification persistence is out of scope for WF path verification."""
     return (
         patch(
-            "modules.asset.service.governance_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(
-            "modules.asset.service.asset_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(
-            "modules.foundation.service.workflow_service.AuditService.log_entity_change",
+            "modules.platform.compat.audit_facade.PlatformAuditFacade.log_entity_change",
             return_value=None,
         ),
         patch(

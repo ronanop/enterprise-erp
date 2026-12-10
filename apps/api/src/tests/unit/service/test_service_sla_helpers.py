@@ -29,25 +29,35 @@ def test_closed_within_sla_naive_datetimes_treated_as_utc():
     assert ServiceRequestTicketService._closed_within_sla(due, ended) is True
 
 
+def _sla_row(**kwargs):
+    base = dict(
+        sla_started_at=datetime(2026, 9, 3, 8, 0, tzinfo=timezone.utc),
+        sla_paused_total_minutes=0,
+        sla_paused_at=None,
+    )
+    base.update(kwargs)
+    return SimpleNamespace(**base)
+
+
 def test_active_breached_by_status_flag():
     now = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-    row = SimpleNamespace(sla_status="breached", due_at=now + timedelta(hours=1))
+    row = _sla_row(sla_status="breached", due_at=now + timedelta(hours=1))
     assert ServiceRequestTicketService._is_active_breached(row, now=now) is True
 
 
 def test_active_breached_by_past_due():
     now = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-    row = SimpleNamespace(sla_status="within_sla", due_at=now - timedelta(minutes=1))
+    row = _sla_row(sla_status="within_sla", due_at=now - timedelta(minutes=1))
     assert ServiceRequestTicketService._is_active_breached(row, now=now) is True
 
 
 def test_active_not_breached_before_due():
     now = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-    row = SimpleNamespace(sla_status="within_sla", due_at=now + timedelta(minutes=30))
+    row = _sla_row(sla_status="within_sla", due_at=now + timedelta(minutes=30))
     assert ServiceRequestTicketService._is_active_breached(row, now=now) is False
 
 
 def test_active_not_breached_without_due():
     now = datetime(2026, 9, 3, 10, 0, tzinfo=timezone.utc)
-    row = SimpleNamespace(sla_status="within_sla", due_at=None)
+    row = _sla_row(sla_status="within_sla", due_at=None)
     assert ServiceRequestTicketService._is_active_breached(row, now=now) is False
