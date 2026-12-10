@@ -88,6 +88,19 @@ function normalizeEntityCode(row: Pick<ObligationRow, "company_entity" | "entity
   return raw;
 }
 
+function customerPoLabel(po: string | null | undefined): string {
+  const value = (po ?? "").trim();
+  if (!value) return "-";
+  if (/^0+(\.0+)?$/.test(value)) return "NA";
+  return value;
+}
+
+function salesEmployeeLabel(name: string | null | undefined): string {
+  const value = (name ?? "").trim();
+  if (!value || /^0+(\.0+)?$/.test(value)) return "Not set";
+  return value;
+}
+
 function sumBase(
   rows: ObligationRow[],
   pick: (row: ObligationRow) => number | null | undefined,
@@ -105,6 +118,12 @@ function statusBucketTotals(
   const notYetDue = rows.filter((row) => row.status === "due_soon");
   const overdue = rows.filter((row) => row.status === "overdue");
   return {
+    // Sum of the "Invoice amount" column across every (scoped) row.
+    invoiced: sumBase(rows, (row) => row.amount_base),
+    invoicedCount: rows.length,
+    // Cash actually received/paid so far on every row (partial settlements included).
+    receivedSoFar: sumBase(rows, (row) => row.settled_amount_base),
+    receivedSoFarCount: rows.filter((row) => (row.settled_amount_base ?? 0) > 0).length,
     settled: sumBase(settled, (row) => row.settled_amount_base),
     settledCount: settled.length,
     followingDue: sumBase(followingDue, (row) => row.outstanding_amount_base),
@@ -131,15 +150,6 @@ function entityBucketTotals(rows: ObligationRow[]) {
     totals[code] = bucket;
   }
   return totals;
-}
-
-function entityFilterOptions(rows: ObligationRow[]): string[] {
-  const present = new Set(
-    rows.map((row) => normalizeEntityCode(row)).filter(Boolean),
-  );
-  const ordered = ENTITY_CARD_ORDER.filter((code) => present.has(code));
-  const extras = [...present].filter((code) => !ENTITY_CARD_ORDER.includes(code as typeof ENTITY_CARD_ORDER[number])).sort();
-  return [...ordered, ...extras];
 }
 
 export type ObligationsView = "receivable" | "payable" | "all";
@@ -232,9 +242,10 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   const salesEmployee: DataTableColumn<ObligationRow> = {
     key: "sales_employee",
     header: "Sales employee",
-    cell: (row) => row.sales_employee_name || "-",
-    searchValue: (row) => row.sales_employee_name ?? "",
-    sortValue: (row) => row.sales_employee_name,
+    // Blank or a bare "0" from the Excel sheet means no sales employee was assigned.
+    cell: (row) => salesEmployeeLabel(row.sales_employee_name),
+    searchValue: (row) => salesEmployeeLabel(row.sales_employee_name),
+    sortValue: (row) => salesEmployeeLabel(row.sales_employee_name),
   };
   const invoiceNumber: DataTableColumn<ObligationRow> = {
     key: "invoice_number",
@@ -328,8 +339,10 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   const customerPo: DataTableColumn<ObligationRow> = {
     key: "customer_po",
     header: "Customer PO number",
-    cell: (row) => <span className="font-medium">{row.po_number || "-"}</span>,
-    sortValue: (row) => row.po_number,
+    // A bare "0" from the Excel sheet means no customer PO — show NA; blank stays "-".
+    cell: (row) => <span className="font-medium">{customerPoLabel(row.po_number)}</span>,
+    searchValue: (row) => customerPoLabel(row.po_number),
+    sortValue: (row) => customerPoLabel(row.po_number),
   };
   const companyPo: DataTableColumn<ObligationRow> = {
     key: "company_po",
@@ -470,6 +483,195 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   return [kind, party, salesEmployee, invoiceNumber, due, days, status, amount, settled, tds, pending, action];
 }
 
+type PartyFilterBarProps = {
+  idPrefix: "ar" | "ap";
+  partyLabel: string;
+  partyPlural: string;
+  query: string;
+  onQuery: (value: string) => void;
+  suggestions: string[];
+  listOpen: boolean;
+  onListOpen: (open: boolean) => void;
+  salesFilter: string;
+  onSalesFilter: (value: string) => void;
+  salesOptions: string[];
+  entityFilter: EntityFilter;
+  onEntityFilter: (value: EntityFilter) => void;
+  allCount: number;
+  entityTotals: Record<string, { count: number; outstanding: number }> | null;
+};
+
+/** Party search + sales-employee + company-entity filters shared by the AR and AP KPI sections. */
+function PartyFilterBar({
+  idPrefix,
+  partyLabel,
+  partyPlural,
+  query,
+  onQuery,
+  suggestions,
+  listOpen,
+  onListOpen,
+  salesFilter,
+  onSalesFilter,
+  salesOptions,
+  entityFilter,
+  onEntityFilter,
+  allCount,
+  entityTotals,
+}: PartyFilterBarProps) {
+  const listId = `${idPrefix}-party-suggestions`;
+  return (
+    <div className="grid gap-3 md:grid-cols-3 md:items-start">
+      <div className="relative flex w-full flex-col gap-2">
+        <Label
+          htmlFor={`${idPrefix}-party-filter`}
+          className="text-xs font-medium text-muted-foreground"
+        >
+          {partyLabel}
+        </Label>
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            id={`${idPrefix}-party-filter`}
+            value={query}
+            onChange={(event) => {
+              onQuery(event.target.value);
+              onListOpen(true);
+            }}
+            onFocus={() => onListOpen(true)}
+            onBlur={() => onListOpen(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onListOpen(false);
+            }}
+            placeholder={`Type a ${partyLabel.toLowerCase().replace(" name", "")} to filter the totals…`}
+            className="h-9 cursor-text pl-8 transition-colors duration-200"
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={listOpen && suggestions.length > 0}
+            aria-controls={listId}
+            aria-autocomplete="list"
+          />
+        </div>
+        {query.trim() ? (
+          <p className="text-[11px] text-muted-foreground">
+            Showing totals for {partyPlural} matching “{query.trim()}”
+            {" · "}
+            <button
+              type="button"
+              className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-150 hover:underline"
+              onClick={() => onQuery("")}
+            >
+              Clear
+            </button>
+          </p>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            Totals across all {partyPlural}. Type a name to scope the cards and the table.
+          </p>
+        )}
+        {listOpen && suggestions.length > 0 ? (
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label={`Matching ${partyPlural}`}
+            className="erp-scroll absolute top-full left-0 z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-border bg-popover py-1 text-sm text-popover-foreground shadow-lg"
+          >
+            {suggestions.map((name) => (
+              <li key={name} role="option" aria-selected={name === query}>
+                <button
+                  type="button"
+                  className="block w-full cursor-pointer truncate px-3 py-1.5 text-left transition-colors duration-150 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                  // mousedown fires before the input blur, so the pick is not lost.
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    onQuery(name);
+                    onListOpen(false);
+                  }}
+                >
+                  {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+
+      <div className="flex w-full flex-col gap-2 md:mx-auto md:max-w-xs">
+        <Label
+          htmlFor={`${idPrefix}-sales-filter`}
+          className="text-xs font-medium text-muted-foreground"
+        >
+          Sales employee
+        </Label>
+        <select
+          id={`${idPrefix}-sales-filter`}
+          value={salesFilter}
+          onChange={(event) => onSalesFilter(event.target.value)}
+          className="h-9 w-full cursor-pointer rounded-lg border border-input/80 bg-background/60 px-3 text-sm outline-none transition-colors duration-200 focus-visible:border-primary/60 focus-visible:ring-3 focus-visible:ring-ring/30"
+        >
+          <option value="all">All sales employees</option>
+          {salesOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <p className="text-[11px] text-muted-foreground">
+          {salesFilter === "all"
+            ? "Cards and table show every sales employee."
+            : `Cards and table show ${salesFilter} only.`}
+          {salesFilter !== "all" ? (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-150 hover:underline"
+                onClick={() => onSalesFilter("all")}
+              >
+                Clear
+              </button>
+            </>
+          ) : null}
+        </p>
+      </div>
+
+      <div
+        className="flex flex-col gap-2 md:items-end"
+        role="group"
+        aria-label="Filter by company entity"
+      >
+        <span className="text-xs font-medium text-muted-foreground">Company entity</span>
+        <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
+          {(["all", ...ENTITY_CARD_ORDER] as const).map((value) => {
+            const count = value === "all" ? allCount : (entityTotals?.[value]?.count ?? 0);
+            return (
+              <Button
+                key={`${idPrefix}-entity-${value}`}
+                type="button"
+                size="sm"
+                variant={entityFilter === value ? "default" : "outline"}
+                className="h-8 cursor-pointer px-3 text-xs transition-colors duration-150"
+                aria-pressed={entityFilter === value}
+                onClick={() => onEntityFilter(value)}
+              >
+                {value === "all" ? `All · ${count}` : `${value} · ${count}`}
+              </Button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          {entityFilter === "all"
+            ? "Cards and table show every entity."
+            : `Cards and table show ${entityFilter} only.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function ObligationsPage({ view }: { view: ObligationsView }) {
   const copy = VIEW_COPY[view];
   const router = useRouter();
@@ -491,7 +693,10 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [customerQuery, setCustomerQuery] = useState("");
+  const [customerListOpen, setCustomerListOpen] = useState(false);
+  const [salesFilter, setSalesFilter] = useState<string>("all");
   const [vendorQuery, setVendorQuery] = useState("");
+  const [vendorListOpen, setVendorListOpen] = useState(false);
 
   useEffect(() => {
     setSettlementFilter(parseSettlementFilter(searchParams.get("settlement")));
@@ -574,24 +779,80 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
     return rows.filter((row) => matchesParty(row, vendorQuery));
   }, [rows, vendorQuery, view]);
 
-  const arTotals = useMemo(
-    () => (view === "receivable" ? statusBucketTotals(customerScopedRows, "received") : null),
-    [customerScopedRows, view],
+  const customerSuggestions = useMemo(() => {
+    const needle = customerQuery.trim().toLowerCase();
+    if (!needle) return [];
+    const matches = customerNames.filter((name) => name.toLowerCase().includes(needle));
+    // Hide the list once the box holds one exact, already-chosen customer.
+    if (matches.length === 1 && matches[0].toLowerCase() === needle) return [];
+    return matches.slice(0, 8);
+  }, [customerNames, customerQuery]);
+
+  const vendorSuggestions = useMemo(() => {
+    const needle = vendorQuery.trim().toLowerCase();
+    if (!needle) return [];
+    const matches = vendorNames.filter((name) => name.toLowerCase().includes(needle));
+    if (matches.length === 1 && matches[0].toLowerCase() === needle) return [];
+    return matches.slice(0, 8);
+  }, [vendorNames, vendorQuery]);
+
+  const salesEmployeeOptions = useMemo(() => {
+    if (view !== "receivable" && view !== "payable") return [];
+    const names = new Set<string>();
+    for (const row of rows) names.add(salesEmployeeLabel(row.sales_employee_name));
+    const named = [...names].filter((name) => name !== "Not set").sort((a, b) => a.localeCompare(b));
+    return names.has("Not set") ? [...named, "Not set"] : named;
+  }, [rows, view]);
+
+  // Customer filter + sales-employee filter (AR). Entity filter is layered on top.
+  const arBaseRows = useMemo(() => {
+    if (view !== "receivable") return customerScopedRows;
+    if (salesFilter === "all") return customerScopedRows;
+    return customerScopedRows.filter(
+      (row) => salesEmployeeLabel(row.sales_employee_name) === salesFilter,
+    );
+  }, [customerScopedRows, salesFilter, view]);
+
+  // AR cards follow the customer, sales-employee AND company-entity (CDT / CTT / CDTMH) filters.
+  const arScopedRows = useMemo(() => {
+    if (view !== "receivable") return arBaseRows;
+    if (entityFilter === "all") return arBaseRows;
+    return arBaseRows.filter((row) => normalizeEntityCode(row) === entityFilter);
+  }, [arBaseRows, entityFilter, view]);
+
+  const arEntityTotals = useMemo(
+    () => (view === "receivable" ? entityBucketTotals(arBaseRows) : null),
+    [arBaseRows, view],
   );
 
+  const arTotals = useMemo(
+    () => (view === "receivable" ? statusBucketTotals(arScopedRows, "received") : null),
+    [arScopedRows, view],
+  );
+
+  // AP cards follow the vendor, sales-employee AND company-entity filters (same as AR).
+  const apBaseRows = useMemo(() => {
+    if (view !== "payable") return vendorScopedRows;
+    if (salesFilter === "all") return vendorScopedRows;
+    return vendorScopedRows.filter(
+      (row) => salesEmployeeLabel(row.sales_employee_name) === salesFilter,
+    );
+  }, [vendorScopedRows, salesFilter, view]);
+
+  const apScopedRows = useMemo(() => {
+    if (view !== "payable") return apBaseRows;
+    if (entityFilter === "all") return apBaseRows;
+    return apBaseRows.filter((row) => normalizeEntityCode(row) === entityFilter);
+  }, [apBaseRows, entityFilter, view]);
+
   const apTotals = useMemo(
-    () => (view === "payable" ? statusBucketTotals(vendorScopedRows, "paid") : null),
-    [vendorScopedRows, view],
+    () => (view === "payable" ? statusBucketTotals(apScopedRows, "paid") : null),
+    [apScopedRows, view],
   );
 
   const apEntityTotals = useMemo(
-    () => (view === "payable" ? entityBucketTotals(vendorScopedRows) : null),
-    [vendorScopedRows, view],
-  );
-
-  const apEntityOptions = useMemo(
-    () => (view === "payable" ? entityFilterOptions(vendorScopedRows) : []),
-    [vendorScopedRows, view],
+    () => (view === "payable" ? entityBucketTotals(apBaseRows) : null),
+    [apBaseRows, view],
   );
 
   const visibleRows = useMemo(() => {
@@ -600,9 +861,9 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
     const settlement = view === "all" ? settlementFilter : "all";
     const scoped =
       view === "receivable"
-        ? customerScopedRows
+        ? arBaseRows
         : view === "payable"
-          ? vendorScopedRows
+          ? apBaseRows
           : rows;
     return scoped.filter(
       (row) =>
@@ -612,13 +873,13 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
         (entityFilter === "all" || normalizeEntityCode(row) === entityFilter),
     );
   }, [
-    customerScopedRows,
+    apBaseRows,
+    arBaseRows,
     entityFilter,
     kindFilter,
     rows,
     settlementFilter,
     statusFilter,
-    vendorScopedRows,
     view,
   ]);
 
@@ -720,61 +981,50 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
 
       {view === "payable" && apTotals ? (
         <section className="space-y-3" aria-label="Payable totals by status">
-          <div className="flex flex-col gap-2 sm:max-w-md">
-            <Label htmlFor="ap-vendor-filter" className="text-xs font-medium text-muted-foreground">
-              Vendor name
-            </Label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                id="ap-vendor-filter"
-                list="ap-vendor-suggestions"
-                value={vendorQuery}
-                onChange={(event) => setVendorQuery(event.target.value)}
-                placeholder="Type a vendor to filter the four totals…"
-                className="h-9 cursor-text pl-8 transition-colors duration-200"
-                autoComplete="off"
-              />
-              <datalist id="ap-vendor-suggestions">
-                {vendorNames.slice(0, 200).map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </div>
-            {vendorQuery.trim() ? (
-              <p className="text-[11px] text-muted-foreground">
-                Showing totals for vendors matching “{vendorQuery.trim()}”
-                {" · "}
-                <button
-                  type="button"
-                  className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-150 hover:underline"
-                  onClick={() => setVendorQuery("")}
-                >
-                  Clear
-                </button>
-              </p>
-            ) : (
-              <p className="text-[11px] text-muted-foreground">
-                Totals across all vendors. Type a name to scope the cards and the table.
-              </p>
-            )}
-          </div>
+          <PartyFilterBar
+            idPrefix="ap"
+            partyLabel="Vendor name"
+            partyPlural="vendors"
+            query={vendorQuery}
+            onQuery={setVendorQuery}
+            suggestions={vendorSuggestions}
+            listOpen={vendorListOpen}
+            onListOpen={setVendorListOpen}
+            salesFilter={salesFilter}
+            onSalesFilter={setSalesFilter}
+            salesOptions={salesEmployeeOptions}
+            entityFilter={entityFilter}
+            onEntityFilter={setEntityFilter}
+            allCount={apBaseRows.length}
+            entityTotals={apEntityTotals}
+          />
 
-          <KpiStrip>
+          <KpiStrip className="xl:grid-cols-5">
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("all")}
+              aria-pressed={statusFilter === "all"}
+              aria-label="Show all payable invoices"
+            >
+              <KpiCard
+                label="Total payable amount"
+                value={formatInrCompact(apTotals.invoiced)}
+                icon={Receipt}
+                tone="success"
+                loading={loading}
+              />
+            </button>
             <button
               type="button"
               className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               onClick={() => setStatusFilter("paid")}
               aria-pressed={statusFilter === "paid"}
-              aria-label="Filter table to paid invoices"
+              aria-label="Filter table to fully paid invoices"
             >
               <KpiCard
-                label="Total paid"
-                value={formatInrCompact(apTotals.settled)}
-                hint={`${apTotals.settledCount} invoice${apTotals.settledCount === 1 ? "" : "s"}`}
+                label="Paid so far"
+                value={formatInrCompact(apTotals.receivedSoFar)}
                 icon={CheckCircle2}
                 tone="success"
                 loading={loading}
@@ -790,7 +1040,6 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
               <KpiCard
                 label="Following due"
                 value={formatInrCompact(apTotals.followingDue)}
-                hint={`${apTotals.followingDueCount} open`}
                 icon={CalendarClock}
                 loading={loading}
               />
@@ -805,7 +1054,6 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
               <KpiCard
                 label="Not yet due"
                 value={formatInrCompact(apTotals.notYetDue)}
-                hint={`${apTotals.notYetDueCount} open`}
                 icon={Timer}
                 tone="warning"
                 loading={loading}
@@ -821,7 +1069,6 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
               <KpiCard
                 label="Overdue"
                 value={formatInrCompact(apTotals.overdue)}
-                hint={`${apTotals.overdueCount} open`}
                 icon={AlertTriangle}
                 tone="danger"
                 loading={loading}
@@ -833,63 +1080,67 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
 
       {view === "receivable" && arTotals ? (
         <section className="space-y-3" aria-label="Receivable totals by status">
-          <div className="flex flex-col gap-2 sm:max-w-md">
-            <Label htmlFor="ar-customer-filter" className="text-xs font-medium text-muted-foreground">
-              Customer name
-            </Label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                id="ar-customer-filter"
-                list="ar-customer-suggestions"
-                value={customerQuery}
-                onChange={(event) => setCustomerQuery(event.target.value)}
-                placeholder="Type a customer to filter the four totals…"
-                className="h-9 cursor-text pl-8 transition-colors duration-200"
-                autoComplete="off"
-              />
-              <datalist id="ar-customer-suggestions">
-                {customerNames.slice(0, 200).map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </div>
-            {customerQuery.trim() ? (
-              <p className="text-[11px] text-muted-foreground">
-                Showing totals for customers matching “{customerQuery.trim()}”
-                {" · "}
-                <button
-                  type="button"
-                  className="cursor-pointer font-medium text-primary underline-offset-2 transition-colors duration-150 hover:underline"
-                  onClick={() => setCustomerQuery("")}
-                >
-                  Clear
-                </button>
-              </p>
-            ) : (
-              <p className="text-[11px] text-muted-foreground">
-                Totals across all customers. Type a name to scope the cards and the table.
-              </p>
-            )}
-          </div>
+          <PartyFilterBar
+            idPrefix="ar"
+            partyLabel="Customer name"
+            partyPlural="customers"
+            query={customerQuery}
+            onQuery={setCustomerQuery}
+            suggestions={customerSuggestions}
+            listOpen={customerListOpen}
+            onListOpen={setCustomerListOpen}
+            salesFilter={salesFilter}
+            onSalesFilter={setSalesFilter}
+            salesOptions={salesEmployeeOptions}
+            entityFilter={entityFilter}
+            onEntityFilter={setEntityFilter}
+            allCount={arBaseRows.length}
+            entityTotals={arEntityTotals}
+          />
 
-          <KpiStrip>
+          <KpiStrip className="xl:grid-cols-5">
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("all")}
+              aria-pressed={statusFilter === "all"}
+              aria-label="Show all invoices"
+            >
+              <KpiCard
+                label="Total receivable amount"
+                value={formatInrCompact(arTotals.invoiced)}
+                icon={Receipt}
+                tone="success"
+                loading={loading}
+              />
+            </button>
             <button
               type="button"
               className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               onClick={() => setStatusFilter("received")}
               aria-pressed={statusFilter === "received"}
-              aria-label="Filter table to received invoices"
+              aria-label="Filter table to fully received invoices"
             >
               <KpiCard
-                label="Total received"
-                value={formatInrCompact(arTotals.settled)}
-                hint={`${arTotals.settledCount} invoice${arTotals.settledCount === 1 ? "" : "s"}`}
+                label="Received so far"
+                value={formatInrCompact(arTotals.receivedSoFar)}
                 icon={CheckCircle2}
                 tone="success"
+                loading={loading}
+              />
+            </button>
+            <button
+              type="button"
+              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+              onClick={() => setStatusFilter("overdue")}
+              aria-pressed={statusFilter === "overdue"}
+              aria-label="Filter table to overdue"
+            >
+              <KpiCard
+                label="Overdue"
+                value={formatInrCompact(arTotals.overdue)}
+                icon={AlertTriangle}
+                tone="danger"
                 loading={loading}
               />
             </button>
@@ -903,7 +1154,6 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
               <KpiCard
                 label="Following due"
                 value={formatInrCompact(arTotals.followingDue)}
-                hint={`${arTotals.followingDueCount} open`}
                 icon={CalendarClock}
                 loading={loading}
               />
@@ -918,25 +1168,8 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
               <KpiCard
                 label="Not yet due"
                 value={formatInrCompact(arTotals.notYetDue)}
-                hint={`${arTotals.notYetDueCount} open`}
                 icon={Timer}
                 tone="warning"
-                loading={loading}
-              />
-            </button>
-            <button
-              type="button"
-              className="h-full w-full cursor-pointer rounded-xl text-left transition-[filter] duration-200 hover:brightness-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-              onClick={() => setStatusFilter("overdue")}
-              aria-pressed={statusFilter === "overdue"}
-              aria-label="Filter table to overdue"
-            >
-              <KpiCard
-                label="Overdue"
-                value={formatInrCompact(arTotals.overdue)}
-                hint={`${arTotals.overdueCount} open`}
-                icon={AlertTriangle}
-                tone="danger"
                 loading={loading}
               />
             </button>
@@ -950,6 +1183,7 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
         rows={visibleRows}
         getRowId={(row) => `${row.kind}:${row.id}`}
         title={copy.title}
+        hideCount
         searchPlaceholder={copy.searchPlaceholder}
         pageSize={25}
         loading={loading}
@@ -986,39 +1220,21 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
                   </Button>
                 ))
               : null}
-            {statusFilters.map((value) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant={statusFilter === value ? "default" : "outline"}
-                className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-150"
-                aria-pressed={statusFilter === value}
-                onClick={() => setStatusFilter(value)}
-              >
-                {value === "all" ? "All" : OBLIGATION_STATUS_LABEL[value]}
-              </Button>
-            ))}
-            {view === "payable"
-              ? (["all", ...apEntityOptions] as const).map((value) => {
-                  const count =
-                    value === "all"
-                      ? rows.length
-                      : (apEntityTotals?.[value]?.count ?? 0);
-                  return (
-                    <Button
-                      key={`entity-${value}`}
-                      type="button"
-                      size="sm"
-                      variant={entityFilter === value ? "default" : "outline"}
-                      className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-150"
-                      aria-pressed={entityFilter === value}
-                      onClick={() => setEntityFilter(value)}
-                    >
-                      {value === "all" ? `All entities · ${count}` : `${value} · ${count}`}
-                    </Button>
-                  );
-                })
+            {/* AR / AP filter by status through the KPI cards above, so no chip row here. */}
+            {view === "all"
+              ? statusFilters.map((value) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={statusFilter === value ? "default" : "outline"}
+                    className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-150"
+                    aria-pressed={statusFilter === value}
+                    onClick={() => setStatusFilter(value)}
+                  >
+                    {value === "all" ? "All" : OBLIGATION_STATUS_LABEL[value]}
+                  </Button>
+                ))
               : null}
           </div>
         }

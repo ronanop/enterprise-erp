@@ -740,7 +740,9 @@ class ObligationsService:
         item: GrnPayable, today: date, totals: _Totals | None = None
     ) -> ObligationRowResponse:
         totals = totals or _Totals()
-        due_date, days_to_due = _due(item.grn_date, item.payment_term_days, today)
+        # Payment terms not set => treat as 0 days (due on the GRN / invoice date).
+        terms_days = item.payment_term_days if item.payment_term_days is not None else 0
+        due_date, days_to_due = _due(item.grn_date, terms_days, today)
         state, outstanding = _settlement_state(item.amount, totals)
         rate = item.exchange_rate
         amount_base = item.amount * rate
@@ -759,8 +761,12 @@ class ObligationsService:
             party_key=str(item.vendor_id),
             reference_date=item.grn_date,
             delivered_on=None,
-            terms_label=item.payment_terms,
-            terms_days=item.payment_term_days,
+            terms_label=(
+                item.payment_terms
+                if item.payment_term_days is not None and item.payment_terms
+                else f"{terms_days} days"
+            ),
+            terms_days=terms_days,
             due_date=due_date,
             days_to_due=days_to_due,
             status=_row_status(
@@ -787,7 +793,13 @@ class ObligationsService:
         item: DeliveredReceivable, today: date, totals: _Totals | None = None
     ) -> ObligationRowResponse:
         totals = totals or _Totals()
-        due_date, days_to_due = _due(item.reference_date, item.payment_term_days, today)
+        # Payment terms not set => treat as 0 days (due on the invoice date). Rows with
+        # no invoice / delivery date at all keep a blank due date instead of an invented one.
+        terms_days = item.payment_term_days if item.payment_term_days is not None else 0
+        if item.invoice_date is None and item.delivered_on is None:
+            due_date, days_to_due = None, None
+        else:
+            due_date, days_to_due = _due(item.reference_date, terms_days, today)
         amount = item.amount if isinstance(item.amount, Decimal) else None
         state, outstanding = _settlement_state(amount, totals)
         return ObligationRowResponse(
@@ -805,10 +817,8 @@ class ObligationsService:
             party_key=customer_key(item.customer_name),
             reference_date=item.reference_date,
             delivered_on=item.delivered_on,
-            terms_label=(
-                f"{item.payment_term_days} days" if item.payment_term_days is not None else None
-            ),
-            terms_days=item.payment_term_days,
+            terms_label=f"{terms_days} days",
+            terms_days=terms_days,
             due_date=due_date,
             days_to_due=days_to_due,
             status=_row_status(

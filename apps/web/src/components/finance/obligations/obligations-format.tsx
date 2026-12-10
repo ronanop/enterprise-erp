@@ -36,8 +36,8 @@ export function formatInrCompact(value: number): string {
 }
 
 export function termsLabel(row: Pick<ObligationRow, "terms_days" | "terms_label">): string {
-  if (row.terms_days == null) return row.terms_label?.trim() || "Not set";
-  if (row.terms_days === 0) return "Immediate";
+  // Terms not set count as 0 days (due on the invoice date).
+  if (row.terms_days == null) return row.terms_label?.trim() || "0 days";
   return `${row.terms_days} days`;
 }
 
@@ -105,9 +105,9 @@ export function ObligationStatusBadge({ row }: { row: ObligationRow }) {
 
 /** Amount in the document currency (base-currency value underneath when different). */
 export function AmountCell({ row }: { row: ObligationRow }) {
-  if (row.amount == null) {
+  if (row.amount == null || (row.kind === "payable" && row.amount === 0)) {
     return (
-      <span className="text-muted-foreground" title="Customer value is not available for this record">
+      <span className="text-muted-foreground" title="Amount is not available for this record">
         -
       </span>
     );

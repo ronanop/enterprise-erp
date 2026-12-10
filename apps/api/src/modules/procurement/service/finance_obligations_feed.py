@@ -266,7 +266,19 @@ class FinanceObligationsFeed:
                     vendor_invoice_date=getattr(batch, "vendor_invoice_date", None),
                     payment_terms=(order.payment_terms or "").strip() or None,
                     payment_term_days=term_days,
-                    sales_employee_name=(str(meta.get("owner_name") or "").strip() or None),
+                    sales_employee_name=(
+                        str(meta.get("owner_name") or "").strip()
+                        or (
+                            str(
+                                _parse_import_meta(order.vendor_response_remark).get("sales")
+                                or ""
+                            ).strip()
+                            if order.source_module == "finance"
+                            and order.source_document_type == "excel_import"
+                            else ""
+                        )
+                        or None
+                    ),
                     # Only explicit entity on the PO / Excel — never infer from PO number.
                     entity_code=((order.entity_code or "").strip().upper() or None),
                     amount=(
@@ -447,6 +459,11 @@ class FinanceObligationsFeed:
                     delivery.updated_by = ctx.user_id
 
             reference = delivery.invoice_date or delivered_on
+            if reference is None:
+                # Excel rows with a blank invoice date must still list (shown as "-");
+                # the record date is only an internal sort / as-of anchor.
+                created_at = getattr(delivery, "created_at", None)
+                reference = _as_ist_date(created_at) if created_at is not None else None
             if reference is None:
                 continue
 

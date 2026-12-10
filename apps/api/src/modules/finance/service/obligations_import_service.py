@@ -223,6 +223,7 @@ class ObligationsImportService:
         updated = 0
         settled = 0
         errors: list[str] = []
+        seen_challans: set[str] = set()
         already_settled = {
             row.obligation_id
             for row in self._settlements.list_records(
@@ -253,17 +254,26 @@ class ObligationsImportService:
             )
             sales = _cell(raw, "sales_employee", "ovf_owner")
 
-            if not customer and not invoice_number and not company_po:
+            # Skip only fully empty spreadsheet rows. Never drop a line because the
+            # invoice number / date / amount is blank or the name reads "Cancelled" —
+            # blanks stay blank and render as "-" in Finance.
+            if not any(
+                [
+                    customer,
+                    invoice_number,
+                    company_po,
+                    customer_po,
+                    sales,
+                    entity,
+                    amount is not None,
+                    invoice_date is not None,
+                    received > 0,
+                    tds > 0,
+                ]
+            ):
                 continue
-            if not invoice_number:
-                errors.append(f"Row {index}: invoice number is required")
-                continue
-            if invoice_date is None:
-                errors.append(f"Row {index}: invoice date is required (YYYY-MM-DD)")
-                continue
-            if amount is None or amount <= 0:
-                errors.append(f"Row {index}: invoice amount must be greater than zero")
-                continue
+            if amount is not None and amount <= 0:
+                amount = None
 
             delivery = None
             try:
@@ -271,6 +281,13 @@ class ObligationsImportService:
                 with self._db.begin_nested():
                     order = self._find_order(ctx, company_po) if company_po else None
                     challan = _stable_challan(company_po or "", invoice_number, customer)
+                    # Blank-key rows and duplicate lines in the same sheet each stay their
+                    # own AR row (keyed by sheet row) instead of collapsing together.
+                    if not (company_po or invoice_number or customer) or challan in seen_challans:
+                        challan = _stable_challan(
+                            company_po or "", invoice_number, customer, f"row{index}"
+                        )
+                    seen_challans.add(challan)
                     existing = self._db.scalars(
                         select(ProcCustomerDelivery)
                         .where(
@@ -336,7 +353,7 @@ class ObligationsImportService:
                             kind="receivable",
                             obligation_id=delivery.id,
                             amount=received if received > 0 else Decimal("0"),
-                            settled_on=invoice_date,
+                            settled_on=invoice_date or date.today(),
                             reference="Excel import",
                             remarks="Imported opening receipt",
                             proofs=[
@@ -452,12 +469,10 @@ class ObligationsImportService:
                 skipped += 1
                 continue
 
-            if invoice_amount is None or invoice_amount <= 0:
-                errors.append(
-                    f"Row {index}: invoice amount required to import "
-                    f"{company_po or grn or vendor_invoice or vendor_name or 'row'}"
-                )
-                continue
+            # Never drop an Excel line for a blank / zero amount: keep the row with 0
+            # (shown as "-" in the UI) so the sheet and Finance row counts match.
+            if invoice_amount is None or invoice_amount < 0:
+                invoice_amount = Decimal("0")
 
             try:
                 with self._db.begin_nested():
@@ -473,6 +488,7 @@ class ObligationsImportService:
                         terms_days=terms_days,
                         entity=entity,
                         row_index=index,
+                        sales=sales,
                     )
                 created += 1
             except Exception as exc:  # noqa: BLE001
@@ -487,8 +503,7 @@ class ObligationsImportService:
                 # Excel blanks clear overlays — do not keep prior invented values.
                 batch.vendor_invoice_number = vendor_invoice[:80] if vendor_invoice else None
                 batch.vendor_invoice_date = vendor_invoice_date
-                if invoice_amount is not None and invoice_amount > 0:
-                    batch.vendor_invoice_subtotal = invoice_amount
+                batch.vendor_invoice_subtotal = invoice_amount
                 batch.updated_by = ctx.user_id
 
             order = self._db.get(ProcOrderHeader, item.order_id)
@@ -710,6 +725,7 @@ class ObligationsImportService:
         terms_days: int | None,
         entity: str | None,
         row_index: int,
+        sales: str = "",
     ) -> GrnPayable:
         """Create a synthetic received PO + GRN so opening Excel AP rows appear in Finance.
 
@@ -730,6 +746,9 @@ class ObligationsImportService:
             )
         ).hexdigest()[:12]
         document_number = f"IMP-{digest}"[:50]
+        # Excel sales employee rides on the synthetic order (read back by the AP feed).
+        sales_clean = (sales or "").strip()
+        sales_meta = f"excel-import|sales={sales_clean}"[:1000] if sales_clean else None
         # Opaque GRN when Excel has none — not shown as company PO / invoice.
         grn_key = grn_only or f"IMP/{digest}"
         anchor_date = vendor_invoice_date or date.today()
@@ -743,17 +762,21 @@ class ObligationsImportService:
             tzinfo=timezone.utc,
         )
 
+        # Include soft-deleted rows: uk_proc_oh_company_number ignores is_deleted, so a
+        # prior reset must be revived instead of inserting a duplicate document number.
         existing = self._db.scalars(
             select(ProcOrderHeader)
             .where(
                 ProcOrderHeader.tenant_id == ctx.tenant_id,
                 ProcOrderHeader.company_id == company_id,
-                ProcOrderHeader.is_deleted.is_(False),
                 ProcOrderHeader.source_module == _IMPORT_SOURCE_MODULE,
                 ProcOrderHeader.source_document_type == _IMPORT_SOURCE_DOC,
                 ProcOrderHeader.document_number == document_number,
             )
-            .order_by(ProcOrderHeader.created_at.desc())
+            .order_by(
+                ProcOrderHeader.is_deleted.asc(),
+                ProcOrderHeader.created_at.desc(),
+            )
         ).first()
 
         vendor = self._resolve_vendor(
@@ -762,6 +785,14 @@ class ObligationsImportService:
 
         if existing is not None:
             order = existing
+            if order.is_deleted:
+                order.is_deleted = False
+                order.status = "received"
+            order.vendor_response_remark = sales_meta
+            order.subtotal_amount = float(invoice_amount)
+            order.total_amount = float(invoice_amount)
+            order.received_amount = float(invoice_amount)
+            order.invoiced_amount = float(invoice_amount)
             order.company_po_number = po_only
             order.entity_code = _order_entity_code(entity)
             order.payment_terms = (
@@ -771,12 +802,15 @@ class ObligationsImportService:
             order.updated_by = ctx.user_id
             batch = self._db.scalars(
                 select(ProcOrderReceiptBatch)
-                .where(
-                    ProcOrderReceiptBatch.order_header_id == order.id,
-                    ProcOrderReceiptBatch.is_deleted.is_(False),
+                .where(ProcOrderReceiptBatch.order_header_id == order.id)
+                .order_by(
+                    ProcOrderReceiptBatch.is_deleted.asc(),
+                    ProcOrderReceiptBatch.sequence.desc(),
                 )
-                .order_by(ProcOrderReceiptBatch.sequence.desc())
             ).first()
+            if batch is not None and batch.is_deleted:
+                batch.is_deleted = False
+                batch.reversal_status = "posted"
             if batch is None:
                 batch = self._new_import_batch(
                     ctx,
@@ -816,6 +850,7 @@ class ObligationsImportService:
                 company_po_number=po_only,
                 entity_code=_order_entity_code(entity),
                 payment_terms=(f"{terms_days} days" if terms_days is not None else None),
+                vendor_response_remark=sales_meta,
                 source_module=_IMPORT_SOURCE_MODULE,
                 source_document_type=_IMPORT_SOURCE_DOC,
                 order_kind="product",
@@ -924,14 +959,20 @@ class ObligationsImportService:
             f"{company_id}|{(name or '').lower()}".encode("utf-8")
         ).hexdigest()[:8]
         code = f"IMP-{digest}"[:50]
+        # uk_master_vendor_company_code ignores is_deleted — revive instead of re-inserting.
         by_code = self._db.scalars(
             select(MasterVendor).where(
                 MasterVendor.company_id == company_id,
                 MasterVendor.vendor_code == code,
-                MasterVendor.is_deleted.is_(False),
             )
         ).first()
         if by_code is not None:
+            if by_code.is_deleted:
+                by_code.is_deleted = False
+                by_code.status = "active"
+                by_code.vendor_name = (name or "")[:255]
+                by_code.updated_by = ctx.user_id
+                self._db.flush()
             return by_code
 
         vendor = MasterVendor(

@@ -39,6 +39,8 @@ export type DataTableProps<T> = {
   getRowId: (row: T, index: number) => string;
   /** Toolbar title; the row count badge is shown next to it. */
   title?: string;
+  /** Hide the "N shown" badge next to the title. */
+  hideCount?: boolean;
   icon?: LucideIcon;
   actions?: ReactNode;
   filters?: ReactNode;
@@ -83,6 +85,7 @@ export function DataTable<T>({
   rows,
   getRowId,
   title,
+  hideCount,
   icon,
   actions,
   filters,
@@ -220,7 +223,7 @@ export function DataTable<T>({
       {showToolbar ? (
         <ListToolbar
           title={title}
-          count={loading ? undefined : sorted.length}
+          count={loading || hideCount ? undefined : sorted.length}
           icon={icon}
           actions={actions}
           filters={filters}
