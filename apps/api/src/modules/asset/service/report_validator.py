@@ -13,7 +13,18 @@ from modules.asset.domain.enums import (
     AssetReportStatus,
 )
 from modules.asset.domain.exceptions import ReportValidationError
-from modules.asset.domain.report_limits import MAX_EXPORT_ROWS
+from modules.asset.domain.report_limits import DEFAULT_HORIZON_DAYS, MAX_EXPORT_ROWS
+
+# Re-export for older import paths (engines/services).
+__all__ = (
+    "DEFAULT_HORIZON_DAYS",
+    "MAX_EXPORT_ROWS",
+    "MAX_PAGE_SIZE",
+    "LIVE_REPORT_KEYS",
+    "SNAPSHOT_TYPES",
+    "REPORT_CATALOG",
+    "ReportValidator",
+)
 from modules.asset.models import AstAssetReport
 from modules.foundation.domain.value_objects import TenantContext
 
