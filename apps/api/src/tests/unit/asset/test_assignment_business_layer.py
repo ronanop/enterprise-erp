@@ -155,9 +155,12 @@ def test_submit_blocks_employee_without_delivery_ref() -> None:
     with patch.object(v._assets, "get", return_value=asset):
         with patch.object(v._master, "get_employee", return_value=MagicMock()):
             with patch.object(v._transfers, "find_pending_for_asset", return_value=None):
-                with patch.object(
-                    v._assignments, "find_pending_or_active_for_asset", return_value=None
-                ), no_open_maintenance(v):
+                with (
+                    patch.object(
+                        v._assignments, "find_pending_or_active_for_asset", return_value=None
+                    ),
+                    no_open_maintenance(v),
+                ):
                     with pytest.raises(
                         AssignmentValidationError, match="delivery_reference_status"
                     ):
@@ -187,9 +190,12 @@ def test_submit_allows_department_without_delivery_ref() -> None:
             v._org, "get_department", return_value=SimpleNamespace(company_id=row.company_id)
         ):
             with patch.object(v._transfers, "find_pending_for_asset", return_value=None):
-                with patch.object(
-                    v._assignments, "find_pending_or_active_for_asset", return_value=None
-                ), no_open_maintenance(v):
+                with (
+                    patch.object(
+                        v._assignments, "find_pending_or_active_for_asset", return_value=None
+                    ),
+                    no_open_maintenance(v),
+                ):
                     v.validate_submit_readiness(_ctx(), row)
 
 
@@ -207,9 +213,12 @@ def test_create_rejects_return_remarks_in_fields() -> None:
     with patch.object(v._assets, "get", return_value=asset):
         with patch.object(v._master, "get_employee", return_value=MagicMock()):
             with patch.object(v._transfers, "find_pending_for_asset", return_value=None):
-                with patch.object(
-                    v._assignments, "find_pending_or_active_for_asset", return_value=None
-                ), no_open_maintenance(v):
+                with (
+                    patch.object(
+                        v._assignments, "find_pending_or_active_for_asset", return_value=None
+                    ),
+                    no_open_maintenance(v),
+                ):
                     with pytest.raises(AssignmentValidationError, match="return_remarks"):
                         v.validate_create_fields(
                             ctx,
@@ -447,9 +456,12 @@ def test_validate_create_fields_returns_enrichment() -> None:
     with patch.object(v._assets, "get", return_value=asset):
         with patch.object(v._master, "get_employee", return_value=MagicMock()):
             with patch.object(v._transfers, "find_pending_for_asset", return_value=None):
-                with patch.object(
-                    v._assignments, "find_pending_or_active_for_asset", return_value=None
-                ), no_open_maintenance(v):
+                with (
+                    patch.object(
+                        v._assignments, "find_pending_or_active_for_asset", return_value=None
+                    ),
+                    no_open_maintenance(v),
+                ):
                     result = v.validate_create_fields(
                         ctx,
                         company_id=ctx.company_id,

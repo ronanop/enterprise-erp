@@ -17,8 +17,8 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from main import create_app
 from database.session import get_db as session_get_db
+from main import create_app
 from modules.asset.dependencies import get_db as asset_get_db
 from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment

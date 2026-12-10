@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import pytest
 
-from core.exceptions import ConflictException
 from modules.procurement.domain.enums import OrderStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState
 from modules.procurement.service.scm_handoff_service import (

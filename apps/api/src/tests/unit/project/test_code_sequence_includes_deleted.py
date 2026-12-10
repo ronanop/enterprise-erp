@@ -1,7 +1,6 @@
 """Project code allocation must consider soft-deleted rows (unique is not partial)."""
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from uuid import uuid4
 
 from modules.project.domain.enums import PrjEntityType

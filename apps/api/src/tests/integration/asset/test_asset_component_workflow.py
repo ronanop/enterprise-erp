@@ -28,7 +28,6 @@ def _compile_jsonb_sqlite(_type, compiler, **_kw):  # noqa: ANN001
     return compiler.visit_JSON(JSON())
 
 
-
 @pytest.fixture
 def ids() -> dict[str, object]:
     return {

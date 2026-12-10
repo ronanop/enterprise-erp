@@ -25,8 +25,8 @@ from modules.asset.service.dc_challan_validator import (
     is_manual_entry_challan,
 )
 from modules.foundation.domain.value_objects import TenantContext
-from tests.unit.asset.assignment_mocks import no_open_maintenance
 from modules.foundation.models.workflow import WfInstance
+from tests.unit.asset.assignment_mocks import no_open_maintenance
 
 
 def _ctx() -> TenantContext:

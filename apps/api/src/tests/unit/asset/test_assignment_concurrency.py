@@ -15,8 +15,8 @@ from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.repository.asset_assignment_repository import AssetAssignmentRepository
 from modules.asset.service.assignment_validator import AssignmentValidator
 from modules.foundation.domain.value_objects import TenantContext
-from tests.unit.asset.assignment_mocks import no_open_maintenance
 from modules.foundation.models.workflow import WfInstance
+from tests.unit.asset.assignment_mocks import no_open_maintenance
 
 
 def _ctx() -> TenantContext:
