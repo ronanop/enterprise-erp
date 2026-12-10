@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.asset.domain.enums import AssetReportStatus, AstEntityType
+from modules.asset.domain.report_limits import MAX_EXPORT_ROWS
 from modules.asset.models import AstAssetReport
 from modules.asset.repository.asset_report_repository import (
     AssetReportListFilters,
@@ -22,7 +23,6 @@ from modules.asset.repository.base import utcnow
 from modules.asset.service.asset_scope_validator import AssetScopeValidator
 from modules.asset.service.document_number_service import DocumentNumberService
 from modules.asset.service.engines import AssetReportEngine
-from modules.asset.domain.report_limits import MAX_EXPORT_ROWS
 from modules.asset.service.report_validator import REPORT_CATALOG, ReportValidator
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade

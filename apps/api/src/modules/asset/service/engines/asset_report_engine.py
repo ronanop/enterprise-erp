@@ -11,8 +11,8 @@ from uuid import UUID
 
 from modules.asset.domain.enums import AssetReportStatus
 from modules.asset.domain.exceptions import InvalidAssetReportState
-from modules.asset.repository.base import utcnow
 from modules.asset.domain.report_limits import DEFAULT_HORIZON_DAYS
+from modules.asset.repository.base import utcnow
 
 
 class AssetReportEngine:
