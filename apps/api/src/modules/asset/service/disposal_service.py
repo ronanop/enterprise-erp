@@ -472,6 +472,30 @@ class DisposalService:
             source_entity_id=row_id,
         )
 
+    def _ensure_pending_disposal_ops(self, ctx: TenantContext, row_id: UUID) -> None:
+        """Re-apply PENDING_DISPOSAL after reopen when reject restored prior ops."""
+        row = self.get(ctx, row_id)
+        asset = self._assets.lock_for_update(ctx, row.asset_id)
+        if asset is None:
+            return
+        pending = AssetOperationalStatus.PENDING_DISPOSAL.value
+        current = str(getattr(asset, "operational_status", "") or "").upper()
+        if current == pending:
+            return
+        previous = current or AssetOperationalStatus.READY_TO_MOVE.value
+        self._operational.apply_action(
+            ctx,
+            asset.id,
+            action="mark_pending_disposal",
+            expected_version=int(asset.version or 1),
+            reason="disposal_reopened",
+            remarks=getattr(row, "remarks", None),
+            source_entity=ENTITY_AST_DISPOSAL,
+            source_entity_id=row_id,
+        )
+        if not row.previous_operational_status:
+            self._repo.update(ctx, row_id, previous_operational_status=previous)
+
     def complete(self, ctx: TenantContext, row_id: UUID):
         """IT Admin completes physical disposal after CEO approval (no finance required)."""
         row = self.get(ctx, row_id)
@@ -551,6 +575,8 @@ class DisposalService:
             workflow_status=None,
             workflow_instance_id=None,
         )
+        # Reject restores prior ops; re-queue PENDING_DISPOSAL so submit can proceed.
+        self._ensure_pending_disposal_ops(ctx, row_id)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name=ENTITY_AST_DISPOSAL,
@@ -558,7 +584,7 @@ class DisposalService:
             operation="reopen",
             performed_by=ctx.user_id,
         )
-        return updated
+        return self.get(ctx, row_id)
 
     def resubmit(self, ctx: TenantContext, row_id: UUID):
         row = self.get(ctx, row_id)

@@ -46,8 +46,8 @@ class AstAsset(Base, *AstTransactionMixin):
         ),
         CheckConstraint(
             "operational_status IS NULL OR operational_status IN "
-            "('READY_TO_MOVE','ASSIGNED','RETIRED','PENDING_DISPOSAL','DISPOSED',"
-            "'IN_USE_AS_COMPONENT')",
+            "('READY_TO_MOVE','ASSIGNED','IN_MAINTENANCE','RETIRED',"
+            "'PENDING_DISPOSAL','DISPOSED','IN_USE_AS_COMPONENT')",
             name="ck_ast_asset_operational_status",
         ),
         CheckConstraint(

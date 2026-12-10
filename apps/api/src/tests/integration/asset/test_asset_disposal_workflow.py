@@ -150,9 +150,9 @@ def test_int_dsp_three_step_approve_then_post_disposes_asset(wf_db, tenant_ids) 
         patch.object(svc._master, "mark_master_disposed", return_value=None),
     ):
         svc.submit(creator_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        approved = svc.approve(approver_ctx, disposal.id)
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
+        approved = svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
         assert approved.status == "approved"
         wf_db.refresh(asset)
         assert asset.status == "active"
@@ -195,9 +195,9 @@ def test_int_dsp_second_post_rejected_finance_called_once(wf_db, tenant_ids) -> 
         patch.object(svc._master, "mark_master_disposed", return_value=None),
     ):
         svc.submit(creator_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with disposal")
         svc.post(
             approver_ctx,
             disposal.id,
@@ -239,9 +239,9 @@ def test_int_dsp_write_off_post_sets_written_off(wf_db, tenant_ids) -> None:
         patch.object(svc._master, "mark_master_disposed", return_value=None),
     ):
         svc.submit(creator_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
-        svc.approve(approver_ctx, disposal.id)
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with write-off")
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with write-off")
+        svc.approve(approver_ctx, disposal.id, ceo_instruction="Proceed with write-off")
         svc.post(
             approver_ctx,
             disposal.id,
@@ -276,7 +276,7 @@ def test_int_dsp_reject_reopen_resubmit(wf_db, tenant_ids) -> None:
     ):
         svc.submit(creator_ctx, disposal.id)
         first_instance_id = svc.get(creator_ctx, disposal.id).workflow_instance_id
-        svc.reject(approver_ctx, disposal.id)
+        svc.reject(approver_ctx, disposal.id, rejection_reason="Incomplete paperwork")
         reopened = svc.reopen(creator_ctx, disposal.id)
         assert reopened.status == "draft"
         assert reopened.workflow_instance_id is None
