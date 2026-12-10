@@ -24,6 +24,7 @@ from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_category import AstAssetCategory
 from modules.asset.models.asset_location import AstAssetLocation
+from modules.asset.models.asset_maintenance import AstAssetMaintenance
 from modules.asset.models.asset_transfer import AstAssetTransfer
 from modules.foundation.dependencies import get_tenant_context
 from modules.foundation.domain.value_objects import TenantContext
@@ -72,6 +73,7 @@ def route_db():
         AstAssetTransfer.__table__,
         AstAssetAssignment.__table__,
         AstAssetLocation.__table__,
+        AstAssetMaintenance.__table__,
     ]:
         table.create(bind=engine, checkfirst=True)
     session = sessionmaker(bind=engine, autocommit=False, autoflush=False)()

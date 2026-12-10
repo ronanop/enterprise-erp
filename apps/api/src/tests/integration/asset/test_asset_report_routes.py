@@ -21,6 +21,7 @@ from modules.asset.models.asset import AstAsset
 from modules.asset.models.asset_assignment import AstAssetAssignment
 from modules.asset.models.asset_category import AstAssetCategory
 from modules.asset.models.asset_depreciation import AstAssetDepreciation
+from modules.asset.models.asset_document import AstAssetDocument
 from modules.asset.models.asset_insurance import AstAssetInsurance
 from modules.asset.models.asset_maintenance import AstAssetMaintenance
 from modules.asset.models.asset_notification import AstAssetNotification
@@ -41,6 +42,7 @@ _TABLES = [
     AstAssetMaintenance.__table__,
     AstAssetDepreciation.__table__,
     AstAssetTransfer.__table__,
+    AstAssetDocument.__table__,
     AstAssetNotification.__table__,
     AstAssetReport.__table__,
 ]

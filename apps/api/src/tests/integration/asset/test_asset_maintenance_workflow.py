@@ -53,8 +53,8 @@ def _silence_side_channels():
             return_value=None,
         ),
         patch(
-            "modules.platform.compat.notify_facade.PlatformNotifyFacade.list_templates",
-            return_value=[],
+            "modules.asset.service.governance_service.AssetGovernanceService._notify",
+            return_value=None,
         ),
     )
 
