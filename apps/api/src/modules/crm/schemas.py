@@ -1686,9 +1686,50 @@ class QuoteActionRequest(BaseModel):
     valid_until: date | None = None
 
 
+class OvfCustomerPoInput(BaseModel):
+    """One customer PO + its ship-to (1:1). Order in the list defines seq #1..N."""
+
+    id: UUID | None = None
+    po_number: str | None = Field(default=None, max_length=100)
+    po_date: date | None = None
+    shipping_address: str | None = None
+    shipping_state: str | None = Field(default=None, max_length=100)
+    shipping_country: str | None = Field(default=None, max_length=100)
+    shipping_contact_person: str | None = Field(default=None, max_length=255)
+    notes: str | None = None
+
+
+class OvfCustomerPoReplaceRequest(BaseModel):
+    customer_pos: list[OvfCustomerPoInput] = Field(min_length=1, max_length=50)
+
+
+class OvfCustomerPoResponse(OrmModel):
+    id: UUID
+    ovf_id: UUID
+    seq: int
+    po_number: str | None = None
+    po_date: date | None = None
+    shipping_address: str | None = None
+    shipping_state: str | None = None
+    shipping_country: str | None = None
+    shipping_contact_person: str | None = None
+    notes: str | None = None
+    needs_review: bool = False
+    freight_amount: Decimal | None = None
+    freight_medium: str | None = None
+    freight_weight_kg: Decimal | None = None
+    freight_insurance: bool = False
+    freight_requested_at: datetime | None = None
+    freight_provided_at: datetime | None = None
+    version: int = 1
+
+
 class OvfCreate(BaseModel):
     quote_id: UUID
     branch_id: UUID
+    # Optional multi customer-PO list. When omitted, a single row is seeded from
+    # po_number / shipping_* below.
+    customer_pos: list[OvfCustomerPoInput] | None = Field(default=None, max_length=50)
     po_number: str | None = None
     po_date: date | None = None
     delivery_period: str | None = None
@@ -1829,6 +1870,7 @@ class OvfResponse(OrmModel):
     freight_medium: str | None = None
     freight_weight_kg: Decimal | None = None
     freight_insurance: bool = False
+    customer_pos: list[OvfCustomerPoResponse] = Field(default_factory=list)
     custom_fields: dict[str, Any] | None = None
     version: int
     created_at: datetime | None = None
@@ -1839,6 +1881,8 @@ class OvfFreightRequest(BaseModel):
     weight_kg: Decimal | None = Field(default=None, ge=0)
     insurance: bool | None = None
     remarks: str | None = None
+    # Limit the request to these customer POs / ship-tos (default: every PO without freight).
+    customer_po_ids: list[UUID] | None = None
 
 
 class OvfSupportingItemInput(BaseModel):
@@ -2139,6 +2183,7 @@ class OvfInvoiceStatusResponse(BaseModel):
 class OvfLineCreate(BaseModel):
     side: str = "customer_po"
     source_line_id: UUID | None = None
+    customer_po_id: UUID | None = None
     product_name: str
     item_code: str | None = Field(default=None, max_length=32)
     description: str | None = None
@@ -2152,6 +2197,7 @@ class OvfLineCreate(BaseModel):
 
 
 class OvfLineUpdate(BaseModel):
+    customer_po_id: UUID | None = None
     product_name: str | None = None
     item_code: str | None = Field(default=None, max_length=32)
     description: str | None = None
@@ -2181,6 +2227,7 @@ class OvfLineResponse(OrmModel):
     gst_pct: Decimal = Decimal("18")
     line_total: Decimal
     source_line_id: UUID | None = None
+    customer_po_id: UUID | None = None
     version: int
 
 
@@ -2257,6 +2304,7 @@ class ApprovalTaskResponse(OrmModel):
     due_at: datetime | None
     notification_sent: bool
     action: str | None
+    sub_entity_id: UUID | None = None
     company_id: UUID
     branch_id: UUID
     response_due_at: datetime | None = None

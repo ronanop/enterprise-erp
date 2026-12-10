@@ -1235,7 +1235,72 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                   {formatPoDate(preview.po_date)}
                 </DetailItem>
               </dl>
-              <div className="grid gap-3 sm:grid-cols-2">
+              {(preview.customer_pos?.length ?? 0) > 1 ? (
+                <div className="space-y-3">
+                  <div className="rounded-md border border-border/70 bg-muted/20 p-3 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      Bill to
+                    </p>
+                    <p className="text-sm leading-relaxed text-slate-600 break-words whitespace-pre-wrap">
+                      {textOrDash(preview.billing_address)}
+                    </p>
+                  </div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                    Ship-to destinations ({preview.customer_pos?.length}) — same customer, one OVF.
+                    Freight is priced per destination.
+                  </p>
+                  {(preview.customer_pos ?? []).map((po) => (
+                    <div
+                      key={po.id}
+                      className="rounded-md border border-border/70 bg-muted/20 p-3 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-foreground">
+                          PO #{po.seq} · {textOrDash(po.po_number)}
+                        </p>
+                        <span
+                          className={cn(
+                            "rounded-md px-2 py-0.5 text-[11px] font-medium",
+                            po.freight_status === "provided"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : po.freight_status === "requested"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-slate-100 text-slate-700",
+                          )}
+                        >
+                          {po.freight_status === "provided"
+                            ? `Freight ${moneyPrecise(po.freight_amount)}${po.freight_medium ? ` · ${po.freight_medium}` : ""}`
+                            : po.freight_status === "requested"
+                              ? "Freight requested — waiting on SCM"
+                              : "Freight not requested"}
+                        </span>
+                      </div>
+                      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <DetailItem label="Customer PO date">{formatPoDate(po.po_date)}</DetailItem>
+                        <DetailItem label="Ship-to contact">
+                          {textOrDash(po.shipping_contact_person)}
+                        </DetailItem>
+                        <DetailItem label="Ship-to state">{textOrDash(po.shipping_state)}</DetailItem>
+                        <DetailItem label="PO value">{moneyPrecise(po.customer_total)}</DetailItem>
+                      </dl>
+                      <p className="text-sm leading-relaxed text-slate-600 break-words whitespace-pre-wrap">
+                        <span className="font-semibold text-foreground">Ship to: </span>
+                        {textOrDash(po.shipping_address)}
+                      </p>
+                      <ChargeTable
+                        rows={po.customer_lines || []}
+                        emptyLabel="No items assigned to this PO."
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <div
+                className={cn(
+                  "grid gap-3 sm:grid-cols-2",
+                  (preview.customer_pos?.length ?? 0) > 1 && "hidden",
+                )}
+              >
                 <div className="rounded-md border border-border/70 bg-muted/20 p-3 space-y-3">
                   <p className="text-xs font-bold uppercase tracking-wide text-foreground">
                     Bill to
@@ -1259,10 +1324,12 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                   </dl>
                 </div>
               </div>
-              <ChargeTable
-                rows={preview.customer_lines || []}
-                emptyLabel="No customer charge lines on this OVF."
-              />
+              {(preview.customer_pos?.length ?? 0) > 1 ? null : (
+                <ChargeTable
+                  rows={preview.customer_lines || []}
+                  emptyLabel="No customer charge lines on this OVF."
+                />
+              )}
             </div>
           </SectionCard>
 

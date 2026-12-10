@@ -109,22 +109,31 @@ class ProcurementCrmAdapter:
         their sales account, so PO numbers cannot be walked to read another
         customer's order.
         """
-        from sqlalchemy import func, select
+        from sqlalchemy import exists, func, or_, select
 
-        from modules.crm.models import CrmCompany, CrmOvf
+        from modules.crm.models import CrmCompany, CrmOvf, CrmOvfCustomerPo
 
         reference = (order_number or "").strip()
         address = (email or "").strip().lower()
         if not reference or not address:
             return None
 
+        # One OVF can carry several customer POs; any of them identifies the order.
+        child_po_match = exists().where(
+            CrmOvfCustomerPo.ovf_id == CrmOvf.id,
+            CrmOvfCustomerPo.is_deleted.is_(False),
+            func.lower(func.trim(CrmOvfCustomerPo.po_number)) == reference.lower(),
+        )
         stmt = (
             select(CrmOvf)
             .join(CrmCompany, CrmCompany.id == CrmOvf.company_account_id)
             .where(
                 CrmOvf.is_deleted.is_(False),
                 CrmCompany.is_deleted.is_(False),
-                func.lower(func.trim(CrmOvf.po_number)) == reference.lower(),
+                or_(
+                    func.lower(func.trim(CrmOvf.po_number)) == reference.lower(),
+                    child_po_match,
+                ),
                 func.lower(func.trim(CrmCompany.customer_email)) == address,
             )
             .order_by(CrmOvf.created_at.desc())

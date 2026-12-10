@@ -495,6 +495,32 @@ class ScmVendorLinePreview(BaseModel):
     # CRM Vendor Charges "Distributor Name" (IN STOCK ⇒ inventory; else create PO).
     distributor_name: str | None = None
     fulfillment_source: str | None = None  # inventory | purchase_order
+    # CRM customer PO / ship-to this item belongs to (multi-PO OVFs; never mixed).
+    customer_po_id: UUID | None = None
+
+
+class ScmCustomerPoGroup(BaseModel):
+    """One customer PO + ship-to under an OVF with its items and freight status."""
+
+    id: UUID
+    seq: int
+    po_number: str | None = None
+    po_date: date | None = None
+    shipping_address: str | None = None
+    shipping_state: str | None = None
+    shipping_country: str | None = None
+    shipping_contact_person: str | None = None
+    ship_to: str | None = None
+    freight_amount: float | None = None
+    freight_medium: str | None = None
+    freight_weight_kg: float | None = None
+    freight_insurance: bool = False
+    freight_requested_at: datetime | None = None
+    freight_provided_at: datetime | None = None
+    freight_status: str = "not_requested"  # not_requested | requested | provided
+    customer_total: float = 0
+    customer_lines: list[ScmVendorLinePreview] = Field(default_factory=list)
+    vendor_line_ids: list[UUID] = Field(default_factory=list)
 
 
 class ScmMarginLinePreview(BaseModel):
@@ -638,6 +664,7 @@ class ScmOvfPreviewResponse(BaseModel):
     company_po_number: str | None = None
     vendor_lines: list[ScmVendorLinePreview] = Field(default_factory=list)
     customer_lines: list[ScmVendorLinePreview] = Field(default_factory=list)
+    customer_pos: list[ScmCustomerPoGroup] = Field(default_factory=list)
     margin_lines: list[ScmMarginLinePreview] = Field(default_factory=list)
     purchase_order_id: UUID | None = None
     purchase_order_number: str | None = None

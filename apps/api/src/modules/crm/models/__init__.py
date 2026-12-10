@@ -26,7 +26,13 @@ from modules.crm.models.oem import CrmOem
 from modules.crm.models.selling_entity import CrmSellingEntity
 from modules.crm.models.opportunity import CrmOpportunity
 from modules.crm.models.opportunity_stage import CrmOpportunityStage
-from modules.crm.models.ovf import CrmOvf, CrmOvfExpense, CrmOvfLine, CrmOvfPayment
+from modules.crm.models.ovf import (
+    CrmOvf,
+    CrmOvfCustomerPo,
+    CrmOvfExpense,
+    CrmOvfLine,
+    CrmOvfPayment,
+)
 from modules.crm.models.pipeline import CrmPipeline
 from modules.crm.models.product import CrmProduct
 from modules.crm.models.quote import CrmQuote, CrmQuoteLine, CrmQuoteRevisionSnapshot
@@ -66,6 +72,7 @@ __all__ = [
     "CrmOpportunity",
     "CrmOpportunityStage",
     "CrmOvf",
+    "CrmOvfCustomerPo",
     "CrmOvfExpense",
     "CrmOvfLine",
     "CrmOvfPayment",

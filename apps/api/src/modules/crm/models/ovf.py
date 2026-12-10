@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
 from modules.crm.models.mixins import CrmTransactionMixin
@@ -202,6 +202,71 @@ class CrmOvf(Base, *CrmTransactionMixin):
     freight_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     freight_insurance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
+    # Read-only convenience: live customer PO / ship-to rows (service refreshes after edits).
+    customer_pos: Mapped[list["CrmOvfCustomerPo"]] = relationship(
+        "CrmOvfCustomerPo",
+        primaryjoin=(
+            "and_(CrmOvf.id == CrmOvfCustomerPo.ovf_id, "
+            "CrmOvfCustomerPo.is_deleted.is_(False))"
+        ),
+        foreign_keys="CrmOvfCustomerPo.ovf_id",
+        order_by="CrmOvfCustomerPo.seq",
+        viewonly=True,
+        lazy="selectin",
+    )
+
+
+class CrmOvfCustomerPo(Base, *CrmTransactionMixin):
+    """One customer PO + ship-to destination under a single OVF (same customer).
+
+    ``crm_ovf.po_number`` / ``shipping_*`` remain as header rollups for older
+    readers; this table is the source of truth. Customer-side lines bind to one
+    row via ``crm_ovf_line.customer_po_id`` so items never mix across ship-tos.
+    """
+
+    __tablename__ = "crm_ovf_customer_po"
+    __table_args__ = (
+        CheckConstraint("seq >= 1", name="ck_crm_ovf_customer_po_seq"),
+        CheckConstraint(
+            "freight_medium IS NULL OR freight_medium IN ('air','road','sea','courier')",
+            name="ck_crm_ovf_customer_po_freight_medium",
+        ),
+        {"schema": "crm"},
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    ovf_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("crm.crm_ovf.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    seq: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    po_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    po_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shipping_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shipping_state: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    shipping_country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    shipping_contact_person: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Backfilled from a legacy comma-separated header PO number; sales should confirm.
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Per-destination freight (filled by SCM through My Jobs).
+    freight_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    freight_medium: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    freight_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    freight_insurance: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    freight_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    freight_provided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
 
 class CrmOvfPayment(Base, *CrmTransactionMixin):
     """One customer receipt against an OVF (part payments allowed)."""
@@ -293,3 +358,10 @@ class CrmOvfLine(Base, *CrmTransactionMixin):
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False, default=0)
     # Vendor lines broken out of one customer PO line (multi-distributor split).
     source_line_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    # Customer PO / ship-to this line is delivered against (never mixed across POs).
+    customer_po_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("crm.crm_ovf_customer_po.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )

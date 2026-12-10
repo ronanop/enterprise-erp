@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import true, select
 from sqlalchemy.orm import Session
 
-from modules.crm.models import CrmOvf, CrmOvfExpense, CrmOvfLine, CrmOvfPayment
+from modules.crm.models import CrmOvf, CrmOvfCustomerPo, CrmOvfExpense, CrmOvfLine, CrmOvfPayment
 from modules.crm.repository.base import CrmScopedRepository, utcnow
 from modules.foundation.domain.org_data_scope import (
     apply_org_scope_filter,
@@ -243,3 +243,27 @@ class OvfPaymentRepository(_OvfChildRepository):
 
 class OvfExpenseRepository(_OvfChildRepository):
     model = CrmOvfExpense
+
+
+class OvfCustomerPoRepository(_OvfChildRepository):
+    """Customer PO + ship-to rows under one OVF (ordered by ``seq``)."""
+
+    model = CrmOvfCustomerPo
+
+    def list_for_ovf(self, ctx: TenantContext, ovf_id: UUID) -> list[CrmOvfCustomerPo]:
+        stmt = select(CrmOvfCustomerPo).where(
+            CrmOvfCustomerPo.ovf_id == ovf_id,
+            CrmOvfCustomerPo.is_deleted.is_(False),
+        )
+        stmt = self.apply_tenant_filter(stmt, CrmOvfCustomerPo, ctx)
+        return list(self.db.scalars(stmt.order_by(CrmOvfCustomerPo.seq, CrmOvfCustomerPo.created_at)).all())
+
+    def list_for_ovf_ids(self, ctx: TenantContext, ovf_ids: list[UUID]) -> list[CrmOvfCustomerPo]:
+        if not ovf_ids:
+            return []
+        stmt = select(CrmOvfCustomerPo).where(
+            CrmOvfCustomerPo.ovf_id.in_(ovf_ids),
+            CrmOvfCustomerPo.is_deleted.is_(False),
+        )
+        stmt = self.apply_tenant_filter(stmt, CrmOvfCustomerPo, ctx)
+        return list(self.db.scalars(stmt.order_by(CrmOvfCustomerPo.ovf_id, CrmOvfCustomerPo.seq)).all())

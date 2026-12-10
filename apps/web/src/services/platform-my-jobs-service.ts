@@ -63,6 +63,10 @@ export type PlatformMyJobRow = {
   approveLabel?: string;
   /** Brief / notes from the requester (e.g. OVF freight request). */
   remarks?: string | null;
+  /** Jobs sharing a key render under one group header (e.g. one OVF, many ship-tos). */
+  groupKey?: string;
+  groupLabel?: string;
+  groupHint?: string;
 };
 
 export type PlatformMyJobModuleSection = {
@@ -106,17 +110,34 @@ function crmApproveLabel(action: string | null | undefined): string {
   return "Approve";
 }
 
+function briefField(brief: string, label: string): string {
+  const line = brief.split("\n").find((row) => row.toLowerCase().startsWith(`${label.toLowerCase()}:`));
+  return line ? line.slice(label.length + 1).trim() : "";
+}
+
 /** OVF freight requests belong in Procurement My Jobs (SCM), not CRM. */
 function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
   return tasks
     .filter((task) => (task.action || "") === FREIGHT_PROVIDE_ACTION)
     .map((task) => {
       const brief = (task.remarks || "").trim();
+      const perPo = Boolean(task.sub_entity_id);
+      const customer = briefField(brief, "Customer");
+      const poLine = briefField(brief, "Customer PO");
+      const shipTo = briefField(brief, "Ship to");
+      const items = briefField(brief, "Items");
+      const ovfNo = /·\s*([^·]+?)\s*·\s*PO\b/.exec(task.title || "")?.[1] ?? "";
+      const detail = perPo
+        ? [poLine && `PO ${poLine}`, shipTo && `Ship to ${shipTo}`, items && `Items: ${items}`]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
       return {
         id: `proc-ovf-freight-${task.id}`,
         title: task.title || "Provide freight charges",
         reference: task.task_code,
         detail:
+          detail ||
           brief.slice(0, 140) ||
           [task.entity_type, task.team_role].filter(Boolean).join(" · ") ||
           "Freight request from CRM OVF",
@@ -128,6 +149,13 @@ function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
         crmTaskId: task.id,
         crmAction: FREIGHT_PROVIDE_ACTION,
         approveLabel: "Submit freight",
+        ...(perPo
+          ? {
+              groupKey: `ovf-freight-${task.entity_id}`,
+              groupLabel: [ovfNo, customer].filter(Boolean).join(" · ") || "OVF freight",
+              groupHint: "Freight per customer PO / ship-to",
+            }
+          : {}),
       };
     });
 }

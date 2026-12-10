@@ -213,9 +213,9 @@ class ApprovalTaskService:
             created = row.created_at or utcnow()
             return (is_mine, is_admin_copy, created)
 
-        best: dict[tuple[str, UUID, str], CrmApprovalTask] = {}
+        best: dict[tuple[str, UUID, str, UUID | None], CrmApprovalTask] = {}
         for row in rows:
-            key = (row.entity_type, row.entity_id, row.action or "")
+            key = (row.entity_type, row.entity_id, row.action or "", row.sub_entity_id)
             current = best.get(key)
             if current is None or rank(row) < rank(current):
                 best[key] = row
@@ -254,6 +254,7 @@ class ApprovalTaskService:
         remarks: str | None = None,
         priority: str = "normal",
         email_attachments: list[dict] | None = None,
+        sub_entity_id: UUID | None = None,
     ) -> CrmApprovalTask:
         if team_role not in APPROVAL_TEAM_ROLES:
             raise ConflictException(f"Unknown approval team role '{team_role}'")
@@ -277,6 +278,7 @@ class ApprovalTaskService:
             remarks=remarks,
             priority=priority,
             action=action,
+            sub_entity_id=sub_entity_id,
         )
         self._send_notification_stub(task, email_attachments=email_attachments)
         return task
@@ -298,6 +300,7 @@ class ApprovalTaskService:
         priority: str = "normal",
         email_attachments: list[dict] | None = None,
         include_admin_copies: bool = False,
+        sub_entity_id: UUID | None = None,
     ) -> CrmApprovalTask:
         """Create My Jobs tasks for step owners only (no admin fan-out by default)."""
         recipient_ids: list[UUID] = []
@@ -321,6 +324,7 @@ class ApprovalTaskService:
             action,
             except_id=None,
             tenant_wide=self._is_crm_admin(ctx),
+            sub_entity_id=sub_entity_id,
         )
 
         primary: CrmApprovalTask | None = None
@@ -338,6 +342,7 @@ class ApprovalTaskService:
                 remarks=remarks,
                 priority=priority,
                 email_attachments=email_attachments,
+                sub_entity_id=sub_entity_id,
             )
             if primary is None:
                 primary = task
@@ -360,6 +365,7 @@ class ApprovalTaskService:
                     assigned_role="admin_copy",
                     remarks=remarks,
                     priority=priority,
+                    sub_entity_id=sub_entity_id,
                 )
         assert primary is not None
         return primary
@@ -529,6 +535,7 @@ class ApprovalTaskService:
             task.action,
             except_id=task.id,
             tenant_wide=sibling_tenant_wide,
+            sub_entity_id=task.sub_entity_id,
         )
 
         task = self._repo.update(
@@ -674,9 +681,16 @@ class ApprovalTaskService:
                 medium=freight_medium,
                 weight_kg=freight_weight_kg,
                 insurance=freight_insurance,
+                customer_po_id=task.sub_entity_id,
             )
             if task.requested_by:
                 amount = float(ovf.freight or 0)
+                if task.sub_entity_id is not None:
+                    po_row = next(
+                        (p for p in ovf.customer_pos if p.id == task.sub_entity_id), None
+                    )
+                    if po_row is not None and po_row.freight_amount is not None:
+                        amount = float(po_row.freight_amount)
                 freight_txt = f"{amount:,.2f}"
                 notify_ovf_freight_provided(
                     self._db,

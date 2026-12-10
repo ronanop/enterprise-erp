@@ -20,12 +20,16 @@ from core.exceptions import ConflictException, ForbiddenException, NotFoundExcep
 from modules.crm.domain import delivery_timeline
 from modules.crm.domain.enums import CrmEntityType
 from modules.crm.domain.tax_codes import classify_hsn_sac
-from modules.crm.models import CrmOpportunity, CrmOvf, CrmOvfLine, CrmQuote
+from modules.crm.models import CrmOpportunity, CrmOvf, CrmOvfCustomerPo, CrmOvfLine, CrmQuote
 from modules.crm.repository.company_repository import CompanyRepository
 from modules.crm.repository.lead_repository import LeadRepository
 from modules.crm.repository.opportunity_repository import OpportunityRepository
 from modules.crm.repository.attachment_repository import AttachmentRepository
-from modules.crm.repository.ovf_repository import OvfLineRepository, OvfRepository
+from modules.crm.repository.ovf_repository import (
+    OvfCustomerPoRepository,
+    OvfLineRepository,
+    OvfRepository,
+)
 from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 from modules.crm.service.blueprint_service import log_state_history
 from modules.crm.service.crm_module_admin import CrmModuleAdminService
@@ -61,6 +65,14 @@ def _is_additional_charge_line(description: str | None, product_name: str | None
     )
 
 FREIGHT_MEDIUMS = ("air", "road", "sea", "courier")
+_PO_HEADER_KEYS = (
+    "po_number",
+    "po_date",
+    "shipping_address",
+    "shipping_state",
+    "shipping_country",
+    "shipping_contact_person",
+)
 NEGOTIATED_BY_OPTIONS = ("sales", "management", "scm", "presales", "finance", "other")
 
 
@@ -148,6 +160,7 @@ class OvfService:
         self._db = db
         self._repo = OvfRepository(db)
         self._lines = OvfLineRepository(db)
+        self._pos = OvfCustomerPoRepository(db)
         self._companies = CompanyRepository(db)
         self._opportunities = OpportunityRepository(db)
         self._leads = LeadRepository(db)
@@ -380,6 +393,7 @@ class OvfService:
             return {
                 "line_id": ln.id,
                 "line_no": ln.line_no,
+                "customer_po_id": getattr(ln, "customer_po_id", None),
                 "product_name": ln.product_name,
                 "item_code": item_code,
                 "description": desc,
@@ -466,6 +480,59 @@ class OvfService:
         billing_parts = [ovf.billing_address, ovf.billing_state, ovf.billing_country]
         shipping_parts = [ovf.shipping_address, ovf.shipping_state, ovf.shipping_country]
 
+        # One OVF, many customer POs: SCM sees each PO with its own ship-to, items and freight.
+        po_rows = self._pos.list_for_ovf(ctx, ovf.id)
+        customer_pos: list[dict[str, Any]] = []
+        for po in po_rows:
+            po_customer = [d for d in customer_dtos if d.get("customer_po_id") == po.id]
+            po_vendor = [d for d in vendor_dtos if d.get("customer_po_id") == po.id]
+            if po.freight_amount is not None:
+                freight_status = "provided"
+            elif po.freight_requested_at is not None:
+                freight_status = "requested"
+            else:
+                freight_status = "not_requested"
+            ship_to = ", ".join(
+                str(p)
+                for p in (po.shipping_address, po.shipping_state, po.shipping_country)
+                if p
+            )
+            customer_pos.append(
+                {
+                    "id": po.id,
+                    "seq": po.seq,
+                    "po_number": po.po_number,
+                    "po_date": po.po_date,
+                    "shipping_address": po.shipping_address,
+                    "shipping_state": po.shipping_state,
+                    "shipping_country": po.shipping_country,
+                    "shipping_contact_person": po.shipping_contact_person,
+                    "ship_to": ship_to or None,
+                    "freight_amount": (
+                        float(po.freight_amount) if po.freight_amount is not None else None
+                    ),
+                    "freight_medium": po.freight_medium,
+                    "freight_weight_kg": (
+                        float(po.freight_weight_kg) if po.freight_weight_kg is not None else None
+                    ),
+                    "freight_insurance": bool(po.freight_insurance),
+                    "freight_requested_at": po.freight_requested_at,
+                    "freight_provided_at": po.freight_provided_at,
+                    "freight_status": freight_status,
+                    "customer_total": round(sum(float(d["line_total"]) for d in po_customer), 4),
+                    "customer_lines": po_customer,
+                    "vendor_line_ids": [d["line_id"] for d in po_vendor],
+                }
+            )
+        multi_po = len(customer_pos) > 1
+        if multi_po:
+            shipping_summary = " | ".join(
+                f"PO {po['po_number'] or '#' + str(po['seq'])}: {po['ship_to'] or '-'}"
+                for po in customer_pos
+            )
+        else:
+            shipping_summary = ", ".join(str(p) for p in shipping_parts if p) or None
+
         distributor_name = (oem.get("distributor_name") or "").strip() or None
         if not distributor_name:
             distributor_name = _aggregate_distributor_names(vendor_dtos)
@@ -535,7 +602,8 @@ class OvfService:
             "total_margin_pct": margin_pct_header,
             "products_margin_amount": round(products_margin, 4),
             "billing_address": ", ".join(str(p) for p in billing_parts if p) or None,
-            "shipping_address": ", ".join(str(p) for p in shipping_parts if p) or None,
+            "shipping_address": shipping_summary,
+            "customer_pos": customer_pos,
             "billing_state": ovf.billing_state,
             "shipping_state": ovf.shipping_state,
             "billing_contact_person": ovf.billing_contact_person,
@@ -834,6 +902,7 @@ class OvfService:
         (parent) when present so Quote No shows the source quote; otherwise the
         sole accepted quote.
         """
+        customer_pos_in = fields.pop("customer_pos", None)
         quote = self._get_quote(ctx, quote_id)
         opp = self._get_opportunity(ctx, quote.opportunity_id)
 
@@ -1015,6 +1084,21 @@ class OvfService:
                 vendor_line_no += 1
 
         row.original_vendor_total = original_vendor_total
+
+        # One OVF, N customer POs (default 1). Seed from the payload list or the header fields.
+        seed_items = [dict(item) for item in (customer_pos_in or []) if item]
+        if not seed_items:
+            seed_items = [
+                {
+                    "po_number": row.po_number,
+                    "po_date": row.po_date,
+                    "shipping_address": row.shipping_address,
+                    "shipping_state": row.shipping_state,
+                    "shipping_country": row.shipping_country,
+                    "shipping_contact_person": row.shipping_contact_person,
+                }
+            ]
+        self._apply_customer_pos(ctx, row, seed_items, strict=False)
         self._recompute_margin(ctx, row.id)
 
         from_opp_state = opp.blueprint_state or "ovf_ready"
@@ -1069,6 +1153,16 @@ class OvfService:
         row = self._repo.update(ctx, ovf_id, **fields)
         if row is None:
             raise NotFoundException("OVF not found")
+        if any(key in fields for key in _PO_HEADER_KEYS):
+            # Header PO / ship-to are rollups: single PO mirrors the header, many POs win.
+            pos = self._pos.list_for_ovf(ctx, ovf_id)
+            if len(pos) == 1:
+                for key in _PO_HEADER_KEYS:
+                    if fields.get(key) is not None:
+                        value = fields[key]
+                        setattr(pos[0], key, value.strip() if isinstance(value, str) else value)
+                self._db.flush()
+            self._sync_header_from_pos(ctx, row)
         if any(
             key in fields
             for key in (
@@ -1123,7 +1217,15 @@ class OvfService:
             fields["gst_pct"] = Decimal("18")
         else:
             fields["gst_pct"] = Decimal(str(fields["gst_pct"]))
+        pos = self._pos.list_for_ovf(ctx, ovf_id)
+        po_id = fields.get("customer_po_id")
+        if po_id is not None:
+            self._require_po_on_ovf(pos, po_id)
+        elif len(pos) == 1:
+            fields["customer_po_id"] = pos[0].id
         line = self._lines.create(ctx, company_id=ovf.company_id, branch_id=ovf.branch_id, ovf_id=ovf_id, **fields)
+        if side == "vendor" and line.customer_po_id is None and len(pos) > 1:
+            self._sync_vendor_line_pos(ctx, ovf_id)
         self._recompute_margin(ctx, ovf_id)
         return line
 
@@ -1141,9 +1243,14 @@ class OvfService:
             fields["line_total"] = (qty * unit_price).quantize(Decimal("0.0001"))
         if "gst_pct" in fields and fields["gst_pct"] is not None:
             fields["gst_pct"] = Decimal(str(fields["gst_pct"]))
+        po_changed = "customer_po_id" in fields and fields["customer_po_id"] != line.customer_po_id
+        if "customer_po_id" in fields and fields["customer_po_id"] is not None:
+            self._require_po_on_ovf(self._pos.list_for_ovf(ctx, ovf.id), fields["customer_po_id"])
         row = self._lines.update(ctx, line_id, **fields)
         if row is None:
             raise NotFoundException("OVF line not found")
+        if po_changed and row.side == "customer_po":
+            self._sync_vendor_line_pos(ctx, ovf.id)
         self._recompute_margin(ctx, ovf.id)
         return row
 
@@ -1462,12 +1569,13 @@ class OvfService:
         weight_kg: Decimal | float | str | None = None,
         insurance: bool | None = None,
         remarks: str | None = None,
+        customer_po_ids: Sequence[UUID] | None = None,
     ) -> CrmOvf:
         """Ask configured SCM step owners to provide freight via My Jobs.
 
-        SCM gets what it needs to price the shipment: ship-to location, items and
-        quantities, expected weight, medium (air/road/...) and whether to insure.
-        OVF remains in ``draft`` until SCM submits freight (and Sales continues editing).
+        One My Jobs task is raised per customer PO / ship-to so SCM prices each
+        destination separately (customer, PO number, ship-to address and only that
+        PO's items). OVF remains in ``draft`` until SCM submits freight.
         """
         ovf = self.get(ctx, ovf_id)
         if ovf.deal_won:
@@ -1489,7 +1597,8 @@ class OvfService:
             freight_fields["freight_weight_kg"] = weight.quantize(Decimal("0.001"))
         if insurance is not None:
             freight_fields["freight_insurance"] = bool(insurance)
-        if freight_fields:
+        pos = self._pos.list_for_ovf(ctx, ovf.id)
+        if len(pos) <= 1 and freight_fields:
             ovf = self._repo.update(ctx, ovf_id, **freight_fields) or ovf
 
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
@@ -1502,8 +1611,7 @@ class OvfService:
             entity_type="ovf",
             entity_id=ovf.id,
         )
-        if any(task.action == "provide_freight" for task in pending):
-            raise ConflictException("A freight request is already pending for this OVF")
+        pending_freight = [task for task in pending if task.action == "provide_freight"]
 
         owner_ids = ApprovalStepOwnerService(self._db).list_user_ids(ctx, "ovf_provide_freight")
         if not owner_ids:
@@ -1511,18 +1619,49 @@ class OvfService:
                 "No SCM freight step owners configured. Set them under CRM → Users → Default task owners."
             )
 
-        ApprovalTaskService(self._db).route_approval(
-            ctx,
-            title=f"Provide freight for OVF {ovf.ovf_no}",
-            entity_type="ovf",
-            entity_id=ovf.id,
-            team_role="scm",
-            action="provide_freight",
-            company_id=ovf.company_id,
-            branch_id=ovf.branch_id,
-            assigned_user_ids=owner_ids,
-            remarks=self._freight_brief(ctx, ovf, remarks),
-        )
+        tasks = ApprovalTaskService(self._db)
+        if not pos:
+            # Legacy OVF without child rows: one header-level request.
+            if pending_freight:
+                raise ConflictException("A freight request is already pending for this OVF")
+            tasks.route_approval(
+                ctx,
+                title=f"Provide freight for OVF {ovf.ovf_no}",
+                entity_type="ovf",
+                entity_id=ovf.id,
+                team_role="scm",
+                action="provide_freight",
+                company_id=ovf.company_id,
+                branch_id=ovf.branch_id,
+                assigned_user_ids=owner_ids,
+                remarks=self._freight_brief(ctx, ovf, remarks),
+            )
+        else:
+            targets = self._freight_request_targets(
+                ctx, ovf, pos, pending_freight, customer_po_ids
+            )
+            now = datetime.now(timezone.utc)
+            for po in targets:
+                for key, value in freight_fields.items():
+                    setattr(po, key, value)
+                po.freight_requested_at = now
+                po.freight_provided_at = None
+                label = (po.po_number or "").strip() or f"#{po.seq}"
+                tasks.route_approval(
+                    ctx,
+                    title=f"Provide freight · {ovf.ovf_no} · PO {label} (#{po.seq} of {len(pos)})",
+                    entity_type="ovf",
+                    entity_id=ovf.id,
+                    team_role="scm",
+                    action="provide_freight",
+                    company_id=ovf.company_id,
+                    branch_id=ovf.branch_id,
+                    assigned_user_ids=owner_ids,
+                    remarks=self._freight_brief(ctx, ovf, remarks, po=po, po_count=len(pos)),
+                    sub_entity_id=po.id,
+                )
+            self._db.flush()
+            self._db.expire(ovf, ["customer_pos"])
         # Keep draft while waiting - Sales can still edit other fields.
         if ovf.blueprint_state == "draft":
             self._repo.update(ctx, ovf_id, blueprint_state="draft")
@@ -1888,21 +2027,91 @@ class OvfService:
         )
         return self.get(ctx, ovf_id)
 
-    def _freight_brief(self, ctx: TenantContext, ovf: CrmOvf, remarks: str | None) -> str:
+    def _freight_request_targets(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        pos: Sequence[CrmOvfCustomerPo],
+        pending_freight: Sequence[Any],
+        customer_po_ids: Sequence[UUID] | None,
+    ) -> list[CrmOvfCustomerPo]:
+        """Customer POs to raise freight for; blocks mixed / unassigned items."""
+        lines = [ln for ln in self._lines.list_for_ovf(ctx, ovf.id) if ln.side == "customer_po"]
+        if len(pos) > 1:
+            unassigned = [ln for ln in lines if ln.customer_po_id is None]
+            if unassigned:
+                raise ConflictException(
+                    "Assign every item to a customer PO before requesting freight "
+                    f"(unassigned: {unassigned[0].product_name})"
+                )
+        pending_po_ids = {task.sub_entity_id for task in pending_freight}
+        wanted = {UUID(str(x)) for x in customer_po_ids} if customer_po_ids else None
+        if wanted is not None:
+            missing = wanted - {po.id for po in pos}
+            if missing:
+                raise ConflictException("Customer PO does not belong to this OVF")
+            blocked = [po for po in pos if po.id in wanted and po.id in pending_po_ids]
+            if blocked:
+                raise ConflictException(
+                    f"A freight request is already pending for PO {blocked[0].po_number or blocked[0].seq}"
+                )
+            targets = [po for po in pos if po.id in wanted]
+        else:
+            if None in pending_po_ids and len(pos) == 1:
+                raise ConflictException("A freight request is already pending for this OVF")
+            targets = [po for po in pos if po.id not in pending_po_ids]
+        if not targets:
+            raise ConflictException("A freight request is already pending for this OVF")
+        for po in targets:
+            if len(pos) > 1 and not (po.shipping_address or "").strip():
+                raise ConflictException(f"PO {po.po_number or po.seq} needs a ship-to address")
+            if len(pos) > 1 and not any(ln.customer_po_id == po.id for ln in lines):
+                raise ConflictException(
+                    f"PO {po.po_number or po.seq} has no items assigned - assign items or remove it"
+                )
+        return targets
+
+    def _freight_brief(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        remarks: str | None,
+        *,
+        po: CrmOvfCustomerPo | None = None,
+        po_count: int = 1,
+    ) -> str:
+        all_lines = [ln for ln in self._lines.list_for_ovf(ctx, ovf.id) if ln.side == "customer_po"]
+        if po is not None:
+            scoped = [ln for ln in all_lines if ln.customer_po_id == po.id]
+            if po_count <= 1 and not scoped:
+                scoped = all_lines
+        else:
+            scoped = all_lines
         items = [
-            f"{ln.product_name} x {Decimal(str(ln.qty)).normalize():f}"
-            for ln in self._lines.list_for_ovf(ctx, ovf.id)
-            if ln.side == "customer_po"
+            f"{ln.product_name} x {Decimal(str(ln.qty)).normalize():f}" for ln in scoped
         ]
+        src = po if po is not None else ovf
         ship_to = ", ".join(
-            part for part in (ovf.shipping_address, ovf.shipping_state, ovf.shipping_country) if part
+            part
+            for part in (src.shipping_address, src.shipping_state, src.shipping_country)
+            if part
         )
-        parts = [
-            "Sales requested freight charges.",
-            f"Ship to: {ship_to or 'not captured on OVF'}",
-            f"Items: {'; '.join(items) or 'no customer lines'}",
-            "Choose medium, weight and insurance when submitting the freight amount.",
-        ]
+        parts = ["Sales requested freight charges."]
+        customer = (ovf.customer_name or ovf.account_name or "").strip()
+        if customer:
+            parts.append(f"Customer: {customer}")
+        if po is not None:
+            parts.append(f"Customer PO: {po.po_number or 'not captured'} (#{po.seq} of {po_count})")
+            contact = (po.shipping_contact_person or "").strip()
+            if contact:
+                parts.append(f"Ship-to contact: {contact}")
+        parts.extend(
+            [
+                f"Ship to: {ship_to or 'not captured on OVF'}",
+                f"Items: {'; '.join(items) or 'no customer lines'}",
+                "Choose medium, weight and insurance when submitting the freight amount.",
+            ]
+        )
         note = (remarks or "").strip()
         if note:
             parts.append(f"Note: {note}")
@@ -2086,6 +2295,7 @@ class OvfService:
                     gst_pct=Decimal(str(split.get("gst_pct") or customer_line.gst_pct or 18)),
                     line_total=(qty * unit_price).quantize(Decimal("0.0001")),
                     source_line_id=customer_line.id,
+                    customer_po_id=customer_line.customer_po_id,
                 )
             )
         self._recompute_margin(ctx, ovf_id)
@@ -2101,6 +2311,216 @@ class OvfService:
             raise ConflictException("OVF lines cannot be removed after the OVF is shared to SCM")
         self._lines.soft_delete(ctx, line)
         self._recompute_margin(ctx, ovf.id)
+
+    # -- customer POs (many POs / ship-tos under one OVF) -------------------
+    def list_customer_pos(self, ctx: TenantContext, ovf_id: UUID) -> list[CrmOvfCustomerPo]:
+        self.get(ctx, ovf_id)
+        return self._pos.list_for_ovf(ctx, ovf_id)
+
+    def replace_customer_pos(
+        self, ctx: TenantContext, ovf_id: UUID, items: Sequence[dict[str, Any]]
+    ) -> list[CrmOvfCustomerPo]:
+        """Replace the ordered customer PO / ship-to list (seq 1..N follows list order)."""
+        ovf = self.get(ctx, ovf_id)
+        sales_blueprint_engine.assert_not_locked(ovf)
+        if ovf.deal_won or ovf.shared_to_scm:
+            raise ConflictException(
+                "Customer POs cannot be edited after the OVF is shared to SCM or marked Deal Won"
+            )
+        self._apply_customer_pos(ctx, ovf, [dict(item) for item in items], strict=True)
+        return self._pos.list_for_ovf(ctx, ovf_id)
+
+    @staticmethod
+    def _require_po_on_ovf(pos: Sequence[CrmOvfCustomerPo], po_id: UUID) -> None:
+        if not any(p.id == po_id for p in pos):
+            raise ConflictException("Customer PO does not belong to this OVF")
+
+    @staticmethod
+    def _clean_po_item(item: dict[str, Any]) -> dict[str, Any]:
+        cleaned: dict[str, Any] = {"id": item.get("id"), "po_date": item.get("po_date")}
+        for key in (
+            "po_number",
+            "shipping_address",
+            "shipping_state",
+            "shipping_country",
+            "shipping_contact_person",
+            "notes",
+        ):
+            value = item.get(key)
+            cleaned[key] = (value.strip() or None) if isinstance(value, str) else value
+        return cleaned
+
+    def _apply_customer_pos(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        items: list[dict[str, Any]],
+        *,
+        strict: bool,
+    ) -> None:
+        cleaned = [self._clean_po_item(item) for item in items]
+        if not cleaned:
+            raise ConflictException("An OVF needs at least one customer PO")
+        if len(cleaned) > 1:
+            seen: set[str] = set()
+            for index, item in enumerate(cleaned, start=1):
+                if not item["po_number"]:
+                    raise ConflictException(f"Customer PO #{index}: PO number is required")
+                if not item["shipping_address"]:
+                    raise ConflictException(
+                        f"Customer PO #{index}: ship-to address is required"
+                    )
+                key = str(item["po_number"]).casefold()
+                if key in seen:
+                    raise ConflictException(
+                        f"Customer PO number {item['po_number']} is used more than once on this OVF"
+                    )
+                seen.add(key)
+
+        existing = {row.id: row for row in self._pos.list_for_ovf(ctx, ovf.id)}
+        # Park current seq values so the partial unique (ovf_id, seq) never collides mid-save.
+        for offset, row in enumerate(existing.values()):
+            row.seq = 1000 + offset
+        self._db.flush()
+
+        kept: set[UUID] = set()
+        for index, item in enumerate(cleaned, start=1):
+            payload = {
+                "seq": index,
+                "po_number": item["po_number"],
+                "po_date": item["po_date"],
+                "shipping_address": item["shipping_address"],
+                "shipping_state": item["shipping_state"],
+                "shipping_country": item["shipping_country"],
+                "shipping_contact_person": item["shipping_contact_person"],
+                "notes": item["notes"],
+            }
+            row_id = item.get("id")
+            if row_id is not None:
+                row = existing.get(row_id)
+                if row is None:
+                    raise NotFoundException("Customer PO not found on this OVF")
+                if row_id in kept:
+                    raise ConflictException("The same customer PO was sent twice")
+                self._pos.update(ctx, row, needs_review=False, **payload)
+            else:
+                row = self._pos.create(
+                    ctx,
+                    company_id=ovf.company_id,
+                    branch_id=ovf.branch_id,
+                    ovf_id=ovf.id,
+                    **payload,
+                )
+            kept.add(row.id)
+
+        removed = [row for row_id, row in existing.items() if row_id not in kept]
+        if removed:
+            from modules.crm.repository.approval_task_repository import ApprovalTaskRepository
+
+            task_repo = ApprovalTaskRepository(self._db)
+            lines = self._lines.list_for_ovf(ctx, ovf.id)
+            for row in removed:
+                for ln in lines:
+                    if ln.customer_po_id == row.id:
+                        ln.customer_po_id = None
+                task_repo.cancel_pending_siblings(
+                    ctx,
+                    "ovf",
+                    ovf.id,
+                    "provide_freight",
+                    tenant_wide=True,
+                    sub_entity_id=row.id,
+                )
+                self._pos.soft_delete(ctx, row)
+            self._db.flush()
+
+        current = self._pos.list_for_ovf(ctx, ovf.id)
+        if len(current) == 1:
+            for ln in self._lines.list_for_ovf(ctx, ovf.id):
+                if ln.customer_po_id != current[0].id:
+                    ln.customer_po_id = current[0].id
+            self._db.flush()
+        else:
+            self._sync_vendor_line_pos(ctx, ovf.id)
+        self._sync_header_from_pos(ctx, ovf)
+        self._rollup_freight(ctx, ovf)
+
+    def _sync_header_from_pos(self, ctx: TenantContext, ovf: CrmOvf) -> None:
+        """Keep legacy header po_number / shipping_* as a rollup of the child rows."""
+        pos = self._pos.list_for_ovf(ctx, ovf.id)
+        if not pos:
+            return
+        if len(pos) == 1:
+            only = pos[0]
+            ovf.po_number = only.po_number
+            if only.po_date is not None:
+                ovf.po_date = only.po_date
+            ovf.shipping_address = only.shipping_address
+            ovf.shipping_state = only.shipping_state
+            ovf.shipping_country = only.shipping_country
+            ovf.shipping_contact_person = only.shipping_contact_person
+        else:
+            numbers = [p.po_number for p in pos if p.po_number]
+            joined = ", ".join(numbers)
+            if len(joined) > 100 and numbers:
+                joined = f"{numbers[0]} (+{len(numbers) - 1} more)"
+            ovf.po_number = joined[:100] or None
+            first_date = next((p.po_date for p in pos if p.po_date is not None), None)
+            if first_date is not None:
+                ovf.po_date = first_date
+            ovf.shipping_address = f"Multiple ship-to locations ({len(pos)})"
+            states = {p.shipping_state for p in pos if p.shipping_state}
+            countries = {p.shipping_country for p in pos if p.shipping_country}
+            ovf.shipping_state = next(iter(states)) if len(states) == 1 else None
+            ovf.shipping_country = next(iter(countries)) if len(countries) == 1 else None
+            ovf.shipping_contact_person = None
+        self._db.flush()
+        self._db.expire(ovf, ["customer_pos"])
+
+    def _sync_vendor_line_pos(self, ctx: TenantContext, ovf_id: UUID) -> None:
+        """Vendor lines follow the customer line they were built from (no mixing across POs)."""
+        lines = self._lines.list_for_ovf(ctx, ovf_id)
+        customers = [ln for ln in lines if ln.side == "customer_po"]
+        by_id = {ln.id: ln for ln in customers}
+        by_source = {ln.source_line_id: ln for ln in customers if ln.source_line_id}
+        by_name: dict[str, list[CrmOvfLine]] = {}
+        for ln in customers:
+            by_name.setdefault((ln.product_name or "").strip().lower(), []).append(ln)
+        changed = False
+        for ln in lines:
+            if ln.side != "vendor":
+                continue
+            parent = None
+            if ln.source_line_id is not None:
+                parent = by_id.get(ln.source_line_id) or by_source.get(ln.source_line_id)
+            if parent is None:
+                same_name = by_name.get((ln.product_name or "").strip().lower(), [])
+                po_ids = {p.customer_po_id for p in same_name}
+                if len(po_ids) == 1:
+                    parent = same_name[0]
+            if parent is not None and ln.customer_po_id != parent.customer_po_id:
+                ln.customer_po_id = parent.customer_po_id
+                changed = True
+        if changed:
+            self._db.flush()
+
+    def _rollup_freight(self, ctx: TenantContext, ovf: CrmOvf) -> None:
+        """OVF freight = sum of per-PO freight once any PO has an amount."""
+        pos = self._pos.list_for_ovf(ctx, ovf.id)
+        provided = [p for p in pos if p.freight_amount is not None]
+        if not provided:
+            return
+        ovf.freight = sum(
+            (Decimal(str(p.freight_amount)) for p in provided), Decimal("0")
+        ).quantize(Decimal("0.0001"))
+        weights = [Decimal(str(p.freight_weight_kg)) for p in provided if p.freight_weight_kg is not None]
+        if weights:
+            ovf.freight_weight_kg = sum(weights, Decimal("0")).quantize(Decimal("0.001"))
+        mediums = [p.freight_medium for p in provided if p.freight_medium]
+        if mediums:
+            ovf.freight_medium = mediums[0]
+        ovf.freight_insurance = any(p.freight_insurance for p in provided)
+        self._db.flush()
 
     def _has_pending_freight_task(self, ctx: TenantContext, ovf: CrmOvf) -> bool:
         from modules.crm.service.approval_task_service import ApprovalTaskService
@@ -2123,11 +2543,26 @@ class OvfService:
         medium: str | None = None,
         weight_kg: Decimal | float | str | None = None,
         insurance: bool | None = None,
+        customer_po_id: UUID | None = None,
     ) -> CrmOvf:
-        """Write freight from a completed My Jobs provide_freight task (pre- or post-share)."""
+        """Write freight from a completed My Jobs provide_freight task (pre- or post-share).
+
+        With ``customer_po_id`` the amount belongs to that PO / ship-to; the OVF
+        header freight becomes the sum across POs.
+        """
         ovf = self.get(ctx, ovf_id)
         if freight is None:
             raise ConflictException("Freight amount is required")
+        if customer_po_id is not None:
+            return self._apply_freight_for_customer_po(
+                ctx,
+                ovf,
+                customer_po_id,
+                freight=freight,
+                medium=medium,
+                weight_kg=weight_kg,
+                insurance=insurance,
+            )
         value = Decimal(str(freight))
         if value < 0:
             raise ConflictException("Freight cannot be negative")
@@ -2147,6 +2582,14 @@ class OvfService:
         row = self._repo.update(ctx, ovf_id, **fields)
         if row is None:
             raise NotFoundException("OVF not found")
+        only = self._pos.list_for_ovf(ctx, ovf_id)
+        if len(only) == 1:
+            only[0].freight_amount = fields["freight"]
+            only[0].freight_provided_at = datetime.now(timezone.utc)
+            for key in ("freight_medium", "freight_weight_kg", "freight_insurance"):
+                if key in fields:
+                    setattr(only[0], key, fields[key])
+            self._db.flush()
         self._recompute_margin(ctx, ovf_id)
         row = self.get(ctx, ovf_id)
         self._log(
@@ -2156,6 +2599,55 @@ class OvfService:
             ovf.blueprint_state,
             "scm_provide_freight",
             f"freight={row.freight}",
+        )
+        return row
+
+    def _apply_freight_for_customer_po(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        customer_po_id: UUID,
+        *,
+        freight: Decimal | float | str,
+        medium: str | None,
+        weight_kg: Decimal | float | str | None,
+        insurance: bool | None,
+    ) -> CrmOvf:
+        pos = self._pos.list_for_ovf(ctx, ovf.id)
+        po = next((p for p in pos if p.id == customer_po_id), None)
+        if po is None:
+            raise NotFoundException("Customer PO not found on this OVF")
+        value = Decimal(str(freight))
+        if value < 0:
+            raise ConflictException("Freight cannot be negative")
+        po.freight_amount = value.quantize(Decimal("0.0001"))
+        if medium is not None and str(medium).strip():
+            medium_norm = str(medium).strip().lower()
+            if medium_norm not in FREIGHT_MEDIUMS:
+                raise ConflictException(f"Freight medium must be one of {', '.join(FREIGHT_MEDIUMS)}")
+            po.freight_medium = medium_norm
+        if weight_kg is not None and str(weight_kg).strip() != "":
+            weight = Decimal(str(weight_kg))
+            if weight < 0:
+                raise ConflictException("Weight cannot be negative")
+            po.freight_weight_kg = weight.quantize(Decimal("0.001"))
+        if insurance is not None:
+            po.freight_insurance = bool(insurance)
+        po.freight_provided_at = datetime.now(timezone.utc)
+        po.updated_by = ctx.user_id
+        po.version = int(po.version or 1) + 1
+        self._db.flush()
+        self._rollup_freight(ctx, ovf)
+        self._db.expire(ovf, ["customer_pos"])
+        self._recompute_margin(ctx, ovf.id)
+        row = self.get(ctx, ovf.id)
+        self._log(
+            ctx,
+            ovf,
+            ovf.blueprint_state,
+            ovf.blueprint_state,
+            "scm_provide_freight",
+            f"po={po.po_number or po.seq} freight={po.freight_amount} total={row.freight}",
         )
         return row
 
