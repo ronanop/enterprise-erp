@@ -7,6 +7,7 @@ import { ProjectDocumentListPage } from "@/components/projects/project-document-
 import { ProjectIssueListPage } from "@/components/projects/project-issue-list-page";
 import { ProjectCompletedJobsPage } from "@/components/projects/project-completed-jobs-page";
 import { ProjectFollowUpsPage } from "@/components/projects/project-follow-ups-page";
+import { PlatformMyJobsPage } from "@/components/platform/platform-my-jobs-page";
 import { ProjectMyJobsPage } from "@/components/projects/project-my-jobs-page";
 import { ProjectListPage } from "@/components/projects/project-list-page";
 import { ProjectPoQueuePage } from "@/components/projects/project-po-queue-page";
@@ -54,6 +55,8 @@ export default async function ProjectsResourcePage({ params }: PageProps) {
 
   switch (resourceKey) {
     case "my-jobs":
+      return <PlatformMyJobsPage />;
+    case "project-jobs":
       return <ProjectMyJobsPage />;
     case "completed-jobs":
       return <ProjectCompletedJobsPage />;

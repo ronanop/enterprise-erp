@@ -128,6 +128,8 @@ class EssLeaveRequestCreate(BaseModel):
     end_date: date
     days_count: Decimal = Field(gt=0)
     reason: str | None = None
+    # days_count semantics only (no leave_request.portion column): half → 0.5 day.
+    portion: Literal["full_day", "first_half", "second_half"] = "full_day"
 
 
 class EssLeaveTypeResponse(OrmModel):

@@ -992,7 +992,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
               />
               {freightPending ? (
                 <p className="text-xs text-muted-foreground">
-                  Waiting on SCM to enter freight in My Jobs.
+                  Waiting on SCM to enter freight in Procurement → My Jobs.
                 </p>
               ) : (
                 <Button

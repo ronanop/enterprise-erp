@@ -719,6 +719,99 @@ class EssService:
         rows = self._leave_requests.list(ctx, emp.company_id)
         return [_leave_request_response(row) for row in rows if row.employee_id == emp.id]
 
+    def _ensure_leave_balance_from_hrms(
+        self,
+        ctx: TenantContext,
+        *,
+        emp,
+        leave_type_id: UUID,
+        start_date: date,
+    ) -> None:
+        """If ERP has no open balance for this type/FY, seed from HRMS profile snapshot."""
+        from decimal import Decimal
+
+        from modules.foundation.models.hrms_user_profile import HrmsUserProfile
+        from modules.foundation.service.hrms_user_profile_service import (
+            _normalize_leave_balances,
+        )
+        from modules.hr.domain.leave_accrual_calendar import leave_financial_year
+        from modules.hr.models.leave_type import HrLeaveType
+        from modules.hr.service.leave_service import LeaveBalanceService
+
+        fy = leave_financial_year(start_date)
+        existing = None
+        for bal in self._leave_balances.list(ctx, emp.company_id, employee_id=emp.id):
+            if (
+                bal.leave_type_id == leave_type_id
+                and bal.balance_year == fy
+                and str(getattr(bal, "status", "")).lower() == "open"
+                and not getattr(bal, "is_deleted", False)
+            ):
+                existing = bal
+                break
+        if existing is not None:
+            return
+
+        lt = self._db.get(HrLeaveType, leave_type_id)
+        if lt is None or getattr(lt, "is_deleted", False):
+            return
+        code = (getattr(lt, "leave_type_code", None) or "").strip().upper()
+        if not code:
+            return
+
+        profile = self._db.scalar(
+            select(HrmsUserProfile).where(
+                HrmsUserProfile.tenant_id == ctx.tenant_id,
+                HrmsUserProfile.employee_id == emp.id,
+                HrmsUserProfile.is_deleted.is_(False),
+            ).limit(1)
+        )
+        if profile is None:
+            return
+        hrms_rows = _normalize_leave_balances(profile.leave_balances)
+        match = next(
+            (
+                row
+                for row in hrms_rows
+                if str(row.get("leave_type_code") or "").strip().upper() == code
+            ),
+            None,
+        )
+        if match is None:
+            return
+
+        def _d(key: str) -> Decimal:
+            try:
+                return Decimal(str(match.get(key) if match.get(key) is not None else 0))
+            except Exception:  # noqa: BLE001
+                return Decimal("0")
+
+        opening = _d("opening_balance")
+        accrued = _d("accrued")
+        used = _d("used")
+        closing = match.get("closing_balance")
+        if closing is None:
+            closing_bal = opening + accrued - used
+        else:
+            try:
+                closing_bal = Decimal(str(closing))
+            except Exception:  # noqa: BLE001
+                closing_bal = opening + accrued - used
+
+        LeaveBalanceService(self._db).create(
+            ctx,
+            branch_id=emp.branch_id,
+            employee_id=emp.id,
+            company_id=emp.company_id,
+            leave_type_id=leave_type_id,
+            balance_year=fy,
+            opening_balance=opening,
+            accrued=accrued,
+            used=used,
+            closing_balance=closing_bal,
+            status="open",
+        )
+
     def create_leave_request(
         self, ctx: TenantContext, body: EssLeaveRequestCreate
     ) -> EssLeaveRequestResponse:
@@ -726,6 +819,12 @@ class EssService:
 
         require_flag(self._db, tenant_id=ctx.tenant_id, flag_key="leave")
         emp = self.resolve_employee(ctx)
+        self._ensure_leave_balance_from_hrms(
+            ctx,
+            emp=emp,
+            leave_type_id=body.leave_type_id,
+            start_date=body.start_date,
+        )
         row = self._leave_requests.create(
             ctx,
             branch_id=emp.branch_id,
@@ -736,6 +835,7 @@ class EssService:
             end_date=body.end_date,
             days_count=body.days_count,
             reason=body.reason,
+            portion=body.portion,
         )
         submitted = self._leave_requests.submit(ctx, row.id)
         leave_type_code = None
@@ -759,8 +859,9 @@ class EssService:
                 "leave_type_id": str(body.leave_type_id),
                 "start_date": body.start_date.isoformat(),
                 "end_date": body.end_date.isoformat(),
-                "days_count": float(body.days_count),
+                "days_count": float(getattr(submitted, "days_count", body.days_count) or body.days_count),
                 "reason": body.reason,
+                "portion": body.portion,
             },
         )
         return _leave_request_response(submitted)

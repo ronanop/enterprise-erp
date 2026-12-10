@@ -49,6 +49,7 @@ import {
   LayoutTemplate,
   Layers,
   ListChecks,
+  ListTodo,
   ListTree,
   Megaphone,
   MessageSquare,
@@ -147,6 +148,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Wallet,
     items: [
       { title: "Dashboard", href: "/finance", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/finance/my-jobs", icon: ListTodo },
       { title: "Accounts Receivable", href: "/finance/accounts-receivable", icon: HandCoins },
       { title: "Accounts Payable", href: "/finance/accounts-payable", icon: Receipt },
       { title: "Invoice Generation", href: "/finance/invoice-generation", icon: FilePlus },
@@ -162,6 +164,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: FileText,
     items: [
       { title: "Overview", href: "/documents", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/documents/my-jobs", icon: ListTodo },
       { title: "Folders", href: "/documents/folders", icon: Folder },
       { title: "Documents", href: "/documents/documents", icon: Files },
       { title: "Versions", href: "/documents/document-versions", icon: History },
@@ -179,6 +182,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: BarChart3,
     items: [
       { title: "Overview", href: "/analytics", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/analytics/my-jobs", icon: ListTodo },
       { title: "Dashboards", href: "/analytics/dashboards", icon: LayoutGrid },
       { title: "Reports", href: "/analytics/reports", icon: FileBarChart },
       { title: "KPIs", href: "/analytics/kpis", icon: Gauge },
@@ -196,6 +200,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Boxes,
     items: [
       { title: "Overview", href: "/inventory", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/inventory/my-jobs", icon: ListTodo },
       { title: "Stock", href: "/inventory/stock", icon: Package },
       { title: "Bins", href: "/inventory/bins", icon: Grid3x3 },
       { title: "Batches", href: "/inventory/batches", icon: Layers },
@@ -213,6 +218,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Factory,
     items: [
       { title: "Overview", href: "/manufacturing", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/manufacturing/my-jobs", icon: ListTodo },
       { title: "BOMs", href: "/manufacturing/boms", icon: ListTree },
       { title: "Orders", href: "/manufacturing/production-orders", icon: ClipboardList },
       { title: "Issues", href: "/manufacturing/material-issues", icon: PackageMinus },
@@ -230,6 +236,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: ClipboardCheck,
     items: [
       { title: "Overview", href: "/quality", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/quality/my-jobs", icon: ListTodo },
       { title: "Incoming", href: "/quality/incoming-inspections", icon: PackageSearch },
       { title: "In-Process", href: "/quality/inprocess-inspections", icon: Activity },
       { title: "Final", href: "/quality/final-inspections", icon: BadgeCheck },
@@ -247,6 +254,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Banknote,
     items: [
       { title: "Overview", href: "/payroll", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/payroll/my-jobs", icon: ListTodo },
       { title: "Periods", href: "/payroll/payroll-periods", icon: CalendarRange },
       { title: "Salaries", href: "/payroll/employee-salaries", icon: Banknote },
       { title: "Runs", href: "/payroll/payroll-runs", icon: Play },
@@ -264,6 +272,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: UserPlus,
     items: [
       { title: "Overview", href: "/recruitment", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/recruitment/my-jobs", icon: ListTodo },
       { title: "Requisitions", href: "/recruitment/job-requisitions", icon: FilePlus },
       { title: "Postings", href: "/recruitment/job-postings", icon: Megaphone },
       { title: "Candidates", href: "/recruitment/candidates", icon: Users },
@@ -281,6 +290,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Headphones,
     items: [
       { title: "Overview", href: "/helpdesk", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/helpdesk/my-jobs", icon: ListTodo },
       { title: "Tickets", href: "/helpdesk/tickets", icon: Ticket },
       { title: "Assignments", href: "/helpdesk/ticket-assignments", icon: UserCheck },
       { title: "Escalations", href: "/helpdesk/ticket-escalations", icon: TrendingUp },
@@ -298,6 +308,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
     icon: Store,
     items: [
       { title: "Overview", href: "/ecommerce", icon: LayoutDashboard },
+      { title: "My Jobs", href: "/ecommerce/my-jobs", icon: ListTodo },
       { title: "Stores", href: "/ecommerce/stores", icon: Store },
       { title: "Listings", href: "/ecommerce/product-listings", icon: Tags },
       { title: "Carts", href: "/ecommerce/customer-carts", icon: ShoppingCart },

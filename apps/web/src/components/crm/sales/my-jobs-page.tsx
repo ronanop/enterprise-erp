@@ -118,7 +118,7 @@ type SortKey = "title" | "created_at";
 
 function myJobDetailHref(task: ApprovalTask): string {
   const base = myJobEntityHref(task.entity_type, task.entity_id);
-  if (base === "/crm/my-jobs") return base;
+  if (base === "/crm/my-jobs" || base === "/crm/job-workspace") return base;
   const sep = base.includes("?") ? "&" : "?";
   return `${base}${sep}from=my-jobs`;
 }

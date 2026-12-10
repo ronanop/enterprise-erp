@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   FileText,
   LayoutDashboard,
+  ListTodo,
   MapPin,
   Monitor,
   Package,
@@ -260,6 +261,18 @@ export function buildAssetSidebarNav(access: AssetNavAccess): AssetManagementNav
       items: switcherItems.map(({ domain: _d, ...item }) => item),
     });
   }
+
+  groups.push({
+    title: "Workspace",
+    items: [
+      {
+        title: "My Jobs",
+        href: "/assets/my-jobs",
+        icon: ListTodo,
+        match: "exact",
+      },
+    ],
+  });
 
   const active =
     access.activeDomain && canSee(access.activeDomain)

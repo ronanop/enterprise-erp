@@ -86,8 +86,12 @@ class ApprovalTaskService:
         # the caller is a real CRM/ERP admin. Never expand a mine=true request
         # into every open step — that made non-assignees see all jobs as
         # “Awaiting” when admin detection disagreed with the UI.
+        #
+        # mine=true must also skip CRM company-grant scope: Procurement SCM
+        # freight owners often have no CRM sales-account grants, and
+        # apply_crm_filter would otherwise return zero rows (false()).
         is_admin = self._is_crm_admin(ctx)
-        tenant_wide = bool(is_admin and not my_tasks_only)
+        tenant_wide = bool(is_admin and not my_tasks_only) or bool(my_tasks_only)
 
         if tenant_wide:
             cid = company_id  # optional narrow; None = all companies in tenant
@@ -116,6 +120,8 @@ class ApprovalTaskService:
                 requested_by=ctx.user_id,
                 entity_type=entity_type,
                 entity_id=entity_id,
+                # Sent-by-me tracking still uses company grants when available;
+                # assignees already loaded above via tenant_wide mine query.
                 tenant_wide=False,
             )
             by_id = {row.id: row for row in rows}
@@ -222,6 +228,12 @@ class ApprovalTaskService:
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmApprovalTask:
         is_admin = self._is_crm_admin(ctx)
         row = self._repo.get(ctx, row_id, tenant_wide=is_admin)
+        if row is None and not is_admin and ctx.user_id is not None:
+            # Assignees without CRM company grants (e.g. SCM freight) still need
+            # to open and decide their own task.
+            candidate = self._repo.get(ctx, row_id, tenant_wide=True)
+            if candidate is not None and candidate.assigned_user_id == ctx.user_id:
+                row = candidate
         if row is None:
             raise NotFoundException("My Jobs task not found")
         return row
@@ -468,9 +480,16 @@ class ApprovalTaskService:
                 )
 
         is_admin = self._is_crm_admin(ctx)
+        is_assignee = ctx.user_id is not None and task.assigned_user_id == ctx.user_id
         # Company-access fan-out spans every CRM/ERP admin; always clear siblings
         # tenant-wide so a decided request cannot leave ghost Approve rows.
-        sibling_tenant_wide = is_admin or task.entity_type == "company_access_request"
+        # Assignees without CRM company grants (SCM freight) also need tenant-wide
+        # sibling cancel + update so the write is not filtered to false().
+        sibling_tenant_wide = (
+            is_admin
+            or is_assignee
+            or task.entity_type == "company_access_request"
+        )
         # Apply blueprint / side effects while the task is still pending so a
         # failure (e.g. service PO spawn) does not leave My Jobs "approved"
         # while the opportunity stays locked.
@@ -515,7 +534,7 @@ class ApprovalTaskService:
         task = self._repo.update(
             ctx,
             task_id,
-            tenant_wide=is_admin,
+            tenant_wide=is_admin or is_assignee,
             status=decision,
             decision_remark=remark,
             decided_at=utcnow(),

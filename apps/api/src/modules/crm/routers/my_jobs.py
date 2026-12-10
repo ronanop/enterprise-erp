@@ -14,11 +14,27 @@ from modules.crm.schemas import (
     CrmApprovalUserOption,
 )
 from modules.crm.service import ApprovalTaskService
-from modules.foundation.dependencies import require_permission
+from core.exceptions import ForbiddenException
+from modules.foundation.dependencies import (
+    _module_assignment_unlocks,
+    get_tenant_context,
+    require_permission,
+)
 from modules.foundation.domain.value_objects import TenantContext
+from modules.foundation.service.rbac_service import RBACService
 from shared.schemas import APIResponse
 
 my_jobs_router = APIRouter(prefix="/my-jobs", tags=["CRM - My Jobs"])
+
+_ADMIN_TYPES = frozenset({"super_admin", "tenant_admin"})
+
+
+def _has_my_jobs_permission(db: Session, ctx: TenantContext, code: str) -> bool:
+    if ctx.user_type in _ADMIN_TYPES:
+        return True
+    if RBACService(db).has_permission(ctx.user_id, ctx.tenant_id, code):
+        return True
+    return _module_assignment_unlocks(db, ctx, code)
 
 
 @my_jobs_router.get("/approval-users", response_model=APIResponse[list[CrmApprovalUserOption]])
@@ -35,17 +51,18 @@ def list_approval_users(
 
 @my_jobs_router.get("/inbox", response_model=APIResponse[list[dict]])
 def list_approval_inbox(
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.my_jobs:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ):
+    """Any signed-in user may load their own CRM approval inbox (cross-module My Jobs)."""
     rows = ApprovalTaskService(db).list_inbox_for_user(ctx, limit=limit)
     return APIResponse(message="OK", data=rows)
 
 
 @my_jobs_router.get("", response_model=APIResponse[list[ApprovalTaskResponse]])
 def list_my_jobs(
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.my_jobs:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
@@ -55,12 +72,20 @@ def list_my_jobs(
     entity_type: Annotated[str | None, Query(max_length=50)] = None,
     entity_id: UUID | None = None,
 ):
+    """List CRM My Jobs.
+
+    Cross-module: any authenticated user can list *their own* assigned tasks
+    (``mine=true``). Tenant-wide / filtered browse still requires ``crm.my_jobs:read``.
+    """
+    privileged = _has_my_jobs_permission(db, ctx, "crm.my_jobs:read")
+    if not mine and not privileged:
+        raise ForbiddenException("Missing permission: crm.my_jobs:read")
     rows = ApprovalTaskService(db).list(
         ctx,
         company_id=company_id,
         team_role=team_role,
         status=status,
-        my_tasks_only=mine,
+        my_tasks_only=True if not privileged else mine,
         entity_type=entity_type,
         entity_id=entity_id,
     )
@@ -70,9 +95,10 @@ def list_my_jobs(
 @my_jobs_router.get("/{task_id}", response_model=APIResponse[ApprovalTaskResponse])
 def get_my_job(
     task_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.my_jobs:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
+    """Assignees can open their task without a CRM module assignment."""
     return APIResponse(message="OK", data=ApprovalTaskService(db).get(ctx, task_id))
 
 
@@ -80,7 +106,7 @@ def get_my_job(
 def respond_my_job(
     task_id: UUID,
     body: ApprovalTaskRespondRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.my_jobs:decide"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
     """BOQ/SOW: confirm within 1 hour whether the document can be submitted."""
@@ -92,9 +118,10 @@ def respond_my_job(
 def decide_my_job(
     task_id: UUID,
     body: ApprovalTaskDecisionRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("crm.my_jobs:decide"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ):
+    """Decide an assigned job. Service enforces assignee / admin rules."""
     row = ApprovalTaskService(db).decide(
         ctx,
         task_id,

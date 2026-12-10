@@ -69,6 +69,12 @@ import { leaveStatusDisplay } from "@/utils/leave-status";
 
 const LEAVE_REALTIME_SCOPES = ["leave", "home"];
 
+const LEAVE_PORTIONS = [
+  { id: "full_day" as const, label: "Full day" },
+  { id: "first_half" as const, label: "First half" },
+  { id: "second_half" as const, label: "Second half" },
+];
+
 export default function LeaveScreen() {
   const router = useRouter();
   const { me } = useAuth();
@@ -92,6 +98,9 @@ export default function LeaveScreen() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [daysCount, setDaysCount] = useState("1");
+  const [portion, setPortion] = useState<
+    "full_day" | "first_half" | "second_half"
+  >("full_day");
   const [reason, setReason] = useState("");
 
   const typeName = useMemo(() => {
@@ -330,6 +339,8 @@ export default function LeaveScreen() {
     onRefresh: quietLeaveRefresh,
   });
 
+  const isSingleDay = Boolean(startDate && endDate && startDate === endDate);
+
   useEffect(() => {
     if (!startDate || !endDate) return;
     const start = new Date(startDate);
@@ -341,16 +352,25 @@ export default function LeaveScreen() {
     ) {
       return;
     }
+    if (portion !== "full_day") {
+      if (startDate !== endDate) {
+        setPortion("full_day");
+        return;
+      }
+      setDaysCount("0.5");
+      return;
+    }
     const days =
       Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
     setDaysCount(String(days));
-  }, [startDate, endDate]);
+  }, [startDate, endDate, portion]);
 
   async function openApply(typeId?: string) {
     setLeaveTypeId(typeId ?? "");
     setStartDate("");
     setEndDate("");
     setDaysCount("1");
+    setPortion("full_day");
     setReason("");
     // Balance-card shortcut already chose a type → jump to dates.
     // FAB / generic Apply must stay on Type until the employee picks one.
@@ -394,12 +414,14 @@ export default function LeaveScreen() {
         start_date: startDate,
         end_date: endDate,
         days_count: daysCount,
+        portion,
         reason: reason.trim() || undefined,
       });
       closeApply();
       setReason("");
       setStartDate("");
       setEndDate("");
+      setPortion("full_day");
       setMessage("Leave submitted");
       if (me?.employee_id) {
         invalidateEssScopes(me.employee_id, ["leave", "home"]);
@@ -790,11 +812,49 @@ export default function LeaveScreen() {
                     onRangeChange={(start, end) => {
                       setStartDate(start);
                       setEndDate(end);
+                      if (start !== end) setPortion("full_day");
                     }}
                   />
                   <Text style={styles.calendarHint}>
-                    Tap once for start, again for end (same day = 1 day leave)
+                    Tap once for start, again for end. Same day → choose full or
+                    half day below.
                   </Text>
+                  {startDate && endDate ? (
+                    <View style={styles.portionBlock}>
+                      <Text style={styles.portionLabel}>Day portion</Text>
+                      <View style={styles.portionChips}>
+                        {LEAVE_PORTIONS.map((p) => {
+                          const halfDisabled =
+                            p.id !== "full_day" && !isSingleDay;
+                          return (
+                            <Button
+                              key={p.id}
+                              title={p.label}
+                              variant={
+                                portion === p.id ? "primary" : "secondary"
+                              }
+                              disabled={halfDisabled}
+                              onPress={() => {
+                                if (halfDisabled) return;
+                                setPortion(p.id);
+                                if (p.id !== "full_day") {
+                                  setEndDate(startDate);
+                                  setDaysCount("0.5");
+                                }
+                              }}
+                              style={styles.portionChip}
+                            />
+                          );
+                        })}
+                      </View>
+                      {!isSingleDay ? (
+                        <Text style={styles.portionHint}>
+                          Half day is available when start and end are the same
+                          day.
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
                   <View style={styles.modalActions}>
                     <Button
                       title="Back"
@@ -1111,6 +1171,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.onSurfaceVariant,
   },
+  portionBlock: { gap: 8, marginTop: 4 },
+  portionLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.onSurface,
+  },
+  portionChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  portionChip: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: radii.full,
+  },
+  portionHint: { fontSize: 12, color: colors.onSurfaceVariant },
   reviewCard: {
     borderRadius: 12,
     backgroundColor: colors.surfaceLow,

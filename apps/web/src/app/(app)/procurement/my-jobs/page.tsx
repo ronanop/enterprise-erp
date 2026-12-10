@@ -1,5 +1,5 @@
-import { ProcurementInvoiceJobsPage } from "@/components/procurement/procurement-invoice-jobs-page";
+import { PlatformMyJobsPage } from "@/components/platform/platform-my-jobs-page";
 
 export default function ProcurementMyJobsRoutePage() {
-  return <ProcurementInvoiceJobsPage />;
+  return <PlatformMyJobsPage />;
 }

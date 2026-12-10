@@ -8,9 +8,11 @@ import {
 } from "@/services/projects-portal-service";
 import {
   getProcApprovalCapabilities,
+  listMyInvoiceGenerationTasks,
   listScmChargeApprovals,
   listScmFinalizeApprovals,
   listScmHoldApprovals,
+  type ProcInvoiceGenerationTask,
   type ScmChargeApproval,
   type ScmFinalizeApproval,
   type ScmHoldApproval,
@@ -27,6 +29,8 @@ export type PlatformMyJobOpenMode = "link" | "invoice_generation_dialog";
 export type PlatformMyJobActionKind =
   | "crm_approve"
   | "crm_complex"
+  /** OVF freight request for SCM — completed from Procurement My Jobs (no CRM module needed). */
+  | "crm_provide_freight"
   | "proc_accept_po"
   | "proc_issue_po"
   | "proc_hold"
@@ -57,6 +61,8 @@ export type PlatformMyJobRow = {
   crmTaskId?: string;
   crmAction?: string | null;
   approveLabel?: string;
+  /** Brief / notes from the requester (e.g. OVF freight request). */
+  remarks?: string | null;
 };
 
 export type PlatformMyJobModuleSection = {
@@ -80,7 +86,6 @@ const MODULE_META: Record<
 };
 
 const CRM_COMPLEX_ACTIONS = new Set([
-  "provide_freight",
   "provide_supporting_items",
   "price_supporting_items",
   "provide_service_visits",
@@ -88,8 +93,10 @@ const CRM_COMPLEX_ACTIONS = new Set([
   "provide_sow_attachment",
 ]);
 
+const FREIGHT_PROVIDE_ACTION = "provide_freight";
+
 function crmApproveLabel(action: string | null | undefined): string {
-  if (action === "provide_freight") return "Submit freight";
+  if (action === FREIGHT_PROVIDE_ACTION) return "Submit freight";
   if (action === "provide_supporting_items") return "Submit items";
   if (action === "price_supporting_items") return "Submit prices";
   if (action === "provide_service_visits") return "Submit plan";
@@ -99,30 +106,59 @@ function crmApproveLabel(action: string | null | undefined): string {
   return "Approve";
 }
 
+/** OVF freight requests belong in Procurement My Jobs (SCM), not CRM. */
+function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
+  return tasks
+    .filter((task) => (task.action || "") === FREIGHT_PROVIDE_ACTION)
+    .map((task) => {
+      const brief = (task.remarks || "").trim();
+      return {
+        id: `proc-ovf-freight-${task.id}`,
+        title: task.title || "Provide freight charges",
+        reference: task.task_code,
+        detail:
+          brief.slice(0, 140) ||
+          [task.entity_type, task.team_role].filter(Boolean).join(" · ") ||
+          "Freight request from CRM OVF",
+        remarks: task.remarks,
+        status: task.status,
+        href: "/procurement/my-jobs",
+        ovfId: task.entity_type === "ovf" ? task.entity_id : undefined,
+        actionKind: "crm_provide_freight" as const,
+        crmTaskId: task.id,
+        crmAction: FREIGHT_PROVIDE_ACTION,
+        approveLabel: "Submit freight",
+      };
+    });
+}
+
 function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
-  return tasks.map((task) => {
-    const action = task.action || null;
-    const complex = Boolean(action && CRM_COMPLEX_ACTIONS.has(action));
-    const base = myJobEntityHref(task.entity_type, task.entity_id);
-    const href =
-      base === "/crm/my-jobs"
-        ? base
-        : `${base}${base.includes("?") ? "&" : "?"}from=my-jobs`;
-    return {
-      id: `crm-${task.id}`,
-      title: task.title || task.task_code,
-      reference: task.task_code,
-      detail: [task.entity_type, task.team_role].filter(Boolean).join(" · ") || "Approval",
-      status: task.status,
-      href: complex ? "/crm/my-jobs" : href,
-      actionKind: complex ? ("crm_complex" as const) : ("crm_approve" as const),
-      crmTaskId: task.id,
-      crmAction: action,
-      approveLabel: crmApproveLabel(action),
-      showQuoteDownload: task.entity_type === "quote",
-      quoteId: task.entity_type === "quote" ? task.entity_id : undefined,
-    };
-  });
+  return tasks
+    .filter((task) => (task.action || "") !== FREIGHT_PROVIDE_ACTION)
+    .map((task) => {
+      const action = task.action || null;
+      const complex = Boolean(action && CRM_COMPLEX_ACTIONS.has(action));
+      const base = myJobEntityHref(task.entity_type, task.entity_id);
+      const href =
+        base === "/crm/my-jobs" || base === "/crm/job-workspace"
+          ? base
+          : `${base}${base.includes("?") ? "&" : "?"}from=my-jobs`;
+      return {
+        id: `crm-${task.id}`,
+        title: task.title || task.task_code,
+        reference: task.task_code,
+        detail: [task.entity_type, task.team_role].filter(Boolean).join(" · ") || "Approval",
+        status: task.status,
+        // Complex CRM actions (BOQ/SOW attach, …) need the CRM job workspace UI.
+        href: complex ? "/crm/job-workspace" : href,
+        actionKind: complex ? ("crm_complex" as const) : ("crm_approve" as const),
+        crmTaskId: task.id,
+        crmAction: action,
+        approveLabel: crmApproveLabel(action),
+        showQuoteDownload: task.entity_type === "quote",
+        quoteId: task.entity_type === "quote" ? task.entity_id : undefined,
+      };
+    });
 }
 
 function projectRows(jobs: ProjectMyJob[]): PlatformMyJobRow[] {
@@ -229,44 +265,68 @@ function freightApprovalRows(
     }));
 }
 
+function invoiceGenerationRows(
+  tasks: ProcInvoiceGenerationTask[],
+): PlatformMyJobRow[] {
+  return tasks
+    .filter((task) => (task.status || "").toLowerCase() === "pending")
+    .map((task) => ({
+      id: `proc-inv-${task.id}`,
+      title: task.title || "Invoice generation",
+      reference: task.task_code || task.purchase_order_number || task.grn_number,
+      detail:
+        [task.customer_name, task.vendor_name, task.items_summary]
+          .filter(Boolean)
+          .join(" · ") || "Accounts invoice",
+      status: task.status,
+      href: "/procurement/my-jobs",
+      openMode: "invoice_generation_dialog" as const,
+      invoiceTaskId: task.id,
+      orderId: task.order_header_id,
+      receiptBatchId: task.receipt_batch_id,
+      showPoDownload: true,
+      actionKind: "proc_invoice" as const,
+      approveLabel: "Generate invoice",
+    }));
+}
+
 async function procurementRows(): Promise<PlatformMyJobRow[]> {
-  const [finalizeRows, holdRows, chargeRows, caps] = await Promise.all([
-    listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
-    listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
-    listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
-    getProcApprovalCapabilities().catch(() => ({
-      is_module_admin: false,
-      steps: [] as string[],
-      can_decide_approvals: false,
-    })),
-  ]);
+  const [finalizeRows, holdRows, chargeRows, invoiceTasks, crmMine, caps] =
+    await Promise.all([
+      listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
+      listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
+      listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
+      listMyInvoiceGenerationTasks("pending").catch(
+        () => [] as ProcInvoiceGenerationTask[],
+      ),
+      // SCM freight requests are CRM tasks but owned by Procurement assignees.
+      listMyJobs({ mine: true, status: "pending" }).catch(() => [] as ApprovalTask[]),
+      getProcApprovalCapabilities().catch(() => ({
+        is_module_admin: false,
+        steps: [] as string[],
+        can_decide_approvals: false,
+      })),
+    ]);
   const steps = new Set(caps.steps || []);
   return [
+    ...ovfFreightRequestRows(crmMine),
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
+    ...invoiceGenerationRows(invoiceTasks),
   ];
 }
 
-function shouldLoadModule(
-  moduleKey: string,
-  moduleKeys: string[],
-  adminModuleKeys: string[],
-  isErpAdmin: boolean,
-): boolean {
-  if (isErpAdmin) return true;
-  if (adminModuleKeys.includes(moduleKey)) return true;
-  return moduleKeys.includes(moduleKey);
-}
-
 /**
- * Load pending jobs for each module the user can access.
- * Only modules that return at least one job (or an error) are included.
+ * Load pending jobs across modules.
+ * Always attempts every source; APIs enforce access (401/403 → omit section).
+ * That way Procurement users still see CRM / Projects jobs they are assigned to
+ * without switching module shells.
  */
-export async function loadPlatformMyJobs(input: {
-  moduleKeys: string[];
-  adminModuleKeys: string[];
-  isErpAdmin: boolean;
+export async function loadPlatformMyJobs(_input?: {
+  moduleKeys?: string[];
+  adminModuleKeys?: string[];
+  isErpAdmin?: boolean;
 }): Promise<PlatformMyJobModuleSection[]> {
   const sections: PlatformMyJobModuleSection[] = [];
 
@@ -307,16 +367,6 @@ export async function loadPlatformMyJobs(input: {
 
   await Promise.all(
     loaders.map(async ({ key, run }) => {
-      if (
-        !shouldLoadModule(
-          key,
-          input.moduleKeys,
-          input.adminModuleKeys,
-          input.isErpAdmin,
-        )
-      ) {
-        return;
-      }
       const meta = MODULE_META[key];
       try {
         const jobs = await run();

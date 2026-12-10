@@ -807,6 +807,8 @@ class LeaveRequestService:
         start_date = fields["start_date"]
         end_date = fields["end_date"]
         leave_type_id = fields["leave_type_id"]
+        # No leave_request.portion column — consume for days_count only.
+        portion = str(fields.pop("portion", "full_day") or "full_day").strip().lower()
         leave_type = self._types.get(ctx, leave_type_id)
         if leave_type is None:
             raise NotFoundException("Leave type not found")
@@ -822,6 +824,17 @@ class LeaveRequestService:
         if fields["days_count"] <= 0:
             raise AppException(
                 "Selected dates have no working days. Choose weekdays to apply leave."
+            )
+        if portion in {"first_half", "second_half"}:
+            working = Decimal(str(fields["days_count"]))
+            if start_date != end_date or working != Decimal("1"):
+                raise AppException(
+                    "Half-day leave is only for a single working day."
+                )
+            fields["days_count"] = Decimal("0.5")
+        elif portion not in {"full_day", ""}:
+            raise AppException(
+                "portion must be full_day, first_half, or second_half"
             )
         # Leave cycle: calendar months only (past/current). Posted balance only - no early credit.
         assert_no_future_calendar_month_leave(start_date, end_date)

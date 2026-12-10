@@ -201,6 +201,7 @@ export const essService = {
     end_date: string;
     days_count: string | number;
     reason?: string;
+    portion?: "full_day" | "first_half" | "second_half";
   }) =>
     env.useMock
       ? wrapMock(() => mockApi.createLeaveRequest(body))
