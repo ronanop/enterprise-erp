@@ -46,6 +46,100 @@ class GLRepository(FinanceScopedRepository):
         sort_by: str = "entry_date",
         sort_dir: str = "asc",
     ) -> list[FinGlEntry]:
+        stmt = self._filtered_entries_stmt(
+            ctx,
+            company_id,
+            account_id=account_id,
+            period_id=period_id,
+            fiscal_year_id=fiscal_year_id,
+            branch_id=branch_id,
+            cost_center_id=cost_center_id,
+            currency_code=currency_code,
+            journal_status=journal_status,
+            from_date=from_date,
+            to_date=to_date,
+            search=search,
+        )
+        stmt = self._ordered(stmt, sort_by, sort_dir)
+        return list(self.db.scalars(stmt).all())
+
+    def page_entries(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int,
+        limit: int,
+        account_id: UUID | None = None,
+        period_id: UUID | None = None,
+        fiscal_year_id: UUID | None = None,
+        branch_id: UUID | None = None,
+        cost_center_id: UUID | None = None,
+        currency_code: str | None = None,
+        journal_status: str | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        search: str | None = None,
+        sort_by: str = "entry_date",
+        sort_dir: str = "asc",
+        with_totals: bool = True,
+    ) -> tuple[list[FinGlEntry], int, float, float]:
+        """DB-level page + (count, sum debit, sum credit) over the whole filtered set."""
+        base = self._filtered_entries_stmt(
+            ctx,
+            company_id,
+            account_id=account_id,
+            period_id=period_id,
+            fiscal_year_id=fiscal_year_id,
+            branch_id=branch_id,
+            cost_center_id=cost_center_id,
+            currency_code=currency_code,
+            journal_status=journal_status,
+            from_date=from_date,
+            to_date=to_date,
+            search=search,
+        )
+        total = 0
+        total_debit = total_credit = 0.0
+        if with_totals:
+            sub = base.order_by(None).subquery()
+            row = self.db.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(sub.c.base_debit_amount), 0),
+                    func.coalesce(func.sum(sub.c.base_credit_amount), 0),
+                ).select_from(sub)
+            ).one()
+            total, total_debit, total_credit = int(row[0]), float(row[1]), float(row[2])
+        stmt = self._ordered(base, sort_by, sort_dir).offset(offset).limit(limit)
+        rows = list(self.db.scalars(stmt).all())
+        if not with_totals:
+            total = offset + len(rows)
+        return rows, total, total_debit, total_credit
+
+    @staticmethod
+    def _ordered(stmt, sort_by: str, sort_dir: str):
+        col = _SORTABLE.get(sort_by, FinGlEntry.entry_date)
+        order = col.desc() if sort_dir.lower() == "desc" else col.asc()
+        # id as final tiebreaker keeps OFFSET paging stable.
+        return stmt.order_by(order, FinGlEntry.entry_number.asc(), FinGlEntry.id.asc())
+
+    def _filtered_entries_stmt(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        account_id: UUID | None = None,
+        period_id: UUID | None = None,
+        fiscal_year_id: UUID | None = None,
+        branch_id: UUID | None = None,
+        cost_center_id: UUID | None = None,
+        currency_code: str | None = None,
+        journal_status: str | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        search: str | None = None,
+    ):
         stmt = select(FinGlEntry).where((FinGlEntry.company_id == company_id if company_id is not None else true()))
         stmt = self.apply_finance_filter(stmt, FinGlEntry, ctx, branch_scoped=True)
         if account_id:
@@ -77,10 +171,7 @@ class GLRepository(FinanceScopedRepository):
                     FinGlEntry.description.ilike(q),
                 )
             )
-        col = _SORTABLE.get(sort_by, FinGlEntry.entry_date)
-        order = col.desc() if sort_dir.lower() == "desc" else col.asc()
-        stmt = stmt.order_by(order, FinGlEntry.entry_number.asc())
-        return list(self.db.scalars(stmt).all())
+        return stmt
 
     def get_entry(self, ctx: TenantContext, entry_id: UUID) -> FinGlEntry | None:
         stmt = select(FinGlEntry).where(
@@ -206,6 +297,94 @@ class GLRepository(FinanceScopedRepository):
             FinFiscalYear.is_deleted.is_(False),
         )
         return self.db.scalar(stmt)
+
+    # ---- batch lookups (avoid per-row N+1) -------------------------------------------
+
+    def journals_by_ids(self, ctx: TenantContext, ids) -> dict[UUID, FinJournalHeader]:
+        keys = {i for i in ids if i is not None}
+        if not keys:
+            return {}
+        stmt = select(FinJournalHeader).where(
+            FinJournalHeader.id.in_(keys),
+            FinJournalHeader.tenant_id == ctx.tenant_id,
+            FinJournalHeader.is_deleted.is_(False),
+        )
+        return {row.id: row for row in self.db.scalars(stmt).all()}
+
+    def periods_by_ids(self, ctx: TenantContext, ids) -> dict[UUID, FinPeriod]:
+        keys = {i for i in ids if i is not None}
+        if not keys:
+            return {}
+        stmt = select(FinPeriod).where(
+            FinPeriod.id.in_(keys),
+            FinPeriod.tenant_id == ctx.tenant_id,
+            FinPeriod.is_deleted.is_(False),
+        )
+        return {row.id: row for row in self.db.scalars(stmt).all()}
+
+    def fiscal_years_by_ids(self, ctx: TenantContext, ids) -> dict[UUID, FinFiscalYear]:
+        keys = {i for i in ids if i is not None}
+        if not keys:
+            return {}
+        stmt = select(FinFiscalYear).where(
+            FinFiscalYear.id.in_(keys),
+            FinFiscalYear.tenant_id == ctx.tenant_id,
+            FinFiscalYear.is_deleted.is_(False),
+        )
+        return {row.id: row for row in self.db.scalars(stmt).all()}
+
+    def sums_by_account(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        period_id: UUID | None = None,
+        fiscal_year_id: UUID | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+    ) -> list[tuple[UUID, str, float, float]]:
+        """(account_id, account_code, sum_debit, sum_credit) grouped in SQL."""
+        stmt = select(
+            FinGlEntry.account_id,
+            FinGlEntry.account_code,
+            func.coalesce(func.sum(FinGlEntry.base_debit_amount), 0),
+            func.coalesce(func.sum(FinGlEntry.base_credit_amount), 0),
+        ).where(
+            (FinGlEntry.company_id == company_id if company_id is not None else true()),
+        )
+        stmt = self.apply_finance_filter(stmt, FinGlEntry, ctx, branch_scoped=True)
+        if period_id:
+            stmt = stmt.where(FinGlEntry.period_id == period_id)
+        if fiscal_year_id:
+            stmt = stmt.where(FinGlEntry.fiscal_year_id == fiscal_year_id)
+        if from_date:
+            stmt = stmt.where(FinGlEntry.entry_date >= from_date)
+        if to_date:
+            stmt = stmt.where(FinGlEntry.entry_date <= to_date)
+        stmt = stmt.group_by(FinGlEntry.account_id, FinGlEntry.account_code)
+        return [
+            (r[0], r[1], float(r[2]), float(r[3])) for r in self.db.execute(stmt).all()
+        ]
+
+    def balances_before_by_account(
+        self, ctx: TenantContext, company_id: UUID | None, before_date: date
+    ) -> dict[UUID, tuple[float, float]]:
+        stmt = (
+            select(
+                FinGlEntry.account_id,
+                func.coalesce(func.sum(FinGlEntry.base_debit_amount), 0),
+                func.coalesce(func.sum(FinGlEntry.base_credit_amount), 0),
+            )
+            .where(
+                (FinGlEntry.company_id == company_id if company_id is not None else true()),
+                FinGlEntry.tenant_id == ctx.tenant_id,
+                FinGlEntry.entry_date < before_date,
+            )
+            .group_by(FinGlEntry.account_id)
+        )
+        if ctx.branch_id and not has_module_wide_data_access(ctx, "finance"):
+            stmt = stmt.where(FinGlEntry.branch_id == ctx.branch_id)
+        return {r[0]: (float(r[1]), float(r[2])) for r in self.db.execute(stmt).all()}
 
     def account_balance_before(
         self, ctx: TenantContext, company_id: UUID | None, account_id: UUID, before_date: date

@@ -24,8 +24,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useGlTablePrefs } from "@/hooks/use-gl-table-prefs";
 import { isAuthenticated } from "@/lib/auth";
-import { ApiClientError, resourceService } from "@/services/api-client";
-import { formatInrPrecise } from "@/services/finance-service";
+import { ApiClientError } from "@/services/api-client";
+import {
+  formatInrPrecise,
+  invalidateFinanceLookups,
+  listFinanceLookup,
+} from "@/services/finance-service";
 import {
   getGlSummary,
   getTrialBalancePreview,
@@ -71,9 +75,9 @@ export function GlHubPage() {
 
   const loadLookups = useCallback(async () => {
     const results = await Promise.allSettled([
-      resourceService.list("/finance/fiscal-years"),
-      resourceService.list("/finance/periods"),
-      resourceService.list("/finance/chart-of-accounts"),
+      listFinanceLookup("/finance/fiscal-years"),
+      listFinanceLookup("/finance/periods"),
+      listFinanceLookup("/finance/chart-of-accounts"),
     ]);
     if (results[0].status === "fulfilled") {
       const data = results[0].value.data;
@@ -112,9 +116,10 @@ export function GlHubPage() {
   }, []);
 
   const loadList = useCallback(async () => {
+    // Dashboard tab only shows the 8 most recent rows - don't hydrate a full page for it.
     const data = await listGlEntries({
-      page,
-      page_size: pageSize,
+      page: tab === "dashboard" ? 1 : page,
+      page_size: tab === "dashboard" ? 8 : pageSize,
       q: q || undefined,
       status: status || undefined,
       fiscal_year_id: fiscalYearId || undefined,
@@ -132,7 +137,7 @@ export function GlHubPage() {
     setTotal(data.total);
     setTotalDebit(data.total_debit);
     setTotalCredit(data.total_credit);
-  }, [page, pageSize, q, status, fiscalYearId, periodId, accountId, currency, fromDate, toDate, sortBy, sortDir]);
+  }, [tab, page, pageSize, q, status, fiscalYearId, periodId, accountId, currency, fromDate, toDate, sortBy, sortDir]);
 
   const loadPreview = useCallback(async () => {
     if (!fiscalYearId && !periodId && !fromDate) {
@@ -156,7 +161,8 @@ export function GlHubPage() {
     }
   }, [fiscalYearId, periodId, fromDate, toDate]);
 
-  const load = useCallback(async () => {
+  // Primary content first: the ledger rows. Filters/paging/tab only refetch the list.
+  const loadPrimary = useCallback(async () => {
     if (!authenticated) {
       setLoading(false);
       setError("Sign in to view the general ledger.");
@@ -165,21 +171,43 @@ export function GlHubPage() {
     setLoading(true);
     setError(null);
     try {
-      await loadLookups();
-      const tasks: Promise<unknown>[] = [loadSummary()];
-      if (tab === "inquiry" || tab === "dashboard") tasks.push(loadList());
-      await Promise.all(tasks);
-      await loadPreview();
+      await loadList();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load general ledger");
     } finally {
       setLoading(false);
     }
-  }, [authenticated, tab, loadLookups, loadSummary, loadList, loadPreview]);
+  }, [authenticated, loadList]);
+
+  // Secondary data (filter lookups, KPI summary) loads once, sequentially, after the list starts.
+  const loadSecondary = useCallback(async () => {
+    if (!authenticated) return;
+    try {
+      await loadLookups();
+      await loadSummary();
+    } catch (err) {
+      setError((prev) => prev ?? (err instanceof ApiClientError ? err.message : "Failed to load general ledger"));
+    }
+  }, [authenticated, loadLookups, loadSummary]);
+
+  const load = useCallback(async () => {
+    invalidateFinanceLookups();
+    await loadPrimary();
+    await loadSecondary();
+    await loadPreview();
+  }, [loadPrimary, loadSecondary, loadPreview]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadPrimary();
+  }, [loadPrimary]);
+
+  useEffect(() => {
+    void loadSecondary();
+  }, [loadSecondary]);
+
+  useEffect(() => {
+    void loadPreview();
+  }, [loadPreview]);
 
   useEffect(() => {
     setPrefs((p) => ({ ...p, pageSize }));

@@ -80,11 +80,16 @@ export function warmProcurementNavTarget(
   prefetchProcurementTab(href);
 }
 
+/**
+ * Idle warm-up: route code chunks only. Data prefetch for every tab at once fired a dozen
+ * heavy API calls (queue, orders, vendor-POs, inventory, 50-page vendor loop) in parallel and
+ * delayed the page the user actually opened — data is warmed per active tab / on hover instead.
+ */
 export function warmAllProcurementNavTargets(router: ReturnType<typeof useRouter>): void {
   for (const item of ALL_PROCUREMENT_NAV) {
-    warmProcurementNavTarget(router, item.href);
+    router.prefetch(item.href);
   }
-  warmProcurementNavTarget(router, "/procurement/users");
+  router.prefetch("/procurement/users");
 }
 
 function isProcurementNavActive(
@@ -123,7 +128,8 @@ export function ProcurementSidebar() {
   const { user, adminModuleKeys } = useAuthUser();
   const { isAdmin } = useProcurementRole();
   const { canDecideApprovals } = useProcurementApprovalAccess();
-  const { pendingCount } = useProcurementApprovals();
+  // Badge only: no per-row OVF PDF / document pack work in the sidebar.
+  const { pendingCount } = useProcurementApprovals({ withDocuments: false });
   const scmUnreadCount = useScmQueueUnreadCount();
   useDeliveryReminderSweep();
 

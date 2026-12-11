@@ -22,6 +22,8 @@ class VendorRepository(MasterScopedRepository):
         company_id: UUID | None = None,
         branch_id: UUID | None = None,
         branch_scoped: bool = True,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> list[VendorEntity]:
         stmt = select(MasterVendor)
         stmt = self.apply_master_filter(stmt, MasterVendor, ctx, branch_scoped=branch_scoped)
@@ -29,6 +31,12 @@ class VendorRepository(MasterScopedRepository):
             stmt = stmt.where(MasterVendor.company_id == company_id)
         if branch_id:
             stmt = stmt.where(MasterVendor.branch_id == branch_id)
+        # Stable order so DB-level pages never overlap / skip rows.
+        stmt = stmt.order_by(MasterVendor.vendor_name, MasterVendor.id)
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return [self._to_entity(r) for r in self.db.scalars(stmt).all()]
 
     def get_by_id(self, ctx: TenantContext, vendor_id: UUID) -> VendorEntity | None:

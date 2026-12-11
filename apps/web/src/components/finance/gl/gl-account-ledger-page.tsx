@@ -12,8 +12,8 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiClientError, resourceService } from "@/services/api-client";
-import { formatInrPrecise } from "@/services/finance-service";
+import { ApiClientError } from "@/services/api-client";
+import { formatInrPrecise, listFinanceLookup } from "@/services/finance-service";
 import {
   getAccountLedger,
   type GlAccountLedger,
@@ -34,8 +34,8 @@ export function GlAccountLedgerPage({ accountId }: { accountId: string }) {
 
   const loadLookups = useCallback(async () => {
     const [fy, per] = await Promise.allSettled([
-      resourceService.list("/finance/fiscal-years"),
-      resourceService.list("/finance/periods"),
+      listFinanceLookup("/finance/fiscal-years"),
+      listFinanceLookup("/finance/periods"),
     ]);
     if (fy.status === "fulfilled") {
       const data = fy.value.data;
@@ -59,7 +59,8 @@ export function GlAccountLedgerPage({ accountId }: { accountId: string }) {
     setLoading(true);
     setError(null);
     try {
-      await loadLookups();
+      // Ledger first; filter lookups are cached and must not block the table.
+      void loadLookups();
       const data = await getAccountLedger(accountId, {
         from_date: fromDate || undefined,
         to_date: toDate || undefined,

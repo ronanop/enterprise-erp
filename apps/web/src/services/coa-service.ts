@@ -1,4 +1,5 @@
 import { apiClient, resourceService } from "@/services/api-client";
+import { invalidateFinanceLookups } from "@/services/finance-service";
 
 export const COA_API = "/finance/chart-of-accounts";
 export const ACCOUNT_GROUPS_API = "/finance/account-groups";
@@ -189,16 +190,19 @@ export async function getAccount(id: string) {
 
 export async function createAccount(payload: CoaCreatePayload) {
   const res = await resourceService.create<ChartOfAccount>(COA_API, payload);
+  invalidateFinanceLookups();
   return res.data as ChartOfAccount;
 }
 
 export async function updateAccount(id: string, payload: CoaUpdatePayload) {
   const res = await resourceService.update<ChartOfAccount>(COA_API, id, payload);
+  invalidateFinanceLookups();
   return res.data as ChartOfAccount;
 }
 
 export async function deleteAccount(id: string) {
   await resourceService.delete(COA_API, id);
+  invalidateFinanceLookups();
 }
 
 export async function getCoaSummary(companyId?: string) {
@@ -238,6 +242,7 @@ export async function runCoaAction(
   const res = await resourceService.action<ChartOfAccount>(COA_API, id, action, {
     comments: comments ?? null,
   });
+  invalidateFinanceLookups();
   return res.data as ChartOfAccount;
 }
 
@@ -247,6 +252,7 @@ export async function importAccounts(rows: CoaImportRow[], companyId?: string) {
     body: { rows },
     query: { company_id: companyId },
   });
+  invalidateFinanceLookups();
   return res.data as CoaImportResult;
 }
 

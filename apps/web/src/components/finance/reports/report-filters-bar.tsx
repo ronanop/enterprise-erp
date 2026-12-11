@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ReportFilters } from "@/hooks/use-report-filters";
 import { resourceService } from "@/services/api-client";
+import { listFinanceLookup } from "@/services/finance-service";
 
 type Option = { id: string; label: string };
 
@@ -69,7 +70,7 @@ export function ReportFiltersBar({
     const tasks: Promise<void>[] = [];
     if (needsFiscal) {
       tasks.push(
-        resourceService.list("/finance/fiscal-years").then((res) => {
+        listFinanceLookup("/finance/fiscal-years").then((res) => {
           const list = Array.isArray(res.data)
             ? res.data
             : ((res.data as { items?: unknown[] })?.items ?? []);
@@ -80,7 +81,7 @@ export function ReportFiltersBar({
             }),
           );
         }),
-        resourceService.list("/finance/periods").then((res) => {
+        listFinanceLookup("/finance/periods").then((res) => {
           const list = Array.isArray(res.data)
             ? res.data
             : ((res.data as { items?: unknown[] })?.items ?? []);
@@ -95,7 +96,7 @@ export function ReportFiltersBar({
     }
     if (needsAccounts) {
       tasks.push(
-        resourceService.list("/finance/chart-of-accounts").then((res) => {
+        listFinanceLookup("/finance/chart-of-accounts").then((res) => {
           const list = Array.isArray(res.data)
             ? res.data
             : ((res.data as { items?: unknown[] })?.items ?? []);

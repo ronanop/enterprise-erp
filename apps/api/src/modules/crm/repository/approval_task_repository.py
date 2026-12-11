@@ -103,6 +103,26 @@ class ApprovalTaskRepository(CrmScopedRepository):
             row.updated_at = utcnow()
         self.db.flush()
 
+    def cancel_all_pending_for_entity(
+        self, ctx: TenantContext, entity_type: str, entity_id: UUID
+    ) -> int:
+        """Cancel every pending task (any action) for one entity, tenant-wide."""
+        stmt = select(CrmApprovalTask).where(
+            CrmApprovalTask.entity_type == entity_type,
+            CrmApprovalTask.entity_id == entity_id,
+            CrmApprovalTask.status == "pending",
+            CrmApprovalTask.is_deleted.is_(False),
+        )
+        stmt = self._apply_job_scope(stmt, ctx, tenant_wide=True)
+        rows = list(self.db.scalars(stmt).all())
+        for row in rows:
+            row.status = "cancelled"
+            row.updated_by = ctx.user_id
+            row.updated_at = utcnow()
+        if rows:
+            self.db.flush()
+        return len(rows)
+
     def find_open_for_entity(
         self,
         ctx: TenantContext,

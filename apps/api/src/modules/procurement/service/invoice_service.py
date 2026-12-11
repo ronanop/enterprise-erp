@@ -37,9 +37,16 @@ class InvoiceService:
         self._governance = ProcurementGovernanceService(db)
         self._audit = PlatformAuditFacade(db)
 
-    def list_invoices(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list_invoices(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
-        return self._repo.list_invoices(ctx, cid)
+        return self._repo.list_invoices(ctx, cid, offset=offset, limit=limit)
 
     def get_invoice(self, ctx: TenantContext, invoice_id: UUID) -> ProcInvoiceHeader:
         row = self._repo.get_invoice(ctx, invoice_id)

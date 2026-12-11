@@ -44,6 +44,8 @@ class JournalService:
         search: str | None = None,
         sort_by: str = "journal_date",
         sort_dir: str = "desc",
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         return self._repo.list_journals(
@@ -55,6 +57,36 @@ class JournalService:
             search=search,
             sort_by=sort_by,
             sort_dir=sort_dir,
+            offset=offset,
+            limit=limit,
+        )
+
+    def list_journals_page(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int,
+        limit: int,
+        status: str | None = None,
+        journal_type: str | None = None,
+        period_id: UUID | None = None,
+        search: str | None = None,
+        sort_by: str = "journal_date",
+        sort_dir: str = "desc",
+    ):
+        cid = self._scope.resolve_list_company_id(ctx, company_id)
+        return self._repo.list_journals_page(
+            ctx,
+            cid,
+            status=status,
+            journal_type=journal_type,
+            period_id=period_id,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            offset=offset,
+            limit=limit,
         )
 
     def get_journal(self, ctx: TenantContext, journal_id: UUID) -> FinJournalHeader:

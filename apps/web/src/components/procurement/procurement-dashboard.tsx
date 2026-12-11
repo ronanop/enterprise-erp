@@ -91,17 +91,18 @@ export function ProcurementDashboard() {
       setRefreshing(true);
     }
     try {
-      const [overview, inventory, vendors] = await Promise.all([
-        loadProcurementOverview(),
-        listProcurementInventory().catch(() => []),
-        listVendorOptions().catch(() => []),
-      ]);
+      // Staged: paint the KPI cards from the overview first, then fill in the inventory
+      // summary + vendor labels — each step reuses the cache and never blocks the first paint.
+      const overview = await loadProcurementOverview();
+      setData(overview);
+      setLoading(false);
+      const vendors = await listVendorOptions().catch(() => []);
       const labels: Record<string, string> = {};
       for (const vendor of vendors) {
         if (vendor.id) labels[vendor.id] = vendor.label || vendor.id;
       }
       setVendorLabels(labels);
-      setData(overview);
+      const inventory = await listProcurementInventory().catch(() => []);
       rebuildInventorySummary(inventory, labels);
     } finally {
       setLoading(false);
@@ -110,7 +111,10 @@ export function ProcurementDashboard() {
   }, [rebuildInventorySummary]);
 
   useEffect(() => {
-    void load(true);
+    // Cache-first: forcing here wiped every erp.procurement.* cache on each visit and threw
+    // away the instant paint. Mutations already invalidate; the 45s poll + Refresh button
+    // handle freshness.
+    void load(false);
   }, [load]);
 
   useEffect(() => {

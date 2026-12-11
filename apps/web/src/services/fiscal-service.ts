@@ -1,4 +1,5 @@
 import { apiClient, resourceService } from "@/services/api-client";
+import { invalidateFinanceLookups } from "@/services/finance-service";
 
 export const FISCAL_YEARS_API = "/finance/fiscal-years";
 export const PERIODS_API = "/finance/periods";
@@ -201,16 +202,19 @@ export async function getFiscalYear(id: string) {
 
 export async function createFiscalYear(payload: FiscalCreatePayload) {
   const res = await resourceService.create<FiscalYear>(FISCAL_YEARS_API, payload);
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
 export async function updateFiscalYear(id: string, payload: FiscalUpdatePayload) {
   const res = await resourceService.update<FiscalYear>(FISCAL_YEARS_API, id, payload);
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
 export async function deleteFiscalYear(id: string) {
   await resourceService.delete(FISCAL_YEARS_API, id);
+  invalidateFinanceLookups();
 }
 
 export async function getFiscalClosePreview(id: string) {
@@ -222,11 +226,13 @@ export async function getFiscalClosePreview(id: string) {
 
 export async function closeFiscalYear(id: string) {
   const res = await resourceService.action<FiscalYear>(FISCAL_YEARS_API, id, "close");
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
 export async function archiveFiscalYear(id: string) {
   const res = await resourceService.action<FiscalYear>(FISCAL_YEARS_API, id, "archive");
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
@@ -234,6 +240,7 @@ export async function activateFiscalYear(id: string, comments?: string) {
   const res = await resourceService.action<FiscalYear>(FISCAL_YEARS_API, id, "activate", {
     comments: comments ?? null,
   });
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
@@ -241,6 +248,7 @@ export async function deactivateFiscalYear(id: string, comments?: string) {
   const res = await resourceService.action<FiscalYear>(FISCAL_YEARS_API, id, "deactivate", {
     comments: comments ?? null,
   });
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
@@ -248,6 +256,7 @@ export async function runFiscalWorkflow(id: string, action: FiscalWorkflowAction
   const res = await resourceService.action<FiscalYear>(FISCAL_YEARS_API, id, action, {
     comments: comments ?? null,
   });
+  invalidateFinanceLookups();
   return res.data as FiscalYear;
 }
 
@@ -261,6 +270,7 @@ export async function runPeriodAction(
   action: "open" | "close" | "lock" | "unlock" | "reopen" | "soft-close" | "hard-close",
 ) {
   const res = await resourceService.action<AccountingPeriod>(PERIODS_API, id, action);
+  invalidateFinanceLookups();
   return res.data as AccountingPeriod;
 }
 
@@ -273,6 +283,7 @@ export async function bulkPeriodAction(
     method: "POST",
     body: { period_ids: periodIds, action, comments: comments ?? null },
   });
+  invalidateFinanceLookups();
   return res.data as BulkPeriodResult;
 }
 
@@ -284,6 +295,7 @@ export async function importFiscalYears(
     `${FISCAL_YEARS_API}/import`,
     { method: "POST", body: { rows }, query: { company_id: companyId } },
   );
+  invalidateFinanceLookups();
   return res.data!;
 }
 

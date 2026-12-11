@@ -39,7 +39,12 @@ import {
   rejectScmOvfCharges,
   rejectScmOvfHold,
 } from "@/services/procurement-service";
-import { decideMyJob, getQuote, listQuoteLines } from "@/services/sales-crm-service";
+import {
+  decideMyJob,
+  fileToBase64,
+  getQuote,
+  listQuoteLines,
+} from "@/services/sales-crm-service";
 import {
   downloadInvoiceJobGrnPdf,
   downloadInvoiceJobPoPdf,
@@ -99,6 +104,7 @@ export function PlatformMyJobsPage() {
   const [freightMedium, setFreightMedium] = useState<string>("road");
   const [freightWeightKg, setFreightWeightKg] = useState("");
   const [freightInsurance, setFreightInsurance] = useState(false);
+  const [attachFiles, setAttachFiles] = useState<File[]>([]);
   const [deciding, setDeciding] = useState(false);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
 
@@ -199,6 +205,7 @@ export function PlatformMyJobsPage() {
     setFreightMedium("road");
     setFreightWeightKg("");
     setFreightInsurance(false);
+    setAttachFiles([]);
     setPending({ job, outcome });
   }
 
@@ -220,12 +227,41 @@ export function PlatformMyJobsPage() {
         return;
       }
     }
+    if (outcome === "approved" && job.actionKind === "crm_attach" && attachFiles.length === 0) {
+      setActionError("Choose at least one file to attach.");
+      return;
+    }
     setDeciding(true);
     setActionError(null);
     setBusyJobId(job.id);
     try {
       const kind = job.actionKind;
-      if (kind === "crm_approve" && job.crmTaskId) {
+      if (kind === "crm_attach" && job.crmTaskId) {
+        let extras:
+          | {
+              files: Array<{ file_name: string; content_base64: string; content_type: string }>;
+              file_name: string;
+              content_base64: string;
+              content_type: string;
+            }
+          | undefined;
+        if (outcome === "approved") {
+          const encoded = await Promise.all(
+            attachFiles.map(async (file) => ({
+              file_name: file.name,
+              content_type: file.type || "application/octet-stream",
+              content_base64: await fileToBase64(file),
+            })),
+          );
+          extras = {
+            files: encoded,
+            file_name: encoded[0].file_name,
+            content_type: encoded[0].content_type,
+            content_base64: encoded[0].content_base64,
+          };
+        }
+        await decideMyJob(job.crmTaskId, outcome, remark.trim() || undefined, extras);
+      } else if (kind === "crm_approve" && job.crmTaskId) {
         await decideMyJob(
           job.crmTaskId,
           outcome,
@@ -277,6 +313,7 @@ export function PlatformMyJobsPage() {
       setFreightMedium("road");
       setFreightWeightKg("");
       setFreightInsurance(false);
+      setAttachFiles([]);
       await load();
     } catch (err) {
       setActionError(
@@ -293,6 +330,9 @@ export function PlatformMyJobsPage() {
   function decisionTitle(decision: PendingDecision): string {
     const { job, outcome } = decision;
     if (outcome === "rejected") {
+      if (job.actionKind === "crm_attach") {
+        return "Can't attach this document?";
+      }
       if (job.actionKind === "proc_accept_po" || job.actionKind === "proc_issue_po") {
         return "Reject PO approval?";
       }
@@ -311,7 +351,13 @@ export function PlatformMyJobsPage() {
     const { job, outcome } = decision;
     const ref = job.reference || job.title;
     if (outcome === "rejected") {
+      if (job.actionKind === "crm_attach") {
+        return `Tell the requester why “${ref}” can't be attached. The request is sent back to Sales.`;
+      }
       return `Reject “${ref}”. The requester can revise and resubmit.`;
+    }
+    if (job.actionKind === "crm_attach") {
+      return `Upload the ${job.crmAction === "provide_sow_attachment" ? "SOW" : "BOQ"} file(s) for “${ref}”. The deal moves to approval after you submit.`;
     }
     if (job.actionKind === "crm_provide_freight") {
       return `Enter freight charges for “${ref}”. This updates the OVF without needing CRM module access.`;
@@ -365,6 +411,38 @@ export function PlatformMyJobsPage() {
               Open
             </Link>
           ) : null}
+        </div>
+      );
+    }
+
+    if (kind === "crm_attach") {
+      return (
+        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 cursor-pointer px-2.5 text-xs transition-colors duration-200"
+            disabled={busy || deciding}
+            onClick={() => openDecision(job, "approved")}
+          >
+            {job.approveLabel || "Attach file"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 cursor-pointer px-2.5 text-xs text-destructive transition-colors duration-200 hover:bg-destructive/5 hover:text-destructive"
+            disabled={busy || deciding}
+            onClick={() => openDecision(job, "rejected")}
+          >
+            Can&apos;t attach
+          </Button>
+          <Link
+            href={job.href}
+            className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted"
+          >
+            Open
+          </Link>
         </div>
       );
     }
@@ -737,9 +815,66 @@ export function PlatformMyJobsPage() {
           setFreightMedium("road");
           setFreightWeightKg("");
           setFreightInsurance(false);
+          setAttachFiles([]);
           setActionError(null);
         }}
       >
+        {pending?.outcome === "approved" && pending.job.actionKind === "crm_attach" ? (
+          <FinanceField
+            label={`${pending.job.crmAction === "provide_sow_attachment" ? "SOW" : "BOQ"} files *`}
+            className="mb-3 space-y-2"
+          >
+            <Input
+              type="file"
+              multiple
+              className="h-9 cursor-pointer"
+              disabled={deciding}
+              onChange={(e) => {
+                const selected = Array.from(e.target.files ?? []);
+                setAttachFiles((current) => {
+                  const keys = new Set(current.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
+                  const merged = [...current];
+                  for (const file of selected) {
+                    const key = `${file.name}:${file.size}:${file.lastModified}`;
+                    if (!keys.has(key)) merged.push(file);
+                  }
+                  return merged;
+                });
+                e.target.value = "";
+              }}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Choose one or more files. Any business document format is allowed.
+            </p>
+            {attachFiles.length > 0 ? (
+              <ul className="space-y-1 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+                {attachFiles.map((file, index) => (
+                  <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-1">
+                    <span
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
+                      title={file.name}
+                    >
+                      {file.name}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                      aria-label={`Remove ${file.name}`}
+                      disabled={deciding}
+                      onClick={() =>
+                        setAttachFiles((current) => current.filter((_, i) => i !== index))
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </FinanceField>
+        ) : null}
         {pending?.job.actionKind === "crm_provide_freight" && pending.job.remarks ? (
           <pre className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-xs whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             {pending.job.remarks}

@@ -13,7 +13,6 @@ from modules.master_data.dependencies import (
     PaginationParams,
     extract_update_fields,
     get_pagination,
-    paginate,
 )
 from modules.master_data.schemas import (
     VendorBulkCreateRequest,
@@ -39,8 +38,14 @@ def list_vendors(
     company_id: UUID | None = None,
     branch_id: UUID | None = None,
 ) -> APIResponse[list[VendorResponse]]:
-    vendors = VendorService(db).list_vendors(ctx, company_id=company_id, branch_id=branch_id)
-    page = paginate(vendors, pagination)
+    # DB-level LIMIT/OFFSET: never materialise the whole vendor table per page.
+    page = VendorService(db).list_vendors(
+        ctx,
+        company_id=company_id,
+        branch_id=branch_id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
     return APIResponse(
         message="Vendors retrieved",
         data=[VendorResponse(**v.__dict__) for v in page],

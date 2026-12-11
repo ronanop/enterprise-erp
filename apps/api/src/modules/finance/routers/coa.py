@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination, paginate
+from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination
 from modules.finance.schemas import (
     AccountGroupCreateRequest,
     AccountGroupResponse,
@@ -80,14 +80,21 @@ def list_accounts(
     sort_dir: Annotated[str, Query()] = "asc",
     tree: Annotated[bool, Query()] = False,
     paged: Annotated[bool, Query()] = False,
+    include_balance: Annotated[bool, Query()] = True,
 ) -> APIResponse[ChartOfAccountListResponse | list[ChartOfAccountResponse]]:
-    """Default list shape stays an array so Journal account lookups remain unchanged."""
+    """Default list shape stays an array so Journal account lookups remain unchanged.
+
+    Pass ``include_balance=false`` for dropdown lookups: skips the full GL aggregate.
+    """
     # When tree=true, return a large page so hierarchy clients get the full chart.
     page_size = max(pagination.page_size, 500) if tree else pagination.page_size
     page_num = 1 if tree else pagination.page
-    accounts = ChartOfAccountService(db).list_accounts(
+    effective = PaginationParams(page=page_num, page_size=page_size)
+    page, total = ChartOfAccountService(db).list_accounts_page(
         ctx,
         company_id,
+        offset=effective.offset,
+        limit=effective.page_size,
         status=status,
         account_type=account_type,
         account_group_id=account_group_id,
@@ -96,15 +103,14 @@ def list_accounts(
         search=q,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        include_balance=include_balance,
     )
-    effective = PaginationParams(page=page_num, page_size=page_size)
-    page = paginate(accounts, effective)
     if paged or tree:
         return APIResponse(
             message="Chart of accounts retrieved",
             data=ChartOfAccountListResponse(
                 items=page,
-                total=len(accounts),
+                total=total,
                 page=page_num,
                 page_size=page_size,
             ),

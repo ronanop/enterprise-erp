@@ -14,13 +14,24 @@ class InvoiceRepository(ProcScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
 
-    def list_invoices(self, ctx: TenantContext, company_id: UUID | None) -> list[ProcInvoiceHeader]:
+    def list_invoices(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> list[ProcInvoiceHeader]:
         stmt = select(ProcInvoiceHeader).where(ProcInvoiceHeader.is_deleted.is_(False))
         stmt = self.apply_optional_company_filter(stmt, ProcInvoiceHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcInvoiceHeader, ctx, branch_scoped=True)
-        return list(
-            self.db.scalars(stmt.order_by(ProcInvoiceHeader.document_date.desc())).all()
-        )
+        stmt = stmt.order_by(ProcInvoiceHeader.document_date.desc(), ProcInvoiceHeader.id)
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+            stmt = stmt.options(selectinload(ProcInvoiceHeader.lines))
+        return list(self.db.scalars(stmt).all())
 
     def get_invoice(self, ctx: TenantContext, invoice_id: UUID) -> ProcInvoiceHeader | None:
         stmt = (

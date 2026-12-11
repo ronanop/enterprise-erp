@@ -112,6 +112,59 @@ class COARepository(FinanceScopedRepository):
         )
         return self.db.scalar(stmt)
 
+    def count_accounts(self, ctx: TenantContext, company_id: UUID | None) -> tuple[int, int]:
+        """(total accounts, active posting accounts) via one aggregate query."""
+        stmt = select(
+            func.count(),
+            func.count().filter(
+                FinChartOfAccount.status == "active",
+                FinChartOfAccount.is_posting_account.is_(True),
+            ),
+        ).select_from(FinChartOfAccount).where(
+            (FinChartOfAccount.company_id == company_id if company_id is not None else true())
+        )
+        stmt = self.apply_finance_filter(stmt, FinChartOfAccount, ctx)
+        row = self.db.execute(stmt).one()
+        return int(row[0]), int(row[1])
+
+    def accounts_by_ids(self, ctx: TenantContext, account_ids) -> dict[UUID, FinChartOfAccount]:
+        """Batch lookup (one query) - avoids per-row get_account N+1."""
+        ids = {i for i in account_ids if i is not None}
+        if not ids:
+            return {}
+        stmt = select(FinChartOfAccount).where(
+            FinChartOfAccount.id.in_(ids),
+            FinChartOfAccount.tenant_id == ctx.tenant_id,
+            FinChartOfAccount.is_deleted.is_(False),
+        )
+        return {row.id: row for row in self.db.scalars(stmt).all()}
+
+    def groups_by_ids(self, ctx: TenantContext, group_ids) -> dict[UUID, FinAccountGroup]:
+        ids = {i for i in group_ids if i is not None}
+        if not ids:
+            return {}
+        stmt = select(FinAccountGroup).where(
+            FinAccountGroup.id.in_(ids),
+            FinAccountGroup.tenant_id == ctx.tenant_id,
+            FinAccountGroup.is_deleted.is_(False),
+        )
+        return {row.id: row for row in self.db.scalars(stmt).all()}
+
+    def child_counts(self, ctx: TenantContext, parent_ids) -> dict[UUID, int]:
+        ids = {i for i in parent_ids if i is not None}
+        if not ids:
+            return {}
+        stmt = (
+            select(FinChartOfAccount.parent_account_id, func.count())
+            .where(
+                FinChartOfAccount.parent_account_id.in_(ids),
+                FinChartOfAccount.tenant_id == ctx.tenant_id,
+                FinChartOfAccount.is_deleted.is_(False),
+            )
+            .group_by(FinChartOfAccount.parent_account_id)
+        )
+        return {row[0]: int(row[1]) for row in self.db.execute(stmt).all()}
+
     def get_account_by_code(
         self, ctx: TenantContext, company_id: UUID | None, account_code: str
     ) -> FinChartOfAccount | None:

@@ -29,9 +29,11 @@ import { ScrollXWithTopBar } from "@/components/shared/scroll-x-with-top-bar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { invalidateClientCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
+  PROCUREMENT_INVENTORY_CACHE_KEY,
   formatInr,
   importProcurementInventory,
   invalidateProcurementListCache,
@@ -111,6 +113,13 @@ export function ProcurementInventoryListPage({
     try {
       const inventory = await listProcurementInventory();
       setRows(inventory);
+      if (hadInstantData && !force) {
+        // Stale-while-revalidate: cached rows are on screen; refresh just the stock list.
+        invalidateClientCache(PROCUREMENT_INVENTORY_CACHE_KEY);
+        void listProcurementInventory()
+          .then((fresh) => setRows(fresh))
+          .catch(() => undefined);
+      }
     } catch (err) {
       if (!hadInstantData) {
         setRows([]);
@@ -121,22 +130,24 @@ export function ProcurementInventoryListPage({
       setRefreshing(false);
     }
 
-    void listVendorOptions()
-      .then((vendorRows) => {
-        setVendorList(vendorRows);
-        setVendors(Object.fromEntries(vendorRows.map((v) => [v.id, v])));
-      })
-      .catch(() => {
-        setVendorList([]);
-      });
-
-    void listPurchaseOrders()
-      .then((orders) => setPurchaseOrders(orders))
-      .catch(() => setPurchaseOrders([]));
+    // Secondary lookups load one after another, after the table has already painted.
+    try {
+      const vendorRows = await listVendorOptions();
+      setVendorList(vendorRows);
+      setVendors(Object.fromEntries(vendorRows.map((v) => [v.id, v])));
+    } catch {
+      setVendorList([]);
+    }
+    try {
+      setPurchaseOrders(await listPurchaseOrders());
+    } catch {
+      setPurchaseOrders([]);
+    }
   }, []);
 
   useEffect(() => {
-    void load(true);
+    // Cache-first paint (a full force-invalidate wiped every procurement cache per visit).
+    void load(false);
   }, [load]);
 
   const filtered = useMemo(() => {

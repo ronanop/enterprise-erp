@@ -29,6 +29,8 @@ export type PlatformMyJobOpenMode = "link" | "invoice_generation_dialog";
 export type PlatformMyJobActionKind =
   | "crm_approve"
   | "crm_complex"
+  /** BOQ / SOW attachment request — files are uploaded right here (no CRM module needed). */
+  | "crm_attach"
   /** OVF freight request for SCM — completed from Procurement My Jobs (no CRM module needed). */
   | "crm_provide_freight"
   | "proc_accept_po"
@@ -93,9 +95,10 @@ const CRM_COMPLEX_ACTIONS = new Set([
   "provide_supporting_items",
   "price_supporting_items",
   "provide_service_visits",
-  "provide_boq_attachment",
-  "provide_sow_attachment",
 ]);
+
+/** Attachment-request tasks: assignee uploads the file from platform My Jobs. */
+export const CRM_ATTACH_ACTIONS = new Set(["provide_boq_attachment", "provide_sow_attachment"]);
 
 const FREIGHT_PROVIDE_ACTION = "provide_freight";
 
@@ -104,9 +107,8 @@ function crmApproveLabel(action: string | null | undefined): string {
   if (action === "provide_supporting_items") return "Submit items";
   if (action === "price_supporting_items") return "Submit prices";
   if (action === "provide_service_visits") return "Submit plan";
-  if (action === "provide_boq_attachment" || action === "provide_sow_attachment") {
-    return "Submit file";
-  }
+  if (action === "provide_boq_attachment") return "Attach BOQ";
+  if (action === "provide_sow_attachment") return "Attach SOW";
   return "Approve";
 }
 
@@ -166,6 +168,7 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
     .map((task) => {
       const action = task.action || null;
       const complex = Boolean(action && CRM_COMPLEX_ACTIONS.has(action));
+      const attach = Boolean(action && CRM_ATTACH_ACTIONS.has(action));
       const base = myJobEntityHref(task.entity_type, task.entity_id);
       const href =
         base === "/crm/my-jobs" || base === "/crm/job-workspace"
@@ -179,7 +182,11 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
         status: task.status,
         // Complex CRM actions (BOQ/SOW attach, …) need the CRM job workspace UI.
         href: complex ? "/crm/job-workspace" : href,
-        actionKind: complex ? ("crm_complex" as const) : ("crm_approve" as const),
+        actionKind: attach
+          ? ("crm_attach" as const)
+          : complex
+            ? ("crm_complex" as const)
+            : ("crm_approve" as const),
         crmTaskId: task.id,
         crmAction: action,
         approveLabel: crmApproveLabel(action),

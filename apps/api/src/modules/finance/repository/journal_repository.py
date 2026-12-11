@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import true, or_, select
+from sqlalchemy import func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from modules.finance.models.journal import FinJournalHeader, FinJournalLine
@@ -26,7 +26,39 @@ class JournalRepository(FinanceScopedRepository):
         search: str | None = None,
         sort_by: str = "journal_date",
         sort_dir: str = "desc",
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> list[FinJournalHeader]:
+        rows, _ = self.list_journals_page(
+            ctx,
+            company_id,
+            status=status,
+            journal_type=journal_type,
+            period_id=period_id,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            offset=offset,
+            limit=limit,
+            with_total=False,
+        )
+        return rows
+
+    def list_journals_page(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        status: str | None = None,
+        journal_type: str | None = None,
+        period_id: UUID | None = None,
+        search: str | None = None,
+        sort_by: str = "journal_date",
+        sort_dir: str = "desc",
+        offset: int | None = None,
+        limit: int | None = None,
+        with_total: bool = True,
+    ) -> tuple[list[FinJournalHeader], int]:
         stmt = select(FinJournalHeader).where((FinJournalHeader.company_id == company_id if company_id is not None else true()))
         stmt = self.apply_finance_filter(stmt, FinJournalHeader, ctx, branch_scoped=True)
         if status:
@@ -56,7 +88,23 @@ class JournalRepository(FinanceScopedRepository):
         }
         sort_col = sort_map.get(sort_by, FinJournalHeader.journal_date)
         order = sort_col.asc() if sort_dir.lower() == "asc" else sort_col.desc()
-        return list(self.db.scalars(stmt.order_by(order)).all())
+        total = 0
+        if with_total:
+            total = int(
+                self.db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+            )
+        stmt = stmt.order_by(order, FinJournalHeader.id.asc())
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        # Response schema serialises lines - load them in one extra query, not one per journal.
+        if limit is not None:
+            stmt = stmt.options(selectinload(FinJournalHeader.lines))
+        rows = list(self.db.scalars(stmt).all())
+        if not with_total:
+            total = len(rows)
+        return rows, total
 
     def get_journal(self, ctx: TenantContext, journal_id: UUID) -> FinJournalHeader | None:
         stmt = (
@@ -165,10 +213,10 @@ class JournalRepository(FinanceScopedRepository):
         return True
 
     def count_open_journals_in_period(self, ctx: TenantContext, period_id: UUID) -> int:
-        stmt = select(FinJournalHeader).where(
+        stmt = select(func.count()).select_from(FinJournalHeader).where(
             FinJournalHeader.period_id == period_id,
             FinJournalHeader.tenant_id == ctx.tenant_id,
             FinJournalHeader.status.in_(("draft", "submitted", "approved")),
             FinJournalHeader.is_deleted.is_(False),
         )
-        return len(list(self.db.scalars(stmt).all()))
+        return int(self.db.scalar(stmt) or 0)

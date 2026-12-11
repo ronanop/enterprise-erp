@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from database.session import get_db
 from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
-from modules.procurement.dependencies import PaginationParams, get_pagination, paginate
+from modules.procurement.dependencies import PaginationParams, get_pagination
 from modules.procurement.schemas import GrnCreateRequest, GrnResponse
 from modules.procurement.service.grn_service import GrnService
 from shared.schemas import APIResponse
@@ -24,8 +24,9 @@ def list_grns(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ) -> APIResponse[list[GrnResponse]]:
-    rows = GrnService(db).list_grns(ctx, company_id)
-    page = paginate(rows, pagination)
+    page = GrnService(db).list_grns(
+        ctx, company_id, offset=pagination.offset, limit=pagination.page_size
+    )
     return APIResponse(
         message="GRNs retrieved",
         data=[GrnResponse.model_validate(r) for r in page],

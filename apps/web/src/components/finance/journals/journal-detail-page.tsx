@@ -19,7 +19,7 @@ import { ErrorBanner } from "@/components/shared/error-banner";
 import { Button } from "@/components/ui/button";
 import { useUserDirectory } from "@/hooks/use-user-directory";
 import { ApiClientError, resourceService } from "@/services/api-client";
-import { formatInrPrecise } from "@/services/finance-service";
+import { formatInrPrecise, listFinanceLookup } from "@/services/finance-service";
 import {
   getJournal,
   isJournalBalanced,
@@ -62,8 +62,8 @@ export function JournalDetailPage({ journalId }: { journalId: string }) {
       setJournal(data);
 
       const results = await Promise.allSettled([
-        resourceService.list("/finance/periods"),
-        resourceService.list("/finance/chart-of-accounts"),
+        listFinanceLookup("/finance/periods"),
+        listFinanceLookup("/finance/chart-of-accounts"),
         resourceService.list("/cost-centers"),
         resourceService.list("/taxes"),
         resourceService.list("/audit/logs"),

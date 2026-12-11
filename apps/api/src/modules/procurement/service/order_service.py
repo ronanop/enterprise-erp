@@ -71,10 +71,16 @@ class OrderService:
         return self._repo.list_orders(ctx, cid)
 
     def list_order_responses(
-        self, ctx: TenantContext, company_id: UUID | None = None, *, enrich_commercial: bool = False
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        enrich_commercial: bool = False,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> list[OrderResponse]:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
-        rows = self._repo.list_orders_with_lines(ctx, cid)
+        rows = self._repo.list_orders_with_lines(ctx, cid, offset=offset, limit=limit)
         return self._to_order_responses(ctx, rows, enrich_commercial=enrich_commercial)
 
     def get_order(self, ctx: TenantContext, order_id: UUID) -> ProcOrderHeader:

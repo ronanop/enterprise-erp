@@ -13,7 +13,6 @@ from modules.procurement.dependencies import (
     PaginationParams,
     extract_update_fields,
     get_pagination,
-    paginate,
 )
 from modules.procurement.schemas import (
     OrderCreateRequest,
@@ -37,10 +36,13 @@ def list_orders(
     company_id: UUID | None = None,
     include_commercial: bool = False,
 ) -> APIResponse[list[OrderResponse]]:
-    rows = OrderService(db).list_order_responses(
-        ctx, company_id, enrich_commercial=include_commercial
+    page = OrderService(db).list_order_responses(
+        ctx,
+        company_id,
+        enrich_commercial=include_commercial,
+        offset=pagination.offset,
+        limit=pagination.page_size,
     )
-    page = paginate(rows, pagination)
     return APIResponse(
         message="Orders retrieved",
         data=page,

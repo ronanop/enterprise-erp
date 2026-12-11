@@ -30,6 +30,8 @@ class VendorService:
         company_id: UUID | None = None,
         branch_id: UUID | None = None,
         branch_scoped: bool = True,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         if company_id:
             self._scope.validate_company_access(ctx, company_id)
@@ -40,6 +42,8 @@ class VendorService:
             company_id=company_id,
             branch_id=branch_id,
             branch_scoped=branch_scoped,
+            offset=offset,
+            limit=limit,
         )
 
     def get_vendor(self, ctx: TenantContext, vendor_id: UUID):

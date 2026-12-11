@@ -870,6 +870,13 @@ class OpportunityBlueprintService:
             remark=payload.get("remark") or payload.get("remarks"),
         )
         if action == "lost" and row is not None:
+            # A lost deal can no longer be approved/attached - clear its open My Jobs so
+            # assignees don't hit "action not allowed for opportunity in state 'lost'".
+            from modules.crm.repository.approval_task_repository import ApprovalTaskRepository
+
+            ApprovalTaskRepository(self._db).cancel_all_pending_for_entity(
+                ctx, "opportunity", opportunity_id
+            )
             self._notify_deal_lost_emails(ctx, row)
         return row
 

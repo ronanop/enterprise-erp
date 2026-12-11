@@ -24,7 +24,7 @@ import {
 } from "@/lib/finance/journal-schema";
 import { cn } from "@/lib/utils";
 import { ApiClientError, resourceService } from "@/services/api-client";
-import { formatInrPrecise } from "@/services/finance-service";
+import { formatInrPrecise, listFinanceLookup } from "@/services/finance-service";
 import { addJournalLine, createJournal } from "@/services/journal-service";
 
 type Option = { id: string; label: string };
@@ -98,9 +98,9 @@ export function JournalCreatePage() {
     const results = await Promise.allSettled([
       resourceService.list("/companies"),
       resourceService.list("/branches"),
-      resourceService.list("/finance/fiscal-years"),
-      resourceService.list("/finance/periods"),
-      resourceService.list("/finance/chart-of-accounts"),
+      listFinanceLookup("/finance/fiscal-years"),
+      listFinanceLookup("/finance/periods"),
+      listFinanceLookup("/finance/chart-of-accounts"),
       resourceService.list("/cost-centers"),
       resourceService.list("/taxes"),
     ]);

@@ -1,64 +1,62 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 
 import { useClientAuth } from "@/hooks/use-client-auth";
-import {
-  loadProcurementOverview,
-  peekProcurementOverviewFromCache,
-} from "@/services/procurement-service";
+import { listScmQueueIds, peekScmQueueIdsFromCache } from "@/services/procurement-service";
 import { getUnseenScmOvfIds } from "@/utils/scm-queue-seen";
 
-function unreadScmFromOverview(): number {
-  const overview = peekProcurementOverviewFromCache();
-  const ids = (overview?.scmQueue ?? [])
-    .map((row) => String(row.ovf_id ?? ""))
-    .filter(Boolean);
-  return getUnseenScmOvfIds(ids).length;
+const POLL_MS = 60_000;
+
+function unreadFromIds(ids: string[] | null): number {
+  return ids ? getUnseenScmOvfIds(ids).length : 0;
 }
 
-/** Unseen SCM queue OVFs - same source as the topbar bell badge. */
+/**
+ * Unseen SCM queue OVFs for the sidebar badge.
+ *
+ * Uses the lightweight `/scm/queue/ids` endpoint (not the full overview / queue build),
+ * does not refetch on every route change, and only polls while the tab is visible.
+ */
 export function useScmQueueUnreadCount(): number {
   const signedIn = useClientAuth();
-  const pathname = usePathname();
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(() => unreadFromIds(peekScmQueueIdsFromCache()));
 
-  const refresh = useCallback(() => {
-    setCount(unreadScmFromOverview());
+  const recompute = useCallback(() => {
+    setCount(unreadFromIds(peekScmQueueIdsFromCache()));
   }, []);
 
   useEffect(() => {
-    refresh();
     if (!signedIn) return;
-
     let cancelled = false;
-    void loadProcurementOverview()
-      .then(() => {
-        if (!cancelled) refresh();
-      })
-      .catch(() => undefined);
 
-    const id = window.setInterval(() => {
-      void loadProcurementOverview()
+    const fetchIds = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void listScmQueueIds()
         .then(() => {
-          if (!cancelled) refresh();
+          if (!cancelled) recompute();
         })
         .catch(() => undefined);
-    }, 45_000);
+    };
 
-    const onFocus = () => refresh();
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("storage", onFocus);
-    window.addEventListener("erp:scm-queue-seen", onFocus);
+    // Defer the first fetch so it never competes with the page's own data requests.
+    const first = window.setTimeout(fetchIds, 1500);
+    const id = window.setInterval(fetchIds, POLL_MS);
+    const onSeen = () => recompute();
+    window.addEventListener("focus", onSeen);
+    window.addEventListener("storage", onSeen);
+    window.addEventListener("erp:scm-queue-seen", onSeen);
+    document.addEventListener("visibilitychange", fetchIds);
     return () => {
       cancelled = true;
+      window.clearTimeout(first);
       window.clearInterval(id);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("storage", onFocus);
-      window.removeEventListener("erp:scm-queue-seen", onFocus);
+      window.removeEventListener("focus", onSeen);
+      window.removeEventListener("storage", onSeen);
+      window.removeEventListener("erp:scm-queue-seen", onSeen);
+      document.removeEventListener("visibilitychange", fetchIds);
     };
-  }, [signedIn, refresh, pathname]);
+  }, [signedIn, recompute]);
 
   return count;
 }

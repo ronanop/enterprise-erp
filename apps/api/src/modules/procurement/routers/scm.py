@@ -99,6 +99,19 @@ from shared.schemas import APIResponse
 scm_router = APIRouter(prefix="/scm", tags=["Procurement - SCM"])
 
 
+@scm_router.get("/queue/ids", response_model=APIResponse[list[UUID]])
+def list_scm_queue_ids(
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    company_id: UUID | None = None,
+) -> APIResponse[list[UUID]]:
+    """Lightweight OVF ids in the SCM queue (badge counts; avoids the heavy /queue build)."""
+    return APIResponse(
+        message="SCM queue ids retrieved",
+        data=ScmHandoffService(db).list_scm_queue_ids(ctx, company_id),
+    )
+
+
 @scm_router.get("/queue", response_model=APIResponse[list[ScmQueueItemResponse]])
 def list_scm_queue(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],

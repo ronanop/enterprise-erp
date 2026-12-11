@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import inspect, select
+from sqlalchemy import exists, func, inspect, select
 from sqlalchemy.orm import Session, load_only
 
 from core.exceptions import (
@@ -249,18 +249,23 @@ class ScmHandoffService:
     def _on_hand_qty_by_product(self, ctx: TenantContext, company_id: UUID) -> dict[str, float]:
         if not self._inventory_stock_table_exists():
             return {}
+        # Aggregate in SQL (one row per product name) instead of hydrating every stock unit.
         rows = (
-            self._db.query(ProcInventoryStockUnit)
+            self._db.query(
+                ProcInventoryStockUnit.product_name,
+                func.coalesce(func.sum(func.coalesce(ProcInventoryStockUnit.quantity, 1)), 0),
+            )
             .filter(
                 ProcInventoryStockUnit.tenant_id == ctx.tenant_id,
                 ProcInventoryStockUnit.company_id == company_id,
                 ProcInventoryStockUnit.is_deleted.is_(False),
             )
+            .group_by(ProcInventoryStockUnit.product_name)
             .all()
         )
         totals: dict[str, float] = defaultdict(float)
-        for row in rows:
-            totals[self._product_key(row.product_name)] += float(getattr(row, "quantity", None) or 1)
+        for product_name, qty in rows:
+            totals[self._product_key(product_name)] += float(qty or 0)
         return dict(totals)
 
     def _allocations_by_ovf(
@@ -712,6 +717,12 @@ class ScmHandoffService:
             "lines": lines,
         }
 
+
+    def list_scm_queue_ids(
+        self, ctx: TenantContext, company_id: UUID | None = None
+    ) -> list[UUID]:
+        """Cheap OVF id list for sidebar / bell badges (no per-OVF handoff build)."""
+        return [ovf.id for ovf in self._crm.list_shared_ovfs(ctx, company_id)]
 
     def list_scm_queue(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
         # Pass optional company filter through - do not force session company, or CT
@@ -4541,6 +4552,12 @@ class ScmHandoffService:
                 ProcOrderReceiptBatch.vendor_dispatch_id.isnot(None),
                 ProcOrderReceiptBatch.reversal_status != "reversed",
                 ProcOrderHeader.is_deleted.is_(False),
+                # Only batches that still lack stock rows need healing. Filtering in SQL keeps
+                # this GET-path check cheap (it used to load every dispatch-linked batch).
+                ~exists().where(
+                    ProcInventoryStockUnit.receipt_batch_id == ProcOrderReceiptBatch.id,
+                    ProcInventoryStockUnit.is_deleted.is_(False),
+                ),
             )
         )
         if cid is not None:

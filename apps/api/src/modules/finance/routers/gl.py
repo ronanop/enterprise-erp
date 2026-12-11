@@ -100,32 +100,56 @@ def list_gl_entries(
     running_balance: Annotated[bool, Query()] = False,
 ) -> APIResponse[GlEntryListResponse | list[GlEntryResponse]]:
     """Default list stays an array for backward compatibility; use paged=true for enterprise UI."""
-    entries = GeneralLedgerService(db).list_entries(
-        ctx,
-        company_id,
-        account_id=account_id,
-        period_id=period_id,
-        fiscal_year_id=fiscal_year_id,
-        branch_id=branch_id,
-        cost_center_id=cost_center_id,
-        currency_code=currency_code,
-        journal_status=status,
-        from_date=from_date,
-        to_date=to_date,
-        search=q,
-        sort_by=sort_by,
-        sort_dir=sort_dir,
-        with_running_balance=running_balance or bool(account_id),
-    )
-    page = paginate(entries, pagination)
-    total_debit = sum(e.base_debit_amount for e in entries)
-    total_credit = sum(e.base_credit_amount for e in entries)
+    service = GeneralLedgerService(db)
+    if running_balance or account_id:
+        # Running balance needs every prior row in order - keep the full-list path
+        # (still batch-enriched, no per-row queries) and slice afterwards.
+        entries = service.list_entries(
+            ctx,
+            company_id,
+            account_id=account_id,
+            period_id=period_id,
+            fiscal_year_id=fiscal_year_id,
+            branch_id=branch_id,
+            cost_center_id=cost_center_id,
+            currency_code=currency_code,
+            journal_status=status,
+            from_date=from_date,
+            to_date=to_date,
+            search=q,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            with_running_balance=True,
+        )
+        page = paginate(entries, pagination)
+        total = len(entries)
+        total_debit = sum(e.base_debit_amount for e in entries)
+        total_credit = sum(e.base_credit_amount for e in entries)
+    else:
+        page, total, total_debit, total_credit = service.list_entries_page(
+            ctx,
+            company_id,
+            offset=pagination.offset,
+            limit=pagination.page_size,
+            period_id=period_id,
+            fiscal_year_id=fiscal_year_id,
+            branch_id=branch_id,
+            cost_center_id=cost_center_id,
+            currency_code=currency_code,
+            journal_status=status,
+            from_date=from_date,
+            to_date=to_date,
+            search=q,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            with_totals=paged,
+        )
     if paged:
         return APIResponse(
             message="GL entries retrieved",
             data=GlEntryListResponse(
                 items=page,
-                total=len(entries),
+                total=total,
                 page=pagination.page,
                 page_size=pagination.page_size,
                 total_debit=total_debit,

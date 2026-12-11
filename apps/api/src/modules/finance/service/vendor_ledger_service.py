@@ -85,6 +85,38 @@ class VendorLedgerService:
         entries = self.list_entries(ctx, company_id, vendor_id, **filters)
         return self._enrich(ctx, entries)
 
+    @staticmethod
+    def _paid_amount(entry: FinVendorLedger) -> float:
+        debit = float(entry.debit_amount or 0)
+        credit = float(entry.credit_amount or 0)
+        balance = float(entry.balance_amount or 0)
+        if entry.document_type in INVOICE_TYPES:
+            return max(credit - balance, 0)
+        if entry.document_type in PAYMENT_TYPES:
+            return max(debit - balance, 0)
+        return debit
+
+    def list_responses_page(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        vendor_id: UUID | None = None,
+        *,
+        offset: int,
+        limit: int,
+        **filters,
+    ) -> tuple[list[VendorLedgerResponse], int, dict[str, float]]:
+        """Totals over the full filtered set from raw rows; only the page is enriched."""
+        entries = self.list_entries(ctx, company_id, vendor_id, **filters)
+        total_balance = sum(float(e.balance_amount or 0) for e in entries)
+        totals = {
+            "outstanding": total_balance,
+            "paid": sum(self._paid_amount(e) for e in entries),
+            "balance": total_balance,
+        }
+        page = self._enrich(ctx, entries[offset : offset + limit])
+        return page, len(entries), totals
+
     def get_entry(self, ctx: TenantContext, entry_id: UUID) -> VendorLedgerResponse:
         entry = self._repo.get_vendor_entry(ctx, entry_id)
         if entry is None:

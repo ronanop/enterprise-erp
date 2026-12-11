@@ -74,16 +74,58 @@ class GeneralLedgerService:
         if with_running_balance and account_id and from_date:
             d, c = self._gl.account_balance_before(ctx, cid, account_id, from_date)
             running = Decimal(str(d)) - Decimal(str(c))
-        result: list[GlEntryResponse] = []
-        for entry in entries:
-            payload = self._to_response(ctx, entry)
-            if with_running_balance:
+        payloads = self._to_responses(ctx, entries)
+        if with_running_balance:
+            for entry, payload in zip(entries, payloads):
                 running += Decimal(str(entry.base_debit_amount)) - Decimal(
                     str(entry.base_credit_amount)
                 )
                 payload.running_balance = float(running)
-            result.append(payload)
-        return result
+        return payloads
+
+    def list_entries_page(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int,
+        limit: int,
+        account_id: UUID | None = None,
+        period_id: UUID | None = None,
+        fiscal_year_id: UUID | None = None,
+        branch_id: UUID | None = None,
+        cost_center_id: UUID | None = None,
+        currency_code: str | None = None,
+        journal_status: str | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        search: str | None = None,
+        sort_by: str = "entry_date",
+        sort_dir: str = "asc",
+        with_totals: bool = True,
+    ) -> tuple[list[GlEntryResponse], int, float, float]:
+        """DB-paged list: only the requested page is hydrated + enriched."""
+        cid = self._scope.resolve_list_company_id(ctx, company_id)
+        rows, total, total_debit, total_credit = self._gl.page_entries(
+            ctx,
+            cid,
+            offset=offset,
+            limit=limit,
+            account_id=account_id,
+            period_id=period_id,
+            fiscal_year_id=fiscal_year_id,
+            branch_id=branch_id,
+            cost_center_id=cost_center_id,
+            currency_code=currency_code,
+            journal_status=journal_status,
+            from_date=from_date,
+            to_date=to_date,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            with_totals=with_totals,
+        )
+        return self._to_responses(ctx, rows), total, total_debit, total_credit
 
     def get_entry(self, ctx: TenantContext, entry_id: UUID) -> GlEntryResponse:
         entry = self._gl.get_entry(ctx, entry_id)
@@ -154,6 +196,7 @@ class GeneralLedgerService:
             sort_dir="asc",
         )
 
+        journals = self._gl.journals_by_ids(ctx, {e.journal_header_id for e in entries})
         running = Decimal(str(opening_debit - opening_credit))
         lines: list[GlAccountLedgerLineResponse] = []
         monthly: dict[tuple[int, int], list[float]] = {}
@@ -166,7 +209,7 @@ class GeneralLedgerService:
             debit_total += debit
             credit_total += credit
             running += Decimal(str(debit)) - Decimal(str(credit))
-            journal = self._gl.get_journal(ctx, entry.journal_header_id)
+            journal = journals.get(entry.journal_header_id)
             lines.append(
                 GlAccountLedgerLineResponse(
                     id=entry.id,
@@ -230,10 +273,7 @@ class GeneralLedgerService:
         today = date.today()
         total_debits, total_credits, _ = self._gl.aggregate_totals(ctx, cid)
         _, _, today_count = self._gl.aggregate_totals(ctx, cid, from_date=today, to_date=today)
-        accounts = self._coa.list_accounts(ctx, cid)
-        active_ledger = sum(
-            1 for a in accounts if a.status == "active" and a.is_posting_account
-        )
+        total_accounts, active_ledger = self._coa.count_accounts(ctx, cid)
         current_period = self._fiscal.get_current_period(ctx, cid, today)
         fy = None
         if current_period:
@@ -242,7 +282,7 @@ class GeneralLedgerService:
             fy = self._fiscal.get_open_fiscal_year(ctx, cid)
 
         return GlSummaryResponse(
-            total_accounts=len(accounts),
+            total_accounts=total_accounts,
             active_ledger_accounts=active_ledger,
             total_debits=total_debits,
             total_credits=total_credits,
@@ -265,26 +305,20 @@ class GeneralLedgerService:
         to_date: date | None = None,
     ) -> GlTrialBalancePreviewResponse:
         cid = self._scope.resolve_company_id(ctx, company_id)
-        entries = self._gl.list_entries(
+        by_account: dict[UUID, dict] = {}
+        for account_id, account_code, debit, credit in self._gl.sums_by_account(
             ctx,
             cid,
             period_id=period_id,
             fiscal_year_id=fiscal_year_id,
             from_date=from_date,
             to_date=to_date,
-        )
-        by_account: dict[UUID, dict] = {}
-        for entry in entries:
+        ):
             bucket = by_account.setdefault(
-                entry.account_id,
-                {
-                    "account_code": entry.account_code,
-                    "debit": 0.0,
-                    "credit": 0.0,
-                },
+                account_id, {"account_code": account_code, "debit": 0.0, "credit": 0.0}
             )
-            bucket["debit"] += float(entry.base_debit_amount)
-            bucket["credit"] += float(entry.base_credit_amount)
+            bucket["debit"] += debit
+            bucket["credit"] += credit
 
         open_boundary = from_date
         if open_boundary is None and period_id:
@@ -298,11 +332,15 @@ class GeneralLedgerService:
 
         lines: list[GlTrialBalancePreviewLine] = []
         total_opening = total_debit = total_credit = total_closing = 0.0
+        accounts = self._coa.accounts_by_ids(ctx, list(by_account.keys()))
+        openings = (
+            self._gl.balances_before_by_account(ctx, cid, open_boundary) if open_boundary else {}
+        )
         for account_id, vals in sorted(by_account.items(), key=lambda x: x[1]["account_code"]):
-            account = self._coa.get_account(ctx, account_id)
+            account = accounts.get(account_id)
             opening = 0.0
             if open_boundary:
-                od, oc = self._gl.account_balance_before(ctx, cid, account_id, open_boundary)
+                od, oc = openings.get(account_id, (0.0, 0.0))
                 opening = od - oc
             closing = opening + vals["debit"] - vals["credit"]
             lines.append(
@@ -330,11 +368,42 @@ class GeneralLedgerService:
             difference=total_debit - total_credit,
         )
 
-    def _to_response(self, ctx: TenantContext, entry) -> GlEntryResponse:
-        journal = self._gl.get_journal(ctx, entry.journal_header_id)
-        account = self._coa.get_account(ctx, entry.account_id)
-        period = self._gl.get_period(ctx, entry.period_id)
-        fy = self._gl.get_fiscal_year(ctx, entry.fiscal_year_id)
+    def _to_responses(self, ctx: TenantContext, entries: list) -> list[GlEntryResponse]:
+        """Enrich a page of entries with 4 batched lookups (not 4 queries per row)."""
+        if not entries:
+            return []
+        journals = self._gl.journals_by_ids(ctx, {e.journal_header_id for e in entries})
+        accounts = self._coa.accounts_by_ids(ctx, {e.account_id for e in entries})
+        periods = self._gl.periods_by_ids(ctx, {e.period_id for e in entries})
+        fys = self._gl.fiscal_years_by_ids(ctx, {e.fiscal_year_id for e in entries})
+        return [
+            self._to_response(
+                ctx,
+                e,
+                journal=journals.get(e.journal_header_id),
+                account=accounts.get(e.account_id),
+                period=periods.get(e.period_id),
+                fy=fys.get(e.fiscal_year_id),
+            )
+            for e in entries
+        ]
+
+    def _to_response(
+        self,
+        ctx: TenantContext,
+        entry,
+        *,
+        journal=None,
+        account=None,
+        period=None,
+        fy=None,
+    ) -> GlEntryResponse:
+        if journal is None and account is None and period is None and fy is None:
+            # Single-entry path (get_entry) - fall back to direct lookups.
+            journal = self._gl.get_journal(ctx, entry.journal_header_id)
+            account = self._coa.get_account(ctx, entry.account_id)
+            period = self._gl.get_period(ctx, entry.period_id)
+            fy = self._gl.get_fiscal_year(ctx, entry.fiscal_year_id)
         return GlEntryResponse(
             id=entry.id,
             entry_number=entry.entry_number,

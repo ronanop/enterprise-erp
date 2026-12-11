@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, get_pagination, paginate
+from modules.finance.dependencies import PaginationParams, get_pagination
 from modules.finance.schemas import (
     ArAllocateRequest,
     ArAgingReportResponse,
@@ -99,10 +99,12 @@ def list_ar(
 ) -> APIResponse[CustomerLedgerListResponse | list[CustomerLedgerResponse]]:
     """Default list stays an array for backward compatibility; use paged=true for enterprise UI."""
     svc = CustomerLedgerService(db)
-    items = svc.list_responses(
+    page, total, totals = svc.list_responses_page(
         ctx,
         company_id,
         customer_id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
         document_type=document_type,
         status=status,
         workflow_status=workflow_status,
@@ -116,21 +118,17 @@ def list_ar(
         sort_by=sort_by,
         sort_dir=sort_dir,
     )
-    page = paginate(items, pagination)
-    total_outstanding = sum(float(i.outstanding_amount or i.balance_amount or 0) for i in items)
-    total_paid = sum(float(i.paid_amount or 0) for i in items)
-    total_balance = sum(float(i.balance_amount or 0) for i in items)
     if paged:
         return APIResponse(
             message="AR entries retrieved",
             data=CustomerLedgerListResponse(
                 items=page,
-                total=len(items),
+                total=total,
                 page=pagination.page,
                 page_size=pagination.page_size,
-                total_outstanding=total_outstanding,
-                total_paid=total_paid,
-                total_balance=total_balance,
+                total_outstanding=totals["outstanding"],
+                total_paid=totals["paid"],
+                total_balance=totals["balance"],
             ),
         )
     return APIResponse(message="AR entries retrieved", data=page)
@@ -323,10 +321,12 @@ def list_ap(
 ) -> APIResponse[VendorLedgerListResponse | list[VendorLedgerResponse]]:
     """Default list stays an array for backward compatibility; use paged=true for enterprise UI."""
     svc = VendorLedgerService(db)
-    items = svc.list_responses(
+    page, total, totals = svc.list_responses_page(
         ctx,
         company_id,
         vendor_id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
         document_type=document_type,
         status=status,
         workflow_status=workflow_status,
@@ -340,21 +340,17 @@ def list_ap(
         sort_by=sort_by,
         sort_dir=sort_dir,
     )
-    page = paginate(items, pagination)
-    total_outstanding = sum(float(i.outstanding_amount or i.balance_amount or 0) for i in items)
-    total_paid = sum(float(i.paid_amount or 0) for i in items)
-    total_balance = sum(float(i.balance_amount or 0) for i in items)
     if paged:
         return APIResponse(
             message="AP entries retrieved",
             data=VendorLedgerListResponse(
                 items=page,
-                total=len(items),
+                total=total,
                 page=pagination.page,
                 page_size=pagination.page_size,
-                total_outstanding=total_outstanding,
-                total_paid=total_paid,
-                total_balance=total_balance,
+                total_outstanding=totals["outstanding"],
+                total_paid=totals["paid"],
+                total_balance=totals["balance"],
             ),
         )
     return APIResponse(message="AP entries retrieved", data=page)

@@ -15,11 +15,25 @@ class GrnRepository(ProcScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
 
-    def list_grns(self, ctx: TenantContext, company_id: UUID | None) -> list[ProcGrnHeader]:
+    def list_grns(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ) -> list[ProcGrnHeader]:
         stmt = select(ProcGrnHeader).where(ProcGrnHeader.is_deleted.is_(False))
         stmt = self.apply_optional_company_filter(stmt, ProcGrnHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcGrnHeader, ctx, branch_scoped=True)
-        return list(self.db.scalars(stmt.order_by(ProcGrnHeader.document_date.desc())).all())
+        stmt = stmt.order_by(ProcGrnHeader.document_date.desc(), ProcGrnHeader.id)
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+            # Paged list responses include lines: load them in one batched query.
+            stmt = stmt.options(selectinload(ProcGrnHeader.lines))
+        return list(self.db.scalars(stmt).all())
 
     def get_grn(self, ctx: TenantContext, grn_id: UUID) -> ProcGrnHeader | None:
         stmt = (

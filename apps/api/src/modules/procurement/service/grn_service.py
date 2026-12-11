@@ -32,9 +32,16 @@ class GrnService:
         self._inventory = inventory_adapter or ProcurementInventoryAdapter(db)
         self._audit = PlatformAuditFacade(db)
 
-    def list_grns(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list_grns(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_list_company_id(ctx, company_id)
-        return self._repo.list_grns(ctx, cid)
+        return self._repo.list_grns(ctx, cid, offset=offset, limit=limit)
 
     def get_grn(self, ctx: TenantContext, grn_id: UUID) -> ProcGrnHeader:
         row = self._repo.get_grn(ctx, grn_id)

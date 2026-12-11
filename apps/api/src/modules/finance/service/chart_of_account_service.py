@@ -72,7 +72,42 @@ class ChartOfAccountService:
             sort_dir=sort_dir,
         )
         balances = self._repo.account_balances(ctx, cid) if include_balance else {}
-        return [self._to_response(ctx, a, balances) for a in accounts]
+        return self._to_responses(ctx, accounts, balances)
+
+    def list_accounts_page(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int,
+        limit: int,
+        status: str | None = None,
+        account_type: str | None = None,
+        account_group_id: UUID | None = None,
+        parent_account_id: UUID | None = None,
+        is_posting_account: bool | None = None,
+        search: str | None = None,
+        sort_by: str = "account_code",
+        sort_dir: str = "asc",
+        include_balance: bool = True,
+    ) -> tuple[list[ChartOfAccountResponse], int]:
+        """Filter/sort in SQL, enrich only the requested page (batched lookups)."""
+        cid = self._scope.resolve_list_company_id(ctx, company_id)
+        accounts = self._repo.list_accounts(
+            ctx,
+            cid,
+            status=status,
+            account_type=account_type,
+            account_group_id=account_group_id,
+            parent_account_id=parent_account_id,
+            is_posting_account=is_posting_account,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
+        page_rows = accounts[offset : offset + limit]
+        balances = self._repo.account_balances(ctx, cid) if (include_balance and page_rows) else {}
+        return self._to_responses(ctx, page_rows, balances), len(accounts)
 
     def get_account(self, ctx: TenantContext, account_id: UUID) -> ChartOfAccountResponse:
         account = self._repo.get_account(ctx, account_id)
@@ -93,7 +128,7 @@ class ChartOfAccountService:
         parent = self.get_account_entity(ctx, account_id)
         children = self._repo.list_children(ctx, account_id)
         balances = self._repo.account_balances(ctx, parent.company_id)
-        return [self._to_response(ctx, a, balances) for a in children]
+        return self._to_responses(ctx, children, balances)
 
     def create_account(self, ctx: TenantContext, company_id: UUID | None = None, **fields):
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -223,7 +258,8 @@ class ChartOfAccountService:
         return self.get_account(ctx, account_id)
 
     def summary(self, ctx: TenantContext, company_id: UUID | None = None) -> ChartOfAccountSummaryResponse:
-        accounts = self.list_accounts(ctx, company_id, include_balance=False)
+        cid = self._scope.resolve_list_company_id(ctx, company_id)
+        accounts = self._repo.list_accounts(ctx, cid)  # ORM rows only; responses built for 8 recents
         by_type = {t: 0 for t in _ACCOUNT_TYPES}
         active = inactive = draft = 0
         for a in accounts:
@@ -234,11 +270,12 @@ class ChartOfAccountService:
                 inactive += 1
             elif a.status == "draft":
                 draft += 1
-        recent = sorted(
+        recent_rows = sorted(
             accounts,
-            key=lambda a: a.created_at or "",
+            key=lambda a: a.created_at.timestamp() if a.created_at else 0.0,
             reverse=True,
         )[:8]
+        recent = self._to_responses(ctx, recent_rows, {})
         return ChartOfAccountSummaryResponse(
             total_accounts=len(accounts),
             active_accounts=active,
@@ -367,11 +404,39 @@ class ChartOfAccountService:
             if existing and existing.id != account_id:
                 raise ConflictException("Account code already exists")
 
+    def _to_responses(
+        self,
+        ctx: TenantContext,
+        accounts: list,
+        balances: dict[UUID, tuple[float, float]],
+    ) -> list[ChartOfAccountResponse]:
+        """Build responses with 3 batched lookups instead of 3 queries per account."""
+        if not accounts:
+            return []
+        parents = self._repo.accounts_by_ids(ctx, [a.parent_account_id for a in accounts])
+        groups = self._repo.groups_by_ids(ctx, [a.account_group_id for a in accounts])
+        child_counts = self._repo.child_counts(ctx, [a.id for a in accounts])
+        return [
+            self._to_response(
+                ctx,
+                a,
+                balances,
+                parents=parents,
+                groups=groups,
+                child_counts=child_counts,
+            )
+            for a in accounts
+        ]
+
     def _to_response(
         self,
         ctx: TenantContext,
         account,
         balances: dict[UUID, tuple[float, float]],
+        *,
+        parents: dict | None = None,
+        groups: dict | None = None,
+        child_counts: dict | None = None,
     ) -> ChartOfAccountResponse:
         debit, credit = balances.get(account.id, (0.0, 0.0))
         signed = debit - credit
@@ -379,11 +444,21 @@ class ChartOfAccountService:
             signed = credit - debit
         parent_code = parent_name = None
         if account.parent_account_id:
-            parent = self._repo.get_account(ctx, account.parent_account_id)
+            if parents is not None:
+                parent = parents.get(account.parent_account_id)
+            else:
+                parent = self._repo.get_account(ctx, account.parent_account_id)
             if parent:
                 parent_code = parent.account_code
                 parent_name = parent.account_name
-        group = self._repo.get_account_group(ctx, account.account_group_id)
+        if groups is not None:
+            group = groups.get(account.account_group_id)
+        else:
+            group = self._repo.get_account_group(ctx, account.account_group_id)
+        if child_counts is not None:
+            child_count = child_counts.get(account.id, 0)
+        else:
+            child_count = self._repo.count_children(ctx, account.id)
         return ChartOfAccountResponse(
             id=account.id,
             company_id=account.company_id,
@@ -410,5 +485,5 @@ class ChartOfAccountService:
             account_group_code=group.group_code if group else None,
             account_group_name=group.group_name if group else None,
             balance=signed,
-            child_count=self._repo.count_children(ctx, account.id),
+            child_count=child_count,
         )

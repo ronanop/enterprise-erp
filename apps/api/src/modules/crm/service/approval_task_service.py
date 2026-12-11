@@ -142,7 +142,45 @@ class ApprovalTaskService:
                 reverse=True,
             )
         rows = self._heal_stale_company_access_tasks(ctx, rows)
+        rows = self._heal_lost_opportunity_tasks(ctx, rows)
         return self._unique_open_tasks(rows, preferred_user_id=ctx.user_id)
+
+    def _heal_lost_opportunity_tasks(
+        self,
+        ctx: TenantContext,
+        rows: list[CrmApprovalTask],
+    ) -> list[CrmApprovalTask]:
+        """Cancel pending jobs on opportunities already marked Lost (they can't be actioned)."""
+        opp_rows = [
+            row for row in rows if row.entity_type == "opportunity" and row.status == "pending"
+        ]
+        if not opp_rows:
+            return rows
+
+        from sqlalchemy import select
+
+        from modules.crm.models import CrmOpportunity
+
+        lost_ids = set(
+            self._db.scalars(
+                select(CrmOpportunity.id).where(
+                    CrmOpportunity.id.in_({row.entity_id for row in opp_rows}),
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.status == "lost",
+                )
+            ).all()
+        )
+        if not lost_ids:
+            return rows
+        stale_ids: set[UUID] = set()
+        for row in opp_rows:
+            if row.entity_id in lost_ids:
+                stale_ids.add(row.id)
+                row.status = "cancelled"
+                row.updated_at = utcnow()
+                row.updated_by = ctx.user_id
+        self._db.flush()
+        return [row for row in rows if row.id not in stale_ids]
 
     def cancel_open_for_entity(
         self,

@@ -197,7 +197,13 @@ function mergeApprovalRows(
   return [...byId.values()].sort(compareCompanyPoNumberDesc);
 }
 
-export function useProcurementApprovals() {
+/**
+ * @param options.withDocuments When false (sidebar badge), skip the per-row OVF PDF /
+ *   commercial-document pack — it can generate and upload PDFs and is only needed on the
+ *   approvals review screen.
+ */
+export function useProcurementApprovals(options?: { withDocuments?: boolean }) {
+  const withDocuments = options?.withDocuments ?? true;
   const [rows, setRows] = useState<PoApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -206,11 +212,11 @@ export function useProcurementApprovals() {
   const refresh = useCallback(async () => {
     const localCreatePo = readPoApprovals().filter((row) => row.kind === "create_po_in_stock");
     try {
-      const [server, holds, charges] = await Promise.all([
-        listScmFinalizeApprovals(),
-        listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
-        listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
-      ]);
+      // Sequential: the three inboxes hit the same DB; running them one after another
+      // keeps the connection pool free for the page the user is actually opening.
+      const server = await listScmFinalizeApprovals();
+      const holds = await listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]);
+      const charges = await listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]);
       setLoadError(null);
       const merged = mergeApprovalRows(
         [
@@ -220,8 +226,17 @@ export function useProcurementApprovals() {
         ],
         localCreatePo,
       );
-      // Attach OVF commercial pack (BOQ / SOW / quotes / etc.) for approval review.
-      setRows(await withOvfCommercialDocuments(merged));
+      if (!withDocuments) {
+        setRows(merged);
+      } else {
+        // Attach OVF commercial pack (BOQ / SOW / quotes / etc.) for approval review.
+        // Only pending rows need it; decided rows must not trigger PDF work on every load.
+        const pendingRows = merged.filter((row) => row.status === "pending");
+        const enriched = new Map(
+          (await withOvfCommercialDocuments(pendingRows)).map((row) => [row.id, row] as const),
+        );
+        setRows(merged.map((row) => enriched.get(row.id) ?? row));
+      }
     } catch (err) {
       // Keep IN STOCK Create-PO requests visible even if the shared inbox fails.
       setLoadError(err instanceof Error ? err.message : "Failed to load finalize approvals");
@@ -229,16 +244,18 @@ export function useProcurementApprovals() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [withDocuments]);
 
   useEffect(() => {
-    void refresh();
+    // Badge-only mode (sidebar) waits a beat so the page's own requests go first.
+    const first = window.setTimeout(() => void refresh(), withDocuments ? 0 : 2000);
     const onLocalChange = () => {
       void refresh();
     };
     window.addEventListener(PROCUREMENT_APPROVALS_EVENT, onLocalChange);
     window.addEventListener("storage", onLocalChange);
     return () => {
+      window.clearTimeout(first);
       window.removeEventListener(PROCUREMENT_APPROVALS_EVENT, onLocalChange);
       window.removeEventListener("storage", onLocalChange);
     };

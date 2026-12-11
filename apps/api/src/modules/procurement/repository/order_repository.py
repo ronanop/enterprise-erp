@@ -22,7 +22,12 @@ class OrderRepository(ProcScopedRepository):
         return list(self.db.scalars(stmt.order_by(ProcOrderHeader.document_date.desc())).all())
 
     def list_orders_with_lines(
-        self, ctx: TenantContext, company_id: UUID | None
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
     ) -> list[ProcOrderHeader]:
         stmt = (
             select(ProcOrderHeader)
@@ -31,7 +36,13 @@ class OrderRepository(ProcScopedRepository):
         )
         stmt = self.apply_optional_company_filter(stmt, ProcOrderHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcOrderHeader, ctx, branch_scoped=True)
-        return list(self.db.scalars(stmt.order_by(ProcOrderHeader.document_date.desc())).all())
+        stmt = stmt.order_by(ProcOrderHeader.document_date.desc(), ProcOrderHeader.id)
+        # DB-level paging: only the requested page (and its lines) is loaded/serialised.
+        if offset is not None:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(self.db.scalars(stmt).all())
 
     def list_by_source(
         self,

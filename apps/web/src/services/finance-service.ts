@@ -1,5 +1,36 @@
+import { cachedFetch, invalidateClientCache, peekCachedValue } from "@/lib/client-cache";
 import { ApiClientError, resourceService } from "@/services/api-client";
 import { AGING_BUCKETS } from "@/config/finance";
+
+const FINANCE_LOOKUP_PREFIX = "erp.finance.lookup:";
+const FINANCE_LOOKUP_TTL_MS = 45_000;
+
+type LookupResponse = Awaited<ReturnType<typeof resourceService.list>>;
+
+function financeLookupKey(apiPath: string) {
+  return `${FINANCE_LOOKUP_PREFIX}${apiPath}`;
+}
+
+/**
+ * Cached dropdown lookup (fiscal years, periods, COA). Same `{ data }` shape as
+ * `resourceService.list`, but shared across finance pages with in-flight dedupe, so
+ * switching GL / Journals / Reports tabs no longer refetches the same lists.
+ * COA lookups skip the (expensive) per-account GL balance aggregate.
+ */
+export function listFinanceLookup(apiPath: string): Promise<LookupResponse> {
+  const query = apiPath === "/finance/chart-of-accounts" ? { include_balance: false } : undefined;
+  return cachedFetch(financeLookupKey(apiPath), FINANCE_LOOKUP_TTL_MS, () =>
+    resourceService.list(apiPath, query),
+  );
+}
+
+export function peekFinanceLookup(apiPath: string): LookupResponse | null {
+  return peekCachedValue<LookupResponse>(financeLookupKey(apiPath));
+}
+
+export function invalidateFinanceLookups(): void {
+  invalidateClientCache(FINANCE_LOOKUP_PREFIX);
+}
 
 export type FinanceRow = Record<string, unknown>;
 

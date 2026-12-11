@@ -45,63 +45,91 @@ export function invalidateProcurementListCache(): void {
   invalidateClientCache("erp.procurement.");
 }
 
-/** Warm list APIs before navigation (hover / focus on workspace tabs). Failures are ignored. */
-function prefetchQuiet(promise: Promise<unknown>): void {
-  void promise.catch(() => {
-    /* Prefetch only; pages show errors when they await the same cached key. */
-  });
+/**
+ * Warm list APIs before navigation (hover / focus on workspace tabs). Failures are ignored.
+ *
+ * Prefetches run strictly one at a time (FIFO) and de-duplicate by label. Firing them in
+ * parallel starved the real page request: every heavy list (queue, orders, vendor-POs,
+ * inventory) competed for the same API workers + DB connections.
+ */
+const prefetchQueue: Array<{ label: string; run: () => Promise<unknown> }> = [];
+const prefetchQueued = new Set<string>();
+let prefetchRunning = false;
+
+function drainPrefetchQueue(): void {
+  if (prefetchRunning) return;
+  const next = prefetchQueue.shift();
+  if (!next) return;
+  prefetchRunning = true;
+  void next
+    .run()
+    .catch(() => {
+      /* Prefetch only; pages show errors when they await the same cached key. */
+    })
+    .finally(() => {
+      prefetchQueued.delete(next.label);
+      prefetchRunning = false;
+      drainPrefetchQueue();
+    });
+}
+
+function prefetchQuiet(label: string, run: () => Promise<unknown>): void {
+  if (prefetchQueued.has(label)) return;
+  prefetchQueued.add(label);
+  prefetchQueue.push({ label, run });
+  drainPrefetchQueue();
 }
 
 export function prefetchProcurementTab(href: string): void {
   const path = (href.split("?")[0] ?? href).replace(/\/$/, "") || "/";
   if (path === "/procurement") {
-    prefetchQuiet(loadProcurementOverview());
-    prefetchQuiet(listProcurementInventory());
+    prefetchQuiet("overview", () => loadProcurementOverview());
+    prefetchQuiet("inventory", () => listProcurementInventory());
     return;
   }
   if (path === "/procurement/scm" || path.startsWith("/procurement/scm/")) {
-    prefetchQuiet(listScmQueue());
-    prefetchQuiet(listVendorOptions());
+    prefetchQuiet("scm-queue", () => listScmQueue());
+    prefetchQuiet("vendors", () => listVendorOptions());
     return;
   }
   if (path === "/procurement/orders" || path.startsWith("/procurement/orders/")) {
-    prefetchQuiet(listPurchaseOrders());
-    prefetchQuiet(listVendorOptions());
+    prefetchQuiet("orders", () => listPurchaseOrders());
+    prefetchQuiet("vendors", () => listVendorOptions());
     return;
   }
   if (path === "/procurement/grns") {
-    prefetchQuiet(listVendorPos());
-    prefetchQuiet(listVendorOptions());
+    prefetchQuiet("vendor-pos", () => listVendorPos());
+    prefetchQuiet("vendors", () => listVendorOptions());
     return;
   }
   if (path === "/procurement/delivery-challan" || path.startsWith("/procurement/delivery-challan/")) {
-    prefetchQuiet(listVendorPos());
-    prefetchQuiet(listPurchaseOrders());
-    prefetchQuiet(listVendorOptions());
+    prefetchQuiet("vendor-pos", () => listVendorPos());
+    prefetchQuiet("orders", () => listPurchaseOrders());
+    prefetchQuiet("vendors", () => listVendorOptions());
     return;
   }
   if (path === "/procurement/delivery-status" || path.startsWith("/procurement/delivery-status/")) {
-    prefetchQuiet(listPurchaseOrders());
-    prefetchQuiet(listVendorOptions());
+    prefetchQuiet("orders", () => listPurchaseOrders());
+    prefetchQuiet("vendors", () => listVendorOptions());
     return;
   }
   if (path === "/procurement/correspondence") {
-    prefetchQuiet(listScmCorrespondence());
+    prefetchQuiet("correspondence", () => listScmCorrespondence());
     return;
   }
   if (path === "/procurement/vendors") {
-    prefetchQuiet(listVendorOptions());
-    prefetchQuiet(listPurchaseOrders());
+    prefetchQuiet("vendors", () => listVendorOptions());
+    prefetchQuiet("orders", () => listPurchaseOrders());
     return;
   }
   if (path === "/procurement/inventory") {
-    prefetchQuiet(listProcurementInventory());
-    prefetchQuiet(listVendorOptions());
-    prefetchQuiet(listPurchaseOrders());
+    prefetchQuiet("inventory", () => listProcurementInventory());
+    prefetchQuiet("vendors", () => listVendorOptions());
+    prefetchQuiet("orders", () => listPurchaseOrders());
     return;
   }
   if (path === "/procurement/tracker") {
-    prefetchQuiet(listSheetTrackers());
+    prefetchQuiet("trackers", () => listSheetTrackers());
   }
 }
 
@@ -201,13 +229,16 @@ export function peekProcurementOverviewFromCache(): ProcurementOverview | null {
 
 export async function loadProcurementOverview(): Promise<ProcurementOverview> {
   return cachedFetch(PROCUREMENT_OVERVIEW_CACHE_KEY, PROCUREMENT_LIST_TTL_MS, async () => {
-    const [scmQueue, orders, grns, invoices, vendorPos] = await Promise.all([
-      safeList("/procurement/scm/queue"),
+    // Light, paged lists first (in parallel); the two heavy aggregations (SCM queue builds a
+    // handoff per OVF, vendor-pos materialises every order) run one after another so they
+    // don't saturate the API workers / DB pool together.
+    const [orders, grns, invoices] = await Promise.all([
       safeList("/procurement/orders"),
       safeList("/procurement/grns"),
       safeList("/procurement/invoices"),
-      safeList("/procurement/scm/vendor-pos"),
     ]);
+    const scmQueue = await safeList("/procurement/scm/queue");
+    const vendorPos = await safeList("/procurement/scm/vendor-pos");
 
     const results = [scmQueue, orders, grns, invoices, vendorPos];
     const errors = results.map((r) => r.error).filter((e): e is string => Boolean(e));
@@ -229,6 +260,21 @@ export async function loadProcurementOverview(): Promise<ProcurementOverview> {
 }
 
 export { normalizeRows };
+
+const PROCUREMENT_SCM_QUEUE_IDS_CACHE_KEY = "erp.procurement.scm-queue-ids";
+
+/** Cheap OVF id list for sidebar / bell badges (does not build the full SCM queue). */
+export async function listScmQueueIds(): Promise<string[]> {
+  return cachedFetch(PROCUREMENT_SCM_QUEUE_IDS_CACHE_KEY, 30_000, async () => {
+    const res = await apiClient<string[]>("/procurement/scm/queue/ids");
+    const data = unwrapData(res);
+    return (Array.isArray(data) ? data : []).map((id) => String(id)).filter(Boolean);
+  });
+}
+
+export function peekScmQueueIdsFromCache(): string[] | null {
+  return peekCachedValue<string[]>(PROCUREMENT_SCM_QUEUE_IDS_CACHE_KEY);
+}
 
 /* -------------------------------------------------------------------------- */
 /* SCM workflow (CRM OVF → vendor PO → GRN)                                   */

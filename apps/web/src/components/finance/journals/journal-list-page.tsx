@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isAuthenticated } from "@/lib/auth";
 import { useUserDirectory } from "@/hooks/use-user-directory";
-import { ApiClientError, resourceService } from "@/services/api-client";
+import { ApiClientError } from "@/services/api-client";
+import { listFinanceLookup } from "@/services/finance-service";
 import { listJournals, type Journal } from "@/services/journal-service";
 
 type Option = { id: string; label: string };
@@ -50,7 +51,7 @@ export function JournalListPage() {
 
   const loadLookups = useCallback(async () => {
     try {
-      const res = await resourceService.list("/finance/periods");
+      const res = await listFinanceLookup("/finance/periods");
       const data = res.data;
       const list = Array.isArray(data) ? data : [];
       setPeriods(

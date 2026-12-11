@@ -92,7 +92,9 @@ class SubLedgerRepository(FinanceScopedRepository):
             "created_at": FinCustomerLedger.created_at,
         }
         col = sort_map.get(sort_by, FinCustomerLedger.document_date)
-        stmt = stmt.order_by(col.asc() if sort_dir.lower() == "asc" else col.desc())
+        stmt = stmt.order_by(
+            col.asc() if sort_dir.lower() == "asc" else col.desc(), FinCustomerLedger.id.asc()
+        )
         return list(self.db.scalars(stmt).all())
 
     def get_customer_entry(self, ctx: TenantContext, entry_id: UUID) -> FinCustomerLedger | None:
@@ -231,7 +233,9 @@ class SubLedgerRepository(FinanceScopedRepository):
             "created_at": FinVendorLedger.created_at,
         }
         col = sort_map.get(sort_by, FinVendorLedger.document_date)
-        stmt = stmt.order_by(col.asc() if sort_dir.lower() == "asc" else col.desc())
+        stmt = stmt.order_by(
+            col.asc() if sort_dir.lower() == "asc" else col.desc(), FinVendorLedger.id.asc()
+        )
         return list(self.db.scalars(stmt).all())
 
     def get_vendor_entry(self, ctx: TenantContext, entry_id: UUID) -> FinVendorLedger | None:

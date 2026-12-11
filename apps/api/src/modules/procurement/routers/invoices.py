@@ -13,7 +13,6 @@ from modules.procurement.dependencies import (
     PaginationParams,
     extract_update_fields,
     get_pagination,
-    paginate,
 )
 from modules.procurement.schemas import (
     InvoiceCreateRequest,
@@ -36,8 +35,9 @@ def list_invoices(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ) -> APIResponse[list[InvoiceResponse]]:
-    rows = InvoiceService(db).list_invoices(ctx, company_id)
-    page = paginate(rows, pagination)
+    page = InvoiceService(db).list_invoices(
+        ctx, company_id, offset=pagination.offset, limit=pagination.page_size
+    )
     return APIResponse(
         message="Invoices retrieved",
         data=[InvoiceResponse.model_validate(r) for r in page],

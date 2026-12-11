@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from database.session import get_db
-from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination, paginate
+from modules.finance.dependencies import PaginationParams, extract_update_fields, get_pagination
 from modules.finance.schemas import (
     GlEntryResponse,
     JournalCommentRequest,
@@ -43,9 +43,11 @@ def list_journals(
     sort_by: Annotated[str, Query()] = "journal_date",
     sort_dir: Annotated[str, Query()] = "desc",
 ) -> APIResponse[JournalListResponse]:
-    journals = JournalService(db).list_journals(
+    page, total = JournalService(db).list_journals_page(
         ctx,
         company_id,
+        offset=pagination.offset,
+        limit=pagination.page_size,
         status=status,
         journal_type=journal_type,
         period_id=period_id,
@@ -53,12 +55,11 @@ def list_journals(
         sort_by=sort_by,
         sort_dir=sort_dir,
     )
-    page = paginate(journals, pagination)
     return APIResponse(
         message="Journals retrieved",
         data=JournalListResponse(
             items=[JournalResponse.model_validate(j) for j in page],
-            total=len(journals),
+            total=total,
             page=pagination.page,
             page_size=pagination.page_size,
         ),
