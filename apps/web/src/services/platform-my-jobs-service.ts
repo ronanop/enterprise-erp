@@ -117,6 +117,13 @@ function briefField(brief: string, label: string): string {
   return line ? line.slice(label.length + 1).trim() : "";
 }
 
+/** Platform inbox only shows jobs assigned to the signed-in user (not "sent by me"). */
+function assignedToMe(tasks: ApprovalTask[], currentUserId: string | null | undefined): ApprovalTask[] {
+  const me = (currentUserId || "").trim().toLowerCase();
+  if (!me) return tasks;
+  return tasks.filter((task) => (task.assigned_user_id || "").trim().toLowerCase() === me);
+}
+
 /** OVF freight requests belong in Procurement My Jobs (SCM), not CRM. */
 function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
   return tasks
@@ -325,7 +332,7 @@ function invoiceGenerationRows(
     }));
 }
 
-async function procurementRows(): Promise<PlatformMyJobRow[]> {
+async function procurementRows(currentUserId?: string | null): Promise<PlatformMyJobRow[]> {
   const [finalizeRows, holdRows, chargeRows, invoiceTasks, crmMine, caps] =
     await Promise.all([
       listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
@@ -344,7 +351,7 @@ async function procurementRows(): Promise<PlatformMyJobRow[]> {
     ]);
   const steps = new Set(caps.steps || []);
   return [
-    ...ovfFreightRequestRows(crmMine),
+    ...ovfFreightRequestRows(assignedToMe(crmMine, currentUserId)),
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
@@ -358,12 +365,15 @@ async function procurementRows(): Promise<PlatformMyJobRow[]> {
  * That way Procurement users still see CRM / Projects jobs they are assigned to
  * without switching module shells.
  */
-export async function loadPlatformMyJobs(_input?: {
+export async function loadPlatformMyJobs(input?: {
   moduleKeys?: string[];
   adminModuleKeys?: string[];
   isErpAdmin?: boolean;
+  /** When set, CRM/OVF freight rows are limited to tasks assigned to this user. */
+  currentUserId?: string | null;
 }): Promise<PlatformMyJobModuleSection[]> {
   const sections: PlatformMyJobModuleSection[] = [];
+  const currentUserId = input?.currentUserId ?? null;
 
   const loaders: Array<{
     key: (typeof MODULE_ORDER)[number];
@@ -371,8 +381,13 @@ export async function loadPlatformMyJobs(_input?: {
   }> = [
       {
         key: "crm",
-        run: async () =>
-          crmRows(await listMyJobs({ mine: true, status: "pending" })),
+        run: async () => {
+          const mine = assignedToMe(
+            await listMyJobs({ mine: true, status: "pending" }),
+            currentUserId,
+          );
+          return crmRows(mine);
+        },
       },
       {
         key: "projects",
@@ -396,7 +411,7 @@ export async function loadPlatformMyJobs(_input?: {
       },
       {
         key: "procurement",
-        run: async () => procurementRows(),
+        run: async () => procurementRows(currentUserId),
       },
     ];
 

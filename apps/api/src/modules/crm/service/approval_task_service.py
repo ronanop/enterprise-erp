@@ -143,6 +143,7 @@ class ApprovalTaskService:
             )
         rows = self._heal_stale_company_access_tasks(ctx, rows)
         rows = self._heal_lost_opportunity_tasks(ctx, rows)
+        rows = self._heal_duplicate_assignee_tasks(ctx, rows)
         return self._unique_open_tasks(rows, preferred_user_id=ctx.user_id)
 
     def _heal_lost_opportunity_tasks(
@@ -181,6 +182,45 @@ class ApprovalTaskService:
                 row.updated_by = ctx.user_id
         self._db.flush()
         return [row for row in rows if row.id not in stale_ids]
+
+    def _heal_duplicate_assignee_tasks(
+        self,
+        ctx: TenantContext,
+        rows: list[CrmApprovalTask],
+    ) -> list[CrmApprovalTask]:
+        """Keep one pending row per assignee for the same logical approval.
+
+        Re-sends that missed sibling cancel left the same owner with 2+ pending
+        jobs; approving one left the ghost visible. Keep the newest, cancel rest.
+        """
+        pending = [row for row in rows if row.status == "pending"]
+        if len(pending) < 2:
+            return rows
+
+        groups: dict[tuple[str, UUID, str, UUID | None, UUID | None], list[CrmApprovalTask]] = {}
+        for row in pending:
+            key = (
+                row.entity_type,
+                row.entity_id,
+                row.action or "",
+                row.sub_entity_id,
+                row.assigned_user_id,
+            )
+            groups.setdefault(key, []).append(row)
+
+        cancel_ids: set[UUID] = set()
+        for group in groups.values():
+            if len(group) < 2:
+                continue
+            group.sort(key=lambda r: r.created_at or utcnow(), reverse=True)
+            for ghost in group[1:]:
+                cancel_ids.add(ghost.id)
+                ghost.status = "cancelled"
+                ghost.updated_at = utcnow()
+                ghost.updated_by = ctx.user_id
+        if cancel_ids:
+            self._db.flush()
+        return [row for row in rows if row.id not in cancel_ids]
 
     def cancel_open_for_entity(
         self,
@@ -354,14 +394,15 @@ class ApprovalTaskService:
         if not recipient_ids:
             raise ConflictException("Select at least one approver before sending for approval")
 
-        # Drop prior open rows for this action so re-sends do not stack duplicates.
+        # Always tenant-wide: non-admin re-sends must still clear prior ghosts
+        # that company-scope filters would miss (otherwise assignees see 2 jobs).
         self._repo.cancel_pending_siblings(
             ctx,
             entity_type,
             entity_id,
             action,
             except_id=None,
-            tenant_wide=self._is_crm_admin(ctx),
+            tenant_wide=True,
             sub_entity_id=sub_entity_id,
         )
 
@@ -525,15 +566,8 @@ class ApprovalTaskService:
 
         is_admin = self._is_crm_admin(ctx)
         is_assignee = ctx.user_id is not None and task.assigned_user_id == ctx.user_id
-        # Company-access fan-out spans every CRM/ERP admin; always clear siblings
-        # tenant-wide so a decided request cannot leave ghost Approve rows.
-        # Assignees without CRM company grants (SCM freight) also need tenant-wide
-        # sibling cancel + update so the write is not filtered to false().
-        sibling_tenant_wide = (
-            is_admin
-            or is_assignee
-            or task.entity_type == "company_access_request"
-        )
+        # Always clear siblings tenant-wide so ghost Approve rows cannot linger
+        # after one owner decides (company-scope would miss other assignees' copies).
         # Apply blueprint / side effects while the task is still pending so a
         # failure (e.g. service PO spawn) does not leave My Jobs "approved"
         # while the opportunity stays locked.
@@ -572,7 +606,7 @@ class ApprovalTaskService:
             task.entity_id,
             task.action,
             except_id=task.id,
-            tenant_wide=sibling_tenant_wide,
+            tenant_wide=True,
             sub_entity_id=task.sub_entity_id,
         )
 
@@ -585,6 +619,10 @@ class ApprovalTaskService:
             decided_at=utcnow(),
             decided_by=ctx.user_id,
         )
+        if task is None:
+            raise ConflictException(
+                f"Could not update task {task_id}; it may already have been decided. Refresh My Jobs."
+            )
         if decision == "rejected":
             self._notify_rejection(ctx, task, remark)
         self._notify_decision_emails(ctx, task, decision, remark)

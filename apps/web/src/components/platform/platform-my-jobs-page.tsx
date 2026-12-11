@@ -116,6 +116,7 @@ export function PlatformMyJobsPage() {
         moduleKeys,
         adminModuleKeys,
         isErpAdmin: isErpAdmin(user?.userType),
+        currentUserId: user?.id ?? null,
       });
       setSections(data);
     } catch (err) {
@@ -124,7 +125,7 @@ export function PlatformMyJobsPage() {
     } finally {
       setLoading(false);
     }
-  }, [adminModuleKeys, moduleKeys, user?.userType]);
+  }, [adminModuleKeys, moduleKeys, user?.id, user?.userType]);
 
   useEffect(() => {
     if (authLoading) return;
