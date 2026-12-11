@@ -143,8 +143,12 @@ function CompanyProfileReadOnly({
   headOfficeGstin?: string | null;
 }) {
   const ownerLabel = (id: string | null, serverName?: string | null) => {
+    // Prefer API-resolved name (works when the owner is missing from /crm/members).
+    const fromServer = serverName?.trim();
+    if (fromServer) return fromServer;
     const resolved = employeeName(id);
-    return resolved === "-" ? serverName?.trim() || "-" : resolved;
+    if (resolved !== "-" && resolved !== "Unassigned") return resolved;
+    return id ? "-" : "Unassigned";
   };
   const normalizedSource = normalizeCompanyLeadSource(company.source);
   const knownSource = (COMPANY_LEAD_SOURCES as readonly string[]).includes(normalizedSource);

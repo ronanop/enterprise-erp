@@ -43,17 +43,39 @@ class EmployeeRepository(MasterScopedRepository):
     def display_names_by_ids(
         self, ctx: TenantContext, employee_ids: set[UUID]
     ) -> dict[UUID, str]:
-        """Batch ``employee id -> "First Last"`` (includes employees without a login)."""
+        """Batch ``employee id -> display name`` (includes employees without a login).
+
+        Prefers first/last name, then linked login display name / email, then code.
+        Empty employee name rows are common after Zoho import; login still has a label.
+        """
         if not employee_ids:
             return {}
+        from modules.foundation.models.security import SecUser
+
         stmt = select(MasterEmployee).where(
             MasterEmployee.id.in_(list(employee_ids)),
             MasterEmployee.tenant_id == ctx.tenant_id,
             MasterEmployee.is_deleted.is_(False),
         )
+        rows = list(self.db.scalars(stmt).all())
+        user_ids = {row.user_id for row in rows if row.user_id is not None}
+        user_labels: dict[UUID, str] = {}
+        if user_ids:
+            for user in self.db.scalars(
+                select(SecUser).where(
+                    SecUser.id.in_(list(user_ids)),
+                    SecUser.tenant_id == ctx.tenant_id,
+                    SecUser.is_deleted.is_(False),
+                )
+            ).all():
+                label = (user.display_name or user.email or "").strip()
+                if label:
+                    user_labels[user.id] = label
         names: dict[UUID, str] = {}
-        for row in self.db.scalars(stmt).all():
+        for row in rows:
             name = f"{row.first_name or ''} {row.last_name or ''}".strip()
+            if not name and row.user_id is not None:
+                name = user_labels.get(row.user_id, "")
             names[row.id] = name or (row.employee_code or "")
         return names
 

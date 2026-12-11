@@ -26,6 +26,7 @@ import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import {
   resolveSessionEmployeeId,
   resolveSessionEmployeeLabel,
+  stripEmployeeCodeSuffix,
 } from "@/lib/crm/session-employee";
 import { formFieldsMap, pushRequired } from "@/lib/crm/crm-settings-ui";
 import { containsUnsafeMarkup } from "@/lib/text-safety";
@@ -282,10 +283,22 @@ export function CompanyFormPage({ companyId }: { companyId?: string }) {
   const accountManagerLabel = useMemo(() => {
     if (form.account_owner_id) {
       const fromList = employees.find((e) => e.id === form.account_owner_id)?.label;
-      if (fromList) return fromList;
-      // Owner without a CRM login (e.g. Zoho import): show the real owner, not the session user.
-      const fromServer = company?.account_owner_name?.trim();
-      if (fromServer && form.account_owner_id === company?.account_owner_id) return fromServer;
+      if (fromList) return stripEmployeeCodeSuffix(fromList);
+      // Owner may be missing from /crm/members (Zoho import / empty employee name).
+      const fromServer =
+        form.account_owner_id === company?.account_owner_id
+          ? company?.account_owner_name?.trim()
+          : "";
+      if (fromServer) return fromServer;
+      // Only fall back to the session name when this account is actually theirs.
+      const sessionId = resolveSessionEmployeeId(employees, user);
+      if (sessionId && sessionId === form.account_owner_id) {
+        return resolveSessionEmployeeLabel(employees, user);
+      }
+      if (user?.employeeId && user.employeeId === form.account_owner_id) {
+        return user.displayName?.trim() || user.email?.trim() || form.account_owner_id;
+      }
+      return "-";
     }
     return resolveSessionEmployeeLabel(employees, user);
   }, [company, employees, form.account_owner_id, user]);

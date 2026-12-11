@@ -107,7 +107,8 @@ def get_company(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.company:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=CompanyService(db).get(ctx, company_account_id))
+    row = CompanyService(db).get(ctx, company_account_id)
+    return APIResponse(message="OK", data=CompanyResponse.model_validate(row))
 
 
 @companies_router.patch("/{company_account_id}", response_model=APIResponse[CompanyResponse])
@@ -117,10 +118,8 @@ def update_company(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.company:update"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(
-        message="OK",
-        data=CompanyService(db).update(ctx, company_account_id, **extract_update_fields(body)),
-    )
+    row = CompanyService(db).update(ctx, company_account_id, **extract_update_fields(body))
+    return APIResponse(message="OK", data=CompanyResponse.model_validate(row))
 
 
 @companies_router.delete("/{company_account_id}", response_model=APIResponse[dict[str, str]])
