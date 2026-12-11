@@ -101,7 +101,10 @@ def assert_safe_filename(
         raise UnsafeInputError("File name is too long (max 255 characters)")
 
     normalized = raw.replace("\\", "/")
-    if "/" in normalized or "\\" in raw or ".." in raw:
+    # Separators are rejected, so ".." can only be traversal when it is the whole name.
+    # Names like "Prices..eml" (Outlook Save As of a subject ending in ".") are legitimate;
+    # sanitize_filename collapses repeated dots and storage prefixes a uuid.
+    if "/" in normalized or "\\" in raw or raw.strip() in {".", ".."}:
         raise UnsafeInputError("File name must not include path segments")
     if len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha():
         raise UnsafeInputError("File name must not include drive prefixes")

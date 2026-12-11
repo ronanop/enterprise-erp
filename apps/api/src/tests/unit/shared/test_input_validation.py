@@ -93,3 +93,13 @@ def test_extract_multipart_filenames() -> None:
     )
     names = extract_multipart_filenames(body)
     assert names == ["../../x.html"]
+
+
+def test_allows_double_dot_inside_outlook_export_name() -> None:
+    assert assert_safe_filename("Figma license 12 Months Prices..eml") == "Figma license 12 Months Prices.eml"
+
+
+@pytest.mark.parametrize("name", ["..", ".", "../x.eml", "..\\x.eml", "a/../b.eml"])
+def test_still_rejects_traversal_names(name: str) -> None:
+    with pytest.raises(UnsafeInputError):
+        assert_safe_filename(name)
