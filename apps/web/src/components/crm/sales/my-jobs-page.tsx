@@ -18,6 +18,7 @@ import { ApiClientError } from "@/services/api-client";
 import { respondMyJob } from "@/services/crm-deal-controls-service";
 import { Input } from "@/components/ui/input";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { OvfFreightJobBrief } from "@/components/crm/sales/ovf-freight-job-brief";
 import { supportingRowsFromOvfLines } from "@/components/crm/sales/ovf-order-lines-section";
 import {
   decideMyJob,
@@ -1205,21 +1206,24 @@ export function MyJobsPage({
         }
         busy={deciding}
         contentClassName={
-          decision?.outcome === "approved" &&
-            (decision.task.action === SUPPORTING_ITEMS_ACTION ||
-              decision.task.action === PRICE_SUPPORTING_ACTION ||
-              decision.task.action === SERVICE_VISITS_ACTION)
-            ? "max-w-3xl"
-            : "max-w-lg"
+          decision?.task.action === FREIGHT_ACTION
+            ? "max-w-xl"
+            : decision?.outcome === "approved" &&
+                (decision.task.action === SUPPORTING_ITEMS_ACTION ||
+                  decision.task.action === PRICE_SUPPORTING_ACTION ||
+                  decision.task.action === SERVICE_VISITS_ACTION)
+              ? "max-w-3xl"
+              : "max-w-lg"
         }
         onCancel={() => !deciding && setDecision(null)}
         onConfirm={() => void submitDecision()}
       >
-        {(decision?.task.action === FREIGHT_ACTION) &&
-          decision.task.remarks ? (
-          <pre className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-xs whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-            {decision.task.remarks}
-          </pre>
+        {decision?.task.action === FREIGHT_ACTION ? (
+          <OvfFreightJobBrief
+            ovfId={decision.task.entity_type === "ovf" ? decision.task.entity_id : null}
+            customerPoId={decision.task.sub_entity_id}
+            remarks={decision.task.remarks}
+          />
         ) : null}
         {decision?.outcome === "approved" && decision.task.action === FREIGHT_ACTION ? (
           <div className="mb-3 space-y-3">

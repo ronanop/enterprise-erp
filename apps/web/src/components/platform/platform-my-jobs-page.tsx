@@ -39,6 +39,7 @@ import {
   rejectScmOvfCharges,
   rejectScmOvfHold,
 } from "@/services/procurement-service";
+import { OvfFreightJobBrief } from "@/components/crm/sales/ovf-freight-job-brief";
 import {
   decideMyJob,
   fileToBase64,
@@ -807,6 +808,9 @@ export function PlatformMyJobsPage() {
         }
         tone={pending?.outcome === "rejected" ? "destructive" : "default"}
         busy={deciding}
+        contentClassName={
+          pending?.job.actionKind === "crm_provide_freight" ? "max-w-xl" : undefined
+        }
         onConfirm={() => void confirmDecision()}
         onCancel={() => {
           if (deciding) return;
@@ -876,10 +880,12 @@ export function PlatformMyJobsPage() {
             ) : null}
           </FinanceField>
         ) : null}
-        {pending?.job.actionKind === "crm_provide_freight" && pending.job.remarks ? (
-          <pre className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-sans text-xs whitespace-pre-wrap text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-            {pending.job.remarks}
-          </pre>
+        {pending?.job.actionKind === "crm_provide_freight" ? (
+          <OvfFreightJobBrief
+            ovfId={pending.job.ovfId}
+            customerPoId={pending.job.subEntityId}
+            remarks={pending.job.remarks}
+          />
         ) : null}
         {pending?.outcome === "approved" &&
         pending.job.actionKind === "crm_provide_freight" ? (

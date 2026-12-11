@@ -2102,6 +2102,12 @@ class OvfService:
         po: CrmOvfCustomerPo | None = None,
         po_count: int = 1,
     ) -> str:
+        """Human-readable freight request brief for My Jobs + email.
+
+        Includes delivery (ship-to) address and one line per customer PO item so
+        SCM assignees see what to price without opening the OVF form. Compact
+        ``Ship to:`` / ``Items:`` lines are kept for older My Jobs parsers.
+        """
         all_lines = [ln for ln in self._lines.list_for_ovf(ctx, ovf.id) if ln.side == "customer_po"]
         if po is not None:
             scoped = [ln for ln in all_lines if ln.customer_po_id == po.id]
@@ -2109,15 +2115,20 @@ class OvfService:
                 scoped = all_lines
         else:
             scoped = all_lines
-        items = [
+        item_labels = [
             f"{ln.product_name} x {Decimal(str(ln.qty)).normalize():f}" for ln in scoped
         ]
         src = po if po is not None else ovf
-        ship_to = ", ".join(
-            part
-            for part in (src.shipping_address, src.shipping_state, src.shipping_country)
-            if part
-        )
+        address_parts = [
+            part.strip()
+            for part in (
+                getattr(src, "shipping_address", None),
+                getattr(src, "shipping_state", None),
+                getattr(src, "shipping_country", None),
+            )
+            if part and str(part).strip()
+        ]
+        ship_to = ", ".join(address_parts)
         parts = ["Sales requested freight charges."]
         customer = (ovf.customer_name or ovf.account_name or "").strip()
         if customer:
@@ -2127,13 +2138,21 @@ class OvfService:
             contact = (po.shipping_contact_person or "").strip()
             if contact:
                 parts.append(f"Ship-to contact: {contact}")
-        parts.extend(
-            [
-                f"Ship to: {ship_to or 'not captured on OVF'}",
-                f"Items: {'; '.join(items) or 'no customer lines'}",
-                "Choose medium, weight and insurance when submitting the freight amount.",
-            ]
-        )
+        elif (getattr(ovf, "shipping_contact_person", None) or "").strip():
+            parts.append(f"Ship-to contact: {ovf.shipping_contact_person.strip()}")
+        parts.append(f"Ship to: {ship_to or 'not captured on OVF'}")
+        parts.append("Delivery address:")
+        if address_parts:
+            parts.extend(address_parts)
+        else:
+            parts.append("not captured on OVF")
+        parts.append(f"Items: {', '.join(item_labels) or 'no customer lines'}")
+        parts.append("Items to deliver:")
+        if item_labels:
+            parts.extend(f"{idx}. {label}" for idx, label in enumerate(item_labels, start=1))
+        else:
+            parts.append("no customer lines")
+        parts.append("Choose medium, weight and insurance when submitting the freight amount.")
         note = (remarks or "").strip()
         if note:
             parts.append(f"Note: {note}")
