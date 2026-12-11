@@ -1002,6 +1002,23 @@ export function DeliveryChallanListPage() {
           tab === "billing" ? "No billing documents." : "No delivery challans."
         }
       />
+
+      <InvoiceGenerationAssigneesDialog
+        open={invoiceAssigneesOpen}
+        busy={Boolean(invoiceBusyId)}
+        onCancel={() => {
+          if (invoiceBusyId) return;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallan(null);
+        }}
+        onConfirm={(ids) => {
+          const challan = pendingInvoiceChallan;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallan(null);
+          if (!challan) return;
+          void runCreateInvoiceFromChallan(challan, ids);
+        }}
+      />
     </div>
   );
 }
@@ -1303,23 +1320,6 @@ function PendingGrnQueueCard({
           </table>
         </div>
       </div>
-
-      <InvoiceGenerationAssigneesDialog
-        open={invoiceAssigneesOpen}
-        busy={Boolean(invoiceBusyId)}
-        onCancel={() => {
-          if (invoiceBusyId) return;
-          setInvoiceAssigneesOpen(false);
-          setPendingInvoiceChallan(null);
-        }}
-        onConfirm={(ids) => {
-          const challan = pendingInvoiceChallan;
-          setInvoiceAssigneesOpen(false);
-          setPendingInvoiceChallan(null);
-          if (!challan) return;
-          void runCreateInvoiceFromChallan(challan, ids);
-        }}
-      />
     </div>
   );
 }

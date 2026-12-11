@@ -32,12 +32,11 @@ export function vendorSupplyStates(
  */
 export function vendorMissingSupplyStateMessage(
   vendor: VendorOption | null | undefined,
-  *,
-  supplyStateOnForm?: string | null,
+  options?: { supplyStateOnForm?: string | null },
 ): string | null {
   if (!vendor) return null;
   const bookStates = vendorSupplyStates(vendor);
-  const formState = (supplyStateOnForm || "").trim();
+  const formState = (options?.supplyStateOnForm || "").trim();
   const name = (vendor.label || "This vendor").trim() || "This vendor";
   if (bookStates.length === 0) {
     return `${name} has no State on Primary Address. Open Vendors → Edit vendor, fill State, then create the PO. IGST / CGST / SGST depend on that state.`;
