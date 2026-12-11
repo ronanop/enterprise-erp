@@ -242,9 +242,6 @@ export function EmployeeWizardPage() {
       if (!draft.employment.joiningDate) e.push("Joining date is required");
       if (!draft.employment.entityId) e.push("Legal entity is required");
       if (!draft.employment.branchId) e.push("Branch is required");
-      if (!draft.employment.locationId && !draft.employment.location.trim()) {
-        e.push("Location is required");
-      }
       if (!draft.employment.departmentId) e.push("Department is required");
       if (!draft.employment.designationName.trim()) e.push("Designation is required");
       if (!draft.employment.employmentType.trim()) e.push("Employment type is required");
@@ -956,7 +953,7 @@ export function EmployeeWizardPage() {
                   />
                 ) : null}
               </SetupField>
-              <SetupField label="Location" required>
+              <SetupField label="Location" hint="HR Setup → Locations (optional)">
                 <SetupSelect
                   value={draft.employment.locationId}
                   onChange={(e) => {
