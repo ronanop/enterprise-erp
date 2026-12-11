@@ -460,6 +460,28 @@ class QuoteService:
             self._db.flush()
 
     # -- create ------------------------------------------------------------
+    def _has_vendor_quote_file(self, ctx: TenantContext, opp: CrmOpportunity) -> bool:
+        from modules.crm.service.attachment_service import AttachmentService
+
+        return AttachmentService(self._db).opportunity_has_vendor_quote(ctx, opp.id)
+
+    def _heal_oem_quote_flag(
+        self, ctx: TenantContext, opp: CrmOpportunity, *, force: bool = False
+    ) -> None:
+        """Re-raise ``oem_quote_attached`` (derived data that can drift to False).
+
+        ``force`` is used when the blueprint state itself proves the OEM quote was attached.
+        Otherwise the flag is only raised when the vendor/OEM quotation file exists.
+        """
+        if not force and not self._has_vendor_quote_file(ctx, opp):
+            return
+        opp.oem_quote_attached = True
+        opp.updated_at = utcnow()
+        opp.updated_by = ctx.user_id
+        if hasattr(opp, "version"):
+            opp.version = int(opp.version or 1) + 1
+        self._db.flush()
+
     def create(self, ctx: TenantContext, *, opportunity_id: UUID, branch_id: UUID, **fields) -> CrmQuote:
         opp = self._get_opportunity(ctx, opportunity_id)
         if opp.blueprint_state is None:
@@ -467,9 +489,16 @@ class QuoteService:
                 "Opportunity is not part of the sales blueprint; quotes can only be "
                 "created for opportunities created via lead-convert."
             )
+        in_quote_state = opp.blueprint_state in {"quote_ready", "quote_in_progress"}
         if not opp.oem_quote_attached:
-            raise ConflictException("Quote can only be created after the OEM quote is attached")
-        if opp.blueprint_state not in {"quote_ready", "quote_in_progress"}:
+            # The blueprint only reaches quote_ready via attach_oem_quote, so the state is
+            # proof the vendor quotation was attached; the flag is derived and can drift.
+            # Heal it instead of dead-ending the user (attach is not allowed from quote_ready).
+            if in_quote_state or self._has_vendor_quote_file(ctx, opp):
+                self._heal_oem_quote_flag(ctx, opp, force=in_quote_state)
+            else:
+                raise ConflictException("Quote can only be created after the OEM quote is attached")
+        if not in_quote_state:
             raise ConflictException(
                 f"Opportunity is in state '{opp.blueprint_state}'; it must reach "
                 "'quote_ready' before a quote can be created"
