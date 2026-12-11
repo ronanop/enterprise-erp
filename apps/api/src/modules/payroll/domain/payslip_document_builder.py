@@ -90,11 +90,25 @@ def build_payslip_document(
         )
 
     paid = _f(paid_days or bd.get("paid_days"))
+    period_n = _f(period_days or bd.get("period_days"))
+    lop_n = _f(lop_days)
+    # Surface LOP as its own deduction row for YTD / projection (earnings stay prorated).
+    if lop_n > 0 and paid > 0 and period_n > paid:
+        gross_f = _f(gross_earnings or bd.get("gross"))
+        # Reconstruct full-month gross from payable factor, then LOP = full − paid gross.
+        factor = paid / period_n if period_n > 0 else 1.0
+        if factor > 0 and factor < 0.999:
+            full_gross = gross_f / factor
+            lop_amount = max(0.0, round(full_gross - gross_f, 2))
+            if lop_amount > 0:
+                deductions.append(
+                    {"code": "lop", "label": "LOP Deduction", "amount": lop_amount}
+                )
     attendance = {
-        "period_days": _f(period_days or bd.get("period_days")),
+        "period_days": period_n,
         "paid_days": paid,
         "payable_days": paid,
-        "lop_days": _f(lop_days),
+        "lop_days": lop_n,
         "leave_days": _f(leave_days),
         "scheduled_working": _f(counts.get("scheduled_working") if counts else 0),
         "paid_leave": _f(counts.get("paid_leave") if counts else 0),

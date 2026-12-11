@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type InputHTMLAttributes,
@@ -64,10 +65,9 @@ import {
   ALLOWED_DOC_TYPES,
   MAX_DOCUMENT_BYTES,
   backfillEmployeeGovernmentIdsFromBg,
-  getEmployeeById,
   loadBgDocumentsForEmployee,
-  invalidateEmployeeDirectoryCache,
   loadEmployeeDirectory,
+  loadEmployeeRecordById,
   readFileAsDataUrl,
   updateEmployeeRecord,
 } from "@/services/employee-management-service";
@@ -335,46 +335,47 @@ function wizardDraftFromRecord(record: EmployeeRecord): EmployeeWizardDraft {
   };
 }
 
+/**
+ * Profile edit allows partial saves: empty fields do not block Save.
+ * Only reject values that are present but invalid (format / mismatch).
+ */
 function validatePersonalEdit(p: PersonalInfo): string | null {
-  if (!lettersOnly(p.firstName).trim()) return "First name is required";
-  if (!lettersOnly(p.lastName).trim()) return "Last name is required";
-  if (!p.gender.trim()) return "Gender is required";
-  if (!p.maritalStatus.trim()) return "Marital status is required";
-  const mobileErr = validateMobile(p.mobile, { required: true, label: "Emp. Contact No." });
+  if (p.firstName.trim() && !lettersOnly(p.firstName).trim()) {
+    return "First name: use letters only";
+  }
+  if (p.lastName.trim() && !lettersOnly(p.lastName).trim()) {
+    return "Last name: use letters only";
+  }
+  const mobileErr = validateMobile(p.mobile, { required: false, label: "Emp. Contact No." });
   if (mobileErr) return mobileErr;
-  const officialErr = validateEmail(p.officialEmail, { required: true, label: "Official email" });
+  const officialErr = validateEmail(p.officialEmail, { required: false, label: "Official email" });
   if (officialErr) return officialErr;
-  const personalErr = validateEmail(p.personalEmail, { required: true, label: "Personal email" });
+  const personalErr = validateEmail(p.personalEmail, { required: false, label: "Personal email" });
   if (personalErr) return personalErr;
-  if (!p.currentAddress.line1.trim()) return "Current address is required";
-  const pinCur = validatePincode(p.currentAddress.pincode || "", { required: true });
+  const pinCur = validatePincode(p.currentAddress.pincode || "", { required: false });
   if (pinCur) return `Current address: ${pinCur}`;
-  if (!p.permanentAddress.line1.trim()) return "Permanent address is required";
-  const pinPer = validatePincode(p.permanentAddress.pincode || "", { required: true });
+  const pinPer = validatePincode(p.permanentAddress.pincode || "", { required: false });
   if (pinPer) return `Permanent address: ${pinPer}`;
-  if (!lettersOnly(p.emergency.name || "").trim()) return "Family Member Name is required";
-  const emPhone = validateMobile(p.emergency.phone, { required: true, label: "Emergency contact" });
+  if (p.emergency.name.trim() && !lettersOnly(p.emergency.name).trim()) {
+    return "Family Member Name: use letters only";
+  }
+  const emPhone = validateMobile(p.emergency.phone, {
+    required: false,
+    label: "Emergency contact",
+  });
   if (emPhone) return emPhone;
-  if (!p.profilePhotoDataUrl) return "Profile photo is required";
   return null;
 }
 
-function validateEmploymentEdit(e: EmploymentInfo): string | null {
-  if (!e.joiningDate.trim()) return "Joining date is required";
-  if (!e.entityId.trim() && !e.entityName.trim()) return "Legal entity is required";
-  if (!e.branchId.trim() && !e.branchName.trim()) return "Branch is required";
-  if (!e.departmentId.trim() && !e.departmentName.trim()) return "Department is required";
-  if (!e.designationName.trim()) return "Designation is required";
-  if (!e.locationId.trim() && !e.location.trim()) return "Location is required";
-  if (!e.employmentType.trim()) return "Employment type is required";
-  if (!e.lifecycleStatus) return "Status is required";
+function validateEmploymentEdit(_e: EmploymentInfo): string | null {
+  // All employment fields optional on edit — incomplete org data must not block a single-field save.
   return null;
 }
 
 function validateGovernmentEdit(g: GovernmentIds): string | null {
-  const aad = validateAadhaar(g.aadhaar, { required: true });
+  const aad = validateAadhaar(g.aadhaar, { required: false });
   if (aad) return aad;
-  const pan = validatePan(g.pan, { required: true });
+  const pan = validatePan(g.pan, { required: false });
   if (pan) return pan;
   const uan = validateUan(g.uan || "");
   if (uan) return uan;
@@ -384,15 +385,15 @@ function validateGovernmentEdit(g: GovernmentIds): string | null {
 }
 
 function validateBankEdit(b: BankDetails, label: string): string | null {
-  if (!lettersOnly(b.accountHolderName || "").trim()) {
-    return `${label}: account holder name is required`;
+  // Empty / incomplete bank OK on edit. Validate format only for filled fields.
+  if (b.accountHolderName.trim() && !lettersOnly(b.accountHolderName).trim()) {
+    return `${label}: account holder name: use letters only`;
   }
-  if (!b.bankName.trim()) return `${label}: bank name is required`;
   const acc = validateBankAccount(b.accountNumber, b.confirmAccountNumber || b.accountNumber, {
-    required: true,
+    required: false,
   });
   if (acc) return `${label}: ${acc}`;
-  const ifsc = validateIfsc(b.ifsc, { required: true });
+  const ifsc = validateIfsc(b.ifsc, { required: false });
   if (ifsc) return `${label}: ${ifsc}`;
   return null;
 }
@@ -401,28 +402,29 @@ function validateEducationEdit(rows: EmployeeWizardDraft["education"]): string |
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
     const n = i + 1;
-    if (!row.degree.trim()) return `Qualification ${n}: degree is required`;
-    if (!row.institution.trim()) return `Qualification ${n}: institution is required`;
-    if (!row.grade.trim()) return `Qualification ${n}: grade / marks is required`;
+    const started = Boolean(
+      row.degree.trim() || row.institution.trim() || row.grade.trim() || row.year.trim(),
+    );
+    if (!started) continue;
     const yr = validateYear(row.year || "");
-    if (yr) return `Qualification ${n}: ${yr}`;
+    if (row.year.trim() && yr) return `Qualification ${n}: ${yr}`;
   }
   return null;
 }
 
 function validateSalaryEdit(s: EmployeeWizardDraft["salary"]): string | null {
-  if (!s.salaryStructure.trim()) return "Select a payroll salary structure";
-  if (!s.ctc.trim() && !s.basicSalary.trim()) return "Enter CTC or basic salary";
+  // Allow saving structure alone or amounts alone; both empty is also fine (no-op salary).
+  if (s.ctc.trim() && Number.isNaN(Number(String(s.ctc).replace(/,/g, "")))) {
+    return "CTC must be a number";
+  }
+  if (s.basicSalary.trim() && Number.isNaN(Number(String(s.basicSalary).replace(/,/g, "")))) {
+    return "Basic salary must be a number";
+  }
   return null;
 }
 
 function validateHistoryEdit(rows: EmployeeWizardDraft["previousEmployment"]): string | null {
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!;
-    const n = i + 1;
-    if (!row.company.trim()) return `Employer ${n}: company is required`;
-    if (!row.designation.trim()) return `Employer ${n}: designation is required`;
-  }
+  // Partial employer rows allowed — empty company/designation no longer blocks Save.
   return null;
 }
 
@@ -455,15 +457,8 @@ function hasDocumentOfType(docs: EmployeeDocumentItem[], label: string): boolean
   );
 }
 
-function validateDocumentsEdit(
-  docs: EmployeeDocumentItem[],
-  requiredLabels: string[] = ["Photo", "PAN", "Aadhaar", "Cancelled Cheque / Passbook"],
-): string | null {
-  for (const label of requiredLabels) {
-    if (!hasDocumentOfType(docs, label)) {
-      return `${label} document is required`;
-    }
-  }
+function validateDocumentsEdit(_docs: EmployeeDocumentItem[]): string | null {
+  // Document completeness is tracked in the UI checklist; missing docs must not block Save.
   return null;
 }
 
@@ -524,33 +519,111 @@ function formatAttendanceTime(value: unknown): string {
   return s;
 }
 
-async function loadLinkedData(employeeId: string, employeeCode: string): Promise<LinkedData> {
-  const [attendance, leaveRequests, leaveBalances, hrDocuments, payslips, salaries, separation] =
-    await Promise.all([
-      resourceService
-        .list("/hr/attendance", { page_size: 200, employee_id: employeeId })
-        .catch(() => ({ data: [] })),
-      resourceService.list("/hr/leave-requests", { page_size: 100 }).catch(() => ({ data: [] })),
-      resourceService.list("/hr/leave-balances", { page_size: 100 }).catch(() => ({ data: [] })),
-      resourceService.list("/hr/employee-documents", { page_size: 100 }).catch(() => ({ data: [] })),
-      resourceService.list("/payroll/payslips", { page_size: 100 }).catch(() => ({ data: [] })),
-      resourceService.list("/payroll/employee-salaries", { page_size: 100 }).catch(() => ({ data: [] })),
-      resourceService.list("/hr/separation", { page_size: 100 }).catch(() => ({ data: [] })),
-    ]);
+type LinkedBucket =
+  | "attendance"
+  | "leave"
+  | "documents"
+  | "payroll"
+  | "separation";
 
-  const filter = (rows: Record<string, unknown>[]) =>
-    rows.filter((r) => matchesEmployee(r, employeeId, employeeCode));
-
+function emptyLinkedData(employeeId: string): LinkedData {
   return {
-    attendance: filter(asRows(attendance.data)),
-    leaveRequests: filter(asRows(leaveRequests.data)),
-    leaveBalances: filter(asRows(leaveBalances.data)),
-    hrDocuments: filter(asRows(hrDocuments.data)),
-    payslips: filter(asRows(payslips.data)),
-    salaries: filter(asRows(salaries.data)),
-    separation: filter(asRows(separation.data)),
+    attendance: [],
+    leaveRequests: [],
+    leaveBalances: [],
+    hrDocuments: [],
+    payslips: [],
+    salaries: [],
+    separation: [],
     salaryRevisions: listSalaryRevisionsForEmployee(employeeId),
   };
+}
+
+function linkedBucketsForTab(tabId: string): LinkedBucket[] {
+  switch (tabId) {
+    case "attendance":
+      return ["attendance"];
+    case "leave":
+      return ["leave"];
+    case "documents":
+      return ["documents"];
+    case "payroll":
+      return ["payroll"];
+    case "separation":
+      return ["separation"];
+    default:
+      return [];
+  }
+}
+
+async function loadLinkedBuckets(
+  employeeId: string,
+  employeeCode: string,
+  buckets: LinkedBucket[],
+): Promise<Partial<LinkedData>> {
+  const filter = (rows: Record<string, unknown>[]) =>
+    rows.filter((r) => matchesEmployee(r, employeeId, employeeCode));
+  const out: Partial<LinkedData> = {};
+  const tasks: Promise<void>[] = [];
+
+  if (buckets.includes("attendance")) {
+    tasks.push(
+      resourceService
+        .list("/hr/attendance", { page_size: 200, employee_id: employeeId })
+        .catch(() => ({ data: [] }))
+        .then((res) => {
+          out.attendance = filter(asRows(res.data));
+        }),
+    );
+  }
+  if (buckets.includes("leave")) {
+    tasks.push(
+      Promise.all([
+        resourceService.list("/hr/leave-requests", { page_size: 200 }).catch(() => ({ data: [] })),
+        resourceService.list("/hr/leave-balances", { page_size: 200 }).catch(() => ({ data: [] })),
+      ]).then(([leaveRequests, leaveBalances]) => {
+        out.leaveRequests = filter(asRows(leaveRequests.data));
+        out.leaveBalances = filter(asRows(leaveBalances.data));
+      }),
+    );
+  }
+  if (buckets.includes("documents")) {
+    tasks.push(
+      resourceService
+        .list("/hr/employee-documents", { page_size: 200 })
+        .catch(() => ({ data: [] }))
+        .then((res) => {
+          out.hrDocuments = filter(asRows(res.data));
+        }),
+    );
+  }
+  if (buckets.includes("payroll")) {
+    tasks.push(
+      Promise.all([
+        resourceService.list("/payroll/payslips", { page_size: 200 }).catch(() => ({ data: [] })),
+        resourceService
+          .list("/payroll/employee-salaries", { page_size: 200 })
+          .catch(() => ({ data: [] })),
+      ]).then(([payslips, salaries]) => {
+        out.payslips = filter(asRows(payslips.data));
+        out.salaries = filter(asRows(salaries.data));
+        out.salaryRevisions = listSalaryRevisionsForEmployee(employeeId);
+      }),
+    );
+  }
+  if (buckets.includes("separation")) {
+    tasks.push(
+      resourceService
+        .list("/hr/separation", { page_size: 200 })
+        .catch(() => ({ data: [] }))
+        .then((res) => {
+          out.separation = filter(asRows(res.data));
+        }),
+    );
+  }
+
+  await Promise.all(tasks);
+  return out;
 }
 
 function salaryCreditLabel(bank?: BankDetails | null): string {
@@ -612,23 +685,28 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
   const [linked, setLinked] = useState<LinkedData | null>(null);
   const [linkedLoading, setLinkedLoading] = useState(false);
   const [bgDocs, setBgDocs] = useState<BgDocumentDisplay[]>([]);
+  const loadedBucketsRef = useRef<Set<LinkedBucket>>(new Set());
+  const bgDocsLoadedRef = useRef(false);
   const [attendanceMonth, setAttendanceMonth] = useState<string>("all");
   const [attendanceStatus, setAttendanceStatus] = useState<"all" | "present" | "absent">("all");
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLinked(null);
+    loadedBucketsRef.current = new Set();
+    bgDocsLoadedRef.current = false;
+    setBgDocs([]);
     try {
-      // Force fresh merge so scrubbed DOBs (not "Wednesday,") replace IDB junk.
-      invalidateEmployeeDirectoryCache();
-      const [{ records, options }, entities] = await Promise.all([
-        loadEmployeeDirectory(),
+      const [{ record: foundRaw, options }, entities] = await Promise.all([
+        loadEmployeeRecordById(employeeId),
         listEntityOptions(),
       ]);
-      setEmploymentOptions(options);
+      if (options.branches.length || options.departments.length || options.companies.length) {
+        setEmploymentOptions(options);
+      }
       setEntityOptions(entities);
-      let found = getEmployeeById(records, employeeId) ?? null;
+      let found = foundRaw;
       if (found) {
-        // Gov IDs (Aadhaar/PAN) are collected on BG portal — backfill if missing on employee.
         const needsGov =
           !found.extension.governmentIds.aadhaar?.trim() ||
           !found.extension.governmentIds.pan?.trim();
@@ -639,19 +717,7 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
       setRecord(found);
       if (found) {
         setDraft(wizardDraftFromRecord(found));
-        setLinkedLoading(true);
-        try {
-          const [linkedData, bgDocuments] = await Promise.all([
-            loadLinkedData(found.id, found.employeeCode),
-            loadBgDocumentsForEmployee(found.employeeCode).catch(() => []),
-          ]);
-          setLinked(linkedData);
-          setBgDocs(bgDocuments);
-        } finally {
-          setLinkedLoading(false);
-        }
-      } else {
-        setBgDocs([]);
+        setLinked(emptyLinkedData(found.id));
       }
     } finally {
       setLoading(false);
@@ -670,6 +736,59 @@ export function EmployeeProfilePage({ employeeId }: { employeeId: string }) {
     }
     setTab(initialTab);
   }, [initialTab]);
+
+  // Edit drawer needs full directory picklists — load only when Edit opens.
+  useEffect(() => {
+    if (!editOpen || employmentOptions) return;
+    let cancelled = false;
+    void loadEmployeeDirectory()
+      .then(({ options }) => {
+        if (!cancelled) setEmploymentOptions(options);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [editOpen, employmentOptions]);
+
+  // Linked module rows + BG docs: load only for the active tab (not on first paint).
+  useEffect(() => {
+    if (!record) return;
+    const buckets = linkedBucketsForTab(tab);
+    const needBuckets = buckets.filter((b) => !loadedBucketsRef.current.has(b));
+    const needBg = tab === "documents" && !bgDocsLoadedRef.current;
+    if (!needBuckets.length && !needBg) return;
+
+    let cancelled = false;
+    setLinkedLoading(true);
+    void (async () => {
+      try {
+        const [partial, bgDocuments] = await Promise.all([
+          needBuckets.length
+            ? loadLinkedBuckets(record.id, record.employeeCode, needBuckets)
+            : Promise.resolve({} as Partial<LinkedData>),
+          needBg
+            ? loadBgDocumentsForEmployee(record.employeeCode).catch(() => [])
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        if (needBuckets.length) {
+          needBuckets.forEach((b) => loadedBucketsRef.current.add(b));
+          setLinked((prev) => ({ ...(prev ?? emptyLinkedData(record.id)), ...partial }));
+        }
+        if (bgDocuments) {
+          bgDocsLoadedRef.current = true;
+          setBgDocs(bgDocuments);
+        }
+      } finally {
+        if (!cancelled) setLinkedLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [record, tab]);
 
   async function saveEdit() {
     if (!record || !draft) return;
@@ -1296,7 +1415,10 @@ function EmployeeEditForm({
     return (
       <div className="space-y-5">
         <SectionHeading title="Personal details" />
-        <SetupField label="Profile photo" required={!p.profilePhotoDataUrl} hint="JPG, JPEG, or PNG">
+        <p className="text-xs text-muted-foreground">
+          Partial save allowed — empty fields do not block Save. Invalid filled values still need fixing.
+        </p>
+        <SetupField label="Profile photo" hint="JPG, JPEG, or PNG">
           <div className="space-y-1.5">
             {p.profilePhotoDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -1326,7 +1448,6 @@ function EmployeeEditForm({
         <EmsFormGrid>
           <Field
             label="First name"
-            required
             maxLength={80}
             value={p.firstName}
             transform={lettersOnly}
@@ -1341,13 +1462,12 @@ function EmployeeEditForm({
           />
           <Field
             label="Last name"
-            required
             maxLength={80}
             value={p.lastName}
             transform={lettersOnly}
             onChange={(lastName) => patchPersonal({ lastName })}
           />
-          <SetupField label="Gender" required>
+          <SetupField label="Gender">
             <SetupSelect value={p.gender} onChange={(e) => patchPersonal({ gender: e.target.value })}>
               <option value="">Select gender</option>
               {GENDER_OPTIONS.map((option) => (
@@ -1356,7 +1476,7 @@ function EmployeeEditForm({
             </SetupSelect>
           </SetupField>
           <Field label="Date of birth" type="date" value={p.dateOfBirth} onChange={(dateOfBirth) => patchPersonal({ dateOfBirth })} />
-          <SetupField label="Marital status" required>
+          <SetupField label="Marital status">
             <SetupSelect value={p.maritalStatus} onChange={(e) => patchPersonal({ maritalStatus: e.target.value })}>
               <option value="">Select status</option>
               {MARITAL_STATUS_OPTIONS.map((option) => (
@@ -1366,11 +1486,10 @@ function EmployeeEditForm({
           </SetupField>
           <Field label="Blood group" value={p.bloodGroup} onChange={(bloodGroup) => patchPersonal({ bloodGroup })} />
           <Field label="Nationality" value={p.nationality} onChange={(nationality) => patchPersonal({ nationality })} />
-          <Field label="cache email id" required type="email" value={p.officialEmail} onChange={(officialEmail) => patchPersonal({ officialEmail })} />
-          <Field label="Email id" required type="email" value={p.personalEmail} onChange={(personalEmail) => patchPersonal({ personalEmail })} />
+          <Field label="cache email id" type="email" value={p.officialEmail} onChange={(officialEmail) => patchPersonal({ officialEmail })} />
+          <Field label="Email id" type="email" value={p.personalEmail} onChange={(personalEmail) => patchPersonal({ personalEmail })} />
           <Field
             label="Emp. Contact No."
-            required
             inputMode="numeric"
             maxLength={10}
             value={p.mobile}
@@ -1379,14 +1498,13 @@ function EmployeeEditForm({
           />
         </EmsFormGrid>
         <SectionHeading title="Current address" />
-        <AddressFields required value={p.currentAddress} onChange={(currentAddress) => patchPersonal({ currentAddress })} />
+        <AddressFields value={p.currentAddress} onChange={(currentAddress) => patchPersonal({ currentAddress })} />
         <SectionHeading title="Permanent address" />
-        <AddressFields required value={p.permanentAddress} onChange={(permanentAddress) => patchPersonal({ permanentAddress })} />
+        <AddressFields value={p.permanentAddress} onChange={(permanentAddress) => patchPersonal({ permanentAddress })} />
         <SectionHeading title="Family / emergency contact" />
         <EmsFormGrid>
           <Field
             label="Family Member Name"
-            required
             maxLength={80}
             value={p.emergency.name}
             transform={lettersOnly}
@@ -1394,7 +1512,6 @@ function EmployeeEditForm({
           />
           <Field
             label="Contact No."
-            required
             inputMode="numeric"
             maxLength={10}
             value={p.emergency.phone}
@@ -1466,8 +1583,8 @@ function EmploymentForm({
         <SetupField label="Employee ID">
           <SetupInput readOnly value={e.employeeCode} />
         </SetupField>
-        <Field label="Joining date" type="date" required value={e.joiningDate} onChange={(joiningDate) => update({ joiningDate })} />
-        <SetupField label="Legal entity" required>
+        <Field label="Joining date" type="date" value={e.joiningDate} onChange={(joiningDate) => update({ joiningDate })} />
+        <SetupField label="Legal entity">
           <SetupSelect
             value={e.entityId}
             onChange={(event) => {
@@ -1480,7 +1597,7 @@ function EmploymentForm({
             {entityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </SetupSelect>
         </SetupField>
-        <SetupField label="Branch" required>
+        <SetupField label="Branch">
           <SetupSelect
             value={e.branchId}
             onChange={(event) => {
@@ -1502,7 +1619,7 @@ function EmploymentForm({
             {options?.branches.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </SetupSelect>
         </SetupField>
-        <SetupField label="Department" required>
+        <SetupField label="Department">
           <SetupSelect
             value={e.departmentId}
             onChange={(event) => {
@@ -1522,7 +1639,7 @@ function EmploymentForm({
             {options?.departments.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </SetupSelect>
         </SetupField>
-        <SetupField label="Designation" required>
+        <SetupField label="Designation">
           <SetupSelect
             value={e.designationId}
             onChange={(event) => {
@@ -1540,7 +1657,7 @@ function EmploymentForm({
             {options?.designations.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </SetupSelect>
         </SetupField>
-        <SetupField label="Location" required>
+        <SetupField label="Location">
           <SetupSelect
             value={e.locationId}
             onChange={(event) => {
@@ -1620,7 +1737,7 @@ function EmploymentForm({
         <SetupField label="Department head"><SetupInput readOnly value={e.departmentHeadName || "-"} /></SetupField>
         <Field label="Grade" value={e.grade} onChange={(grade) => update({ grade })} />
         <Field label="Job level" value={e.jobLevel} onChange={(jobLevel) => update({ jobLevel })} />
-        <SetupField label="Employment type" required>
+        <SetupField label="Employment type">
           <SetupSelect
             value={e.employmentType}
             onChange={(event) => {
@@ -1657,7 +1774,7 @@ function EmploymentForm({
           />
         ) : null}
         <Field label="Confirmation date" type="date" value={e.confirmationDate} onChange={(confirmationDate) => update({ confirmationDate })} />
-        <SetupField label="Status" required>
+        <SetupField label="Status">
           <SetupSelect value={e.lifecycleStatus} onChange={(event) => update({ lifecycleStatus: event.target.value as typeof e.lifecycleStatus })}>
             {LIFECYCLE_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </SetupSelect>
@@ -1760,11 +1877,12 @@ function GovernmentForm({ draft, update }: EditFormProps) {
     update({ governmentIds: { ...g, ...governmentIds } });
   return (
     <div className="space-y-4">
-      <p className="text-xs text-muted-foreground">Aadhaar and PAN are required (same as onboarding).</p>
+      <p className="text-xs text-muted-foreground">
+        Optional on edit — leave blank to skip. If filled, Aadhaar/PAN/UAN/ESIC must be valid.
+      </p>
       <EmsFormGrid>
         <Field
           label="Aadhaar"
-          required
           inputMode="numeric"
           maxLength={12}
           placeholder="12-digit Aadhaar"
@@ -1774,7 +1892,6 @@ function GovernmentForm({ draft, update }: EditFormProps) {
         />
         <Field
           label="PAN"
-          required
           maxLength={10}
           placeholder="ABCDE1234F"
           value={g.pan}
@@ -1904,7 +2021,7 @@ function BankForm({ draft, update }: EditFormProps) {
             Account the employee added during onboarding.
           </p>
         </div>
-        <BankFields required value={draft.bank} onChange={(bank) => update({ bank })} />
+        <BankFields value={draft.bank} onChange={(bank) => update({ bank })} />
       </div>
       <div className="space-y-3 border-t border-border/60 pt-4">
         <div>
@@ -2210,8 +2327,8 @@ function EducationForm({ draft, update }: EditFormProps) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Optional — add qualifications and upload marksheets / certificates (PDF or image). Degree and
-        institution are required on each row you add.
+        Optional — add qualifications and upload marksheets / certificates (PDF or image). Empty
+        fields do not block Save.
       </p>
       <Button
         type="button"
@@ -2233,14 +2350,12 @@ function EducationForm({ draft, update }: EditFormProps) {
           <EmsFormGrid>
             <Field
               label="Degree / qualification"
-              required
               placeholder="e.g. B.Tech / MBA"
               value={row.degree}
               onChange={(degree) => updateRow(index, { degree })}
             />
             <Field
               label="Institution"
-              required
               value={row.institution}
               onChange={(institution) => updateRow(index, { institution })}
             />
@@ -2259,7 +2374,6 @@ function EducationForm({ draft, update }: EditFormProps) {
             />
             <Field
               label="Grade / marks"
-              required
               value={row.grade}
               onChange={(grade) => updateRow(index, { grade })}
             />
@@ -2313,7 +2427,7 @@ function EmploymentHistoryForm({ draft, update }: EditFormProps) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Optional overall - if you add an employer, company and designation are required.
+        Optional — empty employer fields do not block Save.
       </p>
       <Button
         type="button"
@@ -2352,13 +2466,11 @@ function EmploymentHistoryForm({ draft, update }: EditFormProps) {
           <EmsFormGrid>
             <Field
               label="Company"
-              required
               value={row.company}
               onChange={(company) => updateRow(index, { company })}
             />
             <Field
               label="Designation"
-              required
               value={row.designation}
               onChange={(designation) => updateRow(index, { designation })}
             />
@@ -2514,8 +2626,8 @@ function DocumentsForm({ draft, update }: EditFormProps) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        Same Document Types catalog as BG check and onboarding. Mandatory types are marked *; upload or
-        replace files here after hire.
+        Same Document Types catalog as BG check and onboarding. Checklist is guidance only —
+        missing docs do not block Save.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -2573,13 +2685,13 @@ function DocumentsForm({ draft, update }: EditFormProps) {
         return (
           <EditableRow
             key={row.id}
-            title={`Document ${index + 1}${isRequiredType ? " *" : ""}`}
+            title={`Document ${index + 1}${isRequiredType ? " · recommended" : ""}`}
             onRemove={() =>
               update({ documents: draft.documents.filter((_, i) => i !== index) })
             }
           >
             <EmsFormGrid>
-              <SetupField label="Document type" required={isRequiredType || !row.documentType}>
+              <SetupField label="Document type">
                 <SetupSelect
                   value={row.documentType}
                   onChange={(event) => updateRow(index, { documentType: event.target.value })}
@@ -2617,7 +2729,6 @@ function DocumentsForm({ draft, update }: EditFormProps) {
               />
               <SetupField
                 label="File"
-                required={isRequiredType && !row.fileName}
                 hint={row.fileName ? `On file: ${row.fileName}` : "PDF or image · max 5 MB"}
               >
                 <input

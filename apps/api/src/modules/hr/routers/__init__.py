@@ -287,8 +287,13 @@ def list_profiles(
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
+    employee_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(EmployeeProfileService(db).list(ctx, company_id), pagination))
+    svc = EmployeeProfileService(db)
+    if employee_id is not None:
+        row = svc.find_by_employee_id(ctx, employee_id)
+        return APIResponse(message="OK", data=[row] if row is not None else [])
+    return APIResponse(message="OK", data=paginate(svc.list(ctx, company_id), pagination))
 
 
 @employee_profiles_router.post("", response_model=APIResponse[EmployeeProfileResponse])

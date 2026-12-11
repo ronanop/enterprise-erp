@@ -59,6 +59,11 @@ class EmployeeProfileService:
             raise NotFoundException("Employee profile not found")
         return self._enrich(row)
 
+    def find_by_employee_id(self, ctx: TenantContext, employee_id: UUID):
+        """Return enriched profile or None (no exception) for list?employee_id= lookups."""
+        row = self._repo.get_by_employee_id(ctx, employee_id)
+        return self._enrich(row) if row is not None else None
+
     def get_orm_by_employee_id(self, ctx: TenantContext, employee_id: UUID):
         row = self._repo.get_by_employee_id(ctx, employee_id)
         if row is None:

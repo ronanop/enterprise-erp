@@ -653,6 +653,182 @@ async function listAllPages(apiPath: string): Promise<{ data: HrRow[]; error?: u
 const EMPTY_LABEL_MAP = new Map<string, string>();
 const EMPTY_COMPANY_MAP = new Map<string, CompanyInfo>();
 
+const EMPTY_DIRECTORY_OPTIONS: EmployeeDirectoryOptions = {
+  branches: [],
+  departments: [],
+  locations: [],
+  designations: [],
+  managers: [],
+  employees: [],
+  managementGroups: [],
+  shifts: [],
+  companies: [],
+};
+
+/**
+ * Detail-page load: one employee (+ profile/employment), not the full directory.
+ * Uses directory cache when warm (list → detail); otherwise GET by id.
+ */
+export async function loadEmployeeRecordById(
+  employeeId: string,
+): Promise<{ record: EmployeeRecord | null; options: EmployeeDirectoryOptions }> {
+  await ensureEmployeeExtensionsLoaded();
+  scrubStoredDateOfBirths();
+
+  const cached = peekEmployeeDirectoryCache();
+  if (cached) {
+    const hit = getEmployeeById(cached.records, employeeId);
+    if (hit) return { record: hit, options: cached.options };
+  }
+
+  const idOrCode = String(employeeId || "").trim();
+  if (!idOrCode) return { record: null, options: EMPTY_DIRECTORY_OPTIONS };
+
+  let master: HrRow | null = null;
+  if (uuidOrNull(idOrCode)) {
+    try {
+      const masterRes = await resourceService.get<HrRow>("/employees", idOrCode);
+      master = (masterRes.data as HrRow | undefined) ?? null;
+    } catch {
+      master = null;
+    }
+  }
+
+  // Local-only / onboarding rows (not yet on API master).
+  if (!master) {
+    const locals = readJson<EmployeeRecord[]>(LOCAL_EMP_KEY, []).filter(
+      (r) => !isDemoEmployeeCode(r.employeeCode),
+    );
+    const local =
+      locals.find((r) => r.id === idOrCode || r.employeeCode === idOrCode) ?? null;
+    if (local) {
+      const ext = hydratePersonalFromLocalRecord(
+        defaultExtension(loadExtensions()[local.id] ?? local.extension),
+        local,
+      );
+      return {
+        record: {
+          ...local,
+          extension: ext,
+          profilePhotoDataUrl: profilePhotoFromExtension(ext) || local.profilePhotoDataUrl,
+        },
+        options: EMPTY_DIRECTORY_OPTIONS,
+      };
+    }
+  }
+
+  if (!master || master.is_deleted) {
+    return { record: null, options: EMPTY_DIRECTORY_OPTIONS };
+  }
+
+  const masterId = String(master.id);
+  const [employmentRes, profileRes, companiesRes, branchesRes, departmentsRes, locationsRes] =
+    await Promise.all([
+      resourceService
+        .list("/hr/employment", { employee_id: masterId, page_size: 5 })
+        .catch(() => ({ data: [] })),
+      resourceService
+        .list("/hr/employee-profiles", { employee_id: masterId, page_size: 5 })
+        .catch(() => ({ data: [] })),
+      resourceService.list("/companies", { page_size: 200 }).catch(() => ({ data: [] })),
+      resourceService.list("/branches", { page_size: 200 }).catch(() => ({ data: [] })),
+      resourceService.list("/departments", { page_size: 200 }).catch(() => ({ data: [] })),
+      resourceService.list("/locations", { page_size: 200 }).catch(() => ({ data: [] })),
+    ]);
+
+  const employmentRows = asOptionRows(employmentRes.data);
+  const profileRows = asOptionRows(profileRes.data);
+  const employment = employmentRows[0];
+  const profile =
+    profileRows.find((p) => String(p.employee_id) === masterId) ?? profileRows[0];
+
+  const companyMap = new Map<string, CompanyInfo>();
+  for (const c of asOptionRows(companiesRes.data)) {
+    const id = String(c.id ?? "");
+    if (id) companyMap.set(id, companyInfoFromRow(c));
+  }
+  publishPrefixMapFromCompanies(
+    [...companyMap.values()].map((c) => ({
+      label: c.name,
+      empPrefix: c.empPrefix,
+      code: c.code,
+    })),
+  );
+
+  const deptMap = new Map(
+    asOptionRows(departmentsRes.data).map((d) => [
+      String(d.id),
+      String(d.department_name ?? d.name ?? d.department_code ?? d.id),
+    ]),
+  );
+  const branchMap = new Map(
+    asOptionRows(branchesRes.data).map((b) => [
+      String(b.id),
+      String(b.branch_name ?? b.name ?? b.branch_code ?? b.id),
+    ]),
+  );
+  const locationByName = new Map<string, string>();
+  for (const loc of asOptionRows(locationsRes.data)) {
+    const label = String(loc.location_name ?? loc.name ?? loc.location_code ?? "").trim();
+    if (label) locationByName.set(label.toLowerCase(), String(loc.id));
+  }
+
+  const managerId = String(master.reporting_manager_id ?? "");
+  const managerMap = new Map<string, string>();
+  if (managerId && uuidOrNull(managerId)) {
+    try {
+      const mgrRes = await resourceService.get<HrRow>("/employees", managerId);
+      const mgr = mgrRes.data as HrRow | undefined;
+      const name = mgr ? employeeDisplayName(mgr) : "";
+      if (name) managerMap.set(managerId, name);
+    } catch {
+      /* optional */
+    }
+  }
+
+  const extensions = loadExtensions();
+  const stored = extensions[masterId];
+  const ext = defaultExtension(stored);
+  if (profile) {
+    ext.governmentIds = {
+      ...ext.governmentIds,
+      aadhaar: ext.governmentIds.aadhaar || String(profile.aadhaar_number ?? ""),
+      pan: ext.governmentIds.pan || String(profile.pan_number ?? ""),
+      uan: ext.governmentIds.uan || String(profile.uan_number ?? ""),
+    };
+    if (!ext.bank.accountNumber && !ext.bank.ifsc) {
+      ext.bank = {
+        ...ext.bank,
+        bankName: String(profile.bank_name ?? ""),
+        accountNumber: String(profile.bank_account_number ?? ""),
+        confirmAccountNumber: String(profile.bank_account_number ?? ""),
+        ifsc: String(profile.bank_ifsc ?? ""),
+        accountHolderName: String(profile.bank_account_holder ?? ""),
+      };
+    }
+  }
+
+  const record = mergeRow(
+    master,
+    profile,
+    employment,
+    deptMap,
+    branchMap,
+    managerMap,
+    companyMap,
+    locationByName,
+    ext,
+  );
+
+  const prevDob = String(stored?.personal?.dateOfBirth ?? "").trim();
+  const nextDob = record.extension.personal.dateOfBirth || "";
+  if (nextDob !== prevDob) {
+    saveExtension(masterId, record.extension);
+  }
+
+  return { record, options: EMPTY_DIRECTORY_OPTIONS };
+}
+
 /** First-paint list: one page of employees + companies only (no full profiles dump). */
 export async function listEmployeesPage(
   page: number,

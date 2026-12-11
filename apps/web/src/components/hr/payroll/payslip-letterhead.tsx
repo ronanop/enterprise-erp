@@ -238,7 +238,7 @@ export function PayslipLetterhead({
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
           <FieldLine label="Total Deductions" value={moneyOrBlank(ctx.ytdDeductions)} />
           <FieldLine label="Net Salary Paid" value={moneyOrBlank(ctx.ytdNet)} />
-          <FieldLine label="TDS Deducted" value={formatInr(tax.ytdTds)} />
+          <FieldLine label="Tax Deduction (TDS)" value={formatInr(tax.ytdTds)} />
           <FieldLine label="PF (Employee)" value={moneyOrBlank(ctx.ytdPf)} />
           <FieldLine label="Professional Tax" value={moneyOrBlank(ctx.ytdProfessionalTax)} />
           <FieldLine label="LOP Deduction" value={moneyOrBlank(ctx.ytdLop)} />

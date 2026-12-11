@@ -355,11 +355,17 @@ export function payslipPdfContext(
       ? apiProj!.next_months!
       : Array.from({ length: monthsLeft }, (_, index) => addMonths(month, index + 1)).filter(Boolean);
 
-  const ytdLopAmounts = pool.map((row) =>
-    payslipFigures(row, structureParts)
-      .deductions.filter((line) => /leave without pay|\blop\b/i.test(line.label))
-      .reduce((sum, line) => sum + line.monthly, 0),
-  );
+  const ytdLopAmounts = pool.map((row) => {
+    const figures = payslipFigures(row, structureParts);
+    const listed = figures.deductions
+      .filter((line) => /leave without pay|\blop\b/i.test(line.label))
+      .reduce((sum, line) => sum + line.monthly, 0);
+    // LOP is often applied by proration (no deduction line) — use restored gap.
+    return listed > 0 ? listed : figures.lopAmount;
+  });
+  const ytdLopClient = ytdLopAmounts.some((amount) => amount > 0)
+    ? ytdLopAmounts.reduce((sum, amount) => sum + amount, 0)
+    : null;
 
   return {
     employeeCode: clean(record?.employeeCode || option?.code || slip.employeeCode),
@@ -406,14 +412,19 @@ export function payslipPdfContext(
     ytdPf: useApi
       ? (apiYtd?.pf_employee ?? null)
       : sumOrNull((row) => lineAmount(row, /provident|pf/, /employer/)),
-    ytdProfessionalTax: useApi
-      ? (apiYtd?.professional_tax ?? null)
-      : sumOrNull((row) => lineAmount(row, /professional tax/)),
-    ytdLop: useApi
-      ? (apiYtd?.lop ?? null)
-      : ytdLopAmounts.some((amount) => amount > 0)
-        ? ytdLopAmounts.reduce((sum, amount) => sum + amount, 0)
-        : null,
+    ytdProfessionalTax: (() => {
+      const fromApi = useApi ? (apiYtd?.professional_tax ?? null) : null;
+      if (fromApi != null && Number(fromApi) > 0) return Number(fromApi);
+      const fromLines = sumOrNull((row) => lineAmount(row, /professional tax/));
+      return fromLines != null && fromLines > 0 ? fromLines : fromApi;
+    })(),
+    ytdLop: (() => {
+      const fromApi = useApi ? (apiYtd?.lop ?? null) : null;
+      if (fromApi != null && Number(fromApi) > 0) return Number(fromApi);
+      // Prefer client restore when API omits LOP (common when only prorated earnings exist).
+      if (ytdLopClient != null && ytdLopClient > 0) return ytdLopClient;
+      return fromApi != null ? Number(fromApi) : null;
+    })(),
     ytdMonths: useApi ? Number(apiYtd?.months ?? pool.length) : pool.length,
     monthsLeft,
     nextMonths,
@@ -1225,7 +1236,7 @@ function drawSlipPage(
         ["Total Earnings", moneyOrBlank(ctx.ytdEarnings)],
         ["Total Deductions", moneyOrBlank(ctx.ytdDeductions)],
         ["Net Salary Paid", moneyOrBlank(ctx.ytdNet)],
-        ["TDS Deducted", money(projection.tax.ytdTds)],
+        ["Tax Deduction (TDS)", money(projection.tax.ytdTds)],
         ["PF (Employee)", moneyOrBlank(ctx.ytdPf)],
         ["Professional Tax", moneyOrBlank(ctx.ytdProfessionalTax)],
         ["LOP Deduction", moneyOrBlank(ctx.ytdLop)],

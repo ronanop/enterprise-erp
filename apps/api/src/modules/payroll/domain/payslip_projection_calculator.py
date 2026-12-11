@@ -283,6 +283,7 @@ def snapshot_from_payslip_payload(
 
     period_days = _d(attendance.get("period_days") or 30)
     payable = _d(attendance.get("payable_days") or attendance.get("paid_days") or period_days)
+    lop_days = _d(attendance.get("lop_days") or 0)
     factor = min(_d(1), max(_d(0), payable / period_days)) if period_days > 0 else _d(1)
     posted_earn_sum = sum((_d(r.get("amount")) for r in earnings), _d(0))
     gross_d = _d(gross)
@@ -290,6 +291,13 @@ def snapshot_from_payslip_payload(
     lop = lop_listed
     if lop <= 0 and factor > 0 and factor < Decimal("0.999") and abs(posted_earn_sum - gross_d) < Decimal("2"):
         full = posted_earn_sum / factor if factor else posted_earn_sum
+        lop = max(_d(0), full - gross_d)
+    # Fallback: attendance.lop_days × daily rate when LOP was not a deduction line.
+    if lop <= 0 and lop_days > 0 and payable > 0:
+        daily = gross_d / payable
+        lop = max(_d(0), daily * lop_days)
+    elif lop <= 0 and lop_days > 0 and period_days > 0 and factor > 0 and factor < Decimal("0.999"):
+        full = gross_d / factor
         lop = max(_d(0), full - gross_d)
 
     if employee <= 0 and total_deductions is not None:
