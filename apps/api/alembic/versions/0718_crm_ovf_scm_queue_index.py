@@ -1,7 +1,7 @@
 """Index CRM OVFs shared to SCM for the Procurement SCM queue.
 
 Revision ID: 0718_crm_ovf_scm_queue_index
-Revises: 0717_proc_order_source_of_supply
+Revises: 0717_proc_order_supply_state
 Create Date: 2026-12-11
 
 Guarded CREATE INDEX IF NOT EXISTS so re-runs are safe.
@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0718_crm_ovf_scm_queue_index"
-down_revision: str | Sequence[str] | None = "0717_proc_order_source_of_supply"
+down_revision: str | Sequence[str] | None = "0717_proc_order_supply_state"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
