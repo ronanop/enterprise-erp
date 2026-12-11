@@ -1092,7 +1092,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           customerPoDate:
             current.customerPoDate || toDateInputValue(ovf.po_date),
           orderRefCache: current.orderRefCache || "",
-          ovfApprover: current.ovfApprover || ovf.ovf_approver || ovf.owner_name || "",
+          ovfApprover: current.ovfApprover || ovf.ovf_approver || "",
           customerName: current.customerName || ovf.customer_name || ovf.account_name || "",
           customerGstNumber: current.customerGstNumber || ovf.customer_gst || "",
           taxPercentage: current.taxPercentage || uniformSeed,

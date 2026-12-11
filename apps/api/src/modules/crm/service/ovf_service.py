@@ -610,7 +610,7 @@ class OvfService:
             "shipping_contact_person": ovf.shipping_contact_person,
             "customer_gst": getattr(quote, "entity_gst", None),
             "tax_percentage": tax_pct,
-            "ovf_approver": ovf.owner_name,
+            "ovf_approver": self._resolve_ovf_approver_name(ctx, ovf),
             "vendor_lines": vendor_dtos,
             "customer_lines": customer_dtos,
             "margin_lines": margin_lines,
@@ -1400,13 +1400,24 @@ class OvfService:
                     "Approve is only available for OVFs pending Management approval via My Jobs"
                 )
             next_state = sales_blueprint_engine.transition("ovf", ovf.blueprint_state, "approve")
-            self._repo.update(ctx, ovf_id, blueprint_state=next_state, approval_status="approved", locked=False)
+            approver_name = self._actor_display_name(ctx)
+            custom = dict(ovf.custom_fields or {})
+            if approver_name:
+                custom["approved_by_name"] = approver_name
+            self._repo.update(
+                ctx,
+                ovf_id,
+                blueprint_state=next_state,
+                approval_status="approved",
+                locked=False,
+                custom_fields=custom,
+            )
             self._log(ctx, ovf, "approval", next_state, "approve", payload.get("remark"))
             from modules.crm.service.ovf_finance_service import OvfFinanceService
 
             OvfFinanceService(self._db).snapshot_margin_at_approval(ctx, ovf_id)
             # Saved + approved OVFs go straight to SCM - no manual share step.
-            return self.share_to_scm(ctx, ovf_id)
+            return self.share_to_scm(ctx, ovf_id, approver_name=approver_name)
         if action == "reject":
             if not (ovf.locked and ovf.blueprint_state == "approval"):
                 raise ConflictException(
@@ -1422,7 +1433,13 @@ class OvfService:
             return self.mark_deal_won(ctx, ovf_id, deal_won_amount=payload.get("deal_won_amount"))
         raise ConflictException(f"Unsupported OVF blueprint action '{action}'")
 
-    def share_to_scm(self, ctx: TenantContext, ovf_id: UUID) -> CrmOvf:
+    def share_to_scm(
+        self,
+        ctx: TenantContext,
+        ovf_id: UUID,
+        *,
+        approver_name: str | None = None,
+    ) -> CrmOvf:
         from modules.crm.service.crm_settings_service import CrmSettingsService
 
         ovf = self.get(ctx, ovf_id)
@@ -1452,6 +1469,11 @@ class OvfService:
             shared_to_scm_at=datetime.now(timezone.utc),
         )
         self._log(ctx, ovf, ovf.blueprint_state, next_state, "share_to_scm", None)
+        self._notify_scm_ovf_approved(
+            ctx,
+            row,
+            approver_name=approver_name or self._resolve_ovf_approver_name(ctx, row),
+        )
         return row
 
     def set_scm_on_hold(
@@ -3180,6 +3202,91 @@ class OvfService:
                 created_by=ctx.user_id,
             )
         except Exception:  # noqa: BLE001
+            pass
+
+    def _actor_display_name(self, ctx: TenantContext) -> str | None:
+        if ctx.user_id is None:
+            return None
+        from sqlalchemy import select
+
+        from modules.foundation.models.security import SecUser
+
+        user = self._db.scalar(
+            select(SecUser).where(
+                SecUser.id == ctx.user_id,
+                SecUser.tenant_id == ctx.tenant_id,
+                SecUser.is_deleted.is_(False),
+            )
+        )
+        if user is None:
+            return None
+        return ((user.display_name or user.email or "").strip() or None)
+
+    def _resolve_ovf_approver_name(self, ctx: TenantContext, ovf: CrmOvf) -> str | None:
+        """Final OVF approver (My Jobs), never the OVF owner / sales SPOC."""
+        custom = ovf.custom_fields if isinstance(ovf.custom_fields, dict) else {}
+        stored = (custom.get("approved_by_name") or "").strip()
+        if stored:
+            return stored
+
+        from sqlalchemy import select
+
+        from modules.crm.models import CrmStateHistory
+        from modules.foundation.models.security import SecUser
+
+        # Tenant-wide history read — same visibility path as My Jobs approve.
+        hist = self._db.scalars(
+            select(CrmStateHistory)
+            .where(
+                CrmStateHistory.tenant_id == ctx.tenant_id,
+                CrmStateHistory.entity_type == "ovf",
+                CrmStateHistory.entity_id == ovf.id,
+                CrmStateHistory.action == "approve",
+                CrmStateHistory.is_deleted.is_(False),
+            )
+            .order_by(CrmStateHistory.performed_at.desc())
+            .limit(1)
+        ).first()
+        if hist is None or hist.performed_by is None:
+            return None
+        user = self._db.scalar(
+            select(SecUser).where(
+                SecUser.id == hist.performed_by,
+                SecUser.tenant_id == ctx.tenant_id,
+                SecUser.is_deleted.is_(False),
+            )
+        )
+        if user is None:
+            return None
+        return ((user.display_name or user.email or "").strip() or None)
+
+    def _notify_scm_ovf_approved(
+        self,
+        ctx: TenantContext,
+        ovf: CrmOvf,
+        *,
+        approver_name: str | None,
+    ) -> None:
+        try:
+            from modules.procurement.service.proc_email_notification_service import (
+                ProcEmailNotificationService,
+            )
+
+            project = None
+            if ovf.opportunity_id is not None:
+                opp = self._db.get(CrmOpportunity, ovf.opportunity_id)
+                if opp is not None:
+                    project = (opp.project_title or opp.opportunity_name or "").strip() or None
+            ProcEmailNotificationService(self._db).notify_scm_ovf_approved(
+                tenant_id=ctx.tenant_id,
+                ovf_id=ovf.id,
+                ovf_no=ovf.ovf_no or str(ovf.id),
+                customer_name=ovf.customer_name or ovf.account_name,
+                project_title=project,
+                approver_name=approver_name,
+                created_by=ctx.user_id,
+            )
+        except Exception:  # noqa: BLE001 - never block SCM handoff on mail failure
             pass
 
     def _log(self, ctx: TenantContext, ovf: CrmOvf, from_state: str, to_state: str, action: str, remark: str | None) -> None:

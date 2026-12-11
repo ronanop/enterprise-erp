@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
@@ -61,7 +62,30 @@ PROC_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + _SIGNATURE_HTML
         + _SHELL_CLOSE,
     ),
+    "proc.email.scm.ovf_approved": (
+        "Procurement — OVF approved for SCM",
+        "OVF approved, kindly check – {{ovf_no}}",
+        _SHELL_OPEN
+        + "<p>Dear Supply Chain / Procurement,</p>"
+        + "<p><strong>OVF approved, kindly check.</strong></p>"
+        + "<p>This OVF is new in your SCM. Kindly check it.</p>"
+        + "<ul>"
+        + "<li><strong>OVF:</strong> {{ovf_no}}</li>"
+        + "<li><strong>Customer:</strong> {{customer_name}}</li>"
+        + "<li><strong>Project:</strong> {{project_title}}</li>"
+        + "<li><strong>Approved by:</strong> {{approver_name}}</li>"
+        + "</ul>"
+        + '<p><a href="{{record_url}}">Open OVF in SCM</a></p>'
+        + _SIGNATURE_HTML
+        + _SHELL_CLOSE,
+    ),
 }
+
+# Fixed mailbox list when an OVF first lands in SCM after approval.
+SCM_OVF_APPROVED_RECIPIENTS: tuple[str, ...] = (
+    "supplychain@cachedigitech.com",
+    "procurement@cachedigitech.com",
+)
 
 
 def _frontend_url(path: str) -> str:
@@ -243,3 +267,69 @@ class ProcEmailNotificationService:
         except Exception:  # noqa: BLE001 - never break PO issue on mail failure
             logger.exception("Vendor PO issued email failed to=%s", email)
             return False
+
+    def notify_scm_ovf_approved(
+        self,
+        *,
+        tenant_id: UUID,
+        ovf_id: UUID,
+        ovf_no: str,
+        customer_name: str | None = None,
+        project_title: str | None = None,
+        approver_name: str | None = None,
+        created_by: UUID | None = None,
+        recipients: Sequence[str] | None = None,
+    ) -> int:
+        """Email SCM/procurement mailboxes when an approved OVF first enters SCM."""
+        addresses = [
+            (addr or "").strip().lower()
+            for addr in (recipients if recipients is not None else SCM_OVF_APPROVED_RECIPIENTS)
+        ]
+        addresses = [a for a in addresses if a and "@" in a]
+        if not addresses:
+            return 0
+        try:
+            tpl = self._ensure_template(
+                tenant_id, "proc.email.scm.ovf_approved", created_by
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("SCM OVF approved template ensure failed")
+            return 0
+
+        payload = {
+            "ovf_no": (ovf_no or "").strip() or "OVF",
+            "customer_name": (customer_name or "").strip() or "—",
+            "project_title": (project_title or "").strip() or "—",
+            "approver_name": (approver_name or "").strip() or "—",
+            "record_url": _frontend_url(f"/procurement/scm/ovf/{ovf_id}"),
+            "kind": "scm_ovf_approved",
+            "audience": "internal",
+            "_mail_audience": "internal",
+            "_from_mailbox": "connectplus",
+        }
+        subject = (
+            render_template(tpl.subject_template, payload)
+            or f"OVF approved, kindly check – {payload['ovf_no']}"
+        )
+        body_html = render_template(tpl.body_template, payload) or ""
+        sent = 0
+        seen: set[str] = set()
+        for email in addresses:
+            if email in seen:
+                continue
+            seen.add(email)
+            try:
+                self._notif.send_email(
+                    tenant_id=tenant_id,
+                    to_address=email,
+                    subject=subject,
+                    body_html=body_html,
+                    event_type="procurement.scm_ovf_approved",
+                    template_id=tpl.id,
+                    payload_json=payload,
+                    created_by=created_by,
+                )
+                sent += 1
+            except Exception:  # noqa: BLE001 - never break OVF approve on mail failure
+                logger.exception("SCM OVF approved email failed to=%s", email)
+        return sent
