@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import {
   ShipInventoryLinePicker,
   type InventoryLineSelection,
@@ -247,6 +248,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
   const [shipKind, setShipKind] = useState<OvfShipDocumentKind>("delivery_challan");
   const [inventorySelection, setInventorySelection] = useState<InventoryLineSelection>({});
   const [shipBusy, setShipBusy] = useState(false);
+  const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
 
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [contactName, setContactName] = useState("");
@@ -406,7 +408,18 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     });
   }, [hasAnyWaveGrn, inventoryShipLineOptions]);
 
-  async function continueBillingOrDc() {
+  function continueBillingOrDc() {
+    if (!hasSelectedInventoryShipLines || shipBusy) return;
+    setError(null);
+    setNotice(null);
+    if (shipKind === "billing") {
+      setInvoiceAssigneesOpen(true);
+      return;
+    }
+    void runBillingOrDc();
+  }
+
+  async function runBillingOrDc(assigneeUserIds?: string[]) {
     if (!hasSelectedInventoryShipLines || shipBusy) return;
     setShipBusy(true);
     setError(null);
@@ -526,6 +539,8 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         let invoiceNotifyError: string | null = null;
         if (!anchorBatchId) {
           invoiceNotifyError = "No GRN receipt batch found to start invoice generation.";
+        } else if (!assigneeUserIds?.length) {
+          invoiceNotifyError = "Select at least one Invoice generation user.";
         } else {
           try {
             await createInvoiceGenerationTasks({
@@ -537,6 +552,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               grn_number: selectionGrnLabel,
               billing_quantity: selectionQty,
               billing_amount: Math.round(selectionAmount * 100) / 100,
+              assignee_user_ids: assigneeUserIds,
             });
           } catch (notifyErr) {
             invoiceNotifyError =
@@ -552,7 +568,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
             "erp.procurement.accounts-invoice-notified",
             invoiceNotifyError
               ? `Billing queued, but Accounts was not notified: ${invoiceNotifyError}`
-              : "Accounts was notified to fill invoice number, date, quantity, and amount in My Jobs.",
+              : "Selected Accounts users were notified to fill invoice details in My Jobs.",
           );
         } catch {
           /* ignore */
@@ -1680,6 +1696,19 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         ) : null}
 
       </div>
+
+      <InvoiceGenerationAssigneesDialog
+        open={invoiceAssigneesOpen}
+        busy={shipBusy}
+        onCancel={() => {
+          if (shipBusy) return;
+          setInvoiceAssigneesOpen(false);
+        }}
+        onConfirm={(ids) => {
+          setInvoiceAssigneesOpen(false);
+          void runBillingOrDc(ids);
+        }}
+      />
     </section>
   );
 }

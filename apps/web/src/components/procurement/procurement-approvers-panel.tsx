@@ -11,7 +11,7 @@ import {
   replaceProcApprovalStepOwners,
   type ProcApprovalStepOwnersGroup,
 } from "@/services/procurement-service";
-import { listModuleMembers, type ModuleUserRecord } from "@/services/module-users-service";
+import { listFoundationUsers, type FoundationUser } from "@/services/foundation-users-service";
 
 type OwnerOption = { id: string; label: string; name: string; email: string };
 
@@ -35,7 +35,7 @@ function toOption(id: string, name: string, email: string): OwnerOption {
 
 export function ProcurementApproversPanel() {
   const [groups, setGroups] = useState<ProcApprovalStepOwnersGroup[]>([]);
-  const [members, setMembers] = useState<ModuleUserRecord[]>([]);
+  const [directoryUsers, setDirectoryUsers] = useState<FoundationUser[]>([]);
   const [draft, setDraft] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -46,12 +46,13 @@ export function ProcurementApproversPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [ownerGroups, procMembers] = await Promise.all([
+      const [ownerGroups, orgUsers] = await Promise.all([
         listProcApprovalStepOwners(),
-        listModuleMembers("procurement").catch(() => [] as ModuleUserRecord[]),
+        // Full HRMS / org roster — not limited to Procurement module members.
+        listFoundationUsers().catch(() => [] as FoundationUser[]),
       ]);
       setGroups(ownerGroups);
-      setMembers(procMembers);
+      setDirectoryUsers(orgUsers);
       setDraft(
         Object.fromEntries(
           ownerGroups.map((g) => [g.step_key, g.owners.map((o) => String(o.user_id))]),
@@ -85,9 +86,11 @@ export function ProcurementApproversPanel() {
 
   const pool = useMemo(() => {
     const byId = new Map<string, OwnerOption>();
-    for (const member of members) {
-      const id = String(member.user_id);
-      byId.set(id, toOption(id, member.display_name, member.email));
+    for (const user of directoryUsers) {
+      const status = (user.status || "").trim().toLowerCase();
+      if (status && status !== "active") continue;
+      const id = String(user.id);
+      byId.set(id, toOption(id, user.display_name, user.email));
     }
     for (const group of groups) {
       for (const owner of group.owners) {
@@ -98,7 +101,7 @@ export function ProcurementApproversPanel() {
       }
     }
     return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label));
-  }, [members, groups]);
+  }, [directoryUsers, groups]);
 
   function setOwners(stepKey: string, userIds: string[]) {
     setDraft((current) => ({ ...current, [stepKey]: userIds.map(String) }));
@@ -187,7 +190,7 @@ export function ProcurementApproversPanel() {
                     <td className="min-w-[280px] px-4 py-3">
                       {pool.length === 0 ? (
                         <span className="text-xs text-muted-foreground">
-                          Assign procurement users above first
+                          No active HRMS users found. Sync users from Organization first.
                         </span>
                       ) : (
                         <ApproverMultiSelect

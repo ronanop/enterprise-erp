@@ -1522,6 +1522,11 @@ export async function createInvoiceGenerationTasks(input: {
   /** Selected billing qty (stock/partial) — drives My Jobs suggested totals. */
   billing_quantity?: number | null;
   billing_amount?: number | null;
+  /**
+   * Subset of Approvers → Invoice generation. Required so Billing does not
+   * notify every configured Accounts owner.
+   */
+  assignee_user_ids: string[];
 }): Promise<ProcInvoiceGenerationTask[]> {
   const res = await apiClient<ProcInvoiceGenerationTask[]>(
     `${SCM_API}/invoice-generation-tasks`,
@@ -1542,6 +1547,7 @@ export async function createInvoiceGenerationTasks(input: {
           input.billing_amount == null || Number.isNaN(Number(input.billing_amount))
             ? null
             : Number(input.billing_amount),
+        assignee_user_ids: input.assignee_user_ids,
       },
     },
   );

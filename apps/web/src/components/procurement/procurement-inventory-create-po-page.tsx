@@ -39,7 +39,10 @@ import {
   shippingOptionsForLocation,
 } from "@/utils/company-po-locations";
 import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
-import { vendorSupplyStates } from "@/utils/vendor-oem-match";
+import {
+  vendorMissingSupplyStateMessage,
+  vendorSupplyStates,
+} from "@/utils/vendor-oem-match";
 
 const TAX_OPTIONS = ["0", "5", "12", "18", "28"] as const;
 
@@ -360,6 +363,13 @@ export function ProcurementInventoryCreatePoPage() {
   async function onCreatePo() {
     if (!vendorId) {
       setError("Select a vendor.");
+      return;
+    }
+    const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
+      supplyStateOnForm: vendorSupplyState,
+    });
+    if (stateError) {
+      setError(stateError);
       return;
     }
     if (poLines.length === 0) {

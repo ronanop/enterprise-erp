@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { FileDown, FileText, Receipt, RefreshCw, Truck } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -43,8 +44,10 @@ import {
   type GrnChallanKind,
 } from "@/utils/delivery-challan-storage";
 import {
+  billingQueueRowsFromInvoiceTasks,
   listAllGrnChallansByKind,
   listDeliveryChallanQueueByKind,
+  mergeBillingQueueWithApiRows,
   patchPendingGrnChallan,
   pendingGrnChallanHref,
   rememberBillingReceiptBatch,
@@ -210,19 +213,22 @@ function pickInvoiceTaskForRow(
 }
 
 /**
- * Mirror open / recent My Jobs invoice-generation tasks into the Billing queue.
+ * Mirror open / recent invoice-generation tasks into the Billing queue.
  * GRN save creates server tasks without always writing localStorage rows.
+ * Every procurement user gets the same rows via tenant task list + this sync.
  */
 function syncBillingQueueFromInvoiceTasks(tasks: ProcInvoiceGenerationTask[]): void {
   const byBatch = new Map<string, ProcInvoiceGenerationTask[]>();
   for (const task of tasks) {
+    const orderId = String(task.order_header_id || "").trim();
+    if (!looksLikeUuid(orderId)) continue;
     const batchId = String(task.receipt_batch_id || "").trim();
-    if (!looksLikeUuid(batchId)) continue;
-    const list = byBatch.get(batchId) ?? [];
+    const batchKey = looksLikeUuid(batchId) ? batchId : `invoice-task:${task.id}`;
+    const list = byBatch.get(batchKey) ?? [];
     list.push(task);
-    byBatch.set(batchId, list);
+    byBatch.set(batchKey, list);
   }
-  for (const [batchId, batchTasks] of byBatch.entries()) {
+  for (const [batchKey, batchTasks] of byBatch.entries()) {
     const task = preferInvoiceTask(batchTasks);
     if (!task) continue;
     const orderId = String(task.order_header_id || "").trim();
@@ -234,7 +240,7 @@ function syncBillingQueueFromInvoiceTasks(tasks: ProcInvoiceGenerationTask[]): v
     // Never wipe a known invoice with a pending re-bill that has blank fields.
     const patch: Parameters<typeof upsertBillingQueueForOrder>[0] = {
       orderId,
-      batchKey: batchId,
+      batchKey,
       grnNumber: (task.grn_number || "").trim() || "-",
       purchaseOrderNumber: companyPo,
       vendorName: (task.vendor_name || "").trim(),
@@ -248,15 +254,17 @@ function syncBillingQueueFromInvoiceTasks(tasks: ProcInvoiceGenerationTask[]): v
     if (invoiceDate) patch.docDate = invoiceDate;
     if (completed && invoiceNumber) patch.status = "saved";
     upsertBillingQueueForOrder(patch);
-    rememberBillingReceiptBatch(
-      {
-        id: batchId,
-        orderId,
-        batchKey: batchId,
-        kind: "billing",
-      },
-      batchId,
-    );
+    if (looksLikeUuid(batchKey)) {
+      rememberBillingReceiptBatch(
+        {
+          id: batchKey,
+          orderId,
+          batchKey,
+          kind: "billing",
+        },
+        batchKey,
+      );
+    }
   }
 }
 
@@ -526,6 +534,9 @@ export function DeliveryChallanListPage() {
   const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [accountsNotice, setAccountsNotice] = useState<string | null>(null);
+  const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
+  const [pendingInvoiceChallan, setPendingInvoiceChallan] =
+    useState<DeliveryChallanRecord | null>(null);
 
   async function onDownloadPdf(challan: DeliveryChallanRecord) {
     setPdfBusyId(challan.id);
@@ -605,15 +616,27 @@ export function DeliveryChallanListPage() {
   }, []);
 
   const load = useCallback(async () => {
-    // Pull My Jobs invoice tasks into Billing so GRN-created jobs always appear.
+    // Tenant-wide invoice tasks are the shared source of truth for Billing.
+    // localStorage alone only shows rows on the browser that queued billing.
+    let apiBillingRows: PendingGrnChallan[] = [];
     try {
-      const openTasks = await listInvoiceGenerationTasks({ limit: 200 });
+      const openTasks = await listInvoiceGenerationTasks({ limit: 500 });
       syncBillingQueueFromInvoiceTasks(openTasks);
-    } catch {
-      /* local queue still usable if tenant task list is unavailable */
+      apiBillingRows = billingQueueRowsFromInvoiceTasks(openTasks);
+    } catch (err) {
+      const detail =
+        err instanceof ApiClientError
+          ? [err.message, ...err.errors].filter(Boolean).join(" - ")
+          : err instanceof Error && err.message.trim()
+            ? err.message
+            : "Could not load shared billing documents";
+      setAccountsNotice(
+        `Billing list could not sync from the server (${detail}). Showing this browser’s local queue only.`,
+      );
     }
 
-    const billing = listDeliveryChallanQueueByKind("billing");
+    const localBilling = listDeliveryChallanQueueByKind("billing");
+    const billing = mergeBillingQueueWithApiRows(localBilling, apiBillingRows);
     const dc = listDeliveryChallanQueueByKind("delivery_challan");
     setPendingBilling(billing);
     setPendingDc(dc);
@@ -687,49 +710,7 @@ export function DeliveryChallanListPage() {
             task = null;
           }
         }
-        if (!task && (!row.status || row.status === "pending") && looksLikeUuid(orderId)) {
-          const receiptBatchId = await resolveReceiptBatchId(row);
-          if (receiptBatchId) {
-            try {
-              const summary = stripQuoteTag(row.itemsSummary);
-              const parsedQty = [...summary.matchAll(/\((\d+(?:\.\d+)?)\)/g)]
-                .map((m) => Number(m[1]))
-                .filter((n) => Number.isFinite(n) && n > 0)
-                .reduce((a, b) => a + b, 0);
-              const created = await createInvoiceGenerationTasks({
-                order_id: orderId,
-                receipt_batch_id: receiptBatchId,
-                items_summary: summary,
-                vendor_name: row.vendorName,
-                customer_name: row.customerName || "",
-                grn_number:
-                  row.grnNumber && row.grnNumber !== "-" ? row.grnNumber : undefined,
-                billing_quantity: parsedQty > 0 ? parsedQty : undefined,
-              });
-              task = created[0] || null;
-              if (!looksLikeUuid(batchId)) {
-                rememberBillingReceiptBatch(row, receiptBatchId);
-              }
-              setAccountsNotice(
-                "Invoice generation was sent to the Invoice generation user. It appears in their My Jobs.",
-              );
-            } catch (err) {
-              const detail =
-                err instanceof ApiClientError
-                  ? [err.message, ...err.errors].filter(Boolean).join(" - ")
-                  : err instanceof Error && err.message.trim()
-                    ? err.message
-                    : "Could not send invoice generation";
-              setPdfError(
-                `Pending billing for ${row.purchaseOrderNumber || "this PO"} was not sent to My Jobs: ${detail}`,
-              );
-            }
-          } else {
-            setPdfError(
-              `Pending billing for ${row.purchaseOrderNumber || "this PO"} has no GRN receipt, so it was not sent to My Jobs.`,
-            );
-          }
-        }
+        // Skip auto-create: invoice tasks need an explicit Invoice generation recipient pick.
         const meta = taskBillingMeta(task);
         const customerTotals = orderId ? customerTotalsByOrder.get(orderId) : undefined;
         if (customerTotals?.amount != null) meta.customerAmount = customerTotals.amount;
@@ -795,7 +776,17 @@ export function DeliveryChallanListPage() {
     }
   }, []);
 
-  async function createInvoiceFromChallan(challan: DeliveryChallanRecord) {
+  function createInvoiceFromChallan(challan: DeliveryChallanRecord) {
+    if (invoiceBusyId) return;
+    setPdfError(null);
+    setPendingInvoiceChallan(challan);
+    setInvoiceAssigneesOpen(true);
+  }
+
+  async function runCreateInvoiceFromChallan(
+    challan: DeliveryChallanRecord,
+    assigneeUserIds: string[],
+  ) {
     if (invoiceBusyId) return;
     setInvoiceBusyId(challan.id);
     setPdfError(null);
@@ -829,6 +820,7 @@ export function DeliveryChallanListPage() {
         grn_number: challan.selectedGrnNumbers.join(", ") || undefined,
         billing_quantity: totals.quantity > 0 ? totals.quantity : undefined,
         billing_amount: totals.amount > 0 ? totals.amount : undefined,
+        assignee_user_ids: assigneeUserIds,
       });
       // Reuse the GRN billing row for this PO — do not insert a dc-invoice twin.
       upsertBillingQueueForOrder({
@@ -857,13 +849,13 @@ export function DeliveryChallanListPage() {
       try {
         sessionStorage.setItem(
           "erp.procurement.accounts-invoice-notified",
-          "Invoice generation was sent to the Invoice generation user. It appears in their My Jobs.",
+          "Selected Accounts users were notified to fill invoice details in My Jobs.",
         );
       } catch {
         /* ignore */
       }
       setAccountsNotice(
-        "Invoice generation was sent to the Invoice generation user. It appears in their My Jobs.",
+        "Selected Accounts users were notified to fill invoice details in My Jobs.",
       );
       setTab("billing");
       await load();
@@ -1311,6 +1303,23 @@ function PendingGrnQueueCard({
           </table>
         </div>
       </div>
+
+      <InvoiceGenerationAssigneesDialog
+        open={invoiceAssigneesOpen}
+        busy={Boolean(invoiceBusyId)}
+        onCancel={() => {
+          if (invoiceBusyId) return;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallan(null);
+        }}
+        onConfirm={(ids) => {
+          const challan = pendingInvoiceChallan;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallan(null);
+          if (!challan) return;
+          void runCreateInvoiceFromChallan(challan, ids);
+        }}
+      />
     </div>
   );
 }

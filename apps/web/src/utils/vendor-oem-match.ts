@@ -26,6 +26,28 @@ export function vendorSupplyStates(
   return out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
+/**
+ * Block PO create when the vendor master has no State / source of supply.
+ * IGST vs CGST+SGST is driven by that place of supply.
+ */
+export function vendorMissingSupplyStateMessage(
+  vendor: VendorOption | null | undefined,
+  *,
+  supplyStateOnForm?: string | null,
+): string | null {
+  if (!vendor) return null;
+  const bookStates = vendorSupplyStates(vendor);
+  const formState = (supplyStateOnForm || "").trim();
+  const name = (vendor.label || "This vendor").trim() || "This vendor";
+  if (bookStates.length === 0) {
+    return `${name} has no State on Primary Address. Open Vendors → Edit vendor, fill State, then create the PO. IGST / CGST / SGST depend on that state.`;
+  }
+  if (!formState) {
+    return "Select the vendor State / source of supply before creating the PO. GST (IGST / CGST / SGST) is calculated from that state.";
+  }
+  return null;
+}
+
 /** Address entry matching a supply/billing state (falls back to first entry). */
 export function findVendorAddressEntryByState(
   vendor: VendorOption | null | undefined,

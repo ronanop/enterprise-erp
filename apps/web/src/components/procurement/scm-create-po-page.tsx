@@ -80,6 +80,7 @@ import { buildScmPoPrintPdfAttachment } from "@/utils/scm-po-pdf-attach";
 import {
   findVendorAddressEntryByState,
   matchVendorByDistributor,
+  vendorMissingSupplyStateMessage,
 } from "@/utils/vendor-oem-match";
 import {
   bindOvfItemPlanRowsToPo,
@@ -1602,6 +1603,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     if (!form.vendorGstNumber.trim()) {
       return "Vendor GST number is required";
     }
+    const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
+      supplyStateOnForm: form.sourceOfSupply,
+    });
+    if (stateError) return stateError;
     return null;
   }
 

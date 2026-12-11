@@ -11,6 +11,7 @@ import {
 
 import { DeliveryChallanFormPage } from "@/components/procurement/delivery-challan-form-page";
 import { GrnPdfPickDialog } from "@/components/procurement/grn-pdf-pick-dialog";
+import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { PoFulfillmentPanel } from "@/components/procurement/po-fulfillment-panel";
 import {
@@ -327,6 +328,16 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const [savedChallans, setSavedChallans] = useState<DeliveryChallanRecord[]>([]);
   const [challanPdfBusyId, setChallanPdfBusyId] = useState<string | null>(null);
   const [receiptBatches, setReceiptBatches] = useState<ScmReceiptBatch[]>([]);
+  const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
+  const [invoiceNotifyBusy, setInvoiceNotifyBusy] = useState(false);
+  const [pendingInvoiceNotify, setPendingInvoiceNotify] = useState<{
+    orderId: string;
+    batchUuid: string;
+    itemsSummary: string;
+    vendorName: string;
+    customerName: string;
+    navigateTo: string;
+  } | null>(null);
   const [viewMode, setViewMode] = useState<PoDetailView>(() =>
     searchParams.get("tab") === "grn" ? "grn" : "po",
   );
@@ -688,36 +699,19 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
             (latestBatch?.id && String(latestBatch.id)) ||
             (batchId ? String(batchId) : "");
           if (batchUuid) {
-            try {
-              await createInvoiceGenerationTasks({
-                order_id: refreshed.id,
-                receipt_batch_id: batchUuid,
-                items_summary: itemsSummaryForKind("billing"),
-                vendor_name: vendorName.trim(),
-                customer_name:
-                  refreshed.customer_name?.trim() ||
-                  order?.customer_name?.trim() ||
-                  "",
-              });
-              try {
-                sessionStorage.setItem(
-                  "erp.procurement.accounts-invoice-notified",
-                  "Accounts was notified to fill invoice number, date, quantity, and amount in My Jobs.",
-                );
-              } catch {
-                /* ignore */
-              }
-            } catch (notifyErr) {
-              const notifyDetail =
-                notifyErr instanceof ApiClientError
-                  ? [notifyErr.message, ...notifyErr.errors].filter(Boolean).join(" - ")
-                  : notifyErr instanceof Error && notifyErr.message.trim()
-                    ? notifyErr.message
-                    : "Could not notify Accounts";
-              setError(
-                `Receipt saved, but Accounts was not notified: ${notifyDetail}`,
-              );
-            }
+            setPendingInvoiceNotify({
+              orderId: refreshed.id,
+              batchUuid,
+              itemsSummary: itemsSummaryForKind("billing"),
+              vendorName: vendorName.trim(),
+              customerName:
+                refreshed.customer_name?.trim() ||
+                order?.customer_name?.trim() ||
+                "",
+              navigateTo: "/procurement/delivery-challan",
+            });
+            setInvoiceAssigneesOpen(true);
+            return;
           }
         }
       }
@@ -1844,6 +1838,56 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           </p>
         </div>
       </ConfirmDialog>
+
+      <InvoiceGenerationAssigneesDialog
+        open={invoiceAssigneesOpen}
+        busy={invoiceNotifyBusy}
+        onCancel={() => {
+          if (invoiceNotifyBusy) return;
+          const dest = pendingInvoiceNotify?.navigateTo;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceNotify(null);
+          if (dest) router.push(dest);
+        }}
+        onConfirm={(ids) => {
+          const pending = pendingInvoiceNotify;
+          if (!pending) return;
+          void (async () => {
+            setInvoiceNotifyBusy(true);
+            try {
+              await createInvoiceGenerationTasks({
+                order_id: pending.orderId,
+                receipt_batch_id: pending.batchUuid,
+                items_summary: pending.itemsSummary,
+                vendor_name: pending.vendorName,
+                customer_name: pending.customerName,
+                assignee_user_ids: ids,
+              });
+              try {
+                sessionStorage.setItem(
+                  "erp.procurement.accounts-invoice-notified",
+                  "Selected Accounts users were notified to fill invoice details in My Jobs.",
+                );
+              } catch {
+                /* ignore */
+              }
+            } catch (notifyErr) {
+              const notifyDetail =
+                notifyErr instanceof ApiClientError
+                  ? [notifyErr.message, ...notifyErr.errors].filter(Boolean).join(" - ")
+                  : notifyErr instanceof Error && notifyErr.message.trim()
+                    ? notifyErr.message
+                    : "Could not notify Accounts";
+              setError(`Receipt saved, but Accounts was not notified: ${notifyDetail}`);
+            } finally {
+              setInvoiceNotifyBusy(false);
+              setInvoiceAssigneesOpen(false);
+              setPendingInvoiceNotify(null);
+              router.push(pending.navigateTo);
+            }
+          })();
+        }}
+      />
     </div>
   );
 }

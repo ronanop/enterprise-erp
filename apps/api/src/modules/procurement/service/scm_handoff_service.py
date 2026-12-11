@@ -140,6 +140,75 @@ class ScmHandoffService:
                 names[user_id] = user.display_name
         return names
 
+    @staticmethod
+    def _vendor_supply_states(address_json: object | None) -> list[str]:
+        """States / source-of-supply values stored on master_vendor.address_json."""
+        if not isinstance(address_json, dict):
+            return []
+        found: list[str] = []
+        seen: set[str] = set()
+
+        def _push(raw: object | None) -> None:
+            text = str(raw or "").strip()
+            if not text:
+                return
+            key = text.casefold()
+            if key in seen:
+                return
+            seen.add(key)
+            found.append(text)
+
+        _push(address_json.get("state"))
+        _push(address_json.get("source_of_supply") or address_json.get("sourceOfSupply"))
+        billing = address_json.get("billing")
+        if isinstance(billing, dict):
+            _push(billing.get("state"))
+        shipping = address_json.get("shipping")
+        if isinstance(shipping, dict):
+            _push(shipping.get("state"))
+        addresses = address_json.get("addresses")
+        if isinstance(addresses, list):
+            for entry in addresses:
+                if not isinstance(entry, dict):
+                    continue
+                _push(entry.get("source_of_supply") or entry.get("sourceOfSupply"))
+                _push(entry.get("state"))
+                entry_billing = entry.get("billing")
+                if isinstance(entry_billing, dict):
+                    _push(entry_billing.get("state"))
+                entry_shipping = entry.get("shipping")
+                if isinstance(entry_shipping, dict):
+                    _push(entry_shipping.get("state"))
+        return found
+
+    def _assert_vendor_has_supply_state(
+        self,
+        vendor,
+        *,
+        source_of_supply: str | None = None,
+        require_form_state: bool = False,
+    ) -> None:
+        """PO create requires vendor Primary Address State (drives IGST/CGST/SGST)."""
+        states = self._vendor_supply_states(getattr(vendor, "address_json", None))
+        form_state = (source_of_supply or "").strip()
+        label = (
+            getattr(vendor, "vendor_name", None)
+            or getattr(vendor, "name", None)
+            or "This vendor"
+        )
+        label = str(label).strip() or "This vendor"
+        if not states:
+            raise ConflictException(
+                f"{label} has no State on Primary Address. "
+                "Open Vendors → Edit vendor, fill State, then create the PO. "
+                "IGST / CGST / SGST depend on that state."
+            )
+        if require_form_state and not form_state:
+            raise ConflictException(
+                "Select the vendor State / source of supply before creating the PO. "
+                "GST (IGST / CGST / SGST) is calculated from that state."
+            )
+
     def _receipt_batch_tables_exist(self) -> bool:
         if self._receipt_batch_storage_ready is None:
             self._receipt_batch_storage_ready = inspect(self._db.get_bind()).has_table(
@@ -1351,7 +1420,8 @@ class ScmHandoffService:
         if branch_id is None:
             raise ConflictException("Select a branch in your session before creating a purchase order")
         code = normalize_entity_code(entity_code)
-        self._master.get_vendor(ctx, vendor_id)
+        vendor = self._master.get_vendor(ctx, vendor_id)
+        self._assert_vendor_has_supply_state(vendor)
         approver = (approved_by_name or "").strip() or None
         order_ref = (order_ref_cache or "").strip() or None
         company_po_number = peek_next_company_po_number(
@@ -1619,7 +1689,12 @@ class ScmHandoffService:
         if existing is not None:
             # Re-edit draft (e.g. after approval reject) - reassign company PO when entity changes.
             code = normalize_entity_code(entity_code)
-            self._master.get_vendor(ctx, vendor_id)
+            vendor = self._master.get_vendor(ctx, vendor_id)
+            self._assert_vendor_has_supply_state(
+                vendor,
+                source_of_supply=source_of_supply,
+                require_form_state=True,
+            )
             company_id = handoff["company_id"]
             branch_id = handoff["branch_id"]
             self._scope.validate_company_access(ctx, company_id)
@@ -1735,7 +1810,12 @@ class ScmHandoffService:
             )
 
         code = normalize_entity_code(entity_code)
-        self._master.get_vendor(ctx, vendor_id)
+        vendor = self._master.get_vendor(ctx, vendor_id)
+        self._assert_vendor_has_supply_state(
+            vendor,
+            source_of_supply=source_of_supply,
+            require_form_state=True,
+        )
         company_id = handoff["company_id"]
         branch_id = handoff["branch_id"]
         self._scope.validate_company_access(ctx, company_id)

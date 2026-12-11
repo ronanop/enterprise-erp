@@ -398,6 +398,107 @@ function pickRicherBillingFields(
   };
 }
 
+/**
+ * Build shared Billing queue rows from tenant invoice-generation tasks.
+ * Used so every procurement user sees the same Billing list (not only the browser
+ * that clicked "send for billing").
+ */
+export function billingQueueRowsFromInvoiceTasks(
+  tasks: Array<{
+    id: string;
+    order_header_id?: string | null;
+    receipt_batch_id?: string | null;
+    grn_number?: string | null;
+    purchase_order_number?: string | null;
+    vendor_name?: string | null;
+    customer_name?: string | null;
+    items_summary?: string | null;
+    invoice_number?: string | null;
+    invoice_date?: string | null;
+    status?: string | null;
+    created_at?: string | null;
+  }>,
+): PendingGrnChallan[] {
+  const byKey = new Map<string, PendingGrnChallan>();
+  for (const task of tasks) {
+    const orderId = String(task.order_header_id || "").trim();
+    if (!orderId) continue;
+    const batchId = String(task.receipt_batch_id || "").trim();
+    const batchKey = batchId || `invoice-task:${task.id}`;
+    const dedupeKey = `${orderId}\0${batchKey}`;
+    const invoiceNumber = (task.invoice_number || "").trim();
+    const invoiceDate = (task.invoice_date || "").trim().slice(0, 10);
+    const completed = String(task.status || "").toLowerCase() === "completed";
+    const next: PendingGrnChallan = {
+      id: `invoice-task-${task.id}`,
+      orderId,
+      batchKey,
+      grnNumber: (task.grn_number || "").trim() || "-",
+      purchaseOrderNumber: (task.purchase_order_number || "").trim(),
+      vendorName: (task.vendor_name || "").trim(),
+      customerName: (task.customer_name || "").trim(),
+      itemsSummary: (task.items_summary || "").replace(/\[quote:[^\]]+\]\s*/gi, "").trim() || "-",
+      kind: "billing",
+      source: "grn",
+      createdAt: task.created_at || new Date().toISOString(),
+      ...(invoiceNumber ? { docNumber: invoiceNumber } : {}),
+      ...(invoiceDate ? { docDate: invoiceDate } : {}),
+      ...(completed && invoiceNumber ? { status: "saved" as const } : { status: "pending" as const }),
+    };
+    const existing = byKey.get(dedupeKey);
+    if (!existing) {
+      byKey.set(dedupeKey, next);
+      continue;
+    }
+    // Prefer completed / richer invoice fields when multiple assignee tasks exist.
+    byKey.set(dedupeKey, {
+      ...existing,
+      ...pickRicherBillingFields(next, existing),
+      status:
+        existing.status === "saved" || next.status === "saved" ? "saved" : existing.status || next.status,
+      docNumber: existing.docNumber || next.docNumber,
+      docDate: existing.docDate || next.docDate,
+    });
+  }
+  return [...byKey.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Merge API-backed billing rows with localStorage queue (API wins on same order+batch). */
+export function mergeBillingQueueWithApiRows(
+  localRows: PendingGrnChallan[],
+  apiRows: PendingGrnChallan[],
+): PendingGrnChallan[] {
+  const merged = new Map<string, PendingGrnChallan>();
+  const keyOf = (row: PendingGrnChallan) => {
+    const order = (row.orderId || "").trim().toLowerCase();
+    const batch = (row.batchKey || "").trim().toLowerCase();
+    const invoice = (row.docNumber || "").trim().toLowerCase();
+    if (order && batch) return `ob:${order}|${batch}`;
+    if (order && invoice) return `oi:${order}|${invoice}`;
+    if (order) return `o:${order}|${row.id}`;
+    return `id:${row.id}`;
+  };
+  for (const row of localRows) {
+    if (row.kind !== "billing") continue;
+    merged.set(keyOf(row), row);
+  }
+  for (const row of apiRows) {
+    const key = keyOf(row);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, row);
+      continue;
+    }
+    merged.set(key, {
+      ...existing,
+      ...row,
+      ...pickRicherBillingFields(existing, row),
+      id: existing.id.startsWith("invoice-task-") ? row.id : existing.id,
+    });
+  }
+  return mergeDuplicateBillingRows([...merged.values()]);
+}
+
 /** Prefer updating an existing Billing row for this PO instead of inserting a twin. */
 export function upsertBillingQueueForOrder(
   input: Omit<PendingGrnChallan, "id" | "createdAt"> &

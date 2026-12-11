@@ -55,6 +55,7 @@ import {
 import {
   findVendorAddressEntryByState,
   vendorAddressForState,
+  vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 
@@ -667,6 +668,13 @@ export function ProcurementManualCreatePoPage() {
   async function onCreatePo() {
     if (!vendorId) {
       setError("Select a vendor.");
+      return;
+    }
+    const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
+      supplyStateOnForm: vendorSupplyState,
+    });
+    if (stateError) {
+      setError(stateError);
       return;
     }
 

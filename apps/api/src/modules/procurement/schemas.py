@@ -861,6 +861,9 @@ class ProcInvoiceGenerationTaskCreateRequest(BaseModel):
     grn_number: str = ""
     billing_quantity: float | None = Field(default=None, ge=0)
     billing_amount: float | None = Field(default=None, ge=0)
+    # Subset of configured Invoice generation approvers. Required from Billing UI —
+    # do not fan out to every configured owner.
+    assignee_user_ids: list[UUID] | None = None
 
 
 class ProcInvoiceGenerationTaskSubmitRequest(BaseModel):

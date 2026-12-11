@@ -56,6 +56,7 @@ class ProcInvoiceGenerationTaskService:
         grn_number: str = "",
         billing_quantity: float | None = None,
         billing_amount: float | None = None,
+        assignee_user_ids: list[UUID] | None = None,
     ) -> list[ProcInvoiceGenerationTask]:
         order = self._db.scalars(
             select(ProcOrderHeader)
@@ -79,6 +80,29 @@ class ProcInvoiceGenerationTaskService:
             raise ConflictException(
                 "No Invoice generation approvers configured. Assign Accounts users under Approvers."
             )
+
+        # Billing UI must pick recipients. Server-side GRN auto-create without a
+        # picker must not fan out to every configured Invoice generation owner.
+        if assignee_user_ids is None:
+            return []
+        selected: list[UUID] = []
+        seen: set[UUID] = set()
+        for uid in assignee_user_ids:
+            if uid in seen:
+                continue
+            seen.add(uid)
+            selected.append(uid)
+        if not selected:
+            raise ConflictException(
+                "Select at least one Invoice generation user to receive the request."
+            )
+        owner_set = set(owner_ids)
+        invalid = [uid for uid in selected if uid not in owner_set]
+        if invalid:
+            raise ConflictException(
+                "Selected users must be configured under Approvers → Invoice generation."
+            )
+        owner_ids = selected
 
         po_number = (order.company_po_number or order.document_number or "").strip()
         override_grn = (grn_number or "").strip()

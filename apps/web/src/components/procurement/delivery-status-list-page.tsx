@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FileSpreadsheet, MapPinned, Receipt, RefreshCw } from "lucide-react";
 
 import { DeliveryStatusOutcomeDialog } from "@/components/procurement/delivery-status-outcome-dialog";
+import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import { PageHeader } from "@/components/layout/page-header";
 import { ListSearch } from "@/components/shared/list-toolbar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
@@ -347,6 +348,8 @@ export function DeliveryStatusListPage() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [invoiceNotice, setInvoiceNotice] = useState<string | null>(null);
   const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
+  const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
+  const [pendingInvoiceChallanId, setPendingInvoiceChallanId] = useState<string | null>(null);
   const [outcomeChallan, setOutcomeChallan] = useState<DeliveryChallanRecord | null>(null);
   // What Finance has paid to vendors / received from customers (null = not available).
   const [settlement, setSettlement] = useState<SettlementStatusSnapshot | null>(null);
@@ -406,7 +409,16 @@ export function DeliveryStatusListPage() {
     );
   }
 
-  async function generateInvoice(challanId: string) {
+  function generateInvoice(challanId: string) {
+    const challan = getDeliveryChallan(challanId);
+    if (!challan || challan.grnKind === "billing" || invoiceBusyId) return;
+    setExportError(null);
+    setInvoiceNotice(null);
+    setPendingInvoiceChallanId(challanId);
+    setInvoiceAssigneesOpen(true);
+  }
+
+  async function runGenerateInvoice(challanId: string, assigneeUserIds: string[]) {
     const challan = getDeliveryChallan(challanId);
     if (!challan || challan.grnKind === "billing" || invoiceBusyId) return;
     const batchFromKeys = (challan.selectedGrnKeys || []).find((key) =>
@@ -456,6 +468,7 @@ export function DeliveryStatusListPage() {
         grn_number: challan.selectedGrnNumbers.join(", ") || undefined,
         billing_quantity: totals.quantity > 0 ? totals.quantity : undefined,
         billing_amount: totals.amount > 0 ? totals.amount : undefined,
+        assignee_user_ids: assigneeUserIds,
       });
       upsertBillingQueueForOrder({
         orderId: challan.orderId,
@@ -479,7 +492,7 @@ export function DeliveryStatusListPage() {
         batchId,
       );
       setInvoiceNotice(
-        "Invoice generation was sent to the Invoice generation user. It appears in their My Jobs.",
+        "Selected Accounts users were notified to fill invoice details in My Jobs.",
       );
       load();
     } catch (err) {
@@ -721,6 +734,23 @@ export function DeliveryStatusListPage() {
         onSaved={(message) => {
           setDeliveryStatusFlash({ variant: "success", message });
           load();
+        }}
+      />
+
+      <InvoiceGenerationAssigneesDialog
+        open={invoiceAssigneesOpen}
+        busy={Boolean(invoiceBusyId)}
+        onCancel={() => {
+          if (invoiceBusyId) return;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallanId(null);
+        }}
+        onConfirm={(ids) => {
+          const challanId = pendingInvoiceChallanId;
+          setInvoiceAssigneesOpen(false);
+          setPendingInvoiceChallanId(null);
+          if (!challanId) return;
+          void runGenerateInvoice(challanId, ids);
         }}
       />
     </div>

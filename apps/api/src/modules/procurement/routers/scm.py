@@ -1027,6 +1027,7 @@ def create_invoice_generation_tasks(
         grn_number=body.grn_number,
         billing_quantity=body.billing_quantity,
         billing_amount=body.billing_amount,
+        assignee_user_ids=body.assignee_user_ids,
     )
     db.commit()
     return APIResponse(
