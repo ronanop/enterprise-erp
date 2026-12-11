@@ -82,8 +82,11 @@ const readyAsset = {
   status: "active",
 };
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Flush in-flight inventory lookups so they hit cancelled/seq guards before jsdom teardown.
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
   push.mockClear();
   clearInventoryStale();
   clearInventoryUiSnapshot();

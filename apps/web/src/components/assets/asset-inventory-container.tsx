@@ -329,8 +329,10 @@ export function AssetInventoryContainer({
   );
 
   const lookupRef = useRef<InventoryLookupContext | null>(null);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setErrorMessage(null);
     try {
@@ -347,6 +349,7 @@ export function AssetInventoryContainer({
       } catch {
         locationLabels = {};
       }
+      if (seq !== loadSeqRef.current) return;
       const assignmentsByAssetId = indexActiveAssignments(assignmentList.items);
       const assignmentHistoryByAssetId = groupAssignmentsByAssetId(assignmentList.items);
       const mapped = mapAssetsToInventoryRows(assetList.items, {
@@ -375,11 +378,14 @@ export function AssetInventoryContainer({
       setRows(mapped);
       setTotal(assetList.total);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setErrorMessage(err instanceof ApiClientError ? err.message : "Failed to load inventory");
       setRows([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     appliedFilters,
@@ -395,6 +401,9 @@ export function AssetInventoryContainer({
 
   useEffect(() => {
     void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [load, reloadToken]);
 
   /** After Issue/Return/Import, remount reloads list so new rows appear. */
