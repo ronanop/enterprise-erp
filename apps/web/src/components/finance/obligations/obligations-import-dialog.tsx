@@ -111,6 +111,7 @@ export function ObligationsImportDialog({
   const [errors, setErrors] = useState<string[]>([]);
   const [result, setResult] = useState<ObligationImportResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
   function reset() {
     setFileName("");
@@ -144,7 +145,7 @@ export function ObligationsImportDialog({
     setResult(null);
     try {
       const parsed = await parseSpreadsheetFile(file);
-      setRows(parsed);
+      setRows(parsed as Record<string, string | number | boolean | null>[]);
       setErrors(parsed.length === 0 ? ["No data rows found in the spreadsheet."] : []);
     } catch (err) {
       setRows([]);
@@ -158,22 +159,29 @@ export function ObligationsImportDialog({
     setErrors([]);
     setResult(null);
     try {
-      const res = await importObligations(kind, rows);
+      const res = await importObligations(kind, rows, (done, total) =>
+        setProgress({ done, total }),
+      );
       setResult(res);
       if (res.errors.length) setErrors(res.errors);
       if (res.imported > 0) onImported();
     } catch (err) {
       const message = formatApiError(err, "Import failed");
+      // Batches that fail mid-way already carry a clear, specific message.
+      const partial = /^Imported \d+ of \d+ rows/.test(message);
       // Next rewrite proxy can cut long imports (~30s) with a non-JSON 500/hang-up.
       const clearer =
+        !partial &&
         /server error while saving|invalid api response|failed to fetch|network|socket hang|econnreset/i.test(
           message,
         )
-          ? "Import took too long for the web proxy. Wait a moment and try again — large sheets may need a smaller batch."
+          ? "Import took too long for the web proxy. Wait a moment and try again."
           : message;
       setErrors([clearer]);
+      onImported();
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -186,7 +194,13 @@ export function ObligationsImportDialog({
           ? "Download the template (same columns as the AR table). Row 2 is an example — replace with your data. Received/TDS create opening receipts when provided."
           : "Download the template (same columns as the Accounts Payable table). Row 2 is an example — replace with your data. Match by Company PO number or Invoice number. Paid amount/TDS create opening payments. Pending is optional."
       }
-      confirmLabel={busy ? "Importing…" : `Import ${rows.length || ""}`.trim()}
+      confirmLabel={
+        busy
+          ? progress
+            ? `Importing ${Math.min(progress.done, progress.total)} / ${progress.total}…`
+            : "Importing…"
+          : `Import ${rows.length || ""}`.trim()
+      }
       busy={busy}
       confirmDisabled={rows.length === 0 || busy}
       contentClassName="max-w-3xl max-h-[85vh] overflow-y-auto p-0"

@@ -138,6 +138,16 @@ class ProcOrderHeader(Base, *ProcTransactionMixin):
     approved_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Manual CACHE order reference printed on PO PDF (optional).
     order_ref_cache: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Freight charge printed on the PO PDF. Kept out of subtotal/tax/total so negotiation
+    # baselines and savings are unaffected. ``freight_tax_rate`` 0 = freight not taxed.
+    freight_amount: Mapped[float] = mapped_column(
+        Numeric(18, 4), nullable=False, default=0, server_default="0"
+    )
+    freight_tax_rate: Mapped[float] = mapped_column(
+        Numeric(7, 3), nullable=False, default=0, server_default="0"
+    )
+    # Vendor GST state chosen on Create PO (place of supply) - drives IGST vs CGST+SGST on the PDF.
+    source_of_supply: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # Post-negotiation gate: supply chain negotiates off the OVF vendor price
     # (baseline_amount) and Management approves the final price before the PO
     # can be issued to the distributor.

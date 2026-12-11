@@ -211,6 +211,8 @@ class ObligationsImportService:
         rows: list[dict],
         *,
         company_id: UUID | None = None,
+        row_offset: int = 0,
+        seen_keys: list[str] | None = None,
     ) -> dict:
         if not rows:
             raise ValidationException("No rows to import")
@@ -223,7 +225,7 @@ class ObligationsImportService:
         updated = 0
         settled = 0
         errors: list[str] = []
-        seen_challans: set[str] = set()
+        seen_challans: set[str] = set(seen_keys or [])
         already_settled = {
             row.obligation_id
             for row in self._settlements.list_records(
@@ -231,7 +233,7 @@ class ObligationsImportService:
             )
         }
 
-        for index, raw_row in enumerate(rows, start=2):
+        for index, raw_row in enumerate(rows, start=2 + row_offset):
             raw = _normalize_headers(raw_row)
             customer = _cell(raw, "customer_name", "customer")
             invoice_number = _cell(raw, "invoice_number")
@@ -384,6 +386,7 @@ class ObligationsImportService:
             "settlements": settled,
             "errors": errors,
             "imported": created + updated,
+            "seen_keys": sorted(seen_challans),
         }
 
     def import_payables(
@@ -392,6 +395,7 @@ class ObligationsImportService:
         rows: list[dict],
         *,
         company_id: UUID | None = None,
+        row_offset: int = 0,
     ) -> dict:
         if not rows:
             raise ValidationException("No rows to import")
@@ -415,7 +419,7 @@ class ObligationsImportService:
             )
         }
 
-        for index, raw_row in enumerate(rows, start=2):
+        for index, raw_row in enumerate(rows, start=2 + row_offset):
             raw = _normalize_headers(raw_row)
             company_po = _cell(raw, "company_po_number", "company_po", "po_number")
             grn = _cell(raw, "grn_number")

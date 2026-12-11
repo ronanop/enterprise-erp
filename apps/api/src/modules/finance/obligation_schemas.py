@@ -162,9 +162,14 @@ class ObligationImportRequest(BaseModel):
     """Spreadsheet rows keyed by header name (Excel / CSV import)."""
 
     rows: list[dict[str, str | int | float | bool | None]]
+    # Large sheets are sent in batches: ``row_offset`` keeps sheet row numbers stable and
+    # ``seen_keys`` carries duplicate-line detection from earlier batches.
+    row_offset: int = 0
+    seen_keys: list[str] = Field(default_factory=list)
 
 
 class ObligationImportResult(BaseModel):
+    seen_keys: list[str] = Field(default_factory=list)
     imported: int = 0
     created: int = 0
     updated: int = 0

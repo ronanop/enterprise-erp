@@ -481,6 +481,9 @@ type PoFormState = {
   /** Apply Disti % as +/- on each line unit rate (Rate column). */
   distiSign: "plus" | "minus";
   foreignAmount: string;
+  /** GST applies to the line-items Total. */
+  totalTaxable: boolean;
+  /** GST applies to the Freight charge (separate from the items Total). */
   freightTaxable: boolean;
   /** INR per 1 USD - used when switching line rates between INR and USD. */
   usdInrRate: string;
@@ -636,6 +639,7 @@ function emptyForm(): PoFormState {
     distiAmount: "0",
     distiSign: "plus",
     foreignAmount: "0",
+    totalTaxable: true,
     freightTaxable: true,
     usdInrRate: "",
   };
@@ -1099,6 +1103,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             current.foreignAmount !== "0"
               ? current.foreignAmount
               : formatOvfAmountField(ovf.freight),
+          totalTaxable: current.totalTaxable ?? true,
           freightTaxable: current.freightTaxable ?? true,
         };
       });
@@ -1321,18 +1326,23 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   );
 
   const gstAmount = useMemo(() => {
-    if (allLinesUsd || !form.freightTaxable) return 0;
-    const linesGst = lines.reduce(
-      (sum, row) => sum + lineGstAmount(row, distiPct, form.distiSign),
-      0,
-    );
-    const freightGst = (freightAmount * toNumber(form.taxPercentage)) / 100;
+    if (allLinesUsd) return 0;
+    const linesGst = form.totalTaxable
+      ? lines.reduce(
+          (sum, row) => sum + lineGstAmount(row, distiPct, form.distiSign),
+          0,
+        )
+      : 0;
+    const freightGst = form.freightTaxable
+      ? (freightAmount * toNumber(form.taxPercentage)) / 100
+      : 0;
     return linesGst + freightGst;
   }, [
     allLinesUsd,
     lines,
     distiPct,
     form.distiSign,
+    form.totalTaxable,
     form.freightTaxable,
     freightAmount,
     form.taxPercentage,
@@ -1341,19 +1351,22 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const entityGstState = companyLocationById(form.companyLocationId).gstState;
 
   const taxBreakdown = useMemo(() => {
-    if (allLinesUsd || !form.freightTaxable) return [];
-    const buckets = lines
-      .filter((row) => !isUsdLine(row))
-      .map((row) => ({
-        taxableAmount: lineSubtotal(row, distiPct, form.distiSign),
-        taxPct: toNumber(row.taxPct),
-      }));
-    if (freightAmount > 0) {
+    if (allLinesUsd) return [];
+    const buckets = form.totalTaxable
+      ? lines
+          .filter((row) => !isUsdLine(row))
+          .map((row) => ({
+            taxableAmount: lineSubtotal(row, distiPct, form.distiSign),
+            taxPct: toNumber(row.taxPct),
+          }))
+      : [];
+    if (form.freightTaxable && freightAmount > 0) {
       buckets.push({
         taxableAmount: freightAmount,
         taxPct: toNumber(form.taxPercentage),
       });
     }
+    if (buckets.length === 0) return [];
     return buildPoTaxesFromBuckets({
       buckets,
       sourceOfSupply: form.sourceOfSupply,
@@ -1364,6 +1377,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     lines,
     distiPct,
     form.distiSign,
+    form.totalTaxable,
     form.freightTaxable,
     freightAmount,
     form.taxPercentage,
@@ -1828,7 +1842,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         qty,
         unit_price: unitPrice,
         rate_currency: usd ? "USD" : "INR",
-        tax_rate: usd ? 0 : toNumber(row.taxPct),
+        tax_rate: usd || !form.totalTaxable ? 0 : toNumber(row.taxPct),
         description: (row.description || "").trim() || null,
       });
     }
@@ -1864,6 +1878,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         force_new:
           remainderFromStock ||
           peekOvfPendingItemPlanPoRows(ovfId).length > 0,
+        freight_amount: allLinesUsd ? 0 : freightAmount,
+        freight_tax_rate:
+          allLinesUsd || !form.freightTaxable ? 0 : toNumber(form.taxPercentage),
+        source_of_supply: form.sourceOfSupply?.trim() || null,
         lines: poLines,
       });
       for (const document of scmDocuments) {
@@ -1954,7 +1972,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const shipping =
         (form.shippingAddress || "").trim() || DEFAULT_SHIPPING_ADDRESS;
       const buckets: Array<{ taxableAmount: number; taxPct: number }> =
-        allUsdLines(lines) || !form.freightTaxable
+        allUsdLines(lines) || !form.totalTaxable
           ? []
           : lines
             .filter((row) => !isUsdLine(row))
@@ -1999,6 +2017,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             : "INR",
         paymentTerms: form.paymentTerms?.trim() || "Net 30 days",
         lines: pdfLines,
+        freightChargesInr: allUsdLines(lines) ? undefined : freightAmount,
         taxes,
         termsAndConditions: [],
       };
@@ -2902,18 +2921,6 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                     </div>
                   </div>
                   <div className="flex items-center justify-end gap-3">
-                    <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                      <span className="whitespace-nowrap">GST applicable</span>
-                      <input
-                        type="checkbox"
-                        checked={form.freightTaxable}
-                        onChange={(e) => setField("freightTaxable", e.target.checked)}
-                        disabled={disabled}
-                        className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed"
-                        aria-label="GST applicable"
-                        title="When checked, GST is applied on line items and freight. Untick to remove tax."
-                      />
-                    </label>
                     <span className="w-20 shrink-0 text-right text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       Freight
                     </span>
@@ -2948,13 +2955,51 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                     </div>
                   </div>
                 </div>
+                <div className="flex items-start gap-2">
+                {allLinesUsd ? null : (
+                  // "GST applicable" ticks sit outside the box, in line with the Total and Freight rows.
+                  <div className="flex flex-col pt-[calc(0.5rem+1px)]">
+                    <label className="flex h-5 cursor-pointer items-center justify-end gap-1.5 text-xs font-medium text-muted-foreground">
+                      <span className="whitespace-nowrap">GST applicable</span>
+                      <input
+                        type="checkbox"
+                        checked={form.totalTaxable}
+                        onChange={(e) => setField("totalTaxable", e.target.checked)}
+                        disabled={disabled}
+                        className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed"
+                        aria-label="GST applicable on total"
+                        title="When checked, GST is applied on the line-items total. Untick to remove tax on items."
+                      />
+                    </label>
+                    <label className="mt-1 flex h-5 cursor-pointer items-center justify-end gap-1.5 text-xs font-medium text-muted-foreground">
+                      <span className="whitespace-nowrap">GST applicable</span>
+                      <input
+                        type="checkbox"
+                        checked={form.freightTaxable}
+                        onChange={(e) => setField("freightTaxable", e.target.checked)}
+                        disabled={disabled}
+                        className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed"
+                        aria-label="GST applicable on freight"
+                        title="When checked, GST is applied on the freight charge. Untick to remove tax on freight."
+                      />
+                    </label>
+                  </div>
+                )}
                 <div className="min-w-[180px] rounded-lg border border-teal-200/80 bg-teal-50/80 px-3 py-2 text-sm shadow-sm">
-                  <div className="flex items-center justify-between gap-4 text-muted-foreground">
+                  <div className="flex h-5 items-center justify-between gap-4 text-muted-foreground">
                     <span>Total</span>
                     <span className="font-medium tabular-nums text-foreground">
                       {allLinesUsd ? formatUsd(itemsSubtotal) : formatInr(itemsSubtotal)}
                     </span>
                   </div>
+                  {!allLinesUsd ? (
+                    <div className="mt-1 flex h-5 items-center justify-between gap-4 text-muted-foreground">
+                      <span>Freight</span>
+                      <span className="font-medium tabular-nums text-foreground">
+                        {formatInr(freightAmount)}
+                      </span>
+                    </div>
+                  ) : null}
                   {!allLinesUsd && usdItemsSubtotal > 0 ? (
                     <div className="mt-1 flex items-center justify-between gap-4 text-muted-foreground">
                       <span>USD (not in total)</span>
@@ -2996,6 +3041,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                       {allLinesUsd ? formatUsd(finalTotal) : formatInr(finalTotal)}
                     </span>
                   </div>
+                </div>
                 </div>
               </div>
             </div>

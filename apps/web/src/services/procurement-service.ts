@@ -663,6 +663,12 @@ export type ProcOrder = {
   approved_by_name?: string | null;
   customer_po_number?: string | null;
   order_ref_cache?: string | null;
+  /** Freight charge printed on the PO PDF (INR). */
+  freight_amount?: number | null;
+  /** GST % applied on freight (0 = not taxed). */
+  freight_tax_rate?: number | null;
+  /** Vendor GST state (place of supply) chosen on Create PO. */
+  source_of_supply?: string | null;
   ovf_date?: string | null;
   customer_payment_days?: number;
   vendor_total?: number;
@@ -891,6 +897,9 @@ export async function createPoFromOvf(
     hold?: boolean;
     distributor_name?: string | null;
     force_new?: boolean;
+    freight_amount?: number;
+    freight_tax_rate?: number;
+    source_of_supply?: string | null;
     lines?: Array<{
       product_name: string;
       qty: number;

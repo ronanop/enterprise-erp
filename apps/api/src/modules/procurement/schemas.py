@@ -358,6 +358,9 @@ class OrderResponse(BaseModel):
     ovf_no: str | None = None
     approved_by_name: str | None = None
     order_ref_cache: str | None = None
+    freight_amount: float = 0
+    freight_tax_rate: float = 0
+    source_of_supply: str | None = None
     ovf_date: date | None = None
     customer_po_number: str | None = None
     customer_payment_days: int = 0
@@ -723,6 +726,11 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     lines: list[ScmCreatePoFromOvfLineRequest] | None = None
     # Partial qty / remainder PO from item plan: always create a new draft (do not reuse).
     force_new: bool = False
+    # Freight charge shown on the PO PDF (0 tax rate = freight not taxed).
+    freight_amount: float = Field(default=0, ge=0)
+    freight_tax_rate: float = Field(default=0, ge=0, le=100)
+    # Vendor GST state (place of supply) used to split IGST vs CGST+SGST on the PO PDF.
+    source_of_supply: str | None = Field(default=None, max_length=100)
 
 
 class ScmInventoryPoLineRequest(BaseModel):

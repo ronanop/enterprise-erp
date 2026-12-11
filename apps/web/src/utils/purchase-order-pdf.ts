@@ -1,5 +1,6 @@
 import { GState, jsPDF } from "jspdf";
 
+import { companyPoLocationByEntityCode } from "@/utils/company-po-locations";
 import { loadCacheLogo } from "@/utils/load-cache-logo";
 import { pdfImageFormat } from "@/utils/pdf-letterhead";
 import {
@@ -40,6 +41,8 @@ export type PurchaseOrderPdfInput = {
     rateCurrency?: "INR" | "USD";
   }>;
   distributionChargesInr?: number;
+  /** Freight charge (INR) — shown as its own total row and added to the PO value. */
+  freightChargesInr?: number;
   taxes: Array<{ label: string; amountInr: number }>;
   termsAndConditions: string[];
 };
@@ -88,15 +91,39 @@ function computeTotals(input: PurchaseOrderPdfInput) {
     return row.isUsd ? sum : sum + row.lineTotal;
   }, 0);
   const distribution = allUsd ? 0 : (input.distributionChargesInr ?? 0);
+  const freight = allUsd ? 0 : Math.max(0, Number(input.freightChargesInr) || 0);
   const taxTotal = allUsd ? 0 : input.taxes.reduce((sum, tax) => sum + tax.amountInr, 0);
   return {
     lineRows,
     subtotal,
     distribution,
+    freight,
     taxTotal,
     allUsd,
-    grandTotal: subtotal + distribution + taxTotal,
+    grandTotal: subtotal + distribution + freight + taxTotal,
   };
+}
+
+/**
+ * Break a long one-line address into short lines: at most 3 words per line, and a line
+ * ends early at a comma once it has 2 words ("23/5,DELHI MATHURA ROAD," / "BALLABHGARH,
+ * Haryana," / "121004, India"). Existing line breaks are kept.
+ */
+export function breakAddressLines(address: string, maxWords = 3): string[] {
+  const out: string[] = [];
+  for (const rawLine of (address || "").split(/\r?\n/)) {
+    const words = rawLine.trim().split(/\s+/).filter(Boolean);
+    let current: string[] = [];
+    for (const word of words) {
+      current.push(word);
+      if (current.length >= maxWords || (current.length >= 2 && word.endsWith(","))) {
+        out.push(current.join(" "));
+        current = [];
+      }
+    }
+    if (current.length > 0) out.push(current.join(" "));
+  }
+  return out;
 }
 
 function wrap(doc: jsPDF, text: string, maxWidth: number): string[] {
@@ -250,6 +277,11 @@ export function purchaseOrderPdfInputFromOrder(
     payment_terms?: string | null;
     approved_by_name?: string | null;
     order_ref_cache?: string | null;
+    source_module?: string | null;
+    entity_code?: string | null;
+    source_of_supply?: string | null;
+    freight_amount?: number | null;
+    freight_tax_rate?: number | null;
     lines?: Array<{
       product_code?: string | null;
       product_name?: string | null;
@@ -269,6 +301,7 @@ export function purchaseOrderPdfInputFromOrder(
     sourceOfSupply?: string;
     destinationOfSupply?: string;
     taxes?: Array<{ label: string; amountInr: number }>;
+    freightChargesInr?: number;
   },
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
@@ -301,17 +334,45 @@ export function purchaseOrderPdfInputFromOrder(
     (options?.billingAddress || "").trim() || KAILASH_BILLING;
   const shipping =
     (options?.shippingAddress || "").trim() || KAILASH_BILLING;
+  const freightFromOrder = allUsd ? 0 : Math.max(0, Number(order.freight_amount) || 0);
+  const freightCharges = options?.freightChargesInr ?? freightFromOrder;
+  // SCM (OVF) POs store each line's GST %, so honour it exactly (including 0 = untaxed)
+  // and tax freight at its own rate. Other POs keep the single default rate.
+  const exactRates = (order.source_module || "").toLowerCase() === "crm";
+  // Place of supply: vendor state saved on the PO vs the issuing entity's GST state.
+  const supplySource = (options?.sourceOfSupply ?? order.source_of_supply ?? "").trim();
+  const supplyDestination = (
+    options?.destinationOfSupply ??
+    (order.entity_code ? companyPoLocationByEntityCode(order.entity_code).gstState : "")
+  ).trim();
   const taxes =
     options?.taxes && options.taxes.length > 0
       ? options.taxes
       : allUsd
         ? []
-        : buildDefaultPoTaxes({
-            taxableAmount,
-            taxPct,
-            sourceOfSupply: options?.sourceOfSupply,
-            destinationOfSupply: options?.destinationOfSupply,
-          });
+        : exactRates || freightCharges > 0
+          ? buildPoTaxesFromBuckets({
+              buckets: [
+                ...(order.lines || [])
+                  .filter((ln) => (ln.rate_currency || "INR").toUpperCase() !== "USD")
+                  .map((ln) => ({
+                    taxableAmount: (Number(ln.quantity) || 0) * (Number(ln.unit_cost) || 0),
+                    taxPct: exactRates && ln.tax_rate != null ? Number(ln.tax_rate) : taxPct,
+                  })),
+                {
+                  taxableAmount: freightCharges,
+                  taxPct: Number(order.freight_tax_rate) || 0,
+                },
+              ],
+              sourceOfSupply: supplySource,
+              destinationOfSupply: supplyDestination,
+            })
+          : buildDefaultPoTaxes({
+              taxableAmount,
+              taxPct,
+              sourceOfSupply: supplySource,
+              destinationOfSupply: supplyDestination,
+            });
   return {
     company: {
       name: DEFAULT_CACHE_COMPANY.name,
@@ -335,6 +396,7 @@ export function purchaseOrderPdfInputFromOrder(
     paymentTerms: order.payment_terms || "Net 30 Days",
     authorizedSignatoryName: (order.approved_by_name || "").trim() || undefined,
     lines,
+    freightChargesInr: allUsd || freightCharges <= 0 ? undefined : freightCharges,
     taxes,
     termsAndConditions: [...CACHE_PO_TERMS],
   };
@@ -417,7 +479,8 @@ export async function downloadPurchaseOrderPdf(
       input.termsAndConditions.length > 0 ? input.termsAndConditions : [...CACHE_PO_TERMS],
   };
 
-  const { lineRows, subtotal, distribution, grandTotal, allUsd } = computeTotals(payload);
+  const { lineRows, subtotal, distribution, freight, grandTotal, allUsd } =
+    computeTotals(payload);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -496,8 +559,16 @@ export async function downloadPurchaseOrderPdf(
   y += headH;
 
   // ========== 3. Supplier | Meta ==========
-  const metaH = 46;
   const leftW = W * 0.7;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  const supplierAddressRows = (
+    payload.supplier.address.trim() && payload.supplier.address.trim() !== "-"
+      ? breakAddressLines(payload.supplier.address).flatMap((row) => wrap(doc, row, leftW - 5))
+      : ["-"]
+  ).slice(0, 6);
+  // Fit the box to the address (right-hand meta stack needs ~30mm) so no big blank gap.
+  const metaH = Math.max(32, 11 + supplierAddressRows.length * 3.8 + 8);
   const rightW = W - leftW;
   strokeRect(doc, L, y, leftW, metaH);
   strokeRect(doc, L + leftW, y, rightW, metaH);
@@ -509,7 +580,7 @@ export async function downloadPurchaseOrderPdf(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   let sy = y + 11;
-  for (const row of wrap(doc, payload.supplier.address, leftW - 5).slice(0, 5)) {
+  for (const row of supplierAddressRows) {
     doc.text(row, L + 2.5, sy);
     sy += 3.8;
   }
@@ -688,6 +759,9 @@ export async function downloadPurchaseOrderPdf(
   ];
   if (distribution > 0) {
     totalRows.push(["Distribution charges (INR)", formatInrPdf(distribution), true]);
+  }
+  if (freight > 0) {
+    totalRows.push(["Freight charges (INR)", formatInrPdf(freight), true]);
   }
   if (!allUsd) {
     for (const tax of payload.taxes) {

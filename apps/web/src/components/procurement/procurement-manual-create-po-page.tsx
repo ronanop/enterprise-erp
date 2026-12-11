@@ -638,6 +638,7 @@ export function ProcurementManualCreatePoPage() {
           sourceOfSupply: vendorSupplyState,
           destinationOfSupply: companyLocation.gstState,
           taxes: taxBreakdown,
+          freightChargesInr: freight,
         },
       );
       input.customerGstin = vendorGstNumber.trim() || undefined;

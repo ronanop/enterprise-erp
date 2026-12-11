@@ -105,7 +105,9 @@ def import_payables(
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ) -> APIResponse[ObligationImportResult]:
-    result = ObligationsImportService(db).import_payables(ctx, body.rows, company_id=company_id)
+    result = ObligationsImportService(db).import_payables(
+        ctx, body.rows, company_id=company_id, row_offset=body.row_offset
+    )
     db.commit()
     return APIResponse(
         message="Payables import completed",
@@ -154,7 +156,13 @@ def import_receivables(
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ) -> APIResponse[ObligationImportResult]:
-    result = ObligationsImportService(db).import_receivables(ctx, body.rows, company_id=company_id)
+    result = ObligationsImportService(db).import_receivables(
+        ctx,
+        body.rows,
+        company_id=company_id,
+        row_offset=body.row_offset,
+        seen_keys=body.seen_keys,
+    )
     db.commit()
     return APIResponse(
         message="Receivables import completed",

@@ -1585,6 +1585,9 @@ class ScmHandoffService:
         lines: list[dict] | None = None,
         distributor_name: str | None = None,
         force_new: bool = False,
+        freight_amount: float = 0,
+        freight_tax_rate: float = 0,
+        source_of_supply: str | None = None,
     ) -> ProcOrderHeader:
         if finalize and hold:
             raise ConflictException("Cannot finalize and hold a purchase order at the same time")
@@ -1642,6 +1645,9 @@ class ScmHandoffService:
                 expected_delivery_date=expected_delivery_date,
                 entity_code=code,
                 order_ref_cache=order_ref,
+                freight_amount=max(0.0, float(freight_amount or 0)),
+                freight_tax_rate=max(0.0, float(freight_tax_rate or 0)),
+                source_of_supply=(source_of_supply or "").strip() or None,
             )
             if updated is None:
                 raise ConflictException("Failed to update draft purchase order")
@@ -1782,6 +1788,9 @@ class ScmHandoffService:
             handoff, distributor_name=distributor_name
         )
         order.negotiation_status = "not_required"
+        order.freight_amount = max(0.0, float(freight_amount or 0))
+        order.freight_tax_rate = max(0.0, float(freight_tax_rate or 0))
+        order.source_of_supply = (source_of_supply or "").strip() or None
         self._db.flush()
 
         if hold:

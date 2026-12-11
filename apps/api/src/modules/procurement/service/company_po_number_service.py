@@ -41,6 +41,18 @@ _SERIES: dict[str, _Series] = {
 }
 VALID_ENTITY_CODES = frozenset(_SERIES)
 
+# Last company PO number already issued before the ERP took over numbering, per
+# (entity, financial year). The next ERP number continues right after it:
+#   CDT PO/26-27/410  -> next CDT PO/26-27/411
+#   CDT PO/26-27/078M -> next CDT PO/26-27/079M  (Mumbai / CMT)
+#   CT  PO/26-27/244  -> next CT  PO/26-27/245
+# Numbers already in the ERP above these values still win (max is used).
+_SERIES_START_AFTER: dict[tuple[str, str], int] = {
+    ("CDT", "26-27"): 410,
+    ("CMT", "26-27"): 78,
+    ("CT", "26-27"): 244,
+}
+
 
 def normalize_entity_code(entity_code: str | None) -> str:
     code = (entity_code or "").strip().upper()
@@ -127,7 +139,8 @@ def peek_next_company_po_number(
     if tenant_id is not None:
         filters.append(ProcOrderHeader.tenant_id == tenant_id)
     numbers = db.scalars(select(ProcOrderHeader.company_po_number).where(*filters)).all()
-    last = 0
+    # Start from the last number already issued outside the ERP (never go below it).
+    last = _SERIES_START_AFTER.get((code, fy), 0)
     for number in numbers:
         counter = counter_from_company_po_number(number or "", code, fy)
         if counter is not None and counter > last:

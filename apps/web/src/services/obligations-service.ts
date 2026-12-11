@@ -283,19 +283,58 @@ export type ObligationImportResult = {
   matched?: number;
   settlements?: number;
   errors: string[];
+  seen_keys?: string[];
 };
 
-/** Upload spreadsheet rows into AR / AP (headers match the on-screen table columns). */
+/** Rows per request — keeps each call well under the web proxy timeout (~30s). */
+const IMPORT_BATCH_SIZE = 60;
+
+/**
+ * Upload spreadsheet rows into AR / AP (headers match the on-screen table columns).
+ * Large sheets are sent in batches; totals are summed and progress is reported.
+ */
 export async function importObligations(
   kind: ObligationKind,
   rows: Record<string, string | number | boolean | null | undefined>[],
+  onProgress?: (done: number, total: number) => void,
 ): Promise<ObligationImportResult> {
-  const res = await apiClient<ObligationImportResult>(
-    `${OBLIGATIONS_API}/${KIND_PATH[kind]}/import`,
-    { method: "POST", body: { rows } },
-  );
-  if (!res.data) throw new Error("Import did not return a result");
-  return res.data;
+  const total: ObligationImportResult = {
+    imported: 0,
+    created: 0,
+    updated: 0,
+    matched: 0,
+    settlements: 0,
+    errors: [],
+  };
+  let seenKeys: string[] = [];
+  for (let offset = 0; offset < rows.length; offset += IMPORT_BATCH_SIZE) {
+    const batch = rows.slice(offset, offset + IMPORT_BATCH_SIZE);
+    onProgress?.(offset, rows.length);
+    let res;
+    try {
+      res = await apiClient<ObligationImportResult>(
+        `${OBLIGATIONS_API}/${KIND_PATH[kind]}/import`,
+        { method: "POST", body: { rows: batch, row_offset: offset, seen_keys: seenKeys } },
+      );
+    } catch (err) {
+      if (offset === 0) throw err;
+      const msg = err instanceof Error ? err.message : "request failed";
+      throw new Error(
+        `Imported ${total.imported} of ${rows.length} rows, then stopped at sheet row ${offset + 2} (${msg}). Re-import the same file to continue — it updates existing rows instead of duplicating them.`,
+      );
+    }
+    const data = res.data;
+    if (!data) throw new Error("Import did not return a result");
+    total.imported += data.imported ?? 0;
+    total.created = (total.created ?? 0) + (data.created ?? 0);
+    total.updated = (total.updated ?? 0) + (data.updated ?? 0);
+    total.matched = (total.matched ?? 0) + (data.matched ?? 0);
+    total.settlements = (total.settlements ?? 0) + (data.settlements ?? 0);
+    total.errors.push(...(data.errors ?? []));
+    if (data.seen_keys) seenKeys = data.seen_keys;
+  }
+  onProgress?.(rows.length, rows.length);
+  return total;
 }
 
 export type ObligationResetResult = {
