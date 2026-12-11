@@ -38,6 +38,14 @@ from shared.upload_safety import (
 # All other CRM attachment categories use the general business-document allow-list.
 _OUTLOOK_ONLY_CATEGORIES = frozenset({"oem_quote", "vendor_quote"})
 
+# Opportunity attachment category -> boolean flag kept on the opportunity row.
+_OPPORTUNITY_ATTACHMENT_FLAGS = {
+    "boq": "boq_attached",
+    "sow": "sow_attached",
+    "oem_quote": "oem_quote_attached",
+    "customer_po": "customer_po_attached",
+}
+
 
 def _upload_root() -> Path:
     return settings.resolved_crm_upload_root
@@ -369,7 +377,7 @@ class AttachmentService:
             uploaded_by=ctx.user_id,
         )
         if entity_type == "opportunity":
-            self._sync_opportunity_attachment_flags(ctx, entity_id)
+            self._sync_opportunity_attachment_flags(ctx, entity_id, category=category, deleted=False)
         elif entity_type == "lead":
             self._sync_lead_attachment_flags(ctx, entity_id)
         self._notify_owner_document_submitted(ctx, entity_type, entity_id, category)
@@ -428,12 +436,15 @@ class AttachmentService:
         row = self.get(ctx, row_id)
         entity_type = row.entity_type
         entity_id = row.entity_id
+        deleted_category = row.category
         stored = (row.file_path or "").strip()
         if not self._repo.delete(ctx, row_id):
             raise NotFoundException("Attachment not found")
         self._delete_stored_bytes(stored)
         if entity_type == "opportunity":
-            self._sync_opportunity_attachment_flags(ctx, entity_id)
+            self._sync_opportunity_attachment_flags(
+                ctx, entity_id, category=deleted_category, deleted=True
+            )
         elif entity_type == "lead":
             self._sync_lead_attachment_flags(ctx, entity_id)
 
@@ -454,19 +465,65 @@ class AttachmentService:
         except OSError:
             pass
 
-    def _sync_opportunity_attachment_flags(self, ctx: TenantContext, opportunity_id: UUID) -> None:
-        from modules.crm.repository.opportunity_repository import OpportunityRepository
+    def _live_attachment_count(
+        self, ctx: TenantContext, entity_type: str, entity_id: UUID, categories: set[str]
+    ) -> int:
+        """Tenant-wide count of live attachments (not narrowed by the caller's org scope)."""
+        from sqlalchemy import func, select
 
-        rows = self._repo.list_for_entity(ctx, "opportunity", opportunity_id)
-        categories = {r.category for r in rows}
-        OpportunityRepository(self._db).update(
-            ctx,
-            opportunity_id,
-            boq_attached="boq" in categories,
-            sow_attached="sow" in categories,
-            oem_quote_attached="oem_quote" in categories,
-            customer_po_attached="customer_po" in categories,
+        from modules.crm.models import CrmAttachment
+
+        stmt = select(func.count(CrmAttachment.id)).where(
+            CrmAttachment.tenant_id == ctx.tenant_id,
+            CrmAttachment.entity_type == entity_type,
+            CrmAttachment.entity_id == entity_id,
+            CrmAttachment.category.in_(sorted(categories)),
+            CrmAttachment.is_deleted.is_(False),
         )
+        return int(self._db.scalar(stmt) or 0)
+
+    def opportunity_has_vendor_quote(self, ctx: TenantContext, opportunity_id: UUID) -> bool:
+        """True when an OEM / vendor quotation file exists on the opportunity."""
+        return self._live_attachment_count(
+            ctx, "opportunity", opportunity_id, {"oem_quote", "vendor_quote"}
+        ) > 0
+
+    def _sync_opportunity_attachment_flags(
+        self,
+        ctx: TenantContext,
+        opportunity_id: UUID,
+        *,
+        category: str,
+        deleted: bool,
+    ) -> None:
+        """Keep the opportunity ``*_attached`` flag of the changed category in step.
+
+        Only the flag for ``category`` is touched, and the evidence is read tenant-wide:
+        a user whose org scope does not list the opportunity's company must not be able to
+        reset flags (BOQ / SOW / OEM quote / PO) of attachments they cannot see.
+        """
+        from modules.crm.repository.base import utcnow
+
+        flag = _OPPORTUNITY_ATTACHMENT_FLAGS.get(category)
+        if flag is None:
+            return
+        opp = self._load_parent_row(ctx, "opportunity", opportunity_id)
+        if opp is None:
+            return
+        if deleted:
+            if self._live_attachment_count(ctx, "opportunity", opportunity_id, {category}) > 0:
+                return
+            target = False
+        else:
+            target = True
+        if bool(getattr(opp, flag)) == target:
+            return
+        setattr(opp, flag, target)
+        opp.updated_at = utcnow()
+        opp.updated_by = ctx.user_id
+        if hasattr(opp, "version"):
+            opp.version = int(opp.version or 1) + 1
+        self._db.flush()
 
     def _sync_lead_attachment_flags(self, ctx: TenantContext, lead_id: UUID) -> None:
         from modules.crm.repository.lead_repository import LeadRepository

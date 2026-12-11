@@ -460,6 +460,23 @@ class QuoteService:
             self._db.flush()
 
     # -- create ------------------------------------------------------------
+    def _heal_oem_quote_flag(self, ctx: TenantContext, opp: CrmOpportunity) -> None:
+        """Re-raise ``oem_quote_attached`` when the vendor/OEM quotation file is on the deal.
+
+        The flag is derived data; if it drifted to False while the file still exists the
+        user would be blocked for no reason. With no file present the gate still applies.
+        """
+        from modules.crm.service.attachment_service import AttachmentService
+
+        if not AttachmentService(self._db).opportunity_has_vendor_quote(ctx, opp.id):
+            return
+        opp.oem_quote_attached = True
+        opp.updated_at = utcnow()
+        opp.updated_by = ctx.user_id
+        if hasattr(opp, "version"):
+            opp.version = int(opp.version or 1) + 1
+        self._db.flush()
+
     def create(self, ctx: TenantContext, *, opportunity_id: UUID, branch_id: UUID, **fields) -> CrmQuote:
         opp = self._get_opportunity(ctx, opportunity_id)
         if opp.blueprint_state is None:
@@ -467,6 +484,8 @@ class QuoteService:
                 "Opportunity is not part of the sales blueprint; quotes can only be "
                 "created for opportunities created via lead-convert."
             )
+        if not opp.oem_quote_attached:
+            self._heal_oem_quote_flag(ctx, opp)
         if not opp.oem_quote_attached:
             raise ConflictException("Quote can only be created after the OEM quote is attached")
         if opp.blueprint_state not in {"quote_ready", "quote_in_progress"}:
