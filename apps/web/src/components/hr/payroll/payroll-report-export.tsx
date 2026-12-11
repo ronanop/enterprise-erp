@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileSpreadsheet, FileText, Loader2, Printer, Search } from "lucide-react";
 
 import { HrEmptyState, HrStatusBadge } from "@/components/hr/hr-primitives";
+import { useReportPaging } from "@/components/hr/reports/report-list-controls";
 import { SetupField, SetupSelect } from "@/components/hr/setup/setup-drawer";
 import { toast } from "@/components/hr/setup/setup-toast";
 import { Button } from "@/components/ui/button";
@@ -128,6 +129,7 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
   }, [lines, search]);
 
   const exportRows = useMemo(() => buildPayrollReportExportRows(visible), [visible]);
+  const { pageRows, Pagination, total } = useReportPaging(exportRows);
   const sheetRows = useMemo(
     () => payrollReportExportSpreadsheetRows(exportRows),
     [exportRows],
@@ -386,6 +388,7 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
             : source === "preview"
               ? "Preview from attendance (run not generated yet)"
               : "No employees for this filter"}
+          {visible.length ? ` · showing ${pageRows.length} of ${total}` : ""}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
@@ -546,7 +549,7 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
                 </tr>
               </thead>
               <tbody>
-                {exportRows.map((r) => {
+                {pageRows.map((r) => {
                   const money = (n: number) => (n > 0 ? formatInr(n) : "—");
                   return (
                     <tr
@@ -654,10 +657,13 @@ export function PayrollReportExport({ dir, companies = [], loadingDirectory }: P
             </table>
           </div>
 
+          <div className="print:hidden">{Pagination}</div>
+
           <div className="border-t border-border/70 px-4 py-2 text-[10px] text-muted-foreground sm:px-5">
             System-generated payroll report · {workforceCategoryLabel(workforceCategory)}{" "}
             workforce · Present / Leave / WO / LOP from attendance (Client edits apply after
-            generate) · Payable = period − LOP
+            generate) · Payable = period − LOP · Export / print uses all {exportRows.length}{" "}
+            filtered rows
           </div>
         </div>
       )}

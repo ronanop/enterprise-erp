@@ -34,8 +34,17 @@ class PayrollHrAdapter:
     def employment_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
         return self._hr.payroll_employment_facts(ctx, company_id)
 
-    def attendance_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
-        return self._hr.payroll_attendance_facts(ctx, company_id)
+    def attendance_facts(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        date_from=None,
+        date_to=None,
+    ) -> list[dict]:
+        return self._hr.payroll_attendance_facts(
+            ctx, company_id, date_from=date_from, date_to=date_to
+        )
 
     def leave_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
         return self._hr.payroll_leave_facts(ctx, company_id)

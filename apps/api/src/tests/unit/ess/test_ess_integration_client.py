@@ -14,7 +14,10 @@ from modules.ess.integration.client import (
 from modules.ess.integration.upsert_attendance import (
     is_ess_app_or_wfh_row,
     map_attendance_row,
+    pick_canonical_attendance,
 )
+from types import SimpleNamespace
+from uuid import uuid4
 from modules.ess.integration.upsert_leave import map_leave_row
 
 
@@ -108,6 +111,29 @@ def test_map_attendance_row_imports_manual() -> None:
 def test_map_attendance_row_requires_code_and_date() -> None:
     assert map_attendance_row({"employee_code": "X", "source": "mobile"}) is None
     assert map_attendance_row({"attendance_date": "2026-11-30", "source": "mobile"}) is None
+
+
+def test_pick_canonical_attendance_prefers_biometric_over_ess_absent() -> None:
+    emp_co = uuid4()
+    other_co = uuid4()
+    bio = SimpleNamespace(
+        source="biometric",
+        attendance_status="present",
+        check_in_at="in",
+        check_out_at="out",
+        company_id=other_co,
+        updated_at=None,
+    )
+    ess = SimpleNamespace(
+        source="manual",
+        attendance_status="absent",
+        check_in_at=None,
+        check_out_at=None,
+        company_id=emp_co,
+        updated_at=None,
+    )
+    picked = pick_canonical_attendance([ess, bio], preferred_company_id=emp_co)
+    assert picked is bio
 
 
 def test_map_leave_row() -> None:

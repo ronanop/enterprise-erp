@@ -84,22 +84,22 @@
   --chart-4: oklch(0.7 0.08 80);
   --chart-5: oklch(0.6 0.1 30);
   --radius: 0.7rem;
-  /* Left rail — same slate→teal family as KPI heroes, kept darker for chrome. */
-  --sidebar: oklch(0.16 0.03 235);
-  --sidebar-foreground: oklch(0.92 0.01 220);
-  --sidebar-primary: oklch(0.72 0.1 190);
-  --sidebar-primary-foreground: oklch(0.16 0.03 235);
-  --sidebar-accent: oklch(0.24 0.045 220);
-  --sidebar-accent-foreground: oklch(0.96 0.01 210);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.65 0.08 190);
-  --sidebar-hero-from: oklch(0.15 0.03 235);
-  --sidebar-hero-via: oklch(0.2 0.05 218);
-  --sidebar-hero-to: oklch(0.26 0.07 205);
-  /* Dashboard KPI hero tiles — lighter siblings of the rail gradient. */
-  --kpi-hero-from: oklch(0.24 0.03 235);
-  --kpi-hero-via: oklch(0.33 0.055 218);
-  --kpi-hero-to: oklch(0.42 0.08 205);
+  /* Left rail — TeamPulse light canvas + emerald accents. */
+  --sidebar: oklch(0.985 0.004 160);
+  --sidebar-foreground: oklch(0.28 0.02 160);
+  --sidebar-primary: oklch(0.52 0.135 160);
+  --sidebar-primary-foreground: oklch(0.99 0.01 160);
+  --sidebar-accent: oklch(0.95 0.035 160);
+  --sidebar-accent-foreground: oklch(0.32 0.08 160);
+  --sidebar-border: oklch(0.9 0.01 160);
+  --sidebar-ring: oklch(0.55 0.12 160);
+  --sidebar-hero-from: oklch(0.99 0.004 160);
+  --sidebar-hero-via: oklch(0.985 0.005 160);
+  --sidebar-hero-to: oklch(0.978 0.008 160);
+  /* KPI tiles — white surface (components paint text/icons; tokens keep bg soft). */
+  --kpi-hero-from: oklch(1 0 0);
+  --kpi-hero-via: oklch(0.995 0.003 160);
+  --kpi-hero-to: oklch(0.99 0.006 160);
   --hrms-card-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.05);
 }
 

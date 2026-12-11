@@ -1,0 +1,20 @@
+# Optional overlay: point API/Celery at DATABASE_URL from .env (Test VM Postgres).
+# Local compose hardcodes @postgres; this restores POSTGRES_HOST / DATABASE_URL.
+#
+# Usage:
+#   docker compose -f docker-compose.local.yml -f docker-compose.use-vm-db.yml up -d api celery-worker celery-beat
+#
+# Keep Redis/RabbitMQ/MinIO local. Do not enable RUN_MIGRATIONS against a shared VM DB.
+
+services:
+  api:
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+
+  celery-worker:
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+
+  celery-beat:
+    environment:
+      DATABASE_URL: ${DATABASE_URL}

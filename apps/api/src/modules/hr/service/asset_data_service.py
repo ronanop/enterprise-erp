@@ -106,6 +106,9 @@ def _fetch_all_assets() -> list[dict]:
     key = (settings.asset_api_key or "").strip()
     if key:
         headers[(settings.asset_api_key_header or "X-API-Key").strip() or "X-API-Key"] = key
+    tenant = (settings.asset_api_tenant_id or "").strip()
+    if tenant:
+        headers["X-Tenant-Id"] = tenant
     page_size = max(1, min(int(settings.asset_api_page_size or 100), 500))
 
     rows: list[dict] = []
@@ -120,7 +123,22 @@ def _fetch_all_assets() -> list[dict]:
             except httpx.HTTPError as exc:
                 raise AssetApiError(f"Could not reach asset API ({_host_only(base)}): {exc}") from exc
             if resp.status_code >= 400:
-                raise AssetApiError(f"Asset API returned {resp.status_code}: {resp.text[:300]}")
+                detail = (resp.text or "")[:300]
+                if resp.status_code in (401, 403) and (
+                    "authentication token" in detail.lower()
+                    or "unauthorized" in detail.lower()
+                    or "missing" in detail.lower()
+                ):
+                    raise AssetApiError(
+                        "ERP Asset Integration rejected the request (HTTP "
+                        f"{resp.status_code}). Health accepts X-Asset-Integration-Key, "
+                        "but the assets list path still requires a user JWT. "
+                        "On the ERP laptop, expose GET "
+                        f"{path} (or a list subpath) with X-Asset-Integration-Key + "
+                        "X-Tenant-Id auth — same as /health. "
+                        f"ERP said: {detail}"
+                    )
+                raise AssetApiError(f"Asset API returned {resp.status_code}: {detail}")
             try:
                 payload = resp.json()
             except ValueError as exc:

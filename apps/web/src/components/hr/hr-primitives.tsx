@@ -129,8 +129,17 @@ export function HrSection({
   );
 }
 
-const HR_KPI_HERO =
-  "relative overflow-hidden rounded-2xl border border-white/10 px-4 py-3 text-white shadow-sm bg-[linear-gradient(135deg,var(--kpi-hero-from)_0%,var(--kpi-hero-via)_45%,var(--kpi-hero-to)_100%)]";
+const HR_KPI_CARD =
+  "relative overflow-hidden rounded-xl border border-border/70 px-4 py-3 shadow-sm bg-[linear-gradient(135deg,var(--kpi-hero-from)_0%,var(--kpi-hero-via)_45%,var(--kpi-hero-to)_100%)]";
+
+const HR_KPI_ICON_TONES = [
+  "bg-emerald-50 text-emerald-700",
+  "bg-teal-50 text-teal-700",
+  "bg-sky-50 text-sky-700",
+  "bg-amber-50 text-amber-700",
+  "bg-rose-50 text-rose-700",
+  "bg-cyan-50 text-cyan-700",
+] as const;
 
 export function HrKpiGrid({
   items,
@@ -138,7 +147,13 @@ export function HrKpiGrid({
   activeKey,
   onItemClick,
 }: {
-  items: { key?: string; label: string; value: string | number; hint?: string }[];
+  items: {
+    key?: string;
+    label: string;
+    value: string | number;
+    hint?: string;
+    icon?: LucideIcon;
+  }[];
   className?: string;
   activeKey?: string;
   onItemClick?: (key: string) => void;
@@ -154,30 +169,40 @@ export function HrKpiGrid({
 
   return (
     <div className={cn("grid grid-cols-2 gap-3", desktopCols, className)}>
-      {items.map((item) => {
+      {items.map((item, index) => {
         const itemKey = item.key ?? item.label;
         const clickable = Boolean(onItemClick);
         const active = activeKey === itemKey;
+        const Icon = item.icon;
+        const iconTone = HR_KPI_ICON_TONES[index % HR_KPI_ICON_TONES.length];
         const inner = (
           <>
-            <span
-              className="pointer-events-none absolute -top-10 -right-8 size-28 rounded-full bg-white/10 blur-2xl"
-              aria-hidden
-            />
-            <p className="relative text-[11px] font-normal tracking-wide text-white/75 uppercase">
-              {item.label}
-            </p>
-            <p className="relative mt-1 text-2xl font-normal tracking-tight text-white tabular-nums">
+            <div className="relative flex items-start justify-between gap-2">
+              <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                {item.label}
+              </p>
+              {Icon ? (
+                <span
+                  className={cn(
+                    "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                    iconTone,
+                  )}
+                >
+                  <Icon className="size-4" aria-hidden />
+                </span>
+              ) : null}
+            </div>
+            <p className="relative mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
               {item.value}
             </p>
             {item.hint ? (
-              <p className="relative mt-0.5 text-[11px] text-white/65">{item.hint}</p>
+              <p className="relative mt-0.5 text-[11px] text-muted-foreground">{item.hint}</p>
             ) : null}
           </>
         );
         if (!clickable) {
           return (
-            <div key={itemKey} className={HR_KPI_HERO}>
+            <div key={itemKey} className={HR_KPI_CARD}>
               {inner}
             </div>
           );
@@ -188,9 +213,9 @@ export function HrKpiGrid({
             type="button"
             onClick={() => onItemClick?.(itemKey)}
             className={cn(
-              HR_KPI_HERO,
-              "cursor-pointer text-left transition-[filter,box-shadow] duration-200 hover:brightness-[1.06]",
-              active && "ring-2 ring-white/40 ring-offset-2 ring-offset-background",
+              HR_KPI_CARD,
+              "cursor-pointer text-left transition-[box-shadow,border-color] duration-200 hover:border-border hover:shadow-md",
+              active && "border-emerald-500/40 ring-2 ring-emerald-500/25 ring-offset-2 ring-offset-background",
             )}
           >
             {inner}

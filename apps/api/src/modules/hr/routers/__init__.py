@@ -1369,10 +1369,17 @@ def list_ot_allotments(
     db: Annotated[Session, Depends(get_db)],
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ):
     return APIResponse(
         message="OK",
-        data=paginate(OtAllotmentService(db).list(ctx, company_id), pagination),
+        data=paginate(
+            OtAllotmentService(db).list(
+                ctx, company_id, date_from=date_from, date_to=date_to
+            ),
+            pagination,
+        ),
     )
 
 
@@ -2505,6 +2512,79 @@ def report_export(
         content=payload,
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@reports_router.get("/management/attendance", response_model=APIResponse[dict])
+def management_attendance_dashboard(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.report:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    company_id: UUID | None = None,
+    department_id: UUID | None = None,
+    branch_id: UUID | None = None,
+    employee_id: UUID | None = None,
+):
+    from modules.hr.service.management_report_service import ManagementReportService
+
+    return APIResponse(
+        message="OK",
+        data=ManagementReportService(db).attendance_dashboard(
+            ctx,
+            date_from=date_from,
+            date_to=date_to,
+            company_id=company_id,
+            department_id=department_id,
+            branch_id=branch_id,
+            employee_id=employee_id,
+        ),
+    )
+
+
+@reports_router.get("/management/overtime", response_model=APIResponse[dict])
+def management_overtime_dashboard(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.report:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    company_id: UUID | None = None,
+    employee_id: UUID | None = None,
+):
+    from modules.hr.service.management_report_service import ManagementReportService
+
+    return APIResponse(
+        message="OK",
+        data=ManagementReportService(db).overtime_dashboard(
+            ctx,
+            date_from=date_from,
+            date_to=date_to,
+            company_id=company_id,
+            employee_id=employee_id,
+        ),
+    )
+
+
+@reports_router.get("/management/leaves", response_model=APIResponse[dict])
+def management_leaves_dashboard(
+    ctx: Annotated[TenantContext, Depends(require_permission("hr.report:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    company_id: UUID | None = None,
+    employee_id: UUID | None = None,
+):
+    from modules.hr.service.management_report_service import ManagementReportService
+
+    return APIResponse(
+        message="OK",
+        data=ManagementReportService(db).leaves_dashboard(
+            ctx,
+            date_from=date_from,
+            date_to=date_to,
+            company_id=company_id,
+            employee_id=employee_id,
+        ),
     )
 
 

@@ -124,6 +124,25 @@ class AttendanceRepository(HrScopedRepository):
         stmt = self.apply_hr_filter(stmt, HrAttendance, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
+    def list_for_employee_date(
+        self,
+        ctx: TenantContext,
+        *,
+        employee_id: UUID,
+        attendance_date: date,
+        include_deleted: bool = False,
+    ) -> list[HrAttendance]:
+        """All day rows for an employee (any company) — used to merge ESS/biometric duplicates."""
+        stmt = select(HrAttendance).where(
+            HrAttendance.employee_id == employee_id,
+            HrAttendance.attendance_date == attendance_date,
+            HrAttendance.tenant_id == ctx.tenant_id,
+        )
+        if not include_deleted:
+            stmt = stmt.where(HrAttendance.is_deleted.is_(False))
+        stmt = stmt.order_by(HrAttendance.updated_at.desc())
+        return list(self.db.scalars(stmt).all())
+
     def create(self, ctx: TenantContext, **fields) -> HrAttendance:
         row = HrAttendance(
             id=uuid4(),
@@ -140,6 +159,10 @@ class AttendanceRepository(HrScopedRepository):
         row = self.get(ctx, row_id)
         if row is None:
             return None
+        return self.apply_update(ctx, row, **fields)
+
+    def apply_update(self, ctx: TenantContext, row: HrAttendance, **fields) -> HrAttendance:
+        """Update an already-loaded row (works across company_id mismatches)."""
         for k, v in fields.items():
             if v is not None:
                 setattr(row, k, v)
@@ -149,3 +172,13 @@ class AttendanceRepository(HrScopedRepository):
             row.version = int(row.version or 1) + 1
         self.db.flush()
         return row
+
+    def soft_delete_row(self, ctx: TenantContext, row: HrAttendance) -> None:
+        row.is_deleted = True
+        row.deleted_at = utcnow()
+        row.deleted_by = ctx.user_id
+        row.updated_at = utcnow()
+        row.updated_by = ctx.user_id
+        if hasattr(row, "version"):
+            row.version = int(row.version or 1) + 1
+        self.db.flush()

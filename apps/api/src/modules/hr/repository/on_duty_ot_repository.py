@@ -1,5 +1,6 @@
 """On-duty request + OT allotment repositories."""
 
+from datetime import date
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -68,10 +69,21 @@ class OtAllotmentRepository(HrScopedRepository):
         stmt = self.apply_hr_filter(stmt, HrOtAllotment, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def list_rows(self, ctx: TenantContext, company_id: UUID | None):
+    def list_rows(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ):
         stmt = select(HrOtAllotment).where(HrOtAllotment.is_deleted.is_(False))
         if company_id is not None:
             stmt = stmt.where(HrOtAllotment.company_id == company_id)
+        if date_from is not None:
+            stmt = stmt.where(HrOtAllotment.allotment_date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(HrOtAllotment.allotment_date <= date_to)
         stmt = self.apply_hr_filter(stmt, HrOtAllotment, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 

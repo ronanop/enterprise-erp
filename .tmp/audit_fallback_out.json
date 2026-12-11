@@ -1,0 +1,19 @@
+{
+  "host": "127.0.0.1:5433/erp_hrms",
+  "counts": {
+    "payslip": 0,
+    "run_line": 0,
+    "run": 0
+  },
+  "swati_or_094": [],
+  "dec": {
+    "count": 0,
+    "lop_short_pay": 0,
+    "flag_counts": {},
+    "flags_sample": [],
+    "pf_ok": 0,
+    "pf_odd": []
+  },
+  "ytd_only_one_slip_joined_before_dec": [],
+  "ytd_only_one_slip_count": 0
+}

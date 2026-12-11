@@ -20,6 +20,7 @@ from modules.payroll.repository.payroll_run_line_repository import PayrollRunLin
 from modules.payroll.repository.payroll_run_repository import PayrollRunRepository
 from modules.payroll.repository.bonus_repository import BonusRepository
 from modules.payroll.repository.payroll_adjustment_repository import PayrollAdjustmentRepository
+from modules.payroll.repository.salary_structure_repository import SalaryStructureRepository
 from modules.payroll.service.document_number_service import DocumentNumberService
 from modules.payroll.service.engines import PayrollRunEngine
 from modules.payroll.service.payroll_period_day_service import PayrollPeriodDayService
@@ -33,6 +34,7 @@ class PayrollRunService:
         self._repo = PayrollRunRepository(db)
         self._line_repo = PayrollRunLineRepository(db)
         self._salary_repo = EmployeeSalaryRepository(db)
+        self._structure_repo = SalaryStructureRepository(db)
         self._period_repo = PayrollPeriodRepository(db)
         self._bonus_repo = BonusRepository(db)
         self._adj_repo = PayrollAdjustmentRepository(db)
@@ -70,7 +72,6 @@ class PayrollRunService:
         row = self.get(ctx, row_id)
 
         employment_facts = self._hr.employment_facts(ctx, row.company_id)
-        attendance_facts = self._hr.attendance_facts(ctx, row.company_id)
         leave_facts = self._hr.leave_facts(ctx, row.company_id)
 
         period = self._period_repo.get(ctx, row.payroll_period_id)
@@ -80,6 +81,15 @@ class PayrollRunService:
             raise AppException("Payroll period must have start_date and end_date (generate 20-20 period first)")
         period_start = period.start_date
         period_end = period.end_date
+        # Pad window for sandwich LOP (±10 days) so punches near period edges are available.
+        from datetime import timedelta
+
+        attendance_facts = self._hr.attendance_facts(
+            ctx,
+            row.company_id,
+            date_from=period_start - timedelta(days=10),
+            date_to=period_end + timedelta(days=10),
+        )
 
         day_svc = PayrollPeriodDayService(self._db)
         day_cache = day_svc.build_cache(ctx, row.company_id, period_start, period_end)
@@ -98,6 +108,9 @@ class PayrollRunService:
             for s in self._salary_repo.list_rows(ctx, row.company_id)
             if s.status == EmployeeSalaryStatus.ACTIVE.value
         ]
+        structures_by_id = {
+            s.id: s for s in self._structure_repo.list_rows(ctx, row.company_id)
+        }
         target_id = getattr(row, "target_employee_id", None)
         if target_id is not None:
             salaries = [s for s in salaries if s.employee_id == target_id]
@@ -115,7 +128,7 @@ class PayrollRunService:
                         period_days=pay.period_days,
                         period_start=period_start,
                         period_end=period_end,
-                        prorate=pay.has_attendance,
+                        prorate=True,
                         overtime_minutes=pay.overtime_minutes,
                         bonus_amount=bonus_by_employee.get(target_id, Decimal("0")),
                         earning_adjustments=earn_adj_by_employee.get(target_id, Decimal("0")),
@@ -186,9 +199,36 @@ class PayrollRunService:
                 day_cache, salary.employee_id, attendance_facts, leave_facts
             )
 
-            gross_input = salary.gross_amount or salary.ctc_amount
-            if not gross_input and emp_fact and emp_fact.get("ctc_amount") is not None:
-                gross_input = emp_fact["ctc_amount"]
+            structure = structures_by_id.get(salary.salary_structure_id)
+            structure_components = None
+            if structure is not None:
+                basic = Decimal(str(structure.basic_amount or 0))
+                hra = Decimal(str(structure.hra_amount or 0))
+                special = Decimal(str(structure.special_allowance or 0))
+                telephone = Decimal(str(structure.telephone_allowance or 0))
+                employer = Decimal(str(structure.employer_contribution or 0))
+                employee_gross = basic + hra + special + telephone
+                monthly_ctc = Decimal(str(structure.gross_ctc or structure.ctc_amount or 0))
+                if employee_gross <= 0 and monthly_ctc > employer:
+                    employee_gross = monthly_ctc - employer
+                if basic > 0 or special > 0 or employee_gross > 0:
+                    structure_components = {
+                        "basic": basic,
+                        "hra": hra,
+                        "special": special,
+                        "telephone": telephone,
+                        "employer_contribution": employer,
+                        "monthly_ctc": monthly_ctc if monthly_ctc > 0 else employee_gross + employer,
+                        "employee_gross": employee_gross,
+                    }
+
+            # Employee gross only — never full monthly CTC (that double-counts employer M).
+            if structure_components and structure_components["employee_gross"] > 0:
+                gross_input = structure_components["employee_gross"]
+            else:
+                gross_input = salary.gross_amount or salary.ctc_amount
+                if not gross_input and emp_fact and emp_fact.get("ctc_amount") is not None:
+                    gross_input = emp_fact["ctc_amount"]
             if not gross_input:
                 continue
 
@@ -198,13 +238,15 @@ class PayrollRunService:
                 period_days=pay.period_days,
                 period_start=period_start,
                 period_end=period_end,
-                prorate=pay.has_attendance,
+                # Always apply paid_days/period_days (no attendance ⇒ paid = period).
+                prorate=True,
                 overtime_minutes=pay.overtime_minutes,
                 bonus_amount=bonus_by_employee.get(salary.employee_id, Decimal("0")),
                 earning_adjustments=earn_adj_by_employee.get(salary.employee_id, Decimal("0")),
                 deduction_adjustments=ded_adj_by_employee.get(salary.employee_id, Decimal("0")),
                 adjustment_labels=adj_labels_by_employee.get(salary.employee_id),
                 policy=pay_policy,
+                structure_components=structure_components,
             )
             breakdown = amounts["component_breakdown_json"] or {}
             breakdown["day_summary"] = pay.day_summary_json

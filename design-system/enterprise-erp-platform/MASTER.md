@@ -24,7 +24,7 @@
 
 Use the semantic Tailwind classes (`bg-primary`, `text-muted-foreground`, …), never raw hex in module UI.
 
-Restored from ERP Core v1.19 / Sep 2026 (“Slate canvas + deep teal accents”).
+Light canvas + emerald accents (TeamPulse-inspired shell). Primary CTAs remain deep teal until a full reskin; **sidebar + KPI tiles** use emerald.
 
 | Role | CSS Variable | Value | Usage |
 |------|--------------|-------|-------|
@@ -42,13 +42,15 @@ Restored from ERP Core v1.19 / Sep 2026 (“Slate canvas + deep teal accents”)
 | Ring | `--ring` | `oklch(0.55 0.08 210)` | Focus rings |
 | Charts | `--chart-1` … `--chart-5` | teal, green, slate-blue, amber, red-orange | Data series |
 
-**Sidebar (left rail) tokens:** same slate→teal family as KPI heroes, kept darker for chrome. Rail surface uses `--sidebar-hero-from/via/to` (`oklch(0.15→0.26)` at hues 235→205); solid fallback `--sidebar` `oklch(0.16 0.03 235)`. Light `--sidebar-foreground`, bright teal `--sidebar-primary` (`oklch(0.72 0.1 190)` for avatar / active glyph), `--sidebar-accent` for hover/active rows. KPI tiles (`--kpi-hero-*`) are the lighter siblings of this gradient. Every left sidebar uses these; no module may hardcode its own rail palette. Light translucent overlays (`bg-white/…`) on the rail are allowed for icon wells.
+**Sidebar (left rail) tokens:** light rail (`--sidebar` ≈ `#F9FAFB`, `--sidebar-hero-*` soft gray→mint). Emerald `--sidebar-primary` (`oklch(0.52 0.135 160)` ≈ `#059669`) for active glyph / indicator; mint `--sidebar-accent` for active/hover rows; dark slate `--sidebar-foreground` for labels. Every left sidebar uses these; no module may hardcode its own rail palette.
+
+**KPI tiles:** light white cards (`--kpi-hero-*` near white). Label = muted; value = dark semibold; icon well = tinted `-50` fill with `-700` icon (emerald / teal / sky / amber / rose). Shared via `KpiCard` / `HrKpiGrid`. Do not paint white text on KPI heroes.
 
 **Status semantics (all modules):** success = emerald, warning/pending = amber, danger/overdue = red, info = sky. Soft surfaces use the `-50` tint with `-700/-800` text.
 
-**HR:** authenticated HR routes use the same light canvas + dark rail tokens. The legacy HRMS purple (`#9B5BB8`) is allowed only inside `.hrms-theme` on the candidate onboarding portal, never on the shell or authenticated HR pages.
+**HR:** authenticated HR routes use the same light canvas + **light** rail tokens. The legacy HRMS purple (`#9B5BB8`) is allowed only inside `.hrms-theme` on the candidate onboarding portal, never on the shell or authenticated HR pages.
 
-**Dark mode:** `.dark` tokens exist for a full dark canvas, but the authenticated app never defaults to dark mode. The left rail stays dark in light mode by design.
+**Dark mode:** `.dark` tokens exist for a full dark canvas, but the authenticated app never defaults to dark mode. In light mode the left rail is light (TeamPulse); `.dark` may keep a darker rail.
 
 ### Typography
 

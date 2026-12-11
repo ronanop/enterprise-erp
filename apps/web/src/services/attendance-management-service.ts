@@ -650,6 +650,8 @@ export type AttendanceDirectory = {
       managerId: string;
       branchId?: string;
       companyId?: string;
+      /** Workforce tags e.g. office_staff, client_side. */
+      tags?: string[];
     }[];
   };
 };
@@ -657,6 +659,11 @@ export type AttendanceDirectory = {
 export type AttendanceLoadRange = {
   dateFrom: string;
   dateTo: string;
+};
+
+export type AttendanceLoadOptions = {
+  /** Default true. Reports that only need day status can skip punch fan-out. */
+  includePunches?: boolean;
 };
 
 function cleanDeptName(value: string | undefined | null): string {
@@ -690,18 +697,22 @@ function empMapFromOptions(
 export async function loadAttendanceDirectory(
   range?: Partial<AttendanceLoadRange>,
   previous?: AttendanceDirectory | null,
+  loadOptions?: AttendanceLoadOptions,
 ): Promise<AttendanceDirectory> {
   const today = todayIso();
   const dateFrom = (range?.dateFrom || today).slice(0, 10);
   const dateTo = (range?.dateTo || dateFrom || today).slice(0, 10);
   const needOptions = !previous?.options?.employees?.length;
+  const includePunches = loadOptions?.includePunches !== false;
 
   const attPromise = listAllRows(
     "/hr/attendance",
     { date_from: dateFrom, date_to: dateTo },
     20,
   );
-  const punchPromise = loadPunchesForRange(dateFrom, dateTo);
+  const punchPromise = includePunches
+    ? loadPunchesForRange(dateFrom, dateTo)
+    : Promise.resolve(new Map<string, AttendancePunch[]>());
 
   if (!needOptions && previous) {
     const [attRows, punchMap] = await Promise.all([attPromise, punchPromise]);

@@ -279,7 +279,8 @@ class PayrollPeriodDayService:
         for row in attendance_in_period:
             ad = row.get("attendance_date")
             if ad is not None:
-                attendance_by_date[ad] = (row.get("attendance_status") or "").lower()
+                st = (row.get("attendance_status") or "").lower()
+                attendance_by_date[ad] = "miss_punch" if st == "missed_punch" else st
 
         for d in iter_dates_inclusive(start, end):
             roster = cache.roster_by_emp_date.get((employee_id, d))
@@ -307,7 +308,9 @@ class PayrollPeriodDayService:
                         counts["unpaid_leave"] += 1
 
             status = attendance_by_date.get(d)
-            if status in {"present", "late", "work_from_home", "on_duty", "miss_punch"}:
+            if status == "missed_punch":
+                status = "miss_punch"
+            if status in {"present", "late", "work_from_home", "on_duty", "miss_punch", "early_exit"}:
                 counts["present"] += 1
                 if status == "late":
                     counts["late"] += 1
@@ -364,6 +367,7 @@ class PayrollPeriodDayService:
         )
         leave_by_date = expand_leave_markers(emp_leave, start, end)
         overtime_minutes = sum(int(a.get("overtime_minutes") or 0) for a in emp_attendance)
+        has_signals = bool(emp_attendance) or bool(leave_by_date)
 
         rules = cache.attendance_rules
         lop_statuses = {s.lower() for s in rules.get("lop_attendance_statuses", [])}
@@ -373,11 +377,39 @@ class PayrollPeriodDayService:
         period_days = self.period_denominator(cache, employee_id)
         primary_shift = self._resolve_shift_id(cache, employee_id, end)
 
+        # No attendance/leave in this period → full payable, LOP 0, Present stays 0.
+        # Do not run sandwich / continuous-unauthorized (that zeroed pay while prorate was off).
+        if not has_signals:
+            day_summary = self.build_day_summary(
+                cache,
+                employee_id,
+                emp_attendance,
+                leave_by_date=leave_by_date,
+                paid_leave_days=Decimal("0"),
+                unpaid_leave_days=Decimal("0"),
+                lop_days=Decimal("0"),
+                sandwich_lop_days=Decimal("0"),
+            )
+            return EmployeePayDaysResult(
+                period_days=period_days,
+                paid_days=period_days,
+                lop_days=Decimal("0"),
+                leave_days=Decimal("0"),
+                has_attendance=False,
+                overtime_minutes=overtime_minutes,
+                primary_shift_id=primary_shift,
+                day_summary_json=day_summary,
+            )
+
         attendance_by_date: dict[date, str] = {}
         for row in emp_attendance:
             ad = row.get("attendance_date")
             if ad is not None:
-                attendance_by_date[ad] = (row.get("attendance_status") or "").lower()
+                status = (row.get("attendance_status") or "").lower()
+                # UI alias → statutory status
+                if status == "missed_punch":
+                    status = "miss_punch"
+                attendance_by_date[ad] = status
 
         scheduled_dates = self._scheduled_dates(cache, employee_id)
         lop_days, paid_leave_days, unpaid_leave_days = resolve_lop_on_scheduled_days(
@@ -400,7 +432,8 @@ class PayrollPeriodDayService:
                 ad = row.get("attendance_date")
                 if ad is None or ad < pad_start or ad > pad_end:
                     continue
-                att_padded[ad] = (row.get("attendance_status") or "").lower()
+                st = (row.get("attendance_status") or "").lower()
+                att_padded[ad] = "miss_punch" if st == "missed_punch" else st
             approved_leave_dates: set[date] = set()
             for leave in leave_facts:
                 if leave.get("employee_id") != employee_id:
@@ -477,14 +510,13 @@ class PayrollPeriodDayService:
         )
 
         paid_days = payable_days_from_lop(lop_days, period_days=period_days)
-        has_signals = bool(emp_attendance) or bool(leave_by_date)
 
         return EmployeePayDaysResult(
             period_days=period_days,
             paid_days=paid_days,
             lop_days=lop_days,
             leave_days=leave_days,
-            has_attendance=has_signals,
+            has_attendance=True,
             overtime_minutes=overtime_minutes,
             primary_shift_id=primary_shift,
             day_summary_json=day_summary,

@@ -303,6 +303,11 @@ class Settings(BaseSettings):
         alias="ASSET_API_KEY_HEADER",
         description="Header name used to send ASSET_API_KEY.",
     )
+    asset_api_tenant_id: str = Field(
+        default="",
+        alias="ASSET_API_TENANT_ID",
+        description="Optional X-Tenant-Id for the external Asset API (ERP_ASSET_TENANT_ID).",
+    )
     asset_api_page_size: int = Field(default=100, alias="ASSET_API_PAGE_SIZE")
     asset_api_ssl_verify: bool = Field(default=True, alias="ASSET_API_SSL_VERIFY")
 

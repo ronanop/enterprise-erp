@@ -57,18 +57,23 @@ function visibleNavGroups(isHrmsSuperAdmin: boolean, access: NavAccess | null): 
     items: group.items
       .filter((item) => isHrmsSuperAdmin || !item.superAdminOnly)
       .map((item) => {
-        if (unrestricted || item.superAdminOnly) return item;
-        if (item.children?.length) {
-          const children = item.children.filter((child) => child.navKey && allowed.has(child.navKey));
-          return { ...item, children };
+        if (!item.children?.length) {
+          if (unrestricted || item.superAdminOnly) return item;
+          return item;
         }
-        return item;
+        const children = item.children.filter((child) => {
+          if (child.superAdminOnly) return isHrmsSuperAdmin;
+          if (child.alwaysVisible) return true;
+          if (unrestricted) return true;
+          return Boolean(child.navKey && allowed.has(child.navKey));
+        });
+        return { ...item, children };
       })
       .filter((item) => {
         if (item.superAdminOnly) return isHrmsSuperAdmin;
         if (item.alwaysVisible) return true;
-        if (unrestricted) return true;
         if (item.children?.length) return item.children.length > 0;
+        if (unrestricted) return true;
         return Boolean(item.navKey && allowed.has(item.navKey));
       }),
   }));

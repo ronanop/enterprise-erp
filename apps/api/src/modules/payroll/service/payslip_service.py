@@ -60,6 +60,105 @@ class PayslipService:
             return f"{period_row.payroll_year}-{int(period_row.payroll_month):02d}"
         return ""
 
+    def _month_tds_for_line(
+        self,
+        *,
+        employee_id,
+        company_id,
+        month_key: str,
+        gross,
+        net,
+        total_deductions,
+        breakdown: dict,
+        joining_date=None,
+        tax_regime: str = "new",
+    ):
+        """Compute month TDS to persist on the payslip (DB source of truth)."""
+        from decimal import Decimal as _Dec
+
+        if not month_key or len(month_key) < 7:
+            return _Dec("0")
+
+        posted_rows = list(
+            self._db.scalars(
+                select(PayPayslip).where(
+                    PayPayslip.is_deleted.is_(False),
+                    PayPayslip.employee_id == employee_id,
+                    PayPayslip.company_id == company_id,
+                )
+            ).all()
+        )
+        snapshots = []
+        for slip in posted_rows:
+            key = self._month_key_for_slip(slip)
+            if not key or key == month_key[:7]:
+                continue
+            snapshots.append(
+                snapshot_from_payslip_payload(
+                    month_key=key,
+                    status=str(slip.status or "generated"),
+                    gross=slip.gross_salary,
+                    net=slip.net_salary,
+                    payslip_json=slip.payslip_json if isinstance(slip.payslip_json, dict) else {},
+                    total_deductions=slip.total_deductions,
+                )
+            )
+
+        # Provisional current month from run line (before TDS).
+        provisional_json = {
+            "earnings": [
+                {"label": "Basic", "amount": float(breakdown.get("basic") or 0)},
+                {"label": "HRA", "amount": float(breakdown.get("hra") or 0)},
+                {"label": "Special Allowance", "amount": float(breakdown.get("special_allowance") or 0)},
+            ],
+            "deductions": [
+                {
+                    "code": "pf_employee",
+                    "label": "Employee PF",
+                    "amount": float(breakdown.get("pf_employee") or 0),
+                }
+            ],
+            "attendance": {
+                "period_days": float(breakdown.get("period_days") or 30),
+                "payable_days": float(breakdown.get("paid_days") or breakdown.get("period_days") or 30),
+            },
+        }
+        snapshots.append(
+            snapshot_from_payslip_payload(
+                month_key=month_key[:7],
+                status="generated",
+                gross=gross,
+                net=net,
+                payslip_json=provisional_json,
+                total_deductions=total_deductions,
+            )
+        )
+
+        recurring_earn = _Dec(str(gross or 0))
+        recurring_ded = _Dec(str(breakdown.get("pf_employee") or 0))
+        basic_y = _Dec(str(breakdown.get("basic") or 0)) * 12
+        hra_y = _Dec(str(breakdown.get("hra") or 0)) * 12
+        old = "old" in str(tax_regime or "").lower()
+        try:
+            summary = compute_fy_summary(
+                ProjectionInput(
+                    current_month=month_key[:7],
+                    fiscal_start_month=4,
+                    joining_date=joining_date,
+                    tax_regime="old" if old else "new",
+                    posted=tuple(snapshots),
+                    recurring_earnings=recurring_earn,
+                    recurring_deductions_ex_tds=recurring_ded,
+                    one_time_earnings=_Dec("0"),
+                    basic_yearly=basic_y,
+                    hra_yearly=hra_y,
+                    section_80c=(recurring_ded * 12) if old else _Dec("0"),
+                )
+            )
+            return _Dec(str((summary.get("projection") or {}).get("month_tds") or 0))
+        except Exception:
+            return _Dec("0")
+
     def _build_fy_summary(self, row: PayPayslip, joining_date=None, tax_regime: str = "new") -> dict | None:
         current = self._month_key_for_slip(row)
         if not current:
@@ -210,6 +309,12 @@ class PayslipService:
             raise AppException("No payroll run lines to generate payslips")
 
         out: list[PayslipResponse] = []
+        month_key = ""
+        if period.start_date is not None:
+            month_key = f"{period.start_date.year}-{int(period.start_date.month):02d}"
+        elif getattr(period, "payroll_year", None) and getattr(period, "payroll_month", None):
+            month_key = f"{period.payroll_year}-{int(period.payroll_month):02d}"
+
         for line in lines:
             emp = self._db.scalar(
                 select(EmployeeRead).where(
@@ -219,6 +324,20 @@ class PayslipService:
             )
             breakdown = line.component_breakdown_json if isinstance(line.component_breakdown_json, dict) else {}
             day_summary = line.day_summary_json or breakdown.get("day_summary")
+
+            # Persist month TDS into payslip JSON so the slip is DB-sourced (not FE-invented).
+            month_tds = self._month_tds_for_line(
+                employee_id=line.employee_id,
+                company_id=run.company_id,
+                month_key=month_key,
+                gross=line.gross_earnings,
+                net=line.net_pay,
+                total_deductions=line.total_deductions,
+                breakdown=breakdown,
+                joining_date=getattr(emp, "date_of_joining", None) if emp else None,
+            )
+            total_deductions = float(line.total_deductions or 0) + float(month_tds or 0)
+            net_pay = max(0.0, float(line.net_pay or 0) - float(month_tds or 0))
 
             doc = build_payslip_document(
                 period_code=period.period_code,
@@ -235,11 +354,12 @@ class PayslipService:
                 lop_days=line.lop_days,
                 leave_days=line.leave_days,
                 gross_earnings=line.gross_earnings,
-                total_deductions=line.total_deductions,
-                net_pay=line.net_pay,
+                total_deductions=total_deductions,
+                net_pay=net_pay,
                 employer_contribution=line.employer_contribution,
                 component_breakdown=breakdown,
                 day_summary=day_summary if isinstance(day_summary, dict) else None,
+                tds_amount=month_tds,
             )
             doc["employee_name"] = doc["employee"].get("name")
             doc["employee_code"] = doc["employee"].get("code")
@@ -250,8 +370,8 @@ class PayslipService:
                     ctx,
                     existing.id,
                     gross_salary=line.gross_earnings,
-                    total_deductions=line.total_deductions,
-                    net_salary=line.net_pay,
+                    total_deductions=total_deductions,
+                    net_salary=net_pay,
                     payslip_json=doc,
                     status="generated",
                 )
@@ -270,8 +390,8 @@ class PayslipService:
                     employee_id=line.employee_id,
                     payroll_period_id=run.payroll_period_id,
                     gross_salary=line.gross_earnings,
-                    total_deductions=line.total_deductions,
-                    net_salary=line.net_pay,
+                    total_deductions=total_deductions,
+                    net_salary=net_pay,
                     payslip_json=doc,
                     status="generated",
                 )

@@ -15,7 +15,7 @@
 - Slate canvas + deep teal primary (`oklch(0.42 0.08 210)`), dark greenish-slate left rail (v1.19 / Sep 2026 theme)
 - Plus Jakarta Sans, `html { font-size: 90% }` density
 - Semantic Tailwind classes only (`bg-card`, `text-muted-foreground`, `border-border`, `bg-sidebar`, …)
-- HR uses the same light canvas + dark rail tokens. HRMS purple is scoped to the `.hrms-theme` candidate portal.
+- HR uses the same light canvas + light emerald rail tokens. HRMS purple is scoped to the `.hrms-theme` candidate portal.
 
 `apps/web/design-system/` is retired; it only points back here.
 

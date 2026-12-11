@@ -7,12 +7,16 @@ import {
   Columns3,
   Download,
   Eye,
+  Hourglass,
   Pencil,
   Plus,
   Trash2,
   Upload,
   UserCheck,
   UserMinus,
+  UserPlus,
+  Users,
+  UserX,
 } from "lucide-react";
 
 import {
@@ -29,6 +33,7 @@ import {
 } from "@/components/hr/hr-primitives";
 import { SetupConfirmDialog } from "@/components/hr/setup/setup-confirm";
 import { toast, SetupToastHost } from "@/components/hr/setup/setup-toast";
+import { usePageChromeTitle } from "@/components/layout/page-chrome-title";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,6 +134,7 @@ function uniqueSorted(values: Iterable<string>): string[] {
 }
 
 export function EmployeeManagementPage() {
+  usePageChromeTitle("Employee Management");
   const router = useRouter();
   const { prefs, toggleColumn, resetColumns } = useEmployeeTablePrefs();
   const visibleColumns = useMemo(
@@ -573,12 +579,17 @@ export function EmployeeManagementPage() {
               setFilters((f) => ({ ...f, status: key === "all" ? "" : key }))
             }
             items={[
-              { key: "all", label: "Total Employees", value: stats.total },
-              { key: "active", label: "Active Employees", value: stats.active },
-              { key: "onboarding", label: "Pending Join", value: stats.onboarding },
-              { key: "inactive", label: "Ex Employees", value: stats.inactive },
-              { key: "probation", label: "Probation", value: stats.probation },
-              { key: "notice", label: "Notice Period", value: stats.notice },
+              { key: "all", label: "Total Employees", value: stats.total, icon: Users },
+              { key: "active", label: "Active Employees", value: stats.active, icon: UserCheck },
+              {
+                key: "onboarding",
+                label: "Pending Join",
+                value: stats.onboarding,
+                icon: UserPlus,
+              },
+              { key: "inactive", label: "Ex Employees", value: stats.inactive, icon: UserX },
+              { key: "probation", label: "Probation", value: stats.probation, icon: Hourglass },
+              { key: "notice", label: "Notice Period", value: stats.notice, icon: UserMinus },
             ]}
           />
 

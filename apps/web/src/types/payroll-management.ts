@@ -355,14 +355,18 @@ export type PayrollRunEmployeeLine = {
   leaveDays: number;
   absentDays: number;
   halfDays?: number;
+  unpaidLeaveDays?: number;
   holidays?: number;
   weeklyOff?: number;
   lopDays?: number;
+  sandwichLopDays?: number;
+  lateCount?: number;
   payableDays: number;
   workingDaysInCycle: number;
   periodDays?: number;
   attendanceFactor: number;
   monthlyCtc: number;
+  employerContribution?: number;
   earnings: PayrollPayItem[];
   deductionItems: PayrollPayItem[];
   gross: number;
@@ -495,13 +499,19 @@ export type PayslipRecord = {
   leaveDays: number;
   /** Paid-leave days. `leaveDays` is the same figure for older slips. */
   unpaidLeaveDays?: number;
+  /** Marked absent days from attendance. */
+  absentDays?: number;
+  /** Half-day attendance count. */
+  halfDays?: number;
   /** Scheduled working days, excluding weekly offs and holidays. */
   scheduledWorkingDays?: number;
-  /** Set only when attendance counted late marks. */
+  /** Late marks from attendance. */
   lateCount?: number;
   payableDays?: number;
   periodDays?: number;
   lopDays?: number;
+  /** Sandwich LOP days (offs converted to LOP). */
+  sandwichLopDays?: number;
   weeklyOff?: number;
   holidays?: number;
   paymentStatus?: string;

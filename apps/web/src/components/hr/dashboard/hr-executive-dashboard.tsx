@@ -73,8 +73,8 @@ const QUICK_ACTIONS = [
 ] as const;
 
 const EVENT_PILLS: Record<string, { label: string; className: string }> = {
-  birthday: { label: "Birthday", className: "bg-primary/10 text-primary" },
-  anniversary: { label: "Work Anniversary", className: "bg-[#FFF4E5] text-[#FF8904]" },
+  birthday: { label: "Birthday", className: "bg-emerald-50 text-emerald-700" },
+  anniversary: { label: "Work Anniversary", className: "bg-amber-50 text-amber-700" },
 };
 
 type AnalyticsPeriod = "this_month" | "last_3" | "last_6";
@@ -337,13 +337,21 @@ export function HrExecutiveDashboardPage() {
     <div className="space-y-7 pb-6">
       <SetupToastHost />
 
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card px-6 py-6 shadow-[var(--hrms-card-shadow)] sm:px-8 sm:py-7">
+      <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-card px-6 py-6 shadow-sm sm:px-8 sm:py-7">
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-600 via-teal-500 to-emerald-400"
+          aria-hidden
+        />
         <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-emerald-700 uppercase">
               HRMS Executive Dashboard
             </p>
             <GreetingTitle role={role} displayName={displayName} />
+            <p className="mt-1 text-sm text-muted-foreground">
+              Welcome back{displayName ? `, ${displayName.split(" ")[0]}` : ""}. Here&apos;s
+              what&apos;s happening today.
+            </p>
             <DashboardClock />
           </div>
 
@@ -354,15 +362,15 @@ export function HrExecutiveDashboardPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search events…"
-                className="h-10 rounded-xl pl-9"
+                className="h-10 rounded-xl border-border/70 bg-background pl-9"
               />
             </div>
 
-            <div className="flex h-10 items-center gap-2.5 rounded-xl border border-border/70 bg-muted/30 px-3 text-sm">
-              <span className="flex size-7 items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground">
+            <div className="flex h-10 items-center gap-2.5 rounded-xl border border-border/70 bg-emerald-50/80 px-3 text-sm">
+              <span className="flex size-7 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-semibold text-white">
                 {(displayName ?? "HR").slice(0, 1).toUpperCase()}
               </span>
-              <span className="hidden font-medium sm:inline">
+              <span className="hidden font-medium text-emerald-950 sm:inline">
                 {displayName ?? DASHBOARD_ROLE_LABELS[role]}
               </span>
             </div>
@@ -370,7 +378,7 @@ export function HrExecutiveDashboardPage() {
             <Button
               size="sm"
               variant="outline"
-              className="h-10 cursor-pointer rounded-xl px-4"
+              className="h-10 cursor-pointer rounded-xl border-border/70 px-4 hover:border-emerald-500/40 hover:bg-emerald-50"
               disabled={loading || chartsLoading || refreshing}
               onClick={() => void load({ silent: Boolean(dataRef.current || readDashboardCache(cacheScope)) })}
             >
@@ -423,9 +431,9 @@ export function HrExecutiveDashboardPage() {
                     <Link
                       key={a.href + a.label}
                       href={a.href}
-                      className="flex min-h-[2.75rem] cursor-pointer items-center gap-2 rounded-xl bg-hrms-lavender px-3 py-2 transition-colors duration-150 hover:bg-primary/15"
+                      className="flex min-h-[2.75rem] cursor-pointer items-center gap-2 rounded-xl bg-emerald-50/80 px-3 py-2 transition-colors duration-150 hover:bg-emerald-100"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-primary shadow-sm">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-100">
                         <Icon className="size-3.5" />
                       </span>
                       <span className="min-w-0 flex-1 text-left text-xs font-medium leading-snug text-foreground">
@@ -470,21 +478,21 @@ export function HrExecutiveDashboardPage() {
                   label="Present"
                   value={stats?.presentToday ?? 0}
                   icon={UserCheck}
-                  tone="bg-hrms-mint text-hrms-success"
+                  tone="bg-emerald-50 text-emerald-800"
                   href="/hr/time?tab=list&stats=present"
                 />
                 <AttendanceBar
                   label="Absent"
                   value={stats?.absentToday ?? 0}
                   icon={UserX}
-                  tone="bg-hrms-pink text-hrms-danger"
+                  tone="bg-rose-50 text-rose-800"
                   href="/hr/time?tab=list&stats=absent"
                 />
                 <AttendanceBar
                   label="On Leave"
                   value={stats?.onLeave ?? 0}
                   icon={CalendarDays}
-                  tone="bg-hrms-blue text-hrms-info"
+                  tone="bg-sky-50 text-sky-800"
                   href="/hr/leave?view=on-leave-today"
                 />
               </div>
@@ -496,29 +504,37 @@ export function HrExecutiveDashboardPage() {
               <h2 className="text-base font-semibold tracking-tight">Key Metrics</h2>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {kpiCards.map((k) => {
+              {kpiCards.map((k, kpiIndex) => {
                 const Icon = k.icon;
+                const iconTones = [
+                  "bg-emerald-50 text-emerald-700",
+                  "bg-teal-50 text-teal-700",
+                  "bg-sky-50 text-sky-700",
+                  "bg-amber-50 text-amber-700",
+                ] as const;
+                const tone = iconTones[kpiIndex % iconTones.length];
                 const card = (
                   <div
                     className={cn(
-                      "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-3.5 text-white shadow-sm",
+                      "relative flex items-center gap-3 overflow-hidden rounded-xl border border-border/70 px-4 py-3.5 shadow-sm",
                       "bg-[linear-gradient(135deg,var(--kpi-hero-from)_0%,var(--kpi-hero-via)_45%,var(--kpi-hero-to)_100%)]",
                       k.href &&
-                      "transition-[filter,box-shadow] duration-200 hover:brightness-[1.06] hover:shadow-md",
+                        "transition-[box-shadow,border-color] duration-200 hover:border-border hover:shadow-md",
                     )}
                   >
                     <span
-                      className="pointer-events-none absolute -top-8 -right-6 size-24 rounded-full bg-white/10 blur-2xl"
-                      aria-hidden
-                    />
-                    <span className="relative flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
+                      className={cn(
+                        "relative flex size-11 shrink-0 items-center justify-center rounded-xl",
+                        tone,
+                      )}
+                    >
                       <Icon className="size-5" />
                     </span>
                     <div className="relative min-w-0 flex-1">
-                      <p className="text-[10px] font-normal tracking-wide text-white/75 uppercase">
+                      <p className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
                         {k.label}
                       </p>
-                      <p className="mt-0.5 text-2xl leading-none font-normal text-white tabular-nums">
+                      <p className="mt-0.5 text-2xl leading-none font-semibold text-foreground tabular-nums">
                         {(k.value ?? 0).toLocaleString("en-IN")}
                       </p>
                     </div>
@@ -618,6 +634,9 @@ export function HrExecutiveDashboardPage() {
               <h2 className="text-base font-semibold tracking-tight">
                 Attrition · Employees Leaving
               </h2>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                From completed separations and resigned / inactive employees
+              </p>
             </div>
             <ChartHeightContext.Provider value={268}>
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
@@ -686,7 +705,7 @@ export function HrExecutiveDashboardPage() {
                     href={`/hr/workforce/${emp.id}`}
                     className="flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors duration-150 hover:bg-muted/50"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-semibold text-emerald-700">
                       {initialsFromName(emp.name)}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -732,7 +751,7 @@ function ChartFrame({
         <div className="absolute right-3 bottom-2 z-10">
           <Link
             href={href}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-primary shadow-sm ring-1 ring-border transition-colors duration-150 hover:bg-primary/10"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-card/95 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 shadow-sm ring-1 ring-border transition-colors duration-150 hover:bg-emerald-50"
           >
             {hrefLabel}
             <ChevronRight className="size-3.5" />
@@ -767,24 +786,24 @@ function DashboardListBox({
   return (
     <section
       className={cn(
-        "flex h-full min-h-0 flex-col rounded-2xl border border-border bg-card shadow-[var(--hrms-card-shadow)]",
+        "flex h-full min-h-0 flex-col rounded-2xl border border-border/70 bg-card shadow-sm",
         className,
       )}
     >
       <div className="flex items-start justify-between gap-2 px-4 pt-3.5 pb-1.5">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
+          <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
           <p className="mt-0.5 text-[11px] text-muted-foreground">{subtitle}</p>
         </div>
         {headerHref && headerLabel ? (
           <Link
             href={headerHref}
-            className="shrink-0 rounded-full bg-hrms-lavender px-3 py-1 text-[11px] font-semibold text-primary transition-colors duration-150 hover:bg-primary/15"
+            className="shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 transition-colors duration-150 hover:bg-emerald-100"
           >
             {headerLabel}
           </Link>
         ) : Icon ? (
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
             <Icon className="size-4" />
           </span>
         ) : null}
@@ -794,7 +813,7 @@ function DashboardListBox({
         <div className="mt-auto px-4 pb-3">
           <Link
             href={footerHref}
-            className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-semibold text-primary transition-colors duration-150 hover:underline"
+            className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-semibold text-emerald-700 transition-colors duration-150 hover:underline"
           >
             {footerLabel}
             <ChevronRight className="size-3.5" />
@@ -865,7 +884,7 @@ function EventRow({ event }: { event: CalendarEvent }) {
   };
   const body = (
     <>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-hrms-lavender text-[11px] font-semibold text-primary">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-semibold text-emerald-700">
         {initialsFromName(name)}
       </span>
       <div className="min-w-0 flex-1">
@@ -923,8 +942,8 @@ function HolidayRow({ event }: { event: CalendarEvent }) {
         className="flex cursor-pointer items-center gap-3 py-2.5 transition-colors duration-150 hover:bg-muted/40"
       >
         <div className="w-11 shrink-0 text-center">
-          <p className="text-lg font-bold leading-none tabular-nums text-primary">{day}</p>
-          <p className="mt-0.5 text-[10px] font-semibold tracking-wide text-primary">{month}</p>
+          <p className="text-lg font-bold leading-none tabular-nums text-emerald-700">{day}</p>
+          <p className="mt-0.5 text-[10px] font-semibold tracking-wide text-emerald-600">{month}</p>
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-foreground">{event.title}</p>

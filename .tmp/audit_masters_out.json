@@ -1,0 +1,84 @@
+{
+  "CDPL5298": {
+    "employees": [
+      {
+        "id": "db05dcc7-772c-4fb5-8f58-ee9451753190",
+        "employee_code": "CDPL5298",
+        "first_name": "Nisha",
+        "last_name": "Lingappa Chowta",
+        "date_of_joining": "2026-01-05",
+        "company_id": "b8b92e3e-6215-47ef-b9a5-4c4e482122bc",
+        "branch_id": "41ee1a43-efc9-410e-9a7b-bc82f8c29645",
+        "designation": "Key Account Manager",
+        "status": "active"
+      }
+    ],
+    "salaries": [
+      {
+        "salary": {
+          "id": "8d7522a8-521d-40eb-815d-4d452821ac1b",
+          "gross_amount": "230000.0000",
+          "ctc_amount": "230000.0000",
+          "salary_structure_id": "42bd537e-a190-489e-a793-edd79483d5d1",
+          "status": "active"
+        },
+        "structure": {
+          "id": "42bd537e-a190-489e-a793-edd79483d5d1",
+          "structure_code": "SS-CDPL5298",
+          "structure_name": "Nisha Lingappa Chowta (CDPL5298)",
+          "basic_amount": "138000.0000",
+          "hra_amount": "69000.0000",
+          "special_allowance": "20000.0000",
+          "telephone_allowance": "0.0000",
+          "employer_contribution": "3000.0000",
+          "gross_ctc": "230000.0000",
+          "ctc_amount": "230000.0000",
+          "status": "active"
+        }
+      }
+    ],
+    "loc_cols": []
+  },
+  "CDPL5379": {
+    "employees": [
+      {
+        "id": "a4d07d49-2046-4feb-a292-83e1c6d680ff",
+        "employee_code": "CDPL5379",
+        "first_name": "Swati",
+        "last_name": "Katyal Dimri",
+        "date_of_joining": "2026-08-10",
+        "company_id": "b8b92e3e-6215-47ef-b9a5-4c4e482122bc",
+        "branch_id": "41ee1a43-efc9-410e-9a7b-bc82f8c29645",
+        "designation": "Key Account Manager",
+        "status": "active"
+      }
+    ],
+    "salaries": [
+      {
+        "salary": {
+          "id": "09d54c00-439d-4894-9a98-562b3b5e1303",
+          "gross_amount": "200000.0000",
+          "ctc_amount": "2400000.0000",
+          "salary_structure_id": "2437a65e-f233-49ed-acf7-bd3122118606",
+          "status": "active"
+        },
+        "structure": {
+          "id": "2437a65e-f233-49ed-acf7-bd3122118606",
+          "structure_code": "SS-CDPL5379",
+          "structure_name": "Swati Katyal Dimri (CDPL5379)",
+          "basic_amount": "120000.0000",
+          "hra_amount": "60000.0000",
+          "special_allowance": "18200.0000",
+          "telephone_allowance": "0.0000",
+          "employer_contribution": "1800.0000",
+          "gross_ctc": "200000.0000",
+          "ctc_amount": "200000.0000",
+          "status": "active"
+        }
+      }
+    ],
+    "loc_cols": []
+  },
+  "payslip_count": 0,
+  "run_line_count": 0
+}

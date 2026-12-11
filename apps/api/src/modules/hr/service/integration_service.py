@@ -44,7 +44,14 @@ class HRIntegrationService:
             if r.status in {"active", "probation", "confirmed", "notice_period", "separated"}
         ]
 
-    def payroll_attendance_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
+    def payroll_attendance_facts(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        date_from=None,
+        date_to=None,
+    ) -> list[dict]:
         # Ignore company_id stamp — punches may live under a different entity than
         # employment / payroll period company (same issue as leave-adjust).
         _ = company_id
@@ -53,13 +60,19 @@ class HRIntegrationService:
                 "attendance_id": r.id,
                 "employee_id": r.employee_id,
                 "attendance_date": r.attendance_date,
-                "attendance_status": r.attendance_status,
+                "attendance_status": (
+                    "miss_punch"
+                    if str(r.attendance_status or "").lower() == "missed_punch"
+                    else r.attendance_status
+                ),
                 "total_hours": r.total_hours,
                 "status": r.status,
                 "shift_id": getattr(r, "shift_id", None),
                 "overtime_minutes": int(getattr(r, "overtime_minutes", None) or 0),
             }
-            for r in self._attendance.list_for_tenant_period(ctx)
+            for r in self._attendance.list_for_tenant_period(
+                ctx, date_from=date_from, date_to=date_to
+            )
         ]
 
     def payroll_leave_facts(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:

@@ -136,6 +136,21 @@ ACCESS_AREAS: tuple[AccessAreaDef, ...] = (
         permissions=tuple(PAYROLL_PERMISSIONS),
     ),
     AccessAreaDef(
+        id="reports",
+        label="Reports",
+        description="Timesheet, payroll, attendance, leave/OT/OD, comp-off and cycle-cut reports",
+        nav_keys=(
+            "report-timesheet",
+            "report-payroll",
+            "report-attendance",
+            "report-leave-ot",
+            "report-comp-off-attendance",
+            "report-cycle-cut",
+        ),
+        permissions=_hr_codes("hr.report:", "hr.attendance:read", "hr.leave:read")
+        + tuple(p for p in PAYROLL_PERMISSIONS if p[0].endswith(":read") or p[0].endswith(":export")),
+    ),
+    AccessAreaDef(
         id="org_setup",
         label="Org Setup",
         description="Organisation, employment masters, leave setup, shifts",

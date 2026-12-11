@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+
+import type { PayslipRecord } from "@/types/payroll-management";
+import { payslipFigures, payslipPdfContext, payslipProjection } from "@/utils/payslip-pdf";
+import { reconcilePayslipProration } from "@/utils/payslip-proration";
+
+function baseSlip(overrides: Partial<PayslipRecord> = {}): PayslipRecord {
+  return {
+    id: "s1",
+    payslipCode: "PSL-000094",
+    runId: "r1",
+    employeeId: "emp-swati",
+    employeeName: "Swati Katyal Dimri",
+    employeeCode: "CDPL5379",
+    month: "2026-12",
+    monthLabel: "December 2026",
+    department: "Finance",
+    bankAccount: "",
+    presentDays: 5,
+    leaveDays: 0,
+    unpaidLeaveDays: 0,
+    periodDays: 30,
+    payableDays: 23.5,
+    lopDays: 6.5,
+    lateCount: 0,
+    earnings: [
+      { label: "Basic", amount: 94000 },
+      { label: "HRA", amount: 47000 },
+      { label: "Special Allowance", amount: 14257 },
+    ],
+    deductions: [{ label: "Employee PF", amount: 3000 }],
+    gross: 155257,
+    totalDeductions: 3000,
+    net: 152257,
+    taxRegime: "new",
+    generatedAt: "2026-12-31T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("reconcilePayslipProration", () => {
+  it("scales full-month structure earnings when LOP reduces payable days", () => {
+    const fixed = reconcilePayslipProration(baseSlip(), {
+      basic: 94000,
+      hra: 47000,
+      specialAllowance: 14257,
+    });
+    expect(fixed.gross).toBe(Math.round((155257 * 23.5) / 30));
+    expect(fixed.net).toBe(fixed.gross - 3000);
+    expect(fixed.earnings.find((r) => r.label === "Basic")?.amount).toBe(
+      Math.round((94000 * 23.5) / 30),
+    );
+    expect(fixed.deductions.find((r) => /employee pf/i.test(r.label))?.amount).toBe(3000);
+  });
+
+  it("does not double-scale already prorated earnings", () => {
+    const factor = 23.5 / 30;
+    const prorated = baseSlip({
+      earnings: [
+        { label: "Basic", amount: Math.round(94000 * factor) },
+        { label: "HRA", amount: Math.round(47000 * factor) },
+        { label: "Special Allowance", amount: Math.round(14257 * factor) },
+      ],
+      gross: Math.round(155257 * factor),
+      net: Math.round(155257 * factor) - 3000,
+      totalDeductions: 3000,
+    });
+    const fixed = reconcilePayslipProration(prorated, {
+      basic: 94000,
+      hra: 47000,
+      specialAllowance: 14257,
+    });
+    expect(fixed.gross).toBe(prorated.gross);
+  });
+});
+
+describe("payslipFigures LOP repair", () => {
+  it("shows prorated gross and keeps EDLI/Admin out of total deductions", () => {
+    const structure = { basic: 94000, hra: 47000, specialAllowance: 14257 };
+    const figures = payslipFigures(baseSlip(), structure);
+    expect(figures.monthlyGross).toBe(Math.round((155257 * 23.5) / 30));
+    expect(figures.payableDays).toBe(23.5);
+    expect(figures.lopDays).toBe(6.5);
+    expect(figures.net).toBe(figures.monthlyGross - 3000);
+    expect(figures.monthlyDeductions).toBe(3000);
+    expect(figures.deductions.some((r) => r.label === "EDLI (0.5%)")).toBe(true);
+    expect(figures.employerEdli).toBe(125);
+    expect(figures.employerAdmin).toBe(125);
+    // Yearly uses full-month rate × 12
+    expect(figures.yearlyGross).toBe(155257 * 12);
+  });
+});
+
+describe("YTD + projection joining window", () => {
+  it("aggregates prior months for the same employee code and projects full-month rate", () => {
+    const nov = baseSlip({
+      id: "s-nov",
+      payslipCode: "PSL-000080",
+      month: "2026-11",
+      monthLabel: "November 2026",
+      payableDays: 30,
+      lopDays: 0,
+      presentDays: 20,
+      earnings: [
+        { label: "Basic", amount: 94000 },
+        { label: "HRA", amount: 47000 },
+        { label: "Special Allowance", amount: 14257 },
+      ],
+      gross: 155257,
+      totalDeductions: 3000,
+      net: 152257,
+    });
+    const dec = baseSlip();
+    const structure = { basic: 94000, hra: 47000, specialAllowance: 14257 };
+    const ctx = payslipPdfContext(
+      dec,
+      [],
+      [
+        {
+          id: "emp-swati",
+          employeeCode: "CDPL5379",
+          displayName: "Swati Katyal Dimri",
+          joiningDate: "2026-08-10",
+          departmentName: "Finance",
+          designationName: "Key Account Manager",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "",
+          companyName: "",
+          extension: {
+            employment: { joiningDate: "2026-08-10", employmentType: "permanent", location: "Delhi" },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: {},
+          },
+        } as never,
+      ],
+      [],
+      [nov, dec],
+      structure,
+    );
+    expect(ctx.ytdEarnings).toBe(
+      155257 + Math.round((155257 * 23.5) / 30),
+    );
+    expect(ctx.ytdLabel.toLowerCase()).toContain("august");
+    expect(ctx.projectionLabel.toLowerCase()).toContain("august");
+    const figures = payslipFigures(dec, structure);
+    const projection = payslipProjection(figures, ctx);
+    // Full-month recurring for remaining + missing months
+    expect(projection.earnings).toBeGreaterThan(ctx.ytdEarnings ?? 0);
+  });
+});

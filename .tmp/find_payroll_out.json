@@ -1,0 +1,73 @@
+{
+  "db_host_db": "172.16.200.156:5432",
+  "payslip_count": [
+    [
+      0
+    ]
+  ],
+  "run_line_count": [
+    [
+      0
+    ]
+  ],
+  "run_count": [
+    [
+      0
+    ]
+  ],
+  "period_count": [
+    [
+      0
+    ]
+  ],
+  "employee_swati": [
+    [
+      "CDPL5379-DEL-20261120094219-173",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10",
+      "79b71129-ed58-426e-bffb-7632d6fc9050"
+    ],
+    [
+      "CT5379-DEL-20261120094219-121",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10",
+      "965cdf84-7040-4ee3-9a6c-d0ddd8cd5bef"
+    ],
+    [
+      "CDPL5379",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10",
+      "a4d07d49-2046-4feb-a292-83e1c6d680ff"
+    ]
+  ],
+  "periods": [],
+  "dec_lines": [],
+  "swati_emp": [
+    [
+      "79b71129-ed58-426e-bffb-7632d6fc9050",
+      "CDPL5379-DEL-20261120094219-173",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10"
+    ],
+    [
+      "965cdf84-7040-4ee3-9a6c-d0ddd8cd5bef",
+      "CT5379-DEL-20261120094219-121",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10"
+    ],
+    [
+      "a4d07d49-2046-4feb-a292-83e1c6d680ff",
+      "CDPL5379",
+      "Swati",
+      "Katyal Dimri",
+      "2026-08-10"
+    ]
+  ],
+  "swati_lines": [],
+  "swati_slips": []
+}

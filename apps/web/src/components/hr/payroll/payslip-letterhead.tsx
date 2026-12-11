@@ -23,6 +23,11 @@ function moneyOrBlank(value: number | null): string {
   return value == null ? "—" : formatInr(value);
 }
 
+function fmtDay(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
+}
+
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <p>
@@ -137,35 +142,30 @@ export function PayslipLetterhead({
         <p className="text-muted-foreground">{show(slip.payslipCode)}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-1 rounded-lg border border-border p-2 sm:grid-cols-2">
-        <Field label="Employee Name" value={showName(slip.employeeName)} />
-        <Field label="Employment Type" value={show(ctx.employmentType)} />
-        <Field label="Employee ID" value={ctx.employeeCode} />
-        <Field label="Designation" value={show(ctx.designation)} />
-        <Field label="Department" value={show(ctx.department)} />
-        <Field label="Location" value={show(ctx.location)} />
-        <Field label="Date Of Joining" value={ctx.joiningDate} />
-        <Field label="PAN" value={ctx.pan} />
-        <Field label="UAN" value={ctx.uan} />
-        <Field label="Bank Account Number" value={ctx.bankAccountNumber} />
-        <Field label="Bank Name" value={show(ctx.bankName)} />
-        <Field label="IFSC" value={ctx.ifsc} />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      {/* Upper box — locked field set only (matches PDF meta grid). */}
+      <div className="overflow-hidden rounded-md border border-border text-[11px]">
         {(
           [
-            ["Period Days (N)", String(figures.salaryDays)],
-            ["Present Days", String(figures.presentDays)],
-            ["Paid Leave", String(figures.leaveDays)],
-            ["Unpaid Leave", String(figures.unpaidLeaveDays)],
-            ["LOP Days", String(figures.lopDays)],
-            ["Late Count", ctx.lateCount.trim() ? ctx.lateCount : "0"],
+            ["Payslip No.", show(slip.payslipCode), "Employment Type", show(ctx.employmentType)],
+            ["Employee Name", showName(slip.employeeName), "Employee Code", show(ctx.employeeCode)],
+            ["Designation", show(ctx.designation), "Department", show(ctx.department)],
+            ["Location", show(ctx.location), "Date Of Joining", show(ctx.joiningDate)],
+            ["UAN", show(ctx.uan), "PAN", show(ctx.pan)],
+            ["Bank Account Number", show(ctx.bankAccountNumber), "Bank Name", show(ctx.bankName)],
+            ["IFSC", show(ctx.ifsc), "Late Count", fmtDay(figures.lateCount)],
+            ["Working Days", String(figures.salaryDays), "Present", fmtDay(figures.presentDays)],
+            ["Paid Leave", fmtDay(figures.leaveDays), "Unpaid Leave", fmtDay(figures.unpaidLeaveDays)],
+            ["LOP Days", fmtDay(figures.lopDays), "Pay Days", fmtDay(figures.payableDays)],
           ] as const
-        ).map(([label, value]) => (
-          <div key={label} className="rounded-md border border-border px-2 py-1.5 text-center">
-            <p className="text-[10px] text-muted-foreground">{label}</p>
-            <p className="text-sm font-semibold tabular-nums">{value}</p>
+        ).map(([l1, v1, l2, v2], index) => (
+          <div
+            key={`${l1}-${l2}`}
+            className={`grid grid-cols-2 sm:grid-cols-4 ${index > 0 ? "border-t border-border" : ""}`}
+          >
+            <p className="border-r border-border bg-muted/30 px-2 py-1 font-medium text-muted-foreground">{l1}</p>
+            <p className="border-r border-border px-2 py-1 tabular-nums sm:border-r">{v1}</p>
+            <p className="border-r border-border bg-muted/30 px-2 py-1 font-medium text-muted-foreground">{l2}</p>
+            <p className="px-2 py-1 tabular-nums">{v2}</p>
           </div>
         ))}
       </div>
@@ -187,41 +187,46 @@ export function PayslipLetterhead({
         />
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-3">
-        <div className="rounded-md border border-border bg-muted/40 px-3 py-2">
-          <p className="text-[10px] text-muted-foreground">Net Payable Salary</p>
-          <p className="text-base font-semibold tabular-nums">{formatInr(figures.net)}</p>
-          <p className="mt-1 text-[10px] text-muted-foreground">{amountInIndianWords(figures.net)}</p>
+      <div className="rounded-md border border-border">
+        <div className="border-b border-border px-3 py-2">
+          <p className="text-[10px] text-muted-foreground">Amount In Words</p>
+          <p className="text-[11px]">{amountInIndianWords(figures.net)}</p>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
-          <p className="text-[10px] text-muted-foreground">Cost To Company (Monthly)</p>
-          <p className="font-semibold tabular-nums">{formatInr(figures.costToCompany)}</p>
+        <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+          <p className="font-semibold">Net Payable Salary</p>
+          <p className="font-semibold tabular-nums">{formatInr(figures.net)}</p>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
-          <p className="text-[10px] text-muted-foreground">Employer Contribution (Monthly)</p>
-          {figures.employerEps > 0 ? (
-            <p>EPS Employer (8.33%) {formatInr(figures.employerEps)}</p>
-          ) : null}
-          {figures.employerEpf > 0 ? (
-            <p>EPF Employer (3.67%) {formatInr(figures.employerEpf)}</p>
-          ) : null}
-          {figures.employerEdli > 0 ? (
-            <p>EDLI (0.5%) {formatInr(figures.employerEdli)}</p>
-          ) : null}
-          {figures.employerAdmin > 0 ? (
-            <p>PF Admin Charges (0.5%) {formatInr(figures.employerAdmin)}</p>
-          ) : null}
-          {figures.employerPf > 0 ? (
-            figures.employerEps > 0 || figures.employerEpf > 0 ? (
-              <p>PF Employer Total (12%) {formatInr(figures.employerPf)}</p>
-            ) : (
-              <p>PF (Employer) {formatInr(figures.employerPf)}</p>
-            )
-          ) : null}
-          {figures.employerEsi > 0 ? (
-            <p>ESI (Employer) {formatInr(figures.employerEsi)}</p>
-          ) : null}
-          <p className="font-semibold">Total {formatInr(figures.employerContribution)}</p>
+        <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+          <p>Cost To Company (Monthly)</p>
+          <p className="tabular-nums">{formatInr(figures.costToCompany)}</p>
+        </div>
+        {figures.employerEps > 0 ? (
+          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+            <p>EPS Employer (8.33%)</p>
+            <p className="tabular-nums">{formatInr(figures.employerEps)}</p>
+          </div>
+        ) : null}
+        {figures.employerEpf > 0 ? (
+          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+            <p>EPF Employer (3.67%)</p>
+            <p className="tabular-nums">{formatInr(figures.employerEpf)}</p>
+          </div>
+        ) : null}
+        {figures.employerPf > 0 ? (
+          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+            <p>{figures.employerEps + figures.employerEpf > 0 ? "PF Employer Total (12%)" : "PF (Employer)"}</p>
+            <p className="tabular-nums">{formatInr(figures.employerPf)}</p>
+          </div>
+        ) : null}
+        {figures.employerEsi > 0 ? (
+          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
+            <p>ESI (Employer)</p>
+            <p className="tabular-nums">{formatInr(figures.employerEsi)}</p>
+          </div>
+        ) : null}
+        <div className="grid grid-cols-[1fr_auto] px-3 py-1.5 text-[11px]">
+          <p className="font-semibold">Employer Contribution</p>
+          <p className="font-semibold tabular-nums">{formatInr(figures.employerContribution)}</p>
         </div>
       </div>
 

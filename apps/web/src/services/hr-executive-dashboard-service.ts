@@ -308,6 +308,7 @@ function peopleFromDirectory(records: EmployeeRecord[]): {
         designation: r.designationName,
         status: r.lifecycleStatus,
         department_id: r.departmentId,
+        updated_at: r.extension?.updatedAt,
       };
       const locRaw =
         r.locationName ||
@@ -419,15 +420,15 @@ function buildStats(
     }
     if (bucket === "late") lateIds.add(empId);
   }
-  const presentToday = presentIds.size;
-  const lateArrivals = lateIds.size;
   const onDutyToday = todayAttendance.filter((r) => asStatus(r.attendance_status) === "on_duty").length;
 
+  /** Approved leave for "on leave today" — includes manager-approved awaiting HR. */
+  const leaveApproved = new Set(["approved", "manager_approved"]);
   const onLeaveIds = new Set<string>();
   for (const r of overview.leaveRequests) {
-    if (asStatus(r.status) !== "approved") continue;
-    const start = isoDate(r.start_date);
-    const end = isoDate(r.end_date) ?? start;
+    if (!leaveApproved.has(asStatus(r.status))) continue;
+    const start = isoDate(r.start_date ?? r.from_date);
+    const end = isoDate(r.end_date ?? r.to_date) ?? start;
     if (!start || !end) continue;
     if (start <= today && today <= end) onLeaveIds.add(String(r.employee_id ?? ""));
   }
@@ -437,6 +438,18 @@ function buildStats(
   onLeaveIds.delete("");
   // Leave that also has a present punch should not inflate leave vs present double-count for absent.
   for (const id of presentIds) onLeaveIds.delete(id);
+  // Resigned / inactive must not appear in today's attendance buckets.
+  for (const p of people) {
+    if (!["resigned", "inactive", "archived", "separated", "terminated"].includes(p.status)) {
+      continue;
+    }
+    const id = String(p.emp.id);
+    presentIds.delete(id);
+    lateIds.delete(id);
+    onLeaveIds.delete(id);
+  }
+  const presentToday = presentIds.size;
+  const lateArrivals = lateIds.size;
   const onLeave = onLeaveIds.size;
 
   // Same idea as Attendance Management: no-shows (not present, not on leave) count as absent.
@@ -446,6 +459,7 @@ function buildStats(
     "draft",
     "submitted",
     "pending",
+    "manager_approved",
   ]);
   const openPositions = (recruitment?.requisitions ?? []).filter((r) =>
     ["approved", "open", "submitted"].includes(asStatus(r.status)),
@@ -463,7 +477,14 @@ function buildStats(
 
   const onProbation = countByStatus(overview.employment, ["probation"]);
   const onNoticePeriod = overview.separation.filter((r) =>
-    ["submitted", "approved", "in_progress"].includes(asStatus(r.status)),
+    [
+      "submitted",
+      "manager_approved",
+      "it_approved",
+      "accounts_approved",
+      "hr_approved",
+      "in_progress",
+    ].includes(asStatus(r.status)),
   ).length;
 
   const upcomingBirthdays = people.filter((p) => {
@@ -617,7 +638,7 @@ function buildCharts(
     else attendanceByDay.set(day, [r]);
   }
   const approvedLeaveSpans = overview.leaveRequests
-    .filter((r) => asStatus(r.status) === "approved")
+    .filter((r) => ["approved", "manager_approved"].includes(asStatus(r.status)))
     .map((r) => {
       const start = isoDate(r.start_date);
       const end = isoDate(r.end_date) ?? start;
@@ -721,7 +742,7 @@ function buildCharts(
       unpaid: 0,
     };
     for (const r of overview.leaveRequests) {
-      if (!["approved", "submitted"].includes(asStatus(r.status))) continue;
+      if (!["approved", "manager_approved", "submitted"].includes(asStatus(r.status))) continue;
       const d = monthKeyOfValue(r.start_date);
       if (d !== key) continue;
       const lt = leaveTypeById.get(String(r.leave_type_id ?? ""));
@@ -754,12 +775,11 @@ function buildCharts(
     value: onboardingByStatus.get(s.status) ?? 0,
   }));
 
+  /** Real hr_separation statuses (completed exits + HR-approved exits). */
   const exitStatuses = new Set([
     "completed",
-    "approved",
-    "exited",
-    "separated",
-    "closed",
+    "hr_approved",
+    "accounts_approved",
   ]);
   const separations = overview.separation.filter((r) =>
     exitStatuses.has(asStatus(r.status)),
@@ -776,11 +796,71 @@ function buildCharts(
         r.created_at,
     );
 
+  type ExitEvent = {
+    employeeId: string;
+    at: Date;
+    department: string;
+    reason: string;
+  };
+  const normalizeExitReason = (raw: unknown): string => {
+    const full = String(raw ?? "").trim();
+    if (!full) return "Unspecified";
+    // Dropdown reason may be stored as "Reason — notes"
+    const base = full.split(/\s+[—–-]\s+/)[0]?.trim() || full;
+    return base || "Unspecified";
+  };
+  const exitByEmployee = new Map<string, ExitEvent>();
+  for (const r of separations) {
+    const employeeId = String(r.employee_id ?? "");
+    if (!employeeId) continue;
+    const at = separationExitDate(r);
+    if (!at) continue;
+    const person = peopleById.get(employeeId);
+    const reasonRaw =
+      r.reason ??
+      r.separation_type ??
+      (asStatus(r.status) === "completed" ? "Resignation" : "Exit");
+    exitByEmployee.set(employeeId, {
+      employeeId,
+      at,
+      department: person?.departmentName || "Unassigned",
+      reason: normalizeExitReason(reasonRaw),
+    });
+  }
+  // Directory resigned / inactive employees without a completed separation still count.
+  for (const p of people) {
+    if (!["resigned", "inactive", "archived", "separated", "terminated"].includes(p.status)) {
+      continue;
+    }
+    const employeeId = String(p.emp.id);
+    if (!employeeId || exitByEmployee.has(employeeId)) continue;
+    const empExtra = p.emp as {
+      last_working_date?: unknown;
+      resignation_date?: unknown;
+      updated_at?: unknown;
+    };
+    const exitAt =
+      parseDate(empExtra.last_working_date) ??
+      parseDate(empExtra.resignation_date) ??
+      parseDate(empExtra.updated_at) ??
+      parseDate(p.doj) ??
+      new Date();
+    exitByEmployee.set(employeeId, {
+      employeeId,
+      at: exitAt,
+      department: p.departmentName || "Unassigned",
+      reason:
+        p.status === "terminated"
+          ? "Termination"
+          : p.status === "inactive"
+            ? "Inactive"
+            : "Resignation",
+    });
+  }
+  const exitEvents = [...exitByEmployee.values()];
+
   const attritionByMonth: NamedCount[] = months.map((key) => {
-    const exits = separations.filter((r) => {
-      const d = separationExitDate(r);
-      return d != null && monthKey(d) === key;
-    }).length;
+    const exits = exitEvents.filter((e) => monthKey(e.at) === key).length;
     return { label: monthLabel(key), value: exits };
   });
 
@@ -795,21 +875,10 @@ function buildCharts(
   const exitByDepartment = new Map<string, number>();
   const exitByReason = new Map<string, number>();
   const monthKeySet = new Set(months);
-  const normalizeExitReason = (raw: unknown): string => {
-    const full = String(raw ?? "").trim();
-    if (!full) return "Unspecified";
-    // Dropdown reason may be stored as "Reason — notes"
-    const base = full.split(/\s+[—–-]\s+/)[0]?.trim() || full;
-    return base || "Unspecified";
-  };
-  for (const r of separations) {
-    const d = separationExitDate(r);
-    if (!d || !monthKeySet.has(monthKey(d))) continue;
-    const person = peopleById.get(String(r.employee_id ?? ""));
-    const dept = person?.departmentName || "Unassigned";
-    const reason = normalizeExitReason(r.reason);
-    exitByDepartment.set(dept, (exitByDepartment.get(dept) ?? 0) + 1);
-    exitByReason.set(reason, (exitByReason.get(reason) ?? 0) + 1);
+  for (const e of exitEvents) {
+    if (!monthKeySet.has(monthKey(e.at))) continue;
+    exitByDepartment.set(e.department, (exitByDepartment.get(e.department) ?? 0) + 1);
+    exitByReason.set(e.reason, (exitByReason.get(e.reason) ?? 0) + 1);
   }
   const attritionByDepartment = [...exitByDepartment.entries()]
     .map(([label, value]) => ({ label, value }))
@@ -1536,9 +1605,10 @@ export function downloadBlob(filename: string, content: string, type = "text/csv
   URL.revokeObjectURL(url);
 }
 
-const DASHBOARD_CACHE_PREFIX = "erp.hr.executiveDashboard.v4";
+const DASHBOARD_CACHE_PREFIX = "erp.hr.executiveDashboard.v5";
 /** Older keys — read as fallback so a version bump does not flash empty / Unassigned. */
 const DASHBOARD_CACHE_LEGACY_PREFIXES = [
+  "erp.hr.executiveDashboard.v4",
   "erp.hr.executiveDashboard.v3",
   "erp.hr.executiveDashboard.v2",
   "erp.hr.executiveDashboard.v1",

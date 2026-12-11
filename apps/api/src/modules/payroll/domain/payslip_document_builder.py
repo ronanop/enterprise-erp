@@ -18,6 +18,9 @@ def _earning_rows(bd: dict, gross: float) -> list[dict[str, Any]]:
         {"code": "hra", "label": "HRA", "amount": _f(bd.get("hra"))},
         {"code": "special", "label": "Special Allowance", "amount": _f(bd.get("special_allowance"))},
     ]
+    telephone = _f(bd.get("telephone_allowance"))
+    if telephone > 0:
+        rows.append({"code": "telephone", "label": "Telephone Allowance", "amount": telephone})
     room = gross - sum(row["amount"] for row in rows)
     for code, label, key in (
         ("ot", "Overtime", "overtime_pay"),
@@ -58,6 +61,7 @@ def build_payslip_document(
     employer_contribution: Decimal | float,
     component_breakdown: dict | None,
     day_summary: dict | None,
+    tds_amount: Decimal | float | None = None,
 ) -> dict[str, Any]:
     bd = component_breakdown or {}
     day = day_summary or bd.get("day_summary") or {}
@@ -65,16 +69,17 @@ def build_payslip_document(
 
     earnings = _earning_rows(bd, _f(gross_earnings or bd.get("gross")))
 
-    pf_total = _f(bd.get("pf_total") or (_f(bd.get("pf_employee")) + _f(bd.get("pf_employer"))))
+    # Employee-facing slip: show employee PF only (no employer PF / PF total break-up).
     deductions = [
         {"code": "pf_employee", "label": "Employee PF", "amount": _f(bd.get("pf_employee"))},
-        {"code": "pf_employer", "label": "Employer PF", "amount": _f(bd.get("pf_employer"))},
-        {"code": "pf_total", "label": "PF (Total)", "amount": pf_total},
     ]
     if _f(bd.get("esi_employee")) > 0:
         deductions.append({"code": "esi", "label": "ESI", "amount": _f(bd.get("esi_employee"))})
     if _f(bd.get("professional_tax")) > 0:
         deductions.append({"code": "pt", "label": "Professional Tax", "amount": _f(bd.get("professional_tax"))})
+    tds = _f(tds_amount if tds_amount is not None else bd.get("tds"))
+    if tds > 0:
+        deductions.append({"code": "tds", "label": "Income Tax (TDS)", "amount": tds})
     if _f(bd.get("deduction_adjustments")) > 0:
         deductions.append(
             {
@@ -84,15 +89,17 @@ def build_payslip_document(
             }
         )
 
+    paid = _f(paid_days or bd.get("paid_days"))
     attendance = {
         "period_days": _f(period_days or bd.get("period_days")),
-        "paid_days": _f(paid_days or bd.get("paid_days")),
-        "payable_days": _f(paid_days or bd.get("paid_days")),
+        "paid_days": paid,
+        "payable_days": paid,
         "lop_days": _f(lop_days),
         "leave_days": _f(leave_days),
         "scheduled_working": _f(counts.get("scheduled_working") if counts else 0),
         "paid_leave": _f(counts.get("paid_leave") if counts else 0),
         "unpaid_leave": _f(counts.get("unpaid_leave") if counts else 0),
+        # Present = attendance punches only — never invent from payable days.
         "present": _f(counts.get("present") if counts else 0),
         "absent": _f(counts.get("absent") if counts else 0),
         "half_day": _f(counts.get("half_day") if counts else 0),
@@ -100,8 +107,9 @@ def build_payslip_document(
         "holiday": _f(counts.get("holiday") if counts else 0),
         "sandwich_lop": _f(counts.get("sandwich_lop") if counts else 0),
     }
-    if counts and "late" in counts:
-        attendance["late_count"] = _f(counts.get("late"))
+    attendance["late_count"] = _f(counts.get("late") if counts else 0)
+    attendance["half_day"] = _f(counts.get("half_day") if counts else 0)
+    attendance["sandwich_lop"] = _f(counts.get("sandwich_lop") if counts else 0)
 
     doc: dict[str, Any] = {
         "version": 1,
@@ -149,13 +157,19 @@ def format_payslip_text(doc: dict[str, Any]) -> str:
         f"Employee: {emp.get('name') or '-'} ({emp.get('code') or emp.get('id')})",
         "-" * 42,
         "ATTENDANCE (payroll cycle)",
-        f"  Payable days      {att.get('paid_days', 0)} / {att.get('period_days', 30)}",
+        f"  Period days       {att.get('period_days', 30)}",
+        f"  Payable days      {att.get('payable_days', att.get('paid_days', 0))}",
+        f"  Scheduled working {att.get('scheduled_working', 0)}",
         f"  Present           {att.get('present', 0)}",
+        f"  Absent            {att.get('absent', 0)}",
+        f"  Half day          {att.get('half_day', 0)}",
         f"  Paid leave        {att.get('paid_leave', 0)}",
+        f"  Unpaid leave      {att.get('unpaid_leave', 0)}",
+        f"  LOP days          {att.get('lop_days', 0)}",
+        f"  Sandwich LOP      {att.get('sandwich_lop', 0)}",
         f"  Weekly off        {att.get('week_off', 0)}",
         f"  Holiday           {att.get('holiday', 0)}",
-        f"  LOP days          {att.get('lop_days', 0)}",
-        f"  Leave (requests)  {att.get('leave_days', 0)}",
+        f"  Late count        {att.get('late_count', 0)}",
         "-" * 42,
         "EARNINGS",
     ]
@@ -164,16 +178,14 @@ def format_payslip_text(doc: dict[str, Any]) -> str:
     lines.append(f"  {'Gross'.ljust(22)} {_inr(summary.get('gross'))}")
     lines.extend(["-" * 42, "DEDUCTIONS"])
     for row in doc.get("deductions") or []:
-        if row.get("code") == "pf_total":
-            continue
         lines.append(f"  {str(row.get('label', '')).ljust(22)} {_inr(row.get('amount'))}")
-    lines.append(f"  {'PF Total'.ljust(22)} {_inr(summary.get('total_deductions'))}")
+    lines.append(f"  {'Total Deductions'.ljust(22)} {_inr(summary.get('total_deductions'))}")
     lines.extend(
         [
             "-" * 42,
             f"  {'NET PAY'.ljust(22)} {_inr(summary.get('net_pay'))}",
             "-" * 42,
-            f"  Employer cost (PF etc.) {_inr(summary.get('employer_contribution'))}",
+            f"  Employer Contribution {_inr(summary.get('employer_contribution'))}",
             "=" * 42,
         ]
     )

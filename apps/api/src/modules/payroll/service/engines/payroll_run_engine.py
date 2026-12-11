@@ -38,12 +38,32 @@ class PayrollRunEngine:
         deduction_adjustments: Decimal | int | float | None = None,
         adjustment_labels: dict | None = None,
         policy: dict | None = None,
+        structure_components: dict | None = None,
     ) -> dict:
-        """Build earnings, deductions, and net from gross and company policy."""
+        """Build earnings, deductions, and net from gross and company policy.
+
+        When ``structure_components`` is provided (basic/hra/special/telephone/
+        employer_contribution from pay_salary_structure), those amounts are used
+        instead of re-splitting CTC as employee gross.
+        """
         resolved = resolve_policy(policy)
         use_legacy = policy is None
+        struct = structure_components or {}
+        structure_employer_raw = Decimal(str(struct.get("employer_contribution") or 0)) if struct else Decimal("0")
+        structure_employer = _money(structure_employer_raw) if structure_employer_raw > 0 else None
+        monthly_basic = _money(Decimal(str(struct.get("basic") or 0))) if struct else Decimal("0")
+        monthly_hra = _money(Decimal(str(struct.get("hra") or 0))) if struct else Decimal("0")
+        monthly_special = _money(Decimal(str(struct.get("special") or 0))) if struct else Decimal("0")
+        monthly_telephone = _money(Decimal(str(struct.get("telephone") or 0))) if struct else Decimal("0")
+        structure_line_total = monthly_basic + monthly_hra + monthly_special + monthly_telephone
+        structure_employee_gross = _money(
+            Decimal(str(struct.get("employee_gross") or 0)) if struct else Decimal("0")
+        )
+        has_structure_lines = structure_line_total > 0
+        has_structure = bool(struct) and (
+            has_structure_lines or structure_employee_gross > 0 or structure_employer is not None
+        )
 
-        monthly_gross = Decimal(str(gross_amount or 0))
         denom = Decimal(str(period_days if period_days is not None else _STANDARD_DAYS))
         # Excel default: calendar period days. Only force 30 when policy explicitly says so.
         if str(resolved.get("salary_proration_mode") or "") == SalaryProrationMode.FIXED_30_DAY_FACTOR.value:
@@ -52,22 +72,40 @@ class PayrollRunEngine:
             denom = FIXED_SALARY_DAYS
         if denom <= 0:
             denom = _STANDARD_DAYS
-        gross = monthly_gross
+
+        if has_structure_lines:
+            monthly_gross = _money(structure_line_total)
+        elif has_structure and structure_employee_gross > 0:
+            monthly_gross = structure_employee_gross
+        else:
+            monthly_gross = Decimal(str(gross_amount or 0))
+            monthly_basic = monthly_hra = monthly_special = monthly_telephone = Decimal("0")
+
+        factor = Decimal("1")
         if prorate and paid_days is not None:
             factor = Decimal(str(paid_days)) / denom
-            gross = _money(monthly_gross * factor)
+        gross = _money(monthly_gross * factor)
 
-        if use_legacy:
+        if has_structure_lines:
+            basic = _money(monthly_basic * factor)
+            hra = _money(monthly_hra * factor)
+            special_allowance = _money(monthly_special * factor)
+            telephone_pay = _money(monthly_telephone * factor)
+        elif use_legacy:
             basic = _money(gross * _LEGACY_BASIC_RATE)
             hra = _money(gross * _LEGACY_HRA_RATE)
             special_allowance = _money(gross - basic - hra)
+            telephone_pay = Decimal("0")
         else:
             basic, hra, special_allowance = split_earnings(gross, resolved)
+            telephone_pay = Decimal("0")
+            monthly_basic, monthly_hra, monthly_special = split_earnings(monthly_gross, resolved)
+            monthly_telephone = Decimal("0")
 
         ot_minutes = Decimal(str(overtime_minutes or 0))
         overtime_pay = Decimal("0")
         if ot_minutes > 0:
-            hourly_basic = basic / denom / Decimal("8")
+            hourly_basic = (monthly_basic if has_structure_lines else basic) / denom / Decimal("8")
             overtime_pay = _money(hourly_basic * Decimal("1.5") * (ot_minutes / Decimal("60")))
 
         bonus = _money(Decimal(str(bonus_amount or 0)))
@@ -77,14 +115,16 @@ class PayrollRunEngine:
         add_ons = overtime_pay + bonus + earn_adj
         if add_ons:
             gross = _money(gross + add_ons)
-            if use_legacy:
-                basic = _money(gross * _LEGACY_BASIC_RATE)
-                hra = _money(gross * _LEGACY_HRA_RATE)
-                special_allowance = _money(gross - basic - hra)
-            else:
-                basic, hra, special_allowance = split_earnings(gross, resolved)
+            # Structure lines stay as assigned; only policy/legacy re-split when no structure lines.
+            if not has_structure_lines:
+                if use_legacy:
+                    basic = _money(gross * _LEGACY_BASIC_RATE)
+                    hra = _money(gross * _LEGACY_HRA_RATE)
+                    special_allowance = _money(gross - basic - hra)
+                else:
+                    basic, hra, special_allowance = split_earnings(gross, resolved)
 
-        if use_legacy:
+        if use_legacy and not has_structure:
             from modules.payroll.service.engines.statutory_contribution_engine import (
                 StatutoryContributionEngine,
             )
@@ -104,7 +144,9 @@ class PayrollRunEngine:
             net_pay = _money(gross - total_deductions)
         else:
             pf_on_lop = str(resolved.get("pf_on_lop") or PfOnLopMode.PERCENTAGE_OF_PF_WAGE.value)
-            monthly_basic, monthly_hra, monthly_special = split_earnings(monthly_gross, resolved)
+            if not has_structure_lines:
+                monthly_basic, monthly_hra, monthly_special = split_earnings(monthly_gross, resolved)
+                monthly_telephone = Decimal("0")
             paid_for_pf = (
                 denom
                 if pf_on_lop == PfOnLopMode.FIXED.value
@@ -116,7 +158,7 @@ class PayrollRunEngine:
                 basic=monthly_basic,
                 special=monthly_special,
                 hra=monthly_hra,
-                telephone=Decimal("0"),
+                telephone=monthly_telephone,
                 paid_days=paid_for_pf,
                 period_days=denom,
                 period_start=period_start,
@@ -126,12 +168,16 @@ class PayrollRunEngine:
             total_deductions, net_pay, employer_contribution = compute_net_and_deductions(
                 gross, statutory, resolved, deduction_adjustments=ded_adj
             )
+            # Prefer structure employer M so CTC matches the assigned structure.
+            if structure_employer is not None and structure_employer > 0:
+                employer_contribution = structure_employer
 
         labels = adjustment_labels or {}
         breakdown = {
             "basic": float(basic),
             "hra": float(hra),
             "special_allowance": float(special_allowance),
+            "telephone_allowance": float(telephone_pay if has_structure_lines else 0),
             "overtime_pay": float(overtime_pay),
             "overtime_minutes": float(ot_minutes),
             "bonus": float(bonus),
@@ -156,12 +202,15 @@ class PayrollRunEngine:
             "esi_employer": float(statutory.get("esi_employer", 0)),
             "esi_applies": bool(statutory.get("esi_applies", False)),
             "gross": float(gross),
+            "monthly_ctc": float(struct.get("monthly_ctc") or 0) if has_structure else None,
+            "structure_employer_contribution": float(structure_employer or 0) if has_structure else None,
             "paid_days": float(paid_days if paid_days is not None else denom),
             "period_days": float(denom),
             "prorated": prorate,
             "net_pay_formula": resolved.get("net_pay_formula"),
             "pf_mode": resolved.get("pf_mode"),
             "policy_source": policy.get("source") if policy else "legacy",
+            "structure_wired": has_structure,
         }
 
         return {

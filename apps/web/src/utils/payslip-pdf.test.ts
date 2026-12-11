@@ -131,13 +131,23 @@ describe("payslipFigures", () => {
     const figures = payslipFigures(slip());
     const basic = figures.earnings.find((row) => row.label === "Basic");
     const bonus = figures.earnings.find((row) => row.label === "Bonus");
-    expect(figures.salaryDays).toBe(22);
+    expect(figures.salaryDays).toBe(30);
+    expect(figures.payableDays).toBe(30);
     expect(basic?.yearly).toBe(360000);
     expect(bonus?.yearly).toBe(5000);
     expect(figures.yearlyGross).toBe(65000 * 12 + 5000);
-    expect(figures.deductions.map((row) => row.label)).toEqual(["Employee PF", "Professional Tax"]);
+    expect(figures.deductions.map((row) => row.label)).toEqual([
+      "Employee PF",
+      "Professional Tax",
+      "EDLI (0.5%)",
+      "PF Admin Charges (0.5%)",
+    ]);
+    // Total Deduction (B) stays employee-only; EDLI/Admin are listed but not summed.
+    expect(figures.monthlyDeductions).toBe(3800);
     // Dec 2025 ceiling ₹15k → ER 12% (EPS+EPF) = 1800 (ignore stale labeled 3600)
     expect(figures.employerPf).toBe(1800);
+    expect(figures.employerEdli).toBe(75);
+    expect(figures.employerAdmin).toBe(75);
     expect(figures.employerContribution).toBe(1800 + figures.employerEsi);
     expect(figures.costToCompany).toBe(70000 + figures.employerContribution);
     expect(figures.employerEps).toBeGreaterThanOrEqual(0);
@@ -164,28 +174,33 @@ describe("payslipFigures", () => {
     expect(figures.monthlyGross).toBe(65000);
   });
 
-  it("restores a full month and shows loss of pay once", () => {
+  it("keeps posted earned amounts so slip net matches list net (no LOP invent)", () => {
     const factor = 29 / 30;
+    const gross = Math.round(65000 * factor);
+    const net = gross - 3600;
     const figures = payslipFigures(
       slip({
         payableDays: 29,
         lopDays: 1,
         earnings: [
-          { label: "Basic", amount: 30000 * factor },
-          { label: "HRA", amount: 15000 * factor },
-          { label: "Special Allowance", amount: 20000 * factor },
+          { label: "Basic", amount: Math.round(30000 * factor) },
+          { label: "HRA", amount: Math.round(15000 * factor) },
+          { label: "Special Allowance", amount: Math.round(20000 * factor) },
         ],
         deductions: [{ label: "Employee PF", amount: 3600 }],
-        gross: 65000 * factor,
+        gross,
         totalDeductions: 3600,
-        net: 65000 * factor - 3600,
+        net,
       }),
     );
-    expect(figures.monthlyGross).toBe(65000);
-    expect(figures.lopAmount).toBe(65000 - Math.round(65000 * factor));
-    const lop = figures.deductions.find((row) => /leave without pay/i.test(row.label));
-    expect(lop?.yearly).toBe(lop?.monthly);
-    expect(figures.yearlyDeductions).toBe(3600 * 12 + (lop?.monthly ?? 0));
+    expect(figures.monthlyGross).toBe(
+      Math.round(30000 * factor) + Math.round(15000 * factor) + Math.round(20000 * factor),
+    );
+    // Gap vs full-month rate for yearly/projection — not a Leave Without Pay deduction line.
+    expect(figures.lopAmount).toBeGreaterThan(0);
+    expect(figures.deductions.some((row) => /leave without pay/i.test(row.label))).toBe(false);
+    expect(figures.net).toBe(net);
+    expect(figures.payableDays).toBe(29);
   });
 });
 
@@ -297,12 +312,15 @@ describe("payslipProjection", () => {
         net: 194000,
       }),
     );
-    // CTC employer = 12% (EPS+EPF) = 3000; EDLI+Admin info-only (₹250), not in CTC total
+    // CTC employer = 12% (EPS+EPF) = 3000; EDLI+Admin listed in Deductions (B), not in CTC / Net
     expect(figures.employerPf).toBe(3000);
     expect(figures.employerEps).toBe(2083);
     expect(figures.employerEpf).toBe(917);
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
+    expect(figures.deductions.some((row) => row.label === "EDLI (0.5%)")).toBe(true);
+    expect(figures.deductions.some((row) => row.label === "PF Admin Charges (0.5%)")).toBe(true);
+    expect(figures.monthlyDeductions).toBe(3000);
     expect(figures.employerEps + figures.employerEpf).toBe(3000);
     expect(
       figures.employerEps +
@@ -441,7 +459,7 @@ describe("payslipProjection", () => {
     expect(ctx.missingMonths).toBe(0);
   });
 
-  it("deducts LOP once and does not subtract it again from annual projection (Scenario C)", () => {
+  it("projects remaining months from posted earned gross without inventing LOP (Scenario C)", () => {
     const factor = 29.5 / 30;
     const high = slip({
       month: "2026-11",
@@ -459,20 +477,26 @@ describe("payslipProjection", () => {
       lopDays: 0.5,
     });
     const figures = payslipFigures(high);
-    expect(figures.monthlyGross).toBe(197000);
-    expect(figures.lopAmount).toBeGreaterThan(0);
+    expect(figures.net).toBe(high.net);
+    // lopAmount is the full-month vs earned gap for projection/yearly — not a deduction line.
+    expect(figures.deductions.some((row) => /leave without pay/i.test(row.label))).toBe(false);
+    const recurring =
+      Math.round(120000 * factor) + Math.round(60000 * factor) + Math.round(17000 * factor);
+    expect(figures.monthlyGross).toBe(recurring);
     const ctx = context({
       ytdEarnings: high.gross,
-      ytdDeductions: 1800 + figures.lopAmount,
+      ytdDeductions: 1800,
       ytdNet: high.net,
       ytdTds: null,
-      ytdLop: figures.lopAmount,
+      ytdLop: 0,
       ytdMonths: 1,
       monthsLeft: 4,
       nextMonths: ["2026-12", "2027-01", "2027-02", "2027-03"],
     });
     const projection = payslipProjection(figures, ctx, "new");
-    expect(projection.earnings).toBe(high.gross + 197000 * 4);
+    // YTD earned + full-month recurring × remaining (unscale LOP month for future pay).
+    const fullMonthRecurring = Math.round(recurring / factor);
+    expect(projection.earnings).toBe(high.gross + fullMonthRecurring * 4);
   });
 
   it("injects TDS into Deduction (B) and fills tax summary from projected gross", () => {
@@ -504,10 +528,12 @@ describe("payslipProjection", () => {
       ytdLabel: "April 2026 – September 2026",
     });
     const { figures, projection } = buildPayslipView(high, ctx);
-    const tdsRow = figures.deductions.find((row) => /tds|income tax/i.test(row.label));
+    // Deduction (B) stays posted-only — do not invent TDS that changes Net vs list.
+    expect(figures.deductions.some((row) => /tds|income tax/i.test(row.label))).toBe(false);
+    expect(figures.net).toBe(high.net);
+    expect(figures.monthlyDeductions).toBe(1800);
     expect(projection.earnings).toBe(197000 * 5 + 197000 * 6);
-    expect(tdsRow?.monthly).toBeGreaterThan(0);
-    expect(figures.monthlyDeductions).toBe(1800 + (tdsRow?.monthly ?? 0));
+    expect(projection.monthTds).toBeGreaterThan(0);
     expect(projection.tax.annualGross).toBe(projection.earnings);
     expect(projection.tax.standardDeduction).toBe(75000);
     expect(projection.tax.hraExemption).toBe(0);
@@ -516,11 +542,6 @@ describe("payslipProjection", () => {
     expect(projection.tax.taxableIncome).toBe(Math.max(0, projection.earnings - 75000));
     expect(projection.tax.estimatedAnnualTax).toBe(tdsForTheYear(projection.earnings));
     expect(projection.tdsYear).toBe(projection.tax.estimatedAnnualTax);
-    expect(projection.tax.ytdTds).toBe(tdsRow?.monthly ?? 0);
-    expect(projection.tax.balanceTds).toBe(
-      Math.max(0, projection.tax.estimatedAnnualTax - projection.tax.ytdTds),
-    );
-    expect(projection.monthTds).toBe(tdsRow?.monthly);
   });
 
   it("keeps an existing TDS line and uses it for YTD / balance (Scenario D)", () => {

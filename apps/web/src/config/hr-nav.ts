@@ -9,6 +9,7 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  CalendarRange,
   ClipboardCheck,
   ClipboardList,
   FileStack,
@@ -17,6 +18,7 @@ import {
   FileBarChart,
   FilePenLine,
   FileText,
+  FolderOpen,
   Gift,
   LayoutDashboard,
   MessageSquarePlus,
@@ -61,13 +63,13 @@ export type HrNavGroup = {
 export type HrNavAccessToggle = { navKey: string; title: string };
 export type HrNavAccessGroup = { label: string; items: HrNavAccessToggle[] };
 
-/** Flat order: Dashboard → hire → employees cluster → pay → utilities → offboarding → biometric. */
+/** Flat order: Dashboard → hire → employees → pay → reports → utilities → offboarding. */
 export const hrNavGroups: HrNavGroup[] = [
   {
     label: "",
     items: [
       {
-        title: "Dashboard & Reports",
+        title: "Dashboard",
         href: "/hr",
         icon: LayoutDashboard,
         description: "Executive HR overview & analytics",
@@ -180,13 +182,6 @@ export const hrNavGroups: HrNavGroup[] = [
             navKey: "payroll-payslip",
           },
           {
-            title: "Report export",
-            href: "/hr/payroll?section=report-export",
-            icon: FileBarChart,
-            description: "Office / Client payroll report with Excel, CSV, and print",
-            navKey: "payroll-report-export",
-          },
-          {
             title: "Revised salary",
             href: "/hr/payroll?section=revised-salary",
             icon: FilePenLine,
@@ -206,6 +201,57 @@ export const hrNavGroups: HrNavGroup[] = [
             icon: Settings2,
             description: "30-day salary basis, sandwich, and PF",
             navKey: "payroll-salary-configuration",
+          },
+        ],
+      },
+      {
+        title: "Reports",
+        href: "/hr/reports",
+        icon: FileBarChart,
+        description: "Timesheet, payroll, attendance, OT & leave request reports",
+        expandOnly: true,
+        children: [
+          {
+            title: "Timesheet report",
+            href: "/hr/reports/timesheet",
+            icon: ClipboardList,
+            description: "Employee × day attendance matrix with Excel / CSV export",
+            navKey: "report-timesheet",
+          },
+          {
+            title: "Payroll report",
+            href: "/hr/reports/payroll",
+            icon: Wallet,
+            description: "Office / Client payroll report with Excel, CSV, and print",
+            navKey: "report-payroll",
+          },
+          {
+            title: "Attendance report",
+            href: "/hr/reports/attendance",
+            icon: ClipboardCheck,
+            description: "Attendance summaries by status, department & late arrivals",
+            navKey: "report-attendance",
+          },
+          {
+            title: "Leave · OT · OD",
+            href: "/hr/reports/leave-ot",
+            icon: CalendarDays,
+            description: "Leave, OT and OD requests — Excel & PDF",
+            navKey: "report-leave-ot",
+          },
+          {
+            title: "Comp Off · Attendance Reg",
+            href: "/hr/reports/comp-off-attendance",
+            icon: FolderOpen,
+            description: "Comp Off and Attendance Regularisation — Excel & PDF",
+            navKey: "report-comp-off-attendance",
+          },
+          {
+            title: "Cycle cut report",
+            href: "/hr/reports/cycle-cut",
+            icon: CalendarRange,
+            description: "21st snapshot and month-end close — leave, OD, present, regularization",
+            navKey: "report-cycle-cut",
           },
         ],
       },
@@ -263,7 +309,7 @@ export const hrNavGroups: HrNavGroup[] = [
         title: "IT & Admin",
         href: "/hr/it-admin",
         icon: MonitorCog,
-        description: "Meeting rooms, stock storage, requisitions & biometric devices",
+        description: "Meeting rooms, stock, requisitions, devices, forms & superadmin",
         expandOnly: true,
         children: [
           {
@@ -302,6 +348,21 @@ export const hrNavGroups: HrNavGroup[] = [
             description: "Device registry & punch sync API",
             navKey: "biometric-devices",
           },
+          {
+            title: "Lead Web Form",
+            href: "https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=wYYSMPwX2kiEseoRX2d4tKRY4d-KeFJLoGvKu8A4eYlUMUowWkswNlBHUzI4N0VFTlpHNEJZOVBHTC4u",
+            icon: MessageSquarePlus,
+            description: "Share feedback via Microsoft Forms",
+            external: true,
+            navKey: "feedback-form",
+          },
+          {
+            title: "Superadmin Panel",
+            href: "/hr/superadmin",
+            icon: Shield,
+            description: "Assign HR module users - visible only to HR module admins",
+            superAdminOnly: true,
+          },
         ],
       },
       {
@@ -310,21 +371,6 @@ export const hrNavGroups: HrNavGroup[] = [
         icon: UserMinus,
         description: "Resignation, clearance, exit interview & FNF",
         navKey: "offboarding",
-      },
-      {
-        title: "Feedback Form",
-        href: "https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=wYYSMPwX2kiEseoRX2d4tKRY4d-KeFJLoGvKu8A4eYlUMUowWkswNlBHUzI4N0VFTlpHNEJZOVBHTC4u",
-        icon: MessageSquarePlus,
-        description: "Share feedback via Microsoft Forms",
-        external: true,
-        navKey: "feedback-form",
-      },
-      {
-        title: "Superadmin Panel",
-        href: "/hr/superadmin",
-        icon: Shield,
-        description: "Assign HR module users - visible only to HR module admins",
-        superAdminOnly: true,
       },
     ],
   },
@@ -356,6 +402,7 @@ export function collectHrNavKeys(groups: HrNavGroup[] = hrNavGroups): string[] {
       if (item.superAdminOnly) continue;
       if (item.children?.length) {
         for (const child of item.children) {
+          if (child.superAdminOnly) continue;
           if (child.navKey) keys.push(child.navKey);
         }
       } else if (item.navKey) {
@@ -377,7 +424,10 @@ export function hrNavAccessGroups(groups: HrNavGroup[] = hrNavGroups): HrNavAcce
         out.push({
           label: item.title,
           items: item.children
-            .filter((child): child is HrNavItem & { navKey: string } => Boolean(child.navKey))
+            .filter(
+              (child): child is HrNavItem & { navKey: string } =>
+                Boolean(child.navKey) && !child.superAdminOnly,
+            )
             .map((child) => ({ navKey: child.navKey, title: child.title })),
         });
         continue;

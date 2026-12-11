@@ -820,6 +820,7 @@ export type AttendanceFilterOptions = {
     managerId: string;
     branchId?: string;
     companyId?: string;
+    tags?: string[];
   }[];
 };
 
@@ -871,6 +872,7 @@ export async function loadAttendanceFilterOptions(): Promise<AttendanceFilterOpt
         managerId: e.reportingManagerId,
         branchId: e.branchId,
         companyId: e.companyId,
+        tags: employeeWorkforceTags(e),
       })),
     };
   }

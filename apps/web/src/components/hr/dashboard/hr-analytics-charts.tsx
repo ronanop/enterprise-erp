@@ -28,22 +28,22 @@ import type {
   StackedAttendancePoint,
 } from "@/types/hr-executive-dashboard";
 
-/** HR chart palette on the enterprise series colors. */
+/** HR chart palette — TeamPulse emerald-forward series. */
 export const HR_CHART_COLORS = [
-  "#0369A1",
-  "#00BBAA",
-  "#01BD7E",
-  "#FF8904",
-  "#155DFD",
-  "#FF2057",
+  "#059669",
+  "#0D9488",
+  "#0284C7",
+  "#F59E0B",
+  "#6366F1",
+  "#E11D48",
 ] as const;
 
-const FUNNEL_COLORS = ["#0F766E", "#01BD7E", "#FFB020", "#155DFD", "#FF5C8A"];
+const FUNNEL_COLORS = ["#047857", "#059669", "#F59E0B", "#0284C7", "#E11D48"];
 
 const GENDER_COLORS: Record<string, string> = {
-  Male: "#155DFD",
-  Female: "#FF5C8A",
-  Other: "#475569",
+  Male: "#0284C7",
+  Female: "#059669",
+  Other: "#64748B",
 };
 
 type FormatFn = (n: number) => string;
@@ -77,7 +77,7 @@ function ChartShell({
   return (
     <div
       className={cn(
-        "group relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-[var(--hrms-card-shadow)]",
+        "group relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card p-5 shadow-sm",
         "transition-[box-shadow,border-color] duration-200 hover:border-primary/25 hover:shadow-md",
         className,
       )}
@@ -643,11 +643,11 @@ export function PremiumFunnelChart({
 }
 
 const STACK_KEYS = [
-  { key: "present", label: "Present", color: "#01BD7E" },
-  { key: "absent", label: "Absent", color: "#FF5C8A" },
-  { key: "leave", label: "Leave", color: "#FFB020" },
-  { key: "halfDay", label: "Half Day", color: "#155DFD" },
-  { key: "late", label: "Late", color: "#475569" },
+  { key: "present", label: "Present", color: "#059669" },
+  { key: "absent", label: "Absent", color: "#E11D48" },
+  { key: "leave", label: "Leave", color: "#F59E0B" },
+  { key: "halfDay", label: "Half Day", color: "#0284C7" },
+  { key: "late", label: "Late", color: "#64748B" },
 ] as const;
 
 export function PremiumStackedBarChart({
@@ -756,7 +756,7 @@ export function PremiumStackedBarChart({
   );
 }
 
-const ATTENDANCE_THIS = "#155DFD";
+const ATTENDANCE_THIS = "#059669";
 const ATTENDANCE_LAST = "#94A3B8";
 const ATTENDANCE_ABSENT = "#FF5C8A";
 const ATTENDANCE_HALF = "#FFB020";
@@ -998,10 +998,10 @@ export function PremiumLineChart({
 }
 
 const LEAVE_LINES = [
-  { key: "casual", label: "Casual", color: "#0F766E" },
-  { key: "sick", label: "Sick", color: "#FFB020" },
-  { key: "earned", label: "Earned", color: "#01BD7E" },
-  { key: "unpaid", label: "Unpaid", color: "#155DFD" },
+  { key: "casual", label: "Casual", color: "#0D9488" },
+  { key: "sick", label: "Sick", color: "#F59E0B" },
+  { key: "earned", label: "Earned", color: "#059669" },
+  { key: "unpaid", label: "Unpaid", color: "#0284C7" },
 ] as const;
 
 export function PremiumMultiLineChart({
@@ -1074,7 +1074,7 @@ export function PremiumMultiLineChart({
   );
 }
 
-const ONBOARDING_BAR_COLORS = ["#155DFD", "#01BD7E", "#FFB020"];
+const ONBOARDING_BAR_COLORS = ["#0284C7", "#059669", "#F59E0B"];
 
 export function PremiumProgressBars({
   title,

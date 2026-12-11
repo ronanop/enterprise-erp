@@ -185,15 +185,17 @@ export function LeaveManagementPage() {
               (href?.includes("view=on-leave-today") && onLeaveTodayView);
             const inner = (
               <>
-                <p className="text-[10px] font-normal tracking-wide text-white/75 uppercase">{label}</p>
-                <p className="mt-0.5 text-lg font-normal text-white tabular-nums">{value}</p>
+                <p className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                  {label}
+                </p>
+                <p className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">{value}</p>
               </>
             );
-            const hero =
-              "relative overflow-hidden rounded-lg border border-white/10 px-3 py-2 text-white shadow-sm bg-[linear-gradient(135deg,var(--kpi-hero-from)_0%,var(--kpi-hero-via)_45%,var(--kpi-hero-to)_100%)]";
+            const card =
+              "relative overflow-hidden rounded-xl border border-border/70 bg-card px-3 py-2 shadow-sm bg-[linear-gradient(135deg,var(--kpi-hero-from)_0%,var(--kpi-hero-via)_45%,var(--kpi-hero-to)_100%)]";
             if (!href) {
               return (
-                <div key={label} className={hero}>
+                <div key={label} className={card}>
                   {inner}
                 </div>
               );
@@ -203,9 +205,10 @@ export function LeaveManagementPage() {
                 key={label}
                 href={href}
                 className={cn(
-                  hero,
-                  "block cursor-pointer transition-[filter] duration-200 hover:brightness-[1.06]",
-                  active && "ring-2 ring-white/40 ring-offset-2 ring-offset-background",
+                  card,
+                  "block cursor-pointer transition-[box-shadow,border-color] duration-200 hover:border-border hover:shadow-md",
+                  active &&
+                    "border-emerald-500/40 ring-2 ring-emerald-500/25 ring-offset-2 ring-offset-background",
                 )}
               >
                 {inner}

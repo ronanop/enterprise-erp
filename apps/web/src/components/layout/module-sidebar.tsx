@@ -225,10 +225,10 @@ export function ModuleSidebar({
                     onClick={onItemNavigate ? () => onItemNavigate(collapsedTarget) : undefined}
                     {...warmHandlers(collapsedTarget)}
                     className={cn(
-                      "relative flex size-10 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
+                      "relative flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring motion-reduce:transition-none",
                       active
-                        ? "bg-sidebar-accent text-sidebar-primary shadow-sm ring-1 ring-sidebar-primary/30"
-                        : "bg-white/[0.08] text-sidebar-foreground/80 hover:bg-white/[0.14] hover:text-sidebar-foreground",
+                        ? "bg-sidebar-accent text-sidebar-primary shadow-sm ring-1 ring-sidebar-primary/25"
+                        : "bg-muted/60 text-sidebar-foreground/70 hover:bg-sidebar-accent/80 hover:text-sidebar-foreground",
                     )}
                   >
                     {Icon ? (
@@ -364,7 +364,7 @@ export function ModuleSidebar({
             className={cn(
               "cursor-pointer bg-transparent text-sidebar-foreground/70 shadow-none transition-colors duration-200 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:scale-100",
               collapsed
-                ? "size-10 rounded-full bg-white/[0.08] p-0 hover:bg-white/[0.14]"
+                ? "size-10 rounded-xl bg-muted/60 p-0 hover:bg-sidebar-accent"
                 : "w-full justify-center",
             )}
             onClick={toggle}
@@ -408,13 +408,13 @@ function ModuleNavLink({
     nested ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-2 text-[13px]",
     hasKids && "pr-9",
     active
-      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+      ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground shadow-sm"
+      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
   );
   const content = (
     <>
       {active && !nested ? (
-        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" aria-hidden />
+        <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-sidebar-primary" aria-hidden />
       ) : null}
       {Icon ? (
         <Icon

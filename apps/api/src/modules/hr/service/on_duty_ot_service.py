@@ -255,9 +255,16 @@ class OtAllotmentService:
         self._master = HrMasterDataAdapter(db)
         self._audit = PlatformAuditFacade(db)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        return self._repo.list_rows(ctx, cid)
+        return self._repo.list_rows(ctx, cid, date_from=date_from, date_to=date_to)
 
     def get(self, ctx: TenantContext, row_id: UUID):
         row = self._repo.get(ctx, row_id)

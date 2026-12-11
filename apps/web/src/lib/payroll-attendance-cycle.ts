@@ -86,6 +86,7 @@ function presentWeight(status: string): number {
     case "early_exit":
     case "on_duty":
     case "miss_punch":
+    case "missed_punch":
       return 1;
     case "half_day":
       return 0.5;
@@ -164,7 +165,8 @@ export function summarizePayrollAttendance(
     for (const r of rows) {
       const day = String(r.attendanceDate || "").slice(0, 10);
       if (!day) continue;
-      statusByDate.set(day, String(r.status || "").toLowerCase());
+      const raw = String(r.apiStatus || r.status || "").toLowerCase();
+      statusByDate.set(day, raw === "missed_punch" ? "miss_punch" : raw);
     }
 
     const leaveDates = new Set<string>();

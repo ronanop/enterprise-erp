@@ -2,14 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlarmClock,
   CalendarDays,
+  Clock,
   Download,
   FileText,
   List,
   Pencil,
   Scale,
   Upload,
+  UserCheck,
   UserRound,
+  UserX,
+  type LucideIcon,
 } from "lucide-react";
 
 import {
@@ -32,7 +37,7 @@ import { SetupConfirmDialog } from "@/components/hr/setup/setup-confirm";
 import { SetupField, SetupSelect } from "@/components/hr/setup/setup-drawer";
 import { toast, SetupToastHost } from "@/components/hr/setup/setup-toast";
 import { EmsPagination, EmsSkeleton } from "@/components/hr/workforce/ems-primitives";
-import { PageHeader } from "@/components/layout/page-header";
+import { usePageChromeTitle } from "@/components/layout/page-chrome-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -64,11 +69,36 @@ const PAGE_SIZE = 15;
 
 type ViewMode = "table" | "employee" | "calendar" | "leave-adjust";
 
-const STAT_CARDS: { key: AttendanceStatBucket; label: string }[] = [
-  { key: "present", label: "Today's Present" },
-  { key: "absent", label: "Today's Absent" },
-  { key: "half_day", label: "Half Day" },
-  { key: "late", label: "Late Arrivals" },
+const STAT_CARDS: {
+  key: AttendanceStatBucket;
+  label: string;
+  icon: LucideIcon;
+  iconClass: string;
+}[] = [
+  {
+    key: "present",
+    label: "Today's Present",
+    icon: UserCheck,
+    iconClass: "bg-emerald-50 text-emerald-700",
+  },
+  {
+    key: "absent",
+    label: "Today's Absent",
+    icon: UserX,
+    iconClass: "bg-red-50 text-red-700",
+  },
+  {
+    key: "half_day",
+    label: "Half Day",
+    icon: Clock,
+    iconClass: "bg-amber-50 text-amber-700",
+  },
+  {
+    key: "late",
+    label: "Late Arrivals",
+    icon: AlarmClock,
+    iconClass: "bg-sky-50 text-sky-700",
+  },
 ];
 
 const STAT_LABELS: Record<AttendanceStatBucket, string> = {
@@ -81,7 +111,9 @@ const STAT_LABELS: Record<AttendanceStatBucket, string> = {
 const STAT_BUCKET_KEYS = new Set<string>(["present", "absent", "half_day", "late"]);
 
 function viewFromTab(tab: string | null): ViewMode {
-  if (tab === "employee" || tab === "calendar" || tab === "leave-adjust") return tab;
+  if (tab === "employee" || tab === "calendar" || tab === "leave-adjust") {
+    return tab;
+  }
   return "table";
 }
 
@@ -97,6 +129,7 @@ function toTitleCase(value: string): string {
 }
 
 export function AttendanceManagementPage() {
+  usePageChromeTitle("Attendance Management");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -158,7 +191,7 @@ export function AttendanceManagementPage() {
     await loadRange(from, to);
   }, [filters.dateFrom, filters.dateTo, loadRange]);
 
-  // List view: load only the selected day (defaults to today). Calendar loads its month below.
+  // List view: load only the selected day (defaults to today). Calendar loads its own range.
   useEffect(() => {
     if (view === "calendar") return;
     const from = (filters.dateFrom || todayIso()).slice(0, 10);
@@ -189,8 +222,13 @@ export function AttendanceManagementPage() {
   }, []);
 
   useEffect(() => {
+    // Timesheet moved under Reports — keep old deep links working.
+    if (tabParam === "timesheet") {
+      router.replace("/hr/reports/timesheet");
+      return;
+    }
     setView(viewFromTab(tabParam));
-  }, [tabParam]);
+  }, [tabParam, router]);
 
   useEffect(() => {
     if (statsParam && STAT_BUCKET_KEYS.has(statsParam)) {
@@ -392,38 +430,35 @@ export function AttendanceManagementPage() {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden">
       <SetupToastHost />
-      <PageHeader
-        title="Attendance Management"
-        actions={
-          <HrToolbar onRefresh={() => void load()} loading={loading}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="cursor-pointer"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload className="size-3.5" />
-              Import
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="cursor-pointer"
-              onClick={() => {
-                downloadTextFile(
-                  `attendance-${todayIso()}.csv`,
-                  exportAttendanceCsv(filtered),
-                  "text/csv",
-                );
-                toast("CSV exported", "success");
-              }}
-            >
-              <Download className="size-3.5" />
-              Export
-            </Button>
-          </HrToolbar>
-        }
-      />
+      <div className="flex shrink-0 justify-end">
+        <HrToolbar onRefresh={() => void load()} loading={loading}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="cursor-pointer"
+            onClick={() => setImportOpen(true)}
+          >
+            <Upload className="size-3.5" />
+            Import
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="cursor-pointer"
+            onClick={() => {
+              downloadTextFile(
+                `attendance-${todayIso()}.csv`,
+                exportAttendanceCsv(filtered),
+                "text/csv",
+              );
+              toast("CSV exported", "success");
+            }}
+          >
+            <Download className="size-3.5" />
+            Export
+          </Button>
+        </HrToolbar>
+      </div>
 
       {authBlocked ? <HrAuthBanner /> : null}
 
@@ -434,6 +469,7 @@ export function AttendanceManagementPage() {
           <div className="grid shrink-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {STAT_CARDS.map((card) => {
                   const active = statsBucket === card.key;
+                  const Icon = card.icon;
                   return (
                     <button
                       key={card.key}
@@ -446,10 +482,20 @@ export function AttendanceManagementPage() {
                         active ? "border-primary/50 ring-1 ring-primary/20" : "border-border/70",
                       )}
                     >
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {card.label}
-                      </p>
-                      <p className="mt-0.5 text-xl font-semibold">{stats[card.key]}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          {card.label}
+                        </p>
+                        <span
+                          className={cn(
+                            "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                            card.iconClass,
+                          )}
+                        >
+                          <Icon className="size-4" aria-hidden />
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xl font-semibold tabular-nums">{stats[card.key]}</p>
                     </button>
                   );
                 })}

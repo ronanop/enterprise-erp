@@ -47,6 +47,11 @@ import {
 } from "@/lib/payroll-statutory";
 import type { NormalizedSalaryAssignRow } from "@/lib/salary-assign-import";
 import {
+  reconcilePayslipProration,
+  reconcileRunLineProration,
+  type StructureWageParts,
+} from "@/utils/payslip-proration";
+import {
   buildPayrollCycle,
   isPfDeductionLabel,
   isStatutoryEmployeeDeductionLabel,
@@ -439,12 +444,40 @@ function saveRunEmployeeLines(runId: string, lines: PayrollRunEmployeeLine[]): v
   writeJson(K.runLines, map);
 }
 
+export function structurePartsForEmployee(employeeId: string, employeeCode?: string): StructureWageParts | null {
+  const salaries = activeSalaries();
+  const structures = load<SalaryStructure>(K.structures);
+  const sal =
+    salaries.find((s) => s.employeeId.toLowerCase() === employeeId.toLowerCase()) ||
+    salaries.find(
+      (s) =>
+        employeeCode &&
+        (s.employeeCode || "").toLowerCase() === employeeCode.toLowerCase(),
+    );
+  if (!sal) return null;
+  const st =
+    structures.find((s) => s.id === sal.structureId) ||
+    structures.find(
+      (s) => sal.structureName && s.name.toLowerCase() === sal.structureName.toLowerCase(),
+    );
+  if (!st) return null;
+  return {
+    basic: st.basic,
+    hra: st.hra,
+    specialAllowance: st.specialAllowance,
+    telephoneAllowance: st.telephoneAllowance,
+  };
+}
+
 function getSavedRunEmployeeLines(
   runId: string,
   cycle?: { start?: string; end?: string } | null,
 ): PayrollRunEmployeeLine[] {
   const map = readJson<Record<string, PayrollRunEmployeeLine[]>>(K.runLines, {});
-  return (map[runId] ?? []).map((line) => withPolicyPf(line, cycle));
+  return (map[runId] ?? []).map((line) => {
+    const structure = structurePartsForEmployee(line.employeeId, line.employeeCode);
+    return withPolicyPf(reconcileRunLineProration(line, structure), cycle);
+  });
 }
 
 function scalePayAmount(label: string, amount: number, factor: number): number {
@@ -730,15 +763,20 @@ function mapApiRunLineToEmployeeLine(
     { label: "Basic", amount: Number(bd.basic ?? 0) },
     { label: "HRA", amount: Number(bd.hra ?? 0) },
     { label: "Special Allowance", amount: Number(bd.special_allowance ?? 0) },
+    { label: "Telephone Allowance", amount: Number(bd.telephone_allowance ?? 0) },
     { label: "Overtime", amount: Number(bd.overtime_pay ?? 0) },
     { label: "Bonus", amount: Number(bd.bonus ?? 0) },
+    { label: "Arrears", amount: Number(bd.arrears ?? 0) },
+    { label: "Performance Incentive", amount: Number(bd.incentives ?? 0) },
   ].filter((e) => e.amount > 0);
   const deductionItems = [
     { label: "Employee PF", amount: Number(bd.pf_employee ?? 0) },
     { label: "ESI", amount: Number(bd.esi_employee ?? 0) },
     { label: "Professional Tax", amount: Number(bd.professional_tax ?? 0) },
+    { label: "Income Tax (TDS)", amount: Number(bd.tds ?? 0) },
+    { label: "Other Deductions", amount: Number(bd.deduction_adjustments ?? 0) },
   ].filter((d) => d.amount > 0);
-  return withPolicyPf({
+  const mapped = {
     employeeId: String(line.employee_id ?? sal?.employeeId ?? ""),
     employeeName: sal?.employeeName ?? String(line.employee_id ?? ""),
     employeeCode: sal?.employeeCode || undefined,
@@ -747,22 +785,28 @@ function mapApiRunLineToEmployeeLine(
     bankName: sal?.bankName,
     presentDays: Number(counts.present ?? 0),
     leaveDays: Number(counts.paid_leave ?? line.leave_days ?? 0),
+    unpaidLeaveDays: Number(counts.unpaid_leave ?? 0),
     absentDays: Number(counts.absent ?? 0),
     halfDays: Number(counts.half_day ?? 0),
     holidays: Number(counts.holiday ?? 0),
     weeklyOff: Number(counts.week_off ?? 0),
     lopDays,
+    sandwichLopDays: Number(counts.sandwich_lop ?? 0),
+    lateCount: Number(counts.late ?? 0),
     payableDays: paidDays,
     workingDaysInCycle: periodDays,
     periodDays,
     attendanceFactor: periodDays > 0 ? paidDays / periodDays : 1,
     monthlyCtc: sal?.monthlyCtc ?? Number(bd.gross ?? line.gross_earnings ?? 0),
+    employerContribution: Number(line.employer_contribution ?? bd.structure_employer_contribution ?? 0),
     earnings: earnings.length ? earnings : [{ label: "Gross", amount: Number(line.gross_earnings ?? 0) }],
     deductionItems,
     gross: Number(line.gross_earnings ?? 0),
     deductionTotal: Number(line.total_deductions ?? 0),
     net: Number(line.net_pay ?? 0),
-  });
+  };
+  const structureFromSal = structurePartsForEmployee(mapped.employeeId, mapped.employeeCode);
+  return withPolicyPf(reconcileRunLineProration(mapped, structureFromSal));
 }
 
 async function fetchApiRunLines(runId: string): Promise<Record<string, unknown>[]> {
@@ -1090,88 +1134,140 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
   const month = monthFromPayslipPayload(row, monthFallback);
   const employer = Number(summary.employer_contribution ?? json.employer_contribution ?? json.pf_employer ?? 0);
   const payableRaw = att.payable_days ?? att.paid_days ?? json.paid_days;
-  return {
-    id: String(row.id ?? newUuid()),
-    payslipCode: String(row.document_number ?? nextCode("slip", "PSL")),
-    runId: String(row.payroll_run_id ?? ""),
-    employeeId: String(row.employee_id ?? emp.id ?? ""),
-    employeeName: String(row.employee_name ?? emp.name ?? row.employee_id ?? "Employee"),
-    employeeCode: String(row.employee_code ?? emp.code ?? emp.employee_code ?? ""),
-    month,
-    monthLabel: monthLabel(month),
-    department: "—",
-    bankAccount: "",
-    presentDays: Number(counts.present ?? 0),
-    leaveDays: Number(counts.paid_leave ?? counts.leave_days ?? att.leave_days ?? 0),
-    unpaidLeaveDays: optionalCount(counts.unpaid_leave),
-    scheduledWorkingDays: optionalCount(counts.scheduled_working),
-    lateCount: optionalCount(counts.late_count ?? counts.late),
-    payableDays: payableRaw == null || payableRaw === "" ? undefined : Number(payableRaw),
-    periodDays: Number(att.period_days ?? json.period_days ?? SALARY_DAY_BASIS) || SALARY_DAY_BASIS,
-    lopDays: Number(att.lop_days ?? counts.lop ?? json.lop_days ?? 0),
-    weeklyOff: Number(att.week_off ?? counts.week_off ?? 0) || undefined,
-    holidays: Number(att.holiday ?? counts.holiday ?? 0) || undefined,
-    paymentStatus: String(row.payment_status ?? "") || undefined,
-    employerContribution: employer > 0 ? employer : undefined,
-    earnings,
-    deductions,
-    gross,
-    totalDeductions,
-    net,
-    taxRegime: String(row.tax_regime ?? json.tax_regime ?? "new").toLowerCase().includes("old")
-      ? ("old" as const)
-      : ("new" as const),
-    status: String(row.status ?? "") || undefined,
-    generatedAt: String(row.issued_at ?? row.created_at ?? row.updated_at ?? nowIso()),
-    exportText: typeof json.export_text === "string" ? json.export_text : undefined,
-    fySummary:
-      row.fy_summary && typeof row.fy_summary === "object"
-        ? (row.fy_summary as PayslipRecord["fySummary"])
-        : json.fy_summary && typeof json.fy_summary === "object"
-          ? (json.fy_summary as PayslipRecord["fySummary"])
-          : null,
+  // Merge attendance block + day_summary.counts so every day field is available.
+  const dayCounts =
+    day && typeof day.counts === "object" && day.counts
+      ? (day.counts as Record<string, unknown>)
+      : {};
+  const pick = (...keys: unknown[]) => {
+    for (const key of keys) {
+      if (key == null || key === "") continue;
+      const n = Number(key);
+      if (Number.isFinite(n)) return n;
+    }
+    return 0;
   };
+  const employeeId = String(row.employee_id ?? emp.id ?? "");
+  const employeeCode = String(row.employee_code ?? emp.code ?? emp.employee_code ?? "");
+  return reconcilePayslipProration(
+    {
+      id: String(row.id ?? newUuid()),
+      payslipCode: String(row.document_number ?? nextCode("slip", "PSL")),
+      runId: String(row.payroll_run_id ?? ""),
+      employeeId,
+      employeeName: String(row.employee_name ?? emp.name ?? row.employee_id ?? "Employee"),
+      employeeCode,
+      month,
+      monthLabel: monthLabel(month),
+      department: "—",
+      bankAccount: "",
+      presentDays: pick(counts.present, att.present, dayCounts.present),
+      leaveDays: pick(
+        counts.paid_leave,
+        att.paid_leave,
+        dayCounts.paid_leave,
+        counts.leave_days,
+        att.leave_days,
+      ),
+      unpaidLeaveDays: pick(counts.unpaid_leave, att.unpaid_leave, dayCounts.unpaid_leave),
+      absentDays: pick(counts.absent, att.absent, dayCounts.absent),
+      halfDays: pick(counts.half_day, att.half_day, dayCounts.half_day),
+      scheduledWorkingDays: pick(
+        counts.scheduled_working,
+        att.scheduled_working,
+        dayCounts.scheduled_working,
+      ),
+      lateCount: pick(counts.late_count, counts.late, att.late_count, dayCounts.late),
+      payableDays: payableRaw == null || payableRaw === "" ? undefined : Number(payableRaw),
+      periodDays: Number(att.period_days ?? json.period_days ?? SALARY_DAY_BASIS) || SALARY_DAY_BASIS,
+      lopDays: pick(att.lop_days, counts.lop, dayCounts.lop, json.lop_days),
+      sandwichLopDays: pick(counts.sandwich_lop, att.sandwich_lop, dayCounts.sandwich_lop),
+      weeklyOff: pick(att.week_off, counts.week_off, dayCounts.week_off),
+      holidays: pick(att.holiday, counts.holiday, dayCounts.holiday),
+      paymentStatus: String(row.payment_status ?? "") || undefined,
+      employerContribution: employer > 0 ? employer : undefined,
+      earnings,
+      deductions,
+      gross,
+      totalDeductions,
+      net,
+      taxRegime: String(row.tax_regime ?? json.tax_regime ?? "new").toLowerCase().includes("old")
+        ? ("old" as const)
+        : ("new" as const),
+      status: String(row.status ?? "") || undefined,
+      generatedAt: String(row.issued_at ?? row.created_at ?? row.updated_at ?? nowIso()),
+      exportText: typeof json.export_text === "string" ? json.export_text : undefined,
+      fySummary:
+        row.fy_summary && typeof row.fy_summary === "object"
+          ? (row.fy_summary as PayslipRecord["fySummary"])
+          : json.fy_summary && typeof json.fy_summary === "object"
+            ? (json.fy_summary as PayslipRecord["fySummary"])
+            : null,
+    },
+    structurePartsForEmployee(employeeId, employeeCode),
+  );
 }
 
 function payslipsFromRunLines(run: PayrollRun, lines: PayrollRunEmployeeLine[]): PayslipRecord[] {
   const month = run.month.slice(0, 7);
-  return lines.map((line) => ({
-    id: newUuid(),
-    payslipCode: nextCode("slip", "PSL"),
-    runId: run.id,
-    employeeId: line.employeeId,
-    employeeName: line.employeeName,
-    employeeCode: line.employeeCode,
-    month,
-    monthLabel: monthLabel(month),
-    department: line.department,
-    bankAccount: line.bankAccount,
-    presentDays: line.presentDays,
-    leaveDays: line.leaveDays,
-    unpaidLeaveDays: line.absentDays ?? line.lopDays ?? 0,
-    lateCount: 0,
-    payableDays: line.payableDays,
-    periodDays: line.periodDays ?? line.workingDaysInCycle,
-    lopDays: line.lopDays,
-    weeklyOff: line.weeklyOff,
-    holidays: line.holidays,
-    earnings: line.earnings,
-    deductions: line.deductionItems,
-    gross: line.gross,
-    totalDeductions: line.deductionTotal,
-    net: line.net,
-    taxRegime: "new" as const,
-    generatedAt: nowIso(),
-  }));
+  return lines.map((line) => {
+    const structure = structurePartsForEmployee(line.employeeId, line.employeeCode);
+    const reconciledLine = reconcileRunLineProration(line, structure);
+    return reconcilePayslipProration(
+      {
+        id: newUuid(),
+        payslipCode: nextCode("slip", "PSL"),
+        runId: run.id,
+        employeeId: reconciledLine.employeeId,
+        employeeName: reconciledLine.employeeName,
+        employeeCode: reconciledLine.employeeCode,
+        month,
+        monthLabel: monthLabel(month),
+        department: reconciledLine.department,
+        bankAccount: reconciledLine.bankAccount,
+        presentDays: reconciledLine.presentDays,
+        leaveDays: reconciledLine.leaveDays,
+        unpaidLeaveDays: reconciledLine.unpaidLeaveDays ?? 0,
+        absentDays: reconciledLine.absentDays ?? 0,
+        halfDays: reconciledLine.halfDays ?? 0,
+        lateCount: reconciledLine.lateCount ?? 0,
+        payableDays: reconciledLine.payableDays,
+        periodDays: reconciledLine.periodDays ?? reconciledLine.workingDaysInCycle,
+        lopDays: reconciledLine.lopDays,
+        sandwichLopDays: reconciledLine.sandwichLopDays ?? 0,
+        weeklyOff: reconciledLine.weeklyOff ?? 0,
+        holidays: reconciledLine.holidays ?? 0,
+        employerContribution: reconciledLine.employerContribution,
+        earnings: reconciledLine.earnings,
+        deductions: reconciledLine.deductionItems,
+        gross: reconciledLine.gross,
+        totalDeductions: reconciledLine.deductionTotal,
+        net: reconciledLine.net,
+        taxRegime: "new" as const,
+        generatedAt: nowIso(),
+      },
+      structure,
+    );
+  });
 }
 
 function persistPayslipsForRun(run: PayrollRun, slips: PayslipRecord[]): PayslipRecord[] {
   const monthKey = run.month.slice(0, 7);
-  const merged = uniquePayslips([
-    ...slips,
-    ...load<PayslipRecord>(K.payslips).filter(
-      (p) => p.runId !== run.id && p.month.slice(0, 7) !== monthKey,
+  const repaired = slips.map((slip) =>
+    reconcilePayslipProration(
+      slip,
+      structurePartsForEmployee(slip.employeeId, slip.employeeCode),
     ),
+  );
+  const existing = load<PayslipRecord>(K.payslips).map((slip) =>
+    reconcilePayslipProration(
+      slip,
+      structurePartsForEmployee(slip.employeeId, slip.employeeCode),
+    ),
+  );
+  const merged = uniquePayslips([
+    ...repaired,
+    ...existing.filter((p) => p.runId !== run.id && p.month.slice(0, 7) !== monthKey),
   ]);
   save(K.payslips, merged);
   return merged;
@@ -1802,7 +1898,12 @@ export async function loadPayrollDirectory(): Promise<PayrollDirectory> {
   runs = uniqueRunsByMonth(normalizedRuns);
   adoptOrphanedRunLines(normalizedRuns, runs);
   save(K.runs, runs);
-  payslips = uniquePayslips(payslips);
+  payslips = uniquePayslips(payslips).map((slip) =>
+    reconcilePayslipProration(
+      slip,
+      structurePartsForEmployee(slip.employeeId, slip.employeeCode),
+    ),
+  );
   save(K.payslips, payslips);
 
   return {
@@ -2195,11 +2296,31 @@ export async function assignEmployeeSalary(
     });
   }
 
+  // gross_amount = employee gross (CTC − employer M), never full monthly CTC.
+  const structure = await getSalaryStructure(input.structureId);
+  const employerM = resolveEmployerContribution(
+    structure ?? { employerContribution: undefined },
+    EXCEL_DEFAULTS.employerContribution,
+  );
+  const structureEmployeeGross =
+    structure != null
+      ? Math.round(
+          (structure.basic ?? 0) +
+            (structure.hra ?? 0) +
+            (structure.specialAllowance ?? 0) +
+            (structure.telephoneAllowance ?? 0),
+        )
+      : 0;
+  const employeeGross =
+    structureEmployeeGross > 0
+      ? structureEmployeeGross
+      : Math.max(0, Math.round(Number(input.monthlyCtc) || 0) - employerM);
+
   const payload = {
     salary_structure_id: input.structureId,
     effective_from: input.effectiveDate || nowIso().slice(0, 10),
     ctc_amount: input.monthlyCtc * 12,
-    gross_amount: input.monthlyCtc,
+    gross_amount: employeeGross,
     currency_code: "INR",
     status: "active",
   };
@@ -2713,10 +2834,18 @@ export async function runPayroll(
     if (ctx.branchId) {
       const periods = await resourceService.list<Record<string, unknown>>("/payroll/payroll-periods");
       const periodRows = Array.isArray(periods.data) ? periods.data : [];
-      const open = periodRows.find((p) =>
-        ["open", "processing"].includes(String(p.status ?? "").toLowerCase()),
-      );
-      const periodId = String(open?.id ?? "");
+      // Bind to the run month — never the first open period (wrong attendance window).
+      const matched =
+        periodRows.find((p) => String(p.period_code ?? "").includes(month)) ||
+        periodRows.find((p) => {
+          const start = String(p.start_date ?? "").slice(0, 7);
+          const end = String(p.end_date ?? "").slice(0, 7);
+          return start === month || end === month;
+        }) ||
+        periodRows.find((p) =>
+          ["open", "processing"].includes(String(p.status ?? "").toLowerCase()),
+        );
+      const periodId = String(matched?.id ?? "");
       if (periodId) {
         const reuseId = existingSameMonth && UUID_RE.test(existingSameMonth.id) ? existingSameMonth.id : "";
         let createdDoc: Record<string, unknown> | undefined;

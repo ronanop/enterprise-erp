@@ -1,5 +1,5 @@
-import { ReportsHub } from "@/components/hr/hr-hubs";
+import { HrReportsHub } from "@/components/hr/reports/hr-reports-hub";
 
 export default function HrReportsPage() {
-  return <ReportsHub />;
+  return <HrReportsHub />;
 }

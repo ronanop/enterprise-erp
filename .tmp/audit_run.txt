@@ -1,0 +1,252 @@
+﻿{
+  "assumptions": {
+    "pf_ceiling": 25000,
+    "pf_ceiling_effective": "2026-09-17 S.O. 5109(E)",
+    "new_regime_std_deduction": 75000,
+    "cess": "4%",
+    "rebate": "Sec 156 up to 60k when taxable income <= 12L",
+    "nisha_structure": "DB SS-CDPL5298 basic 138000 hra 69000 special 20000 er 3000",
+    "swati_structure": "DB SS-CDPL5379 basic 120000 hra 60000 special 18200 er 1800 (stale)",
+    "sources": [
+      "PSL-000112.pdf",
+      "PSL-000107.pdf",
+      "payroll.pay_salary_structure"
+    ],
+    "fleet_note": "payroll.pay_payslip count=0 in DB; fleet limited to available PDFs + pattern check"
+  },
+  "findings": [
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Special Yearly (full-month \u00d712)",
+      "system": "239988",
+      "expected": "240000",
+      "diff": "-12",
+      "reason": "Special yearly drifted by rounding of LOP inverse",
+      "severity": "Low"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Employer EDLI/Admin not taken from salary",
+      "system": "Net=114283; TotalDed=3000",
+      "expected": "Net = Gross \u2212 EE PF only",
+      "diff": "0",
+      "reason": "Correct: EDLI/Admin shown but not in Total Deduction / Net",
+      "severity": "Info"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Professional Tax (Maharashtra, woman, Dec)",
+      "system": "\u2014 / nil",
+      "expected": "200",
+      "diff": "\u2014 / nil vs 200",
+      "reason": "MH PT: women earning > \u20b925,000/month owe \u20b9200 (\u20b9300 in Feb). Location on slip is Maharashtra.",
+      "severity": "High"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "YTD Total Earnings (Apr\u2013Dec)",
+      "system": "117283",
+      "expected": "Sum of posted Apr\u2013Dec slips (not Dec only)",
+      "diff": "117283 vs Sum of posted Apr\u2013Dec slips (not Dec only)",
+      "reason": "System=117283 equals Dec only; prior FY months missing from YTD pool",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "YTD TDS vs month deductions",
+      "system": "YTD TDS=88863; month TDS line=absent; Net excludes TDS",
+      "expected": "If TDS 88863 applies for Dec it must appear in Deductions (B) and reduce Net",
+      "diff": "YTD TDS=88863; month TDS line=absent; Net excludes TDS vs If TDS 88863 applies for Dec it must appear in Deductions (B) and reduce Net",
+      "reason": "TDS appears in YTD/Tax Summary but is not deducted in this month's Net Payable",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Annual Projection Earnings",
+      "system": "2614272",
+      "expected": "YTD actuals + full-month \u00d7 remaining only (do not invent unpaid Apr\u2013Nov at full CTC unless slips exist)",
+      "diff": "1815989",
+      "reason": "Projection \u2248 Dec earned + 11 \u00d7 full-month 227000 \u2192 fabricates 8 missing months as paid",
+      "severity": "High"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Employer PF vs assigned structure employer_contribution",
+      "system": "Slip ER=3000",
+      "expected": "DB structure employer_contribution=1800 (stale 15k-era); statutory Dec-2026 ER 12% of \u20b925k ceiling=3000",
+      "diff": "1200",
+      "reason": "Structure master still stores \u20b91,800 while slip correctly uses \u20b925k ceiling \u2192 \u20b93,000. Master out of sync.",
+      "severity": "Medium"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Professional Tax (Delhi)",
+      "system": "\u2014 / nil",
+      "expected": "nil",
+      "diff": "0",
+      "reason": "Delhi does not levy professional tax \u2014 blank is correct",
+      "severity": "Info"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "YTD Total Earnings (Aug\u2013Dec)",
+      "system": "155257",
+      "expected": "Sum of Aug\u2013Dec posted slips",
+      "diff": "Dec-only",
+      "reason": "Joined 10 Aug 2026 but YTD equals December only \u2014 prior months missing/not aggregated",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "TDS in Net Payable",
+      "system": "YTD TDS=26038; Deductions(B) has no Income Tax line; Net=152257",
+      "expected": "Dec TDS (if due) must be in Deductions(B) and reduce Net",
+      "diff": "26038",
+      "reason": "Tax summary computes TDS but payroll net ignores it \u2014 employee under-deducted vs tax engine",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Estimated Annual Tax (slab+cess)",
+      "system": "104150",
+      "expected": "104154",
+      "diff": "-4",
+      "reason": "Within rounding of independent new-regime + 4% cess",
+      "severity": "Info"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Annual Projection Earnings",
+      "system": "1542657",
+      "expected": "Dec earned + full-month\u00d73 remaining = 749857 if no missing; system includes ~4 missing months at full rate",
+      "diff": "792800",
+      "reason": "Projection fills Aug\u2013Nov gaps at full CTC \u2014 inflates annual gross/TDS when slips absent",
+      "severity": "High"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Employer contributions vs employee deductions",
+      "system": "TotalDed=3000; Net=Gross-3000",
+      "expected": "EDLI/Admin not in employee total",
+      "diff": "0",
+      "reason": "Correct behaviour for employer charges",
+      "severity": "Info"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Total Deductions Yearly column",
+      "system": "45960",
+      "expected": "3000\u00d712=36000 (employee recurring only)",
+      "diff": "9960",
+      "reason": "Yearly total deductions \u2260 12\u00d7 monthly employee total \u2014 column math inconsistent",
+      "severity": "Medium"
+    }
+  ],
+  "errors_only": [
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Special Yearly (full-month \u00d712)",
+      "system": "239988",
+      "expected": "240000",
+      "diff": "-12",
+      "reason": "Special yearly drifted by rounding of LOP inverse",
+      "severity": "Low"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Professional Tax (Maharashtra, woman, Dec)",
+      "system": "\u2014 / nil",
+      "expected": "200",
+      "diff": "\u2014 / nil vs 200",
+      "reason": "MH PT: women earning > \u20b925,000/month owe \u20b9200 (\u20b9300 in Feb). Location on slip is Maharashtra.",
+      "severity": "High"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "YTD Total Earnings (Apr\u2013Dec)",
+      "system": "117283",
+      "expected": "Sum of posted Apr\u2013Dec slips (not Dec only)",
+      "diff": "117283 vs Sum of posted Apr\u2013Dec slips (not Dec only)",
+      "reason": "System=117283 equals Dec only; prior FY months missing from YTD pool",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "YTD TDS vs month deductions",
+      "system": "YTD TDS=88863; month TDS line=absent; Net excludes TDS",
+      "expected": "If TDS 88863 applies for Dec it must appear in Deductions (B) and reduce Net",
+      "diff": "YTD TDS=88863; month TDS line=absent; Net excludes TDS vs If TDS 88863 applies for Dec it must appear in Deductions (B) and reduce Net",
+      "reason": "TDS appears in YTD/Tax Summary but is not deducted in this month's Net Payable",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Nisha Lingappa Chowta",
+      "calc": "Annual Projection Earnings",
+      "system": "2614272",
+      "expected": "YTD actuals + full-month \u00d7 remaining only (do not invent unpaid Apr\u2013Nov at full CTC unless slips exist)",
+      "diff": "1815989",
+      "reason": "Projection \u2248 Dec earned + 11 \u00d7 full-month 227000 \u2192 fabricates 8 missing months as paid",
+      "severity": "High"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Employer PF vs assigned structure employer_contribution",
+      "system": "Slip ER=3000",
+      "expected": "DB structure employer_contribution=1800 (stale 15k-era); statutory Dec-2026 ER 12% of \u20b925k ceiling=3000",
+      "diff": "1200",
+      "reason": "Structure master still stores \u20b91,800 while slip correctly uses \u20b925k ceiling \u2192 \u20b93,000. Master out of sync.",
+      "severity": "Medium"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "YTD Total Earnings (Aug\u2013Dec)",
+      "system": "155257",
+      "expected": "Sum of Aug\u2013Dec posted slips",
+      "diff": "Dec-only",
+      "reason": "Joined 10 Aug 2026 but YTD equals December only \u2014 prior months missing/not aggregated",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "TDS in Net Payable",
+      "system": "YTD TDS=26038; Deductions(B) has no Income Tax line; Net=152257",
+      "expected": "Dec TDS (if due) must be in Deductions(B) and reduce Net",
+      "diff": "26038",
+      "reason": "Tax summary computes TDS but payroll net ignores it \u2014 employee under-deducted vs tax engine",
+      "severity": "Critical"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Annual Projection Earnings",
+      "system": "1542657",
+      "expected": "Dec earned + full-month\u00d73 remaining = 749857 if no missing; system includes ~4 missing months at full rate",
+      "diff": "792800",
+      "reason": "Projection fills Aug\u2013Nov gaps at full CTC \u2014 inflates annual gross/TDS when slips absent",
+      "severity": "High"
+    },
+    {
+      "employee": "Swati Katyal Dimri",
+      "calc": "Total Deductions Yearly column",
+      "system": "45960",
+      "expected": "3000\u00d712=36000 (employee recurring only)",
+      "diff": "9960",
+      "reason": "Yearly total deductions \u2260 12\u00d7 monthly employee total \u2014 column math inconsistent",
+      "severity": "Medium"
+    }
+  ],
+  "nisha_expected_snapshot": {
+    "factor": "15.5/30",
+    "gross": 117283,
+    "ee_pf": 3000,
+    "net_without_tds_pt": 114283,
+    "pt_mh": 200,
+    "net_with_pt_no_tds": 114083
+  },
+  "swati_expected_snapshot": {
+    "factor": "23.5/30",
+    "gross": 155257,
+    "ee_pf": 3000,
+    "net_without_tds": 152257,
+    "pt_delhi": 0
+  }
+}
