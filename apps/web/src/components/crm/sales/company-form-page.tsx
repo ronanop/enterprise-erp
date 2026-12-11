@@ -283,9 +283,12 @@ export function CompanyFormPage({ companyId }: { companyId?: string }) {
     if (form.account_owner_id) {
       const fromList = employees.find((e) => e.id === form.account_owner_id)?.label;
       if (fromList) return fromList;
+      // Owner without a CRM login (e.g. Zoho import): show the real owner, not the session user.
+      const fromServer = company?.account_owner_name?.trim();
+      if (fromServer && form.account_owner_id === company?.account_owner_id) return fromServer;
     }
     return resolveSessionEmployeeLabel(employees, user);
-  }, [employees, form.account_owner_id, user]);
+  }, [company, employees, form.account_owner_id, user]);
 
   const emailDomainMismatch = useMemo(() => {
     const email = form.customer_email?.trim() ?? "";

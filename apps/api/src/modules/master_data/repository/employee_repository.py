@@ -40,6 +40,23 @@ class EmployeeRepository(MasterScopedRepository):
         row = self.db.scalar(stmt)
         return self._to_entity(row) if row else None
 
+    def display_names_by_ids(
+        self, ctx: TenantContext, employee_ids: set[UUID]
+    ) -> dict[UUID, str]:
+        """Batch ``employee id -> "First Last"`` (includes employees without a login)."""
+        if not employee_ids:
+            return {}
+        stmt = select(MasterEmployee).where(
+            MasterEmployee.id.in_(list(employee_ids)),
+            MasterEmployee.tenant_id == ctx.tenant_id,
+            MasterEmployee.is_deleted.is_(False),
+        )
+        names: dict[UUID, str] = {}
+        for row in self.db.scalars(stmt).all():
+            name = f"{row.first_name or ''} {row.last_name or ''}".strip()
+            names[row.id] = name or (row.employee_code or "")
+        return names
+
     def get_by_user_id(self, ctx: TenantContext, user_id: UUID) -> EmployeeEntity | None:
         stmt = select(MasterEmployee).where(
             MasterEmployee.user_id == user_id,

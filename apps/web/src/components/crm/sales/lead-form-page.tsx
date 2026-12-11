@@ -349,7 +349,9 @@ export function LeadFormPage({
       }
       const accountManagerFromCompany =
         companyRow.account_owner_id
-          ? memberOptions.find((member) => member.id === companyRow.account_owner_id)?.label ?? ""
+          ? memberOptions.find((member) => member.id === companyRow.account_owner_id)?.label ??
+            companyRow.account_owner_name?.trim() ??
+            ""
           : "";
       setAccountManagerLabel(accountManagerFromCompany);
       const ownerFromEmployee =
@@ -822,7 +824,8 @@ export function LeadFormPage({
 
   const accountManagerDisplay =
     (company?.account_owner_id
-      ? crmMembers.find((member) => member.id === company.account_owner_id)?.label
+      ? crmMembers.find((member) => member.id === company.account_owner_id)?.label ||
+        company.account_owner_name?.trim()
       : "") ||
     accountManagerLabel ||
     "-";

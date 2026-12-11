@@ -84,7 +84,9 @@ function useCompanyTable(rows: Company[], ownerLabelById: Map<string, string>) {
       phone: (r) => r.phone,
       customer_email: (r) => r.customer_email,
       account_owner: (r) =>
-        r.account_owner_id ? ownerLabelById.get(r.account_owner_id) ?? "" : "",
+        r.account_owner_id
+          ? ownerLabelById.get(r.account_owner_id) ?? r.account_owner_name ?? ""
+          : "",
       created_at: (r) => r.created_at,
       updated_at: (r) => r.updated_at,
       source: (r) => r.source,
@@ -182,7 +184,7 @@ function CompanyAccountsTable({
         return row.customer_email ?? "-";
       case "account_owner":
         return row.account_owner_id
-          ? ownerLabelById.get(row.account_owner_id) ?? "-"
+          ? ownerLabelById.get(row.account_owner_id) ?? (row.account_owner_name || "-")
           : "-";
       case "created_at":
         return formatDateTime(row.created_at);

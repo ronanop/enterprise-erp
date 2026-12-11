@@ -258,7 +258,10 @@ export function LeadDetailsCard({
               ) : null}
               <LeadReadOnlyField
                 label="Account Manager *"
-                value={employeeName(company?.account_owner_id ?? lead.owner_employee_id)}
+                value={(() => {
+                  const resolved = employeeName(company?.account_owner_id ?? lead.owner_employee_id);
+                  return resolved === "-" ? company?.account_owner_name?.trim() || "-" : resolved;
+                })()}
               />
 
               <LeadReadOnlyField

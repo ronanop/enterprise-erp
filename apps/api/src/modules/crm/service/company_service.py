@@ -100,7 +100,9 @@ class CompanyService:
         if row is None:
             raise NotFoundException("Company account not found")
         self._visibility.ensure_company_access(ctx, row)
-        return self._heal_unsafe_fields(row)
+        row = self._heal_unsafe_fields(row)
+        self._attach_owner_names(ctx, [row])
+        return row
 
     def peek_next_account_number(self, ctx: TenantContext, company_id: UUID | None = None) -> str:
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -130,6 +132,7 @@ class CompanyService:
             operation="create",
             performed_by=ctx.user_id,
         )
+        self._attach_owner_names(ctx, [row])
         return row
 
     def update(self, ctx: TenantContext, row_id: UUID, **fields) -> CrmCompany:
@@ -147,7 +150,24 @@ class CompanyService:
         row = self._repo.update(ctx, row_id, **fields)
         if row is None:
             raise NotFoundException("Company account not found")
+        self._attach_owner_names(ctx, [row])
         return row
+
+    def _attach_owner_names(self, ctx: TenantContext, rows: list[CrmCompany]) -> None:
+        """Resolve owner display names in one query (owners may have no CRM login)."""
+        from modules.master_data.repository.employee_repository import EmployeeRepository
+
+        ids: set[UUID] = set()
+        for row in rows:
+            for value in (row.account_owner_id, row.account_ownership_id):
+                if value is not None:
+                    ids.add(value)
+        names = EmployeeRepository(self._db).display_names_by_ids(ctx, ids) if ids else {}
+        for row in rows:
+            row.account_owner_name = names.get(row.account_owner_id) if row.account_owner_id else None
+            row.account_ownership_name = (
+                names.get(row.account_ownership_id) if row.account_ownership_id else None
+            )
 
     @staticmethod
     def _assert_safe_fields(fields: dict) -> dict:
@@ -487,6 +507,7 @@ class CompanyService:
             allowed = self._visibility.company_account_ids_for_user(ctx, rows[0].company_id)
             accessible_ids = None if allowed is None else set(allowed)
 
+        self._attach_owner_names(ctx, rows)
         payload: list[dict] = []
         for row in rows:
             has_access = accessible_ids is None or row.id in accessible_ids
@@ -500,6 +521,8 @@ class CompanyService:
                 item["phone"] = None
                 item["customer_email"] = None
                 item["account_owner_id"] = None
+                item["account_owner_name"] = None
+                item["account_ownership_name"] = None
                 item["source"] = ""
                 item["created_at"] = None
                 item["updated_at"] = None

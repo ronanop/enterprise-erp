@@ -142,6 +142,10 @@ function CompanyProfileReadOnly({
   marketingEventName?: string;
   headOfficeGstin?: string | null;
 }) {
+  const ownerLabel = (id: string | null, serverName?: string | null) => {
+    const resolved = employeeName(id);
+    return resolved === "-" ? serverName?.trim() || "-" : resolved;
+  };
   const normalizedSource = normalizeCompanyLeadSource(company.source);
   const knownSource = (COMPANY_LEAD_SOURCES as readonly string[]).includes(normalizedSource);
   const sourceSelectValue = knownSource ? normalizedSource : "other";
@@ -152,7 +156,10 @@ function CompanyProfileReadOnly({
       <CrmSection title="Account Information" icon={Building2}>
         <div className="grid gap-4 lg:grid-cols-2 lg:gap-x-10">
           <div className="space-y-3">
-            <CompanyReadOnlyField label="Account Manager Owner" value={employeeName(company.account_owner_id)} />
+            <CompanyReadOnlyField
+              label="Account Manager Owner"
+              value={ownerLabel(company.account_owner_id, company.account_owner_name)}
+            />
             <CompanyReadOnlyField label="First Name *" value={textOrDash(company.first_name)} />
             <CompanyReadOnlyField label="Company ID" value={textOrDash(company.account_number)} />
             <CompanyReadOnlyField label="GST Number" value={textOrDash(headOfficeGstin)} />
@@ -180,7 +187,11 @@ function CompanyProfileReadOnly({
             <CompanyReadOnlyField label="Website *" value={textOrDash(company.website)} />
             <CompanyReadOnlyField
               label="Assigned Ownership"
-              value={company.account_ownership_id ? employeeName(company.account_ownership_id) : "None"}
+              value={
+                company.account_ownership_id
+                  ? ownerLabel(company.account_ownership_id, company.account_ownership_name)
+                  : "None"
+              }
             />
           </div>
         </div>

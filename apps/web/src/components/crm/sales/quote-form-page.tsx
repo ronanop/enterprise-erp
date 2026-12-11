@@ -459,7 +459,8 @@ export function QuoteFormPage({
         : "";
       const ownerLabel = stripEmployeeCodeSuffix(
         (companyRow?.account_owner_id
-          ? employeeRows.find((employee) => employee.id === companyRow.account_owner_id)?.label
+          ? employeeRows.find((employee) => employee.id === companyRow.account_owner_id)?.label ||
+            companyRow.account_owner_name
           : "") ||
           resolveSessionEmployeeLabel(employeeRows, user) ||
           employeeRows.find((employee) => employee.id === opportunityRow.owner_employee_id)

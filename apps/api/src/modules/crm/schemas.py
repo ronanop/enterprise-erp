@@ -1020,6 +1020,9 @@ class CompanyResponse(OrmModel):
     updated_at: datetime | None = None
     has_access: bool = True
     access_request_status: str | None = None
+    # Resolved server-side so owners without a CRM login (e.g. Zoho-imported) still render.
+    account_owner_name: str | None = None
+    account_ownership_name: str | None = None
 
 
 class CompanyAccessGrantRequest(BaseModel):

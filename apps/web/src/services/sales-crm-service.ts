@@ -234,6 +234,9 @@ export type Company = {
   account_number: string;
   customer_name: string;
   account_owner_id: string | null;
+  /** Server-resolved name; present even when the owner has no CRM login (e.g. Zoho import). */
+  account_owner_name?: string | null;
+  account_ownership_name?: string | null;
   account_type: string | null;
   industry: string;
   other_industries: string | null;
