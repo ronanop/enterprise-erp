@@ -814,6 +814,15 @@ export function PlatformMyJobsPage() {
             disabled={deciding}
           />
         </label>
+        {/* Show failures here: the page-level banner sits behind the modal overlay. */}
+        {actionError ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+          >
+            {actionError}
+          </p>
+        ) : null}
       </ConfirmDialog>
     </div>
   );

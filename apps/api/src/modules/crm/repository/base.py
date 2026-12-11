@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from modules.foundation.domain.org_data_scope import (
@@ -23,6 +24,24 @@ def utcnow() -> datetime:
 class CrmScopedRepository(OrgScopedRepository):
     def __init__(self, db: Session) -> None:
         super().__init__(db)
+
+    def my_jobs_tenant_row(self, model, row_id: UUID, ctx: TenantContext):
+        """Tenant-wide fetch for a verified My Jobs assignee (no company grants needed).
+
+        Only active while ``ApprovalTaskService.decide`` marks the session with
+        ``crm_my_jobs_actor``; without it this returns ``None``. Lets the nested
+        blueprint *update* hit the same row the fallback ``get`` found, instead of being
+        filtered to nothing for assignees without CRM company access.
+        """
+        if not self.db.info.get("crm_my_jobs_actor"):
+            return None
+        return self.db.scalar(
+            select(model).where(
+                model.id == row_id,
+                model.tenant_id == ctx.tenant_id,
+                model.is_deleted.is_(False),
+            )
+        )
 
     @staticmethod
     def apply_optional_company_filter(stmt, model, company_id: UUID | None):

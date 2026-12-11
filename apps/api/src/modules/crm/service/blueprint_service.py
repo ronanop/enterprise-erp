@@ -524,6 +524,15 @@ class OpportunityBlueprintService:
 
         if action != "lost" and action not in _UNLOCKING_ACTIONS:
             sales_blueprint_engine.assert_not_locked(opp)
+        if (
+            action in _UNLOCKING_ACTIONS
+            and not opp.locked
+            and self._db.info.get("crm_my_jobs_actor")
+        ):
+            # A pending My Jobs task *is* the proof that this record awaits a decision.
+            # If the lock was lost (stale/duplicate task, earlier partial unlock), re-lock
+            # so the assignee can still complete the task instead of hitting a 409.
+            opp = self._repo.update(ctx, opp.id, locked=True)
         if action in _UNLOCKING_ACTIONS and not opp.locked:
             raise ConflictException(
                 f"Action '{action}' is only available while the opportunity is locked "

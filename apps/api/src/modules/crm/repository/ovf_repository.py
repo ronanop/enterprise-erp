@@ -33,7 +33,10 @@ class OvfRepository(CrmScopedRepository):
             stmt = _apply_procurement_ovf_scope(stmt, CrmOvf, ctx)
         else:
             stmt = self.apply_crm_filter(stmt, CrmOvf, ctx, branch_scoped=branch_scoped)
-        return self.db.scalar(stmt)
+        row = self.db.scalar(stmt)
+        if row is None:
+            row = self.my_jobs_tenant_row(CrmOvf, row_id, ctx)
+        return row
 
     def list_ovfs(
         self,

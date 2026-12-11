@@ -21,7 +21,10 @@ class OpportunityRepository(CrmScopedRepository):
     def get(self, ctx: TenantContext, row_id: UUID, *, branch_scoped: bool = True) -> CrmOpportunity | None:
         stmt = select(CrmOpportunity).where(CrmOpportunity.id == row_id, CrmOpportunity.is_deleted.is_(False))
         stmt = self.apply_crm_filter(stmt, CrmOpportunity, ctx, branch_scoped=branch_scoped)
-        return self.db.scalar(stmt)
+        row = self.db.scalar(stmt)
+        if row is None:
+            row = self.my_jobs_tenant_row(CrmOpportunity, row_id, ctx)
+        return row
 
     def list_opportunities(
         self,

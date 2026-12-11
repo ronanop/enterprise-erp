@@ -21,7 +21,10 @@ class LeadRepository(CrmScopedRepository):
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmLead | None:
         stmt = select(CrmLead).where(CrmLead.id == row_id, CrmLead.is_deleted.is_(False))
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
-        return self.db.scalar(stmt)
+        row = self.db.scalar(stmt)
+        if row is None:
+            row = self.my_jobs_tenant_row(CrmLead, row_id, ctx)
+        return row
 
     def list_leads(
         self,

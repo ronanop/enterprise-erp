@@ -17,7 +17,10 @@ class QuoteRepository(CrmScopedRepository):
     def get(self, ctx: TenantContext, row_id: UUID) -> CrmQuote | None:
         stmt = select(CrmQuote).where(CrmQuote.id == row_id, CrmQuote.is_deleted.is_(False))
         stmt = self.apply_crm_filter(stmt, CrmQuote, ctx, branch_scoped=True)
-        return self.db.scalar(stmt)
+        row = self.db.scalar(stmt)
+        if row is None:
+            row = self.my_jobs_tenant_row(CrmQuote, row_id, ctx)
+        return row
 
     def get_for_update(self, ctx: TenantContext, row_id: UUID) -> CrmQuote | None:
         """Lock the quote row so concurrent line recomputes cannot race on version."""
