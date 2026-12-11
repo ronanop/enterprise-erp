@@ -117,7 +117,6 @@ export function customerPartyFromQuote(
 
 const MARGIN_L = 2.49;
 const MARGIN_R = 2.49;
-const MARGIN_TOP = 20.46;
 const PAGE_W = 210;
 const PAGE_H = 297;
 
@@ -127,9 +126,8 @@ const CONTENT_RIGHT = PAGE_W - MARGIN_R;
 const CACHE_LOGO = { path: "/quote-export/cache-logo.png", w: 47.076, h: 17.687 };
 const WOMEN_LOGO = { path: "/quote-export/women-owned.jpeg", w: 38.034, h: 16.095 };
 
-/** S.No | Product | HSN/SAC | Type | Description | Qty | Unit Price | Total */
-const COLS = [11.5, 22, 18, 20, 46.5, 11.5, 26, 28];
-const TABLE_X = MARGIN_L + 5.98;
+/** Content stays above this band so the footer line is never covered. */
+const FOOTER_BAND = 16;
 
 const TEXT: [number, number, number] = [0x10, 0x10, 0x10];
 const BORDER: [number, number, number] = [0xe2, 0xde, 0xca];
@@ -179,12 +177,6 @@ function formatTableTotal(value: number | string | null | undefined): string {
 
 function formatMoneyLabel(value: number | string | null | undefined): string {
   return `Rs. ${formatMoney(value, 2)}`;
-}
-
-function formatLineType(value: string | null | undefined): string {
-  const raw = (value || "hardware").trim().toLowerCase();
-  if (!raw) return "Hardware";
-  return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
 function formatDisplayDate(value: string | null | undefined): string {
@@ -280,7 +272,7 @@ function drawFooter(doc: jsPDF): void {
   doc.text(
     "This is a system-generated quotation; therefore, no signature is required.",
     PAGE_W / 2,
-    PAGE_H - 12.5,
+    PAGE_H - 8,
     { align: "center" },
   );
 }
@@ -353,74 +345,79 @@ export async function exportQuotePdf(
   const validity = formatDisplayDate(quote.valid_until);
   const quoteDate = formatDisplayDateTime(quote.created_at);
 
+  const bodyWidth = CONTENT_RIGHT - BODY_X;
+  const contentBottom = PAGE_H - FOOTER_BAND;
+
   // ── Logos: CACHE left, Women Owned right (page-right aligned) ───────────
-  const logoY = MARGIN_TOP;
-  const cacheX = BODY_X;
+  const logoY = 14;
   const womenX = CONTENT_RIGHT - WOMEN_LOGO.w;
   const womenY = logoY + (CACHE_LOGO.h - WOMEN_LOGO.h) / 2;
-  doc.addImage(cacheLogo, "PNG", cacheX, logoY, CACHE_LOGO.w, CACHE_LOGO.h);
+  doc.addImage(cacheLogo, "PNG", BODY_X, logoY, CACHE_LOGO.w, CACHE_LOGO.h);
   doc.addImage(womenLogo, "JPEG", womenX, womenY, WOMEN_LOGO.w, WOMEN_LOGO.h);
 
-  // ── Left letterhead under CACHE (exact QT address block) ────────────────
-  const lineH = 5.0;
-  let leftY = logoY + CACHE_LOGO.h + 4.5;
+  // Left letterhead stays in its own column so a long address cannot run into
+  // Price Validity / Ref / Date, which stay right-aligned under the logo.
+  const rightColW = 72;
+  const leftMaxW = bodyWidth - rightColW - 8;
+  const headLineH = 4.6;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...TEXT);
-  doc.text(pdfSafe(seller.companyName), BODY_X, leftY);
-  leftY += lineH;
-  doc.text(pdfSafe(seller.address), BODY_X, leftY);
-  leftY += lineH;
-  doc.text(pdfSafe(seller.gst), BODY_X, leftY);
+  let leftY = logoY + CACHE_LOGO.h + 5;
+  leftY = writeLines(doc, seller.companyName, BODY_X, leftY, leftMaxW, headLineH);
+  leftY = writeLines(doc, seller.address, BODY_X, leftY, leftMaxW, headLineH);
+  leftY = writeLines(doc, seller.gst, BODY_X, leftY, leftMaxW, headLineH);
 
-  // ── Right meta under Women Owned - each field on its own line ───────────
-  const metaX = CONTENT_RIGHT;
-  let rightY = logoY + CACHE_LOGO.h + 4.5;
+  let rightY = logoY + CACHE_LOGO.h + 5;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text(pdfSafe(`Price Validity Date: ${validity}`), metaX, rightY, { align: "right" });
-  rightY += lineH;
-  doc.text(pdfSafe(`Ref.: ${ref}`), metaX, rightY, { align: "right" });
-  rightY += lineH;
-  doc.text(pdfSafe(`Date: ${quoteDate}`), metaX, rightY, { align: "right" });
+  doc.setFontSize(9);
+  for (const line of [
+    `Price Validity Date: ${validity}`,
+    `Ref.: ${ref}`,
+    `Date: ${quoteDate}`,
+  ]) {
+    const wrapped = doc.splitTextToSize(pdfSafe(line), rightColW) as string[];
+    for (const part of wrapped) {
+      doc.text(part, CONTENT_RIGHT, rightY, { align: "right" });
+      rightY += headLineH;
+    }
+  }
 
-  let y = Math.max(leftY, rightY) + 10;
+  let y = Math.max(leftY, rightY) + 8;
 
-  // ── To / customer / subject ──────────────────────────────────────────────
+  // ── To / customer / subject (full content width, aligned to the letterhead) ─
   const bodyLineH = 5.2;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(...TEXT);
   doc.text("To,", BODY_X, y);
   y += bodyLineH;
-  doc.text(pdfSafe(customerName), BODY_X, y);
-  y += bodyLineH;
-
-  const addrWidth = CONTENT_RIGHT - BODY_X - WOMEN_LOGO.w - 8;
-  y = writeLines(doc, customerAddress, BODY_X, y, addrWidth, bodyLineH);
+  y = writeLines(doc, customerName, BODY_X, y, bodyWidth, bodyLineH);
+  y = writeLines(doc, customerAddress, BODY_X, y, bodyWidth, bodyLineH);
   y += 1.5;
   doc.setFont("helvetica", "bold");
-  y = writeLines(doc, `Subject - ${subject}`, BODY_X, y, addrWidth, bodyLineH) + 4;
+  y = writeLines(doc, `Subject - ${subject}`, BODY_X, y, bodyWidth, bodyLineH) + 4;
   doc.setFont("helvetica", "normal");
 
   doc.text("Dear Sir/Mam,", BODY_X, y);
   y += bodyLineH + 1.5;
-  y = writeLines(doc, cover, BODY_X, y, CONTENT_RIGHT - BODY_X - 6, 5.4) + 7;
+  y = writeLines(doc, cover, BODY_X, y, bodyWidth, 5.4) + 7;
 
-  // ── Single line table with Type column (matches quote detail) ───────────
+  // ── Line items. Type is omitted; description takes the freed width. ─────
   const sorted = [...lines].sort((a, b) => (a.line_no ?? 0) - (b.line_no ?? 0));
-  const tableWidth = COLS.reduce((a, b) => a + b, 0);
+  const fixedCols = [12, 40, 22, 14, 26, 24];
+  const descW = bodyWidth - fixedCols.reduce((sum, width) => sum + width, 0);
+  const cols = [fixedCols[0], fixedCols[1], fixedCols[2], descW, fixedCols[3], fixedCols[4], fixedCols[5]];
 
   autoTable(doc, {
     startY: y,
-    margin: { left: TABLE_X, right: PAGE_W - TABLE_X - tableWidth },
-    tableWidth,
-    head: [["S.No", "Product Name", "HSN/SAC\nCode", "Type", "Item Description", "Qty", "Unit Price", "Total"]],
+    margin: { left: BODY_X, right: MARGIN_R, bottom: FOOTER_BAND },
+    tableWidth: bodyWidth,
+    head: [["S.No", "Product Name", "HSN/SAC", "Item Description", "Qty", "Unit Price", "Total"]],
     body: sorted.map((line, idx) => [
       String(line.line_no || idx + 1),
       pdfSafe(line.product_name || ""),
       pdfSafe(line.hsn_sac || ""),
-      pdfSafe(formatLineType(line.line_type)),
       pdfSafe(line.description || ""),
       formatQty(line.qty),
       formatMoney(line.unit_sell, 2),
@@ -430,32 +427,31 @@ export async function exportQuotePdf(
     styles: {
       font: "helvetica",
       fontSize: 9,
-      cellPadding: { top: 2.8, bottom: 2.8, left: 1.4, right: 1.4 },
+      cellPadding: { top: 2.4, bottom: 2.4, left: 1.6, right: 1.6 },
       valign: "middle",
       textColor: TEXT,
       lineColor: BORDER,
       lineWidth: 0.28,
       overflow: "linebreak",
-      minCellHeight: 10,
+      minCellHeight: 9,
     },
     headStyles: {
       fillColor: HEAD_FILL,
       textColor: TEXT,
       fontStyle: "bold",
-      fontSize: 9,
+      fontSize: 8.5,
       halign: "left",
       valign: "middle",
-      minCellHeight: 11,
+      minCellHeight: 10,
     },
     columnStyles: {
-      0: { cellWidth: COLS[0], halign: "center", fontSize: 9 },
-      1: { cellWidth: COLS[1] },
-      2: { cellWidth: COLS[2] },
-      3: { cellWidth: COLS[3], halign: "center" },
-      4: { cellWidth: COLS[4] },
-      5: { cellWidth: COLS[5], halign: "right", overflow: "ellipsize" },
-      6: { cellWidth: COLS[6], halign: "right" },
-      7: { cellWidth: COLS[7], halign: "right" },
+      0: { cellWidth: cols[0], halign: "center" },
+      1: { cellWidth: cols[1] },
+      2: { cellWidth: cols[2], halign: "center" },
+      3: { cellWidth: cols[3] },
+      4: { cellWidth: cols[4], halign: "right" },
+      5: { cellWidth: cols[5], halign: "right" },
+      6: { cellWidth: cols[6], halign: "right" },
     },
     didDrawPage: () => {
       drawFooter(doc);
@@ -465,44 +461,56 @@ export async function exportQuotePdf(
   const lastTable = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable;
   y = (lastTable?.finalY ?? y) + 5.6;
 
-  // ── Grand Total (gray bar, right side - ASCII-only to avoid stretch) ────
-  const gtX = 104.85;
-  const gtW = 100.79;
-  const gtH = 7.32;
+  function ensureSpace(needed: number) {
+    if (y + needed <= contentBottom) return;
+    doc.addPage();
+    y = 16;
+    drawFooter(doc);
+  }
+
+  // ── Grand Total, right edge flush with the line-item table ──────────────
+  const gtW = 102;
+  const gtH = 8;
+  const gtX = CONTENT_RIGHT - gtW;
+  ensureSpace(gtH + 6);
   drawFilledBox(doc, gtX, y, gtW, gtH);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...TEXT);
   doc.text(
     pdfSafe(`Grand Total : ${formatMoneyLabel(quote.grand_total)}`),
-    gtX + gtW - 4,
-    y + 4.9,
+    gtX + gtW - 3,
+    y + 5.3,
     { align: "right" },
   );
-  y += gtH + 7;
+  y += gtH + 6;
 
-  // ── Terms boxes ─────────────────────────────────────────────────────────
-  const termsX = 4.06;
-  const termsW = 100.79;
-  const titleH = 7.32;
-  drawFilledBox(doc, termsX, y, termsW, titleH);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text("TERMS AND CONDITIONS:", termsX + 4.06, y + 4.9);
-  y += titleH;
-
+  // ── Terms, left edge flush with the letterhead ──────────────────────────
+  const termsX = BODY_X;
+  const termsW = Math.min(128, bodyWidth);
+  const titleH = 8;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   const termLines = doc.splitTextToSize(pdfSafe(termsText), termsW - 8) as string[];
-  const bodyH = Math.max(26, 6 + termLines.length * 4.4);
-  drawFilledBox(doc, termsX, y, termsW, bodyH);
-  let ty = y + 5.2;
-  for (const line of termLines) {
-    doc.text(line, termsX + 4.06, ty);
-    ty += 4.4;
-  }
-  y += bodyH + 10;
+  const bodyH = Math.max(24, 6 + termLines.length * 4.2);
+  ensureSpace(titleH + bodyH + 16);
+  drawFilledBox(doc, termsX, y, termsW, titleH);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("TERMS AND CONDITIONS:", termsX + 3, y + 5.3);
+  y += titleH;
 
+  drawFilledBox(doc, termsX, y, termsW, bodyH);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  let ty = y + 5;
+  for (const line of termLines) {
+    doc.text(line, termsX + 3, ty);
+    ty += 4.2;
+  }
+  y += bodyH + 8;
+
+  ensureSpace(14);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(...TEXT);
