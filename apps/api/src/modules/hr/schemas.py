@@ -2281,6 +2281,46 @@ class HrIntegrationRequestsResponse(BaseModel):
     rows: list[HrIntegrationRequestRow]
 
 
+class HrIntegrationHolidayRow(BaseModel):
+    """Flat holiday date for ERP / employee-app calendar sync."""
+
+    id: str
+    calendar_id: str
+    calendar_code: str
+    calendar_name: str
+    calendar_year: int
+    date: str
+    title: str
+    name: str
+    holiday_type: str
+    kind: str | None = None
+    half_day: bool = False
+    half_day_session: str | None = None
+    remarks: str | None = None
+    company: str | None = None
+    status: str
+
+
+class HrIntegrationCalendarSummary(BaseModel):
+    id: str
+    calendar_code: str
+    calendar_name: str
+    calendar_year: int
+    status: str
+    company: str | None = None
+    holiday_count: int = 0
+
+
+class HrIntegrationCalendarResponse(BaseModel):
+    total: int
+    year: int | None = None
+    date_from: str | None = None
+    date_to: str | None = None
+    status: str | None = None
+    calendars: list[HrIntegrationCalendarSummary]
+    holidays: list[HrIntegrationHolidayRow]
+
+
 class HrIntegrationLeaveCreateRequest(BaseModel):
     employee_code: str
     leave_type_code: str

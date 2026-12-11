@@ -947,7 +947,7 @@ export function HrSuperadminPage() {
               <PanelHeader
                 icon={Webhook}
                 title="Integration API keys"
-                caption="Create a key, pick GET and/or write endpoints (employees, attendance, requests, leave/OD/WFH/correction writes) and fields. Set an attendance send limit when attendance is enabled. Callers send header X-HRMS-Api-Key."
+                caption="Create a key, pick GET and/or write endpoints (employees, attendance, requests, holiday calendar, leave/OD/WFH/correction writes) and fields. Set an attendance send limit when attendance is enabled. Callers send header X-HRMS-Api-Key."
               >
                 <Button
                   type="button"

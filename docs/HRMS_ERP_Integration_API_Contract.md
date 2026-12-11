@@ -62,7 +62,7 @@ Health: `GET {base}/api/v1/health`
 |------|--------|
 | Header | `X-HRMS-Api-Key: <plaintext_key>` |
 | Storage | SHA-256 hash in `hr.hr_integration_api_key`; plaintext shown **once** at create |
-| Scopes | Per-key `endpoints`: `employees`, `attendance`, `requests` |
+| Scopes | Per-key `endpoints`: `employees`, `attendance`, `requests`, `calendar` |
 | Field ACL | Per-key `fields` for employee payload |
 | Company scope | Optional `company_ids` on the key |
 | Attendance cap | Per-key `attendance_limit` (default **500**, hard max **5000**) |
@@ -173,6 +173,68 @@ Selectable fields include:
 ```
 
 Leave balances are embedded when `leave_balances` is enabled on the key. There is **no** separate Integration GET for leave balances today — use employees with that field, or poll after balance-change webhooks (proposed).
+
+### 2.2b Holiday calendar
+
+```http
+GET /api/v1/hrms/integration/calendar?year=2026
+GET /api/v1/hrms/integration/calendar?date_from=2026-01-01&date_to=2026-12-31
+```
+
+| Query | Type | Notes |
+|-------|------|--------|
+| `year` | int | Calendar year (e.g. `2026`) |
+| `date_from` / `date_to` | `YYYY-MM-DD` | Filter holiday dates |
+| `status` | string | default `published`; also `draft`, `archived`, or `all` |
+
+**Requires** key endpoint `calendar`.
+
+Returns:
+- `calendars[]` — calendar metadata (`calendar_code`, `calendar_name`, `calendar_year`, `holiday_count`, `company`)
+- `holidays[]` — flat holiday rows for sync (`date`, `title`/`name`, `holiday_type`, `kind`, `half_day`, `calendar_code`, …)
+
+Default returns **published** calendars only (same source as HR Setup → Holiday calendar).
+
+**Example**
+
+```json
+{
+  "success": true,
+  "message": "OK",
+  "data": {
+    "total": 2,
+    "year": 2026,
+    "status": "published",
+    "calendars": [
+      {
+        "id": "…",
+        "calendar_code": "IN-2026",
+        "calendar_name": "India 2026",
+        "calendar_year": 2026,
+        "status": "published",
+        "company": "Vyuha.AI",
+        "holiday_count": 2
+      }
+    ],
+    "holidays": [
+      {
+        "id": "…",
+        "calendar_id": "…",
+        "calendar_code": "IN-2026",
+        "calendar_name": "India 2026",
+        "calendar_year": 2026,
+        "date": "2026-01-26",
+        "title": "Republic Day",
+        "name": "Republic Day",
+        "holiday_type": "national",
+        "kind": "mandatory",
+        "half_day": false,
+        "status": "published"
+      }
+    ]
+  }
+}
+```
 
 ### 2.2 Attendance day rows
 
@@ -671,7 +733,7 @@ Attendance status strings (day row):
 
 ### Test API key
 
-Issued by HR Superadmin → **API Keys** (endpoints: `employees`, `attendance`, `requests`; fields including `leave_balances`).  
+Issued by HR Superadmin → **API Keys** (endpoints: `employees`, `attendance`, `requests`, `calendar`; fields including `leave_balances`).  
 Plaintext is shown once — store in ERP staging secrets. **No shared static key is published in docs.**
 
 Ask ops for staging key name: `erp-ess-staging`.
@@ -719,6 +781,7 @@ Leave balances: enable `leave_balances` on the key and GET employees, or import 
 |------------|--------|
 | GET employees (+ leave_balances) | **SHIPPED** |
 | GET attendance (date range) | **SHIPPED** |
+| GET calendar (holiday calendars + dates) | **SHIPPED** |
 | GET requests (leave/OD/WFH/correction/compoff + `updated_since`) | **SHIPPED** |
 | API key auth + rotate/revoke | **SHIPPED** |
 | Webhooks HRMS → ERP | **SHIPPED** (env-gated) |
@@ -735,6 +798,7 @@ Leave balances: enable `leave_balances` on the key and GET employees, or import 
 # SHIPPED — GET
 GET  /api/v1/hrms/integration/employees
 GET  /api/v1/hrms/integration/attendance
+GET  /api/v1/hrms/integration/calendar
 GET  /api/v1/hrms/integration/requests
 
 # SHIPPED — ERP writes

@@ -15,6 +15,7 @@ from modules.hr.schemas import (
     HrIntegrationApiKeyCreated,
     HrIntegrationApiKeyRecord,
     HrIntegrationAttendanceResponse,
+    HrIntegrationCalendarResponse,
     HrIntegrationCancelRequest,
     HrIntegrationCatalog,
     HrIntegrationCorrectionCreateRequest,
@@ -161,6 +162,39 @@ def integration_list_attendance(
             date_from=date_from.isoformat() if date_from else None,
             date_to=date_to.isoformat() if date_to else None,
             rows=rows,
+        ),
+    )
+
+
+@integration_public_router.get("/calendar", response_model=APIResponse[HrIntegrationCalendarResponse])
+def integration_list_calendar(
+    db: Annotated[Session, Depends(get_db)],
+    x_hrms_api_key: Annotated[str | None, Header(alias="X-HRMS-Api-Key")] = None,
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+    date_from: Annotated[date | None, Query()] = None,
+    date_to: Annotated[date | None, Query()] = None,
+    status: Annotated[str | None, Query(description="published | draft | archived | all")] = None,
+):
+    """Holiday calendars + flat holiday dates for ERP / employee-app sync."""
+    service = HrIntegrationApiKeyService(db)
+    key = service.resolve_key(x_hrms_api_key)
+    calendars, holidays = service.list_calendar(
+        key,
+        year=year,
+        date_from=date_from,
+        date_to=date_to,
+        status=status,
+    )
+    return APIResponse(
+        message="OK",
+        data=HrIntegrationCalendarResponse(
+            total=len(holidays),
+            year=year,
+            date_from=date_from.isoformat() if date_from else None,
+            date_to=date_to.isoformat() if date_to else None,
+            status=(status or "published").strip().lower() or "published",
+            calendars=calendars,
+            holidays=holidays,
         ),
     )
 

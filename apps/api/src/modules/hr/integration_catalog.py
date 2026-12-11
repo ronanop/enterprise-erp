@@ -28,6 +28,16 @@ INTEGRATION_ENDPOINTS: list[dict[str, str]] = [
         ),
     },
     {
+        "id": "calendar",
+        "label": "Holiday calendar",
+        "method": "GET",
+        "path": "/api/v1/hrms/integration/calendar",
+        "description": (
+            "Published holiday calendars and holiday dates "
+            "(optional year / date range filter)"
+        ),
+    },
+    {
         "id": "leave_requests_write",
         "label": "Leave requests (write)",
         "method": "POST",
@@ -103,7 +113,7 @@ WRITE_ENDPOINT_IDS = {
     "attendance_corrections_write",
 }
 
-READ_ENDPOINT_IDS = {"employees", "attendance", "requests"}
+READ_ENDPOINT_IDS = {"employees", "attendance", "requests", "calendar"}
 
 
 def normalize_endpoints(raw: list[str] | None) -> list[str]:

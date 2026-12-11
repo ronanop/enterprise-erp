@@ -287,6 +287,13 @@ export const FALLBACK_INTEGRATION_CATALOG: HrIntegrationCatalog = {
       description: "Leave / OD / WFH / correction / Comp Off status",
     },
     {
+      id: "calendar",
+      label: "Holiday calendar",
+      method: "GET",
+      path: "/api/v1/hrms/integration/calendar",
+      description: "Published holiday calendars and holiday dates",
+    },
+    {
       id: "leave_requests_write",
       label: "Leave requests (write)",
       method: "POST",
@@ -362,16 +369,48 @@ export type HrIntegrationApiKeyRecord = {
   api_key?: string;
 };
 
+function mergeCatalogItems(
+  primary: HrIntegrationCatalogItem[],
+  fallback: HrIntegrationCatalogItem[],
+): HrIntegrationCatalogItem[] {
+  const byId = new Map<string, HrIntegrationCatalogItem>();
+  // Keep fallback order as the baseline, then overlay / append API items.
+  for (const item of fallback) byId.set(item.id, item);
+  for (const item of primary) {
+    if (!item?.id) continue;
+    byId.set(item.id, { ...byId.get(item.id), ...item });
+  }
+  const ordered: HrIntegrationCatalogItem[] = [];
+  const seen = new Set<string>();
+  for (const item of fallback) {
+    const merged = byId.get(item.id);
+    if (merged && !seen.has(merged.id)) {
+      ordered.push(merged);
+      seen.add(merged.id);
+    }
+  }
+  for (const item of primary) {
+    if (item?.id && !seen.has(item.id)) {
+      ordered.push(item);
+      seen.add(item.id);
+    }
+  }
+  return ordered;
+}
+
 export async function getIntegrationApiKeyCatalog(): Promise<HrIntegrationCatalog> {
   try {
     const res = await apiClient<HrIntegrationCatalog>("/hr/superadmin/api-keys/catalog");
-    const endpoints = res.data?.endpoints?.length
-      ? res.data.endpoints
-      : FALLBACK_INTEGRATION_CATALOG.endpoints;
-    const fields = res.data?.fields?.length
-      ? res.data.fields
-      : FALLBACK_INTEGRATION_CATALOG.fields;
-    return { endpoints, fields };
+    return {
+      endpoints: mergeCatalogItems(
+        res.data?.endpoints ?? [],
+        FALLBACK_INTEGRATION_CATALOG.endpoints,
+      ),
+      fields: mergeCatalogItems(
+        res.data?.fields ?? [],
+        FALLBACK_INTEGRATION_CATALOG.fields,
+      ),
+    };
   } catch {
     return FALLBACK_INTEGRATION_CATALOG;
   }

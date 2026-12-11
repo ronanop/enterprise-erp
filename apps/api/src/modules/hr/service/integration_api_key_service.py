@@ -28,6 +28,7 @@ from modules.hr.models.attendance_correction import HrAttendanceCorrection
 from modules.hr.models.compoff_request import HrCompoffRequest
 from modules.hr.models.employee_profile import HrEmployeeProfile
 from modules.hr.models.employment import HrEmployment
+from modules.hr.models.holiday_calendar import HrHolidayCalendar
 from modules.hr.models.integration_api_key import HrIntegrationApiKey
 from modules.hr.models.leave_balance import HrLeaveBalance
 from modules.hr.models.leave_request import HrLeaveRequest
@@ -41,8 +42,10 @@ from modules.hr.schemas import (
     HrIntegrationApiKeyCreated,
     HrIntegrationApiKeyRecord,
     HrIntegrationAttendanceRow,
+    HrIntegrationCalendarSummary,
     HrIntegrationCatalog,
     HrIntegrationEmployeeRow,
+    HrIntegrationHolidayRow,
     HrIntegrationRequestRow,
     strip_ess_remote_marker,
 )
@@ -675,6 +678,140 @@ class HrIntegrationApiKeyService:
                 )
             )
         return out, total, limit
+
+    @staticmethod
+    def _iter_holiday_entries(raw: object) -> list[dict]:
+        """Normalize holidays_json (list or {holidays|dates}) into dict rows."""
+        if not raw:
+            return []
+        items: list = []
+        if isinstance(raw, list):
+            items = raw
+        elif isinstance(raw, dict):
+            nested = raw.get("holidays") or raw.get("dates")
+            if isinstance(nested, list):
+                items = nested
+        out: list[dict] = []
+        for item in items:
+            if isinstance(item, dict):
+                out.append(item)
+            elif isinstance(item, str) and item.strip():
+                out.append({"date": item.strip()[:10], "title": "Holiday", "name": "Holiday"})
+        return out
+
+    def list_calendar(
+        self,
+        row: HrIntegrationApiKey,
+        *,
+        year: int | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        status: str | None = None,
+    ) -> tuple[list[HrIntegrationCalendarSummary], list[HrIntegrationHolidayRow]]:
+        """Return holiday calendars + flat holiday dates for the key's companies."""
+        if "calendar" not in (row.endpoints or []):
+            raise ForbiddenException("This API key cannot access the calendar endpoint")
+
+        status_filter = (status or "published").strip().lower() or "published"
+        if status_filter == "all":
+            status_filter = ""
+
+        company_filter = [UUID(str(x)) for x in (row.company_ids or []) if str(x).strip()]
+        stmt = select(HrHolidayCalendar).where(
+            HrHolidayCalendar.tenant_id == row.tenant_id,
+            HrHolidayCalendar.is_deleted.is_(False),
+        )
+        if company_filter:
+            stmt = stmt.where(HrHolidayCalendar.company_id.in_(company_filter))
+        if year is not None:
+            stmt = stmt.where(HrHolidayCalendar.calendar_year == int(year))
+        if status_filter:
+            stmt = stmt.where(HrHolidayCalendar.status == status_filter)
+        stmt = stmt.order_by(
+            HrHolidayCalendar.calendar_year.desc(),
+            HrHolidayCalendar.calendar_code.asc(),
+        )
+        calendars = list(self._db.scalars(stmt).all())
+
+        company_ids = {c.company_id for c in calendars if c.company_id}
+        company_map = {
+            c.id: c.company_name
+            for c in self._db.scalars(select(OrgCompany).where(OrgCompany.id.in_(company_ids))).all()
+        } if company_ids else {}
+
+        summaries: list[HrIntegrationCalendarSummary] = []
+        holidays: list[HrIntegrationHolidayRow] = []
+        for cal in calendars:
+            company_name = company_map.get(cal.company_id) if cal.company_id else None
+            entries = self._iter_holiday_entries(cal.holidays_json)
+            kept = 0
+            for idx, entry in enumerate(entries):
+                day_raw = str(entry.get("date") or entry.get("holiday_date") or "")[:10]
+                if not day_raw:
+                    continue
+                try:
+                    day = date.fromisoformat(day_raw)
+                except ValueError:
+                    continue
+                if date_from is not None and day < date_from:
+                    continue
+                if date_to is not None and day > date_to:
+                    continue
+                title = str(entry.get("title") or entry.get("name") or "Holiday").strip() or "Holiday"
+                holiday_type = str(
+                    entry.get("holiday_type") or entry.get("type") or "national"
+                ).strip().lower() or "national"
+                kind_raw = str(entry.get("kind") or "").strip().lower()
+                kind = (
+                    kind_raw
+                    if kind_raw in {"mandatory", "optional"}
+                    else ("optional" if holiday_type == "optional" else "mandatory")
+                )
+                half_day = bool(entry.get("half_day"))
+                session_raw = str(
+                    entry.get("half_day_session") or entry.get("half_day_period") or ""
+                ).strip().lower()
+                half_session = (
+                    session_raw
+                    if half_day and session_raw in {"morning", "afternoon"}
+                    else ("morning" if half_day else None)
+                )
+                holiday_id = str(entry.get("id") or f"{cal.id}:{day_raw}:{idx}")
+                holidays.append(
+                    HrIntegrationHolidayRow(
+                        id=holiday_id,
+                        calendar_id=str(cal.id),
+                        calendar_code=str(cal.calendar_code or ""),
+                        calendar_name=str(cal.calendar_name or ""),
+                        calendar_year=int(cal.calendar_year),
+                        date=day_raw,
+                        title=title,
+                        name=title,
+                        holiday_type=holiday_type,
+                        kind=kind,
+                        half_day=half_day,
+                        half_day_session=half_session,
+                        remarks=str(entry.get("remarks") or entry.get("notes") or "").strip()
+                        or None,
+                        company=company_name,
+                        status=str(cal.status or ""),
+                    )
+                )
+                kept += 1
+            summaries.append(
+                HrIntegrationCalendarSummary(
+                    id=str(cal.id),
+                    calendar_code=str(cal.calendar_code or ""),
+                    calendar_name=str(cal.calendar_name or ""),
+                    calendar_year=int(cal.calendar_year),
+                    status=str(cal.status or ""),
+                    company=company_name,
+                    holiday_count=kept,
+                )
+            )
+
+        holidays.sort(key=lambda h: (h.date, h.calendar_code, h.title))
+        return summaries, holidays
 
     def list_requests(
         self,
