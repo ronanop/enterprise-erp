@@ -99,51 +99,61 @@ compose_infra() {
     --env-file "${ENV_FILE_FOR_CLI}" "$@"
 }
 
-# Nginx needs a valid PEM cert. Host certs are gitignored and may be empty/corrupt
-# (PEM_read_bio_X509_AUX / "no start line"). Prefer host files; else generate
-# self-signed under the writable CI checkout (docker.sock bind-mounts host /builds).
+# Nginx bind mounts MUST be under DEPLOY_PATH on the VM host.
+# Never mount /builds/... — docker.sock resolves host paths; missing files become
+# empty directories and break nginx ("not a directory" / invalid PEM).
 ensure_nginx_tls() {
-  host_conf="${DEPLOY_PATH}/docker/nginx/coexist.conf"
-  host_crt="${DEPLOY_PATH}/docker/nginx/certs/erp.crt"
-  host_key="${DEPLOY_PATH}/docker/nginx/certs/erp.key"
+  host_nginx="${DEPLOY_PATH}/docker/nginx"
+  host_conf="${host_nginx}/coexist.conf"
+  host_crt="${host_nginx}/certs/erp.crt"
+  host_key="${host_nginx}/certs/erp.key"
 
-  if [ -f "${CI_PROJECT_DIR:-}/docker/nginx/coexist.conf" ]; then
-    export ERP_NGINX_CONF="${CI_PROJECT_DIR}/docker/nginx/coexist.conf"
-  elif [ -f "${host_conf}" ]; then
-    export ERP_NGINX_CONF="${host_conf}"
-  else
-    echo "ERROR: coexist.conf not found" >&2
-    exit 1
+  mkdir -p "${host_nginx}/certs"
+
+  # Best-effort: refresh host conf from CI checkout (ignore permission errors).
+  if [ -f "${CI_PROJECT_DIR:-}/docker/nginx/coexist.conf" ] && [ ! -d "${host_conf}" ]; then
+    cp -f "${CI_PROJECT_DIR}/docker/nginx/coexist.conf" "${host_conf}" 2>/dev/null || true
   fi
 
-  if [ -r "${host_crt}" ] && [ -r "${host_key}" ] \
+  if [ ! -f "${host_conf}" ] || [ -d "${host_conf}" ]; then
+    echo "ERROR: ${host_conf} missing or is a directory (Docker bind-mount leftover)." >&2
+    echo "Fix on VM: sudo rm -rf ${host_conf} and restore coexist.conf" >&2
+    exit 1
+  fi
+  export ERP_NGINX_CONF="${host_conf}"
+  echo "==> Nginx conf: ${ERP_NGINX_CONF}"
+
+  # Docker may have created erp.crt/erp.key as directories — remove and regenerate.
+  if [ -d "${host_crt}" ] || [ -d "${host_key}" ]; then
+    echo "==> Removing invalid directory-shaped cert paths"
+    rm -rf "${host_crt}" "${host_key}"
+  fi
+
+  if [ -f "${host_crt}" ] && [ -f "${host_key}" ] \
     && grep -q "BEGIN CERTIFICATE" "${host_crt}" \
     && grep -q "BEGIN .*PRIVATE KEY" "${host_key}"; then
     echo "==> Using host TLS certs (${host_crt})"
-    export ERP_NGINX_CRT="${host_crt}"
-    export ERP_NGINX_KEY="${host_key}"
-    return
+  else
+    echo "==> Generating self-signed TLS under ${host_nginx}/certs"
+    if ! command -v openssl >/dev/null 2>&1; then
+      echo "ERROR: openssl required to generate TLS certs" >&2
+      exit 1
+    fi
+    rm -f "${host_crt}" "${host_key}"
+    openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
+      -keyout "${host_key}" \
+      -out "${host_crt}" \
+      -subj "/CN=172.16.200.30/O=ERP-VM/C=IN" \
+      -addext "subjectAltName=IP:172.16.200.30,IP:127.0.0.1,DNS:localhost" \
+      || {
+        echo "ERROR: cannot write certs to ${host_nginx}/certs (permissions?)." >&2
+        echo "On VM as email-int: openssl ... into that directory, then re-run deploy." >&2
+        exit 1
+      }
   fi
 
-  gen_root="${CI_PROJECT_DIR:-${WORK_DIR}}/docker/nginx"
-  gen_dir="${gen_root}/certs"
-  mkdir -p "${gen_dir}"
-  echo "==> Host TLS certs missing/invalid — generating self-signed → ${gen_dir}"
-  if ! command -v openssl >/dev/null 2>&1; then
-    echo "ERROR: openssl required to generate TLS certs" >&2
-    exit 1
-  fi
-  openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
-    -keyout "${gen_dir}/erp.key" \
-    -out "${gen_dir}/erp.crt" \
-    -subj "/CN=172.16.200.30/O=ERP-VM/C=IN" \
-    -addext "subjectAltName=IP:172.16.200.30,IP:127.0.0.1,DNS:localhost"
-  export ERP_NGINX_CRT="${gen_dir}/erp.crt"
-  export ERP_NGINX_KEY="${gen_dir}/erp.key"
-  # Best-effort refresh of host certs for future non-CI runs (ignore permission errors).
-  mkdir -p "${DEPLOY_PATH}/docker/nginx/certs" 2>/dev/null || true
-  cp -f "${gen_dir}/erp.crt" "${host_crt}" 2>/dev/null || true
-  cp -f "${gen_dir}/erp.key" "${host_key}" 2>/dev/null || true
+  export ERP_NGINX_CRT="${host_crt}"
+  export ERP_NGINX_KEY="${host_key}"
 }
 
 ensure_nginx_tls
