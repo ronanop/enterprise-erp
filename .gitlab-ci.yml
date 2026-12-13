@@ -1,9 +1,10 @@
-# Kapil/ERP — GitLab CI/CD (lint / test / build only; deploy later)
-# Do not copy HRMS deploy paths — keep ERP pipeline independent.
+# Kapil/ERP — GitLab CI/CD
+# Deploy targets ~/enterprise-erp on the VM (erp-mainvm), not ~/hrms.
 stages:
   - lint
   - test
   - build
+  - deploy
 
 default:
   interruptible: true
@@ -13,6 +14,9 @@ variables:
   PIP_ROOT_USER_ACTION: ignore
   NPM_CONFIG_FUND: "false"
   NPM_CONFIG_AUDIT: "false"
+  # Override in GitLab CI/CD variables if the checkout path differs on the runner host.
+  ERP_DEPLOY_PATH: "/home/email-int/enterprise-erp"
+  COMPOSE_PROJECT_NAME: "erp-mainvm"
 
 # ─── API ───────────────────────────────────────────────
 
@@ -100,3 +104,29 @@ web:build:
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "main-vm"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# ─── Deploy to VM (main-vm only) ───────────────────────
+# Runs on the same docker.sock runner as api:build/web:build.
+# Requires ERP_DEPLOY_PATH checkout with .env.vm on that host.
+# Does not touch ~/hrms.
+
+deploy:vm:
+  extends: .docker_host_build
+  stage: deploy
+  needs:
+    - job: api:build
+    - job: web:build
+  resource_group: erp-vm
+  environment:
+    name: vm/erp
+    url: http://172.16.200.30:3000
+  before_script:
+    - docker info
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - apk add --no-cache git curl docker-cli-compose
+  script:
+    - test -d "$ERP_DEPLOY_PATH" || (echo "ERROR: ERP_DEPLOY_PATH missing: $ERP_DEPLOY_PATH" >&2; exit 1)
+    - chmod +x scripts/deploy-vm.sh
+    - ./scripts/deploy-vm.sh
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main-vm"
