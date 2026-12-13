@@ -148,7 +148,7 @@ deploy:vm:
   before_script:
     - docker info
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - apk add --no-cache git curl docker-cli-compose
+    - apk add --no-cache git curl openssl docker-cli-compose
   script:
     - 'test -d "$ERP_DEPLOY_PATH" || { echo "ERROR: ERP_DEPLOY_PATH missing ($ERP_DEPLOY_PATH)" >&2; exit 1; }'
     - chmod +x scripts/deploy-vm.sh
