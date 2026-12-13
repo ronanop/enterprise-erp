@@ -13,6 +13,7 @@
 set -eu
 
 DEPLOY_PATH="${ERP_DEPLOY_PATH:-/home/email-int/enterprise-erp}"
+export ERP_DEPLOY_PATH="${DEPLOY_PATH}"
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-erp-mainvm}"
 
 API_IMAGE="${CI_REGISTRY_IMAGE}/api:${CI_COMMIT_SHORT_SHA}"
@@ -117,14 +118,26 @@ echo "==> Status"
 compose_app ps
 compose_infra ps
 
-echo "==> Health (via api container — job network ≠ host published ports)"
-sleep 5
-docker exec erp-api wget -qO- "http://127.0.0.1:8000/api/v1/health" \
-  || docker exec erp-api curl -fsS "http://127.0.0.1:8000/api/v1/health" \
-  || {
-    echo "WARN: health check failed — check: docker logs erp-api --tail 80" >&2
+echo "==> Health"
+# Prefer Docker health status — api image has no wget/curl.
+api_health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' erp-api)
+echo "erp-api: ${api_health}"
+case "${api_health}" in
+  healthy|running) ;;
+  *)
+    echo "ERROR: erp-api not healthy (${api_health})" >&2
+    docker logs erp-api --tail 80 >&2 || true
     exit 1
-  }
+    ;;
+esac
+
+nginx_status=$(docker inspect -f '{{.State.Status}}' erp-nginx)
+echo "erp-nginx: ${nginx_status}"
+if [ "${nginx_status}" != "running" ]; then
+  echo "ERROR: erp-nginx not running — check cert mounts under ${DEPLOY_PATH}/docker/nginx" >&2
+  docker logs erp-nginx --tail 40 >&2 || true
+  exit 1
+fi
 
 echo ""
 echo "==> Deploy OK"

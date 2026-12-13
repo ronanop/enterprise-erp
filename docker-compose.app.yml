@@ -181,9 +181,10 @@ services:
       # Bookmarks / .env FRONTEND_URL use :8443 (TLS still terminates on 443 in-container).
       - "${HTTPS_ALT_HOST_PORT:-8443}:443"
     volumes:
-      - ./docker/nginx/coexist.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./docker/nginx/certs/erp.crt:/etc/nginx/certs/erp.crt:ro
-      - ./docker/nginx/certs/erp.key:/etc/nginx/certs/erp.key:ro
+      # Absolute via ERP_DEPLOY_PATH so CI (compose file under /builds) still mounts host certs.
+      - ${ERP_DEPLOY_PATH:-.}/docker/nginx/coexist.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${ERP_DEPLOY_PATH:-.}/docker/nginx/certs/erp.crt:/etc/nginx/certs/erp.crt:ro
+      - ${ERP_DEPLOY_PATH:-.}/docker/nginx/certs/erp.key:/etc/nginx/certs/erp.key:ro
     depends_on:
       api:
         condition: service_healthy
