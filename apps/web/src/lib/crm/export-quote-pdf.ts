@@ -41,6 +41,24 @@ export const CACHE_LETTERHEAD: QuoteExportSeller = {
   orderToName: "Cache technologies",
 };
 
+/**
+ * Quote PDF Ref. prefix from the chosen Cache Legal Entity name on the quote.
+ * Digitech → CDPL, Technologies → CT, Vyuha → VPL, Caliper(s) → CC.
+ */
+export function quoteRefPrefixFromEntityName(entityName: string | null | undefined): string {
+  const blob = (entityName || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!blob) return "CT";
+  // Order matters: Digitech must win before a generic "technolog*" match.
+  if (/\bdigitech\b/.test(blob) || blob.includes("digitech")) return "CDPL";
+  if (/\bvyuha\b/.test(blob) || blob.includes("vyuha")) return "VPL";
+  if (/\bcalipers?\b/.test(blob) || blob.includes("caliper")) return "CC";
+  if (blob.includes("technolog")) return "CT";
+  return "CT";
+}
+
 /** Mirrors ``modules.crm.domain.quote_terms.DEFAULT_GENERAL_TERMS`` for empty-terms PDF fallback. */
 export const QUOTE_DEFAULT_GENERAL_TERMS = `General Terms & Conditions
 1. Price validity: prices are valid for 15 days from the quote date unless stated otherwise.
@@ -71,7 +89,7 @@ export function sellerFromQuoteEntity(quote: Quote): QuoteExportSeller {
     : CACHE_LETTERHEAD.gst;
   return {
     companyName: name,
-    companyCode: CACHE_LETTERHEAD.companyCode,
+    companyCode: quoteRefPrefixFromEntityName(name),
     address,
     gst,
     orderToName: name,
@@ -211,9 +229,11 @@ function indianFiscalYearLabel(date = new Date()): string {
   return `${String(start).slice(-2)}-${String(end).padStart(2, "0")}`;
 }
 
-function buildRef(quote: Quote, companyCode?: string): string {
-  const prefix =
-    (companyCode || "CT").replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || "CT";
+/** PDF Ref. always follows the quote's chosen legal entity (not a hardcoded CT). */
+export function buildQuoteRef(quote: Quote, entityNameOverride?: string | null): string {
+  const chosen =
+    (entityNameOverride || quote.entity_name || "").trim() || CACHE_LETTERHEAD.companyName;
+  const prefix = quoteRefPrefixFromEntityName(chosen);
   const fy = indianFiscalYearLabel(quote.created_at ? new Date(quote.created_at) : new Date());
   const rev = Math.max(1, Number(quote.quote_revision) || 1);
   return `${prefix}/${fy}/V${rev}`;
@@ -326,9 +346,8 @@ export async function exportQuotePdf(
 
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const { quote, lines } = input;
-  const seller = input.seller?.companyName
-    ? input.seller
-    : sellerFromQuoteEntity(quote);
+  // Letterhead + Ref both follow the quote's chosen Cache Legal Entity.
+  const seller = sellerFromQuoteEntity(quote);
   const subject = (input.subject || quote.subject || "Quotation").trim();
   const ownerName = stripEmployeeCodeSuffix(
     (input.ownerName || quote.owner_name || "-").trim(),
@@ -341,7 +360,7 @@ export async function exportQuotePdf(
   const termsText =
     (input.termsOverride || quote.terms || "").trim() || defaultTerms({ ...input, seller });
   const cover = (input.coverLetter || "").trim() || defaultCoverLetter();
-  const ref = buildRef(quote, seller.companyCode || "CT");
+  const ref = buildQuoteRef(quote);
   const validity = formatDisplayDate(quote.valid_until);
   const quoteDate = formatDisplayDateTime(quote.created_at);
 
