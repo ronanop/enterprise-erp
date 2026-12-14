@@ -6,6 +6,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
+import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { downloadPdf, openPdfInNewTab } from "@/lib/crm/open-pdf-preview";
 import { stripEmployeeCodeSuffix } from "@/lib/crm/session-employee";
 import type { Quote, QuoteLine } from "@/services/sales-crm-service";
@@ -221,22 +222,15 @@ function formatDisplayDateTime(value: string | null | undefined): string {
   });
 }
 
-function indianFiscalYearLabel(date = new Date()): string {
-  const year = date.getFullYear();
-  const month = date.getMonth();
-  const start = month >= 3 ? year : year - 1;
-  const end = (start + 1) % 100;
-  return `${String(start).slice(-2)}-${String(end).padStart(2, "0")}`;
-}
-
-/** PDF Ref. always follows the quote's chosen legal entity (not a hardcoded CT). */
-export function buildQuoteRef(quote: Quote, entityNameOverride?: string | null): string {
-  const chosen =
-    (entityNameOverride || quote.entity_name || "").trim() || CACHE_LETTERHEAD.companyName;
-  const prefix = quoteRefPrefixFromEntityName(chosen);
-  const fy = indianFiscalYearLabel(quote.created_at ? new Date(quote.created_at) : new Date());
-  const rev = Math.max(1, Number(quote.quote_revision) || 1);
-  return `${prefix}/${fy}/V${rev}`;
+/**
+ * PDF “Ref.” value = the quote number (same as on-screen Quote No.),
+ * not a synthetic entity/FY code like CT/26-27/V1.
+ */
+export function buildQuoteRef(quote: Quote): string {
+  const formatted = formatCrmCode(quote.quote_no);
+  if (formatted) return formatted;
+  const raw = (quote.quote_no || "").trim();
+  return raw || "-";
 }
 
 function defaultCoverLetter(): string {
