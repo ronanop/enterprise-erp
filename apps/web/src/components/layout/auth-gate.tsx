@@ -1,18 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 
 import { WelcomeSplash } from "@/components/auth/welcome-splash";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { AuthSessionProvider } from "@/hooks/use-auth-user";
-import { clearTokens, getAccessToken, isAuthenticated, markSessionPresent } from "@/lib/auth";
+import {
+  clearTokens,
+  getAccessToken,
+  isAuthenticated,
+  markSessionPresent,
+} from "@/lib/auth";
 import {
   clearWelcomeSplash,
   peekWelcomeSplash,
   type WelcomeSplashPayload,
 } from "@/lib/welcome-splash-session";
 import { ApiClientError, apiClient } from "@/services/api-client";
+
+const GATE_STARTED_KEY = "erp.auth.gate.startedAt";
+const GATE_FAILSAFE_MS = 2_500;
+const SESSION_PROBE_MS = 2_000;
 
 function AuthGatePlaceholder({ message }: { message: string }) {
   return (
@@ -22,103 +31,163 @@ function AuthGatePlaceholder({ message }: { message: string }) {
   );
 }
 
-function safeNextPath(pathname: string | null, search: string): string | null {
-  if (!pathname || pathname === "/") return null;
-  const full = search ? `${pathname}?${search}` : pathname;
-  if (!full.startsWith("/") || full.startsWith("//")) return null;
-  return full;
+function isPublicAuthPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return (
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/admin-login") ||
+    pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password") ||
+    pathname.startsWith("/change-password")
+  );
 }
 
-/** Redirect unauthenticated visitors to login, then load a shared auth session. */
+function buildLoginHref(pathname: string | null): string {
+  if (typeof window !== "undefined") {
+    const path = pathname || window.location.pathname || "/home";
+    const search = window.location.search || "";
+    if (isPublicAuthPath(path)) return "/login";
+    const next = `${path}${search}`;
+    if (!next.startsWith("/") || next.startsWith("//")) return "/login";
+    const loginBase =
+      path === "/admin" || path.startsWith("/admin/") ? "/admin-login" : "/login";
+    return `${loginBase}?next=${encodeURIComponent(next)}`;
+  }
+  return "/login";
+}
+
+function forceSignIn(pathname: string | null): void {
+  if (typeof window === "undefined") return;
+  if (isPublicAuthPath(window.location.pathname)) return;
+  try {
+    window.sessionStorage.removeItem(GATE_STARTED_KEY);
+  } catch {
+    /* ignore */
+  }
+  clearTokens();
+  window.location.replace(buildLoginHref(pathname));
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("session_probe_timeout")), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+/**
+ * Auth shell for ERP routes.
+ *
+ * Important: do not use `useSearchParams` here — it suspends under the app
+ * layout Suspense boundary, remounts this gate, cancels in-flight /auth/me
+ * probes, and leaves the UI stuck on "Loading…".
+ */
 export function AuthGate({ children }: { children: ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const [mounted, setMounted] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [authed, setAuthed] = useState(false);
+  const [phase, setPhase] = useState<"loading" | "redirect" | "ready">("loading");
   const [welcome, setWelcome] = useState<WelcomeSplashPayload | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setMounted(true);
+    let alive = true;
     setWelcome(peekWelcomeSplash());
 
+    // Cross-remount failsafe: if we keep remounting before /auth/me finishes,
+    // still bounce to login after GATE_FAILSAFE_MS wall time.
+    const now = Date.now();
+    let startedAt = now;
+    try {
+      const raw = window.sessionStorage.getItem(GATE_STARTED_KEY);
+      const parsed = raw ? Number(raw) : NaN;
+      if (Number.isFinite(parsed) && parsed > 0) {
+        startedAt = parsed;
+      } else {
+        window.sessionStorage.setItem(GATE_STARTED_KEY, String(now));
+      }
+    } catch {
+      startedAt = now;
+    }
+
+    if (now - startedAt >= GATE_FAILSAFE_MS) {
+      forceSignIn(pathname);
+      return;
+    }
+
+    const failsafe = window.setTimeout(
+      () => {
+        forceSignIn(pathname);
+      },
+      Math.max(250, GATE_FAILSAFE_MS - (now - startedAt)),
+    );
+
     async function resolveSession() {
-      if (isAuthenticated() && getAccessToken()) {
-        markSessionPresent();
-        if (!cancelled) {
-          setAuthed(true);
-          setChecking(false);
-        }
+      // No bearer and no session hint — skip API wait entirely.
+      if (!getAccessToken() && !isAuthenticated()) {
+        if (!alive) return;
+        window.clearTimeout(failsafe);
+        setPhase("redirect");
+        forceSignIn(pathname);
         return;
       }
-      // HttpOnly cookie session survives reload — probe /auth/me with credentials.
-      // apiClient refreshes via the refresh cookie on 401 before giving up.
+
       try {
-        await apiClient("/auth/me", { auth: true });
+        await withTimeout(apiClient("/auth/me", { auth: true }), SESSION_PROBE_MS);
+        if (!alive) return;
+        window.clearTimeout(failsafe);
+        try {
+          window.sessionStorage.removeItem(GATE_STARTED_KEY);
+        } catch {
+          /* ignore */
+        }
         markSessionPresent();
-        if (!cancelled) {
-          setAuthed(true);
-          setChecking(false);
-        }
-        return;
-      } catch (err) {
-        // Only clear on confirmed auth failure — keep hint through transient blips.
-        if (!(err instanceof ApiClientError) || err.status !== 401) {
-          if (isAuthenticated()) {
-            if (!cancelled) {
-              setAuthed(true);
-              setChecking(false);
-            }
-            return;
-          }
-        }
-      }
-      if (!cancelled) {
-        clearTokens();
-        setAuthed(false);
-        setChecking(false);
+        setPhase("ready");
+      } catch {
+        if (!alive) return;
+        window.clearTimeout(failsafe);
+        setPhase("redirect");
+        forceSignIn(pathname);
       }
     }
 
     void resolveSession();
+
     return () => {
-      cancelled = true;
+      alive = false;
+      window.clearTimeout(failsafe);
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
-    if (!mounted || checking || authed) return;
-    const nextPath = safeNextPath(pathname, searchParams.toString());
-    const next = nextPath ? `?next=${encodeURIComponent(nextPath)}` : "";
-    const loginBase =
-      pathname === "/admin" || (pathname?.startsWith("/admin/") ?? false)
-        ? "/admin-login"
-        : "/login";
-    router.replace(`${loginBase}${next}`);
-  }, [pathname, searchParams, router, mounted, checking, authed]);
-
-  // Temporary passwords (issued by an ERP admin) must be replaced before using the ERP.
-  useEffect(() => {
-    if (!mounted || checking || !authed) return;
+    if (phase !== "ready") return;
     let cancelled = false;
-    void apiClient<{ user?: { must_change_password?: boolean } }>("/auth/me", { auth: true })
+    void withTimeout(
+      apiClient<{ user?: { must_change_password?: boolean } }>("/auth/me", { auth: true }),
+      SESSION_PROBE_MS,
+    )
       .then((res) => {
         if (cancelled || !res.data?.user?.must_change_password) return;
-        const nextPath = safeNextPath(pathname, searchParams.toString()) ?? "/home";
-        router.replace(`/change-password?next=${encodeURIComponent(nextPath)}`);
+        const next = buildLoginHref(pathname).includes("next=")
+          ? (pathname || "/home")
+          : pathname || "/home";
+        window.location.replace(`/change-password?next=${encodeURIComponent(next)}`);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [mounted, checking, authed, pathname, searchParams, router]);
+  }, [phase, pathname]);
 
-  // Soft session check on tab focus — only log out on confirmed 401, never on
-  // transient network / API-restart blips (those were causing surprise logouts).
   useEffect(() => {
-    if (!mounted || !authed) return;
+    if (phase !== "ready") return;
     let lastCheckAt = 0;
     function onFocus() {
       const now = Date.now();
@@ -130,14 +199,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
         })
         .catch((err) => {
           if (err instanceof ApiClientError && err.status === 401) {
-            clearTokens();
-            setAuthed(false);
+            forceSignIn(pathname);
           }
         });
     }
     function onAuthChange() {
       if (!isAuthenticated()) {
-        setAuthed(false);
+        forceSignIn(pathname);
       }
     }
     window.addEventListener("focus", onFocus);
@@ -146,18 +214,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("erp-auth-change", onAuthChange);
     };
-  }, [mounted, authed]);
+  }, [phase, pathname]);
 
   const finishWelcome = useCallback(() => {
     clearWelcomeSplash();
     setWelcome(null);
   }, []);
 
-  if (!mounted || checking) {
+  if (phase === "loading") {
     return <AuthGatePlaceholder message="Loading…" />;
   }
 
-  if (!authed) {
+  if (phase === "redirect") {
     return <AuthGatePlaceholder message="Redirecting to sign-in…" />;
   }
 

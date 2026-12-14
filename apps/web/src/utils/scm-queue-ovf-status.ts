@@ -207,6 +207,21 @@ export function isScmOpenOvfRow(
   return s === "open" || s === "draft" || s === "partial";
 }
 
+/**
+ * Combine Create PO for OVFs that still have uncovered vendor demand.
+ * Open and partial are allowed; close / hold / fully-covered draft are not.
+ * Already-covered line items are excluded later when seeding the combined PO.
+ */
+export function ovfEligibleForCombineCreatePo(
+  row: ScmOvfStatusSource,
+  pendingOrderIds?: ReadonlySet<string>,
+): boolean {
+  if (row.scm_on_hold) return false;
+  if (!row.can_create_po) return false;
+  const status = deriveScmOvfQueueStatus(row, pendingOrderIds);
+  return status === "open" || status === "partial";
+}
+
 export function isScmHoldOvfRow(row: ScmOvfStatusSource): boolean {
   return deriveScmOvfQueueStatus(row) === "hold";
 }

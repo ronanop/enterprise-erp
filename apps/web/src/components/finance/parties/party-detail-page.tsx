@@ -132,14 +132,21 @@ export function PartyDetailPage({ kind }: { kind: PartyKind }) {
         sortValue: (row) => row.po_number,
       },
       {
+        key: "sales_employee",
+        header: "Sales employee",
+        cell: (row) => row.sales_employee_name || "-",
+        searchValue: (row) => row.sales_employee_name ?? "",
+        sortValue: (row) => row.sales_employee_name,
+      },
+      {
         key: "document",
-        header: kind === "vendor" ? "GRN number" : "Invoice / GRN",
+        header: kind === "vendor" ? "Document number" : "Invoice",
         cell: (row) => row.document_number || "-",
         sortValue: (row) => row.document_number,
       },
       {
         key: "reference_date",
-        header: kind === "vendor" ? "GRN date" : "Delivered on",
+        header: kind === "vendor" ? "Document date" : "Delivered on",
         cell: (row) => formatObligationDate(row.reference_date),
         sortValue: (row) => row.reference_date,
       },
@@ -194,13 +201,6 @@ export function PartyDetailPage({ kind }: { kind: PartyKind }) {
         align: "right",
         cell: (row) => <OutstandingCell row={row} />,
         sortValue: (row) => row.outstanding_amount_base,
-      },
-      {
-        key: "sales_employee",
-        header: "Sales employee",
-        cell: (row) => row.sales_employee_name || "-",
-        searchValue: (row) => row.sales_employee_name ?? "",
-        sortValue: (row) => row.sales_employee_name,
       },
       {
         key: "company_entity",

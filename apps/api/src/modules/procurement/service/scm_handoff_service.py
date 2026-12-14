@@ -142,7 +142,13 @@ class ScmHandoffService:
 
     @staticmethod
     def _vendor_supply_states(address_json: object | None) -> list[str]:
-        """States / source-of-supply values stored on master_vendor.address_json."""
+        """Address State values on master_vendor.address_json (not Source of Supply).
+
+        IGST / CGST+SGST place-of-supply is driven only by billing/shipping State.
+        Never treat top-level `state` or Source of Supply as a substitute — older
+        saves copied Source of Supply into `state`, which let POs create while the
+        State field on the vendor form stayed empty.
+        """
         if not isinstance(address_json, dict):
             return []
         found: list[str] = []
@@ -158,27 +164,19 @@ class ScmHandoffService:
             seen.add(key)
             found.append(text)
 
-        _push(address_json.get("state"))
-        _push(address_json.get("source_of_supply") or address_json.get("sourceOfSupply"))
-        billing = address_json.get("billing")
-        if isinstance(billing, dict):
-            _push(billing.get("state"))
-        shipping = address_json.get("shipping")
-        if isinstance(shipping, dict):
-            _push(shipping.get("state"))
+        def _push_postal(block: object | None) -> None:
+            if isinstance(block, dict):
+                _push(block.get("state"))
+
+        _push_postal(address_json.get("billing"))
+        _push_postal(address_json.get("shipping"))
         addresses = address_json.get("addresses")
         if isinstance(addresses, list):
             for entry in addresses:
                 if not isinstance(entry, dict):
                     continue
-                _push(entry.get("source_of_supply") or entry.get("sourceOfSupply"))
-                _push(entry.get("state"))
-                entry_billing = entry.get("billing")
-                if isinstance(entry_billing, dict):
-                    _push(entry_billing.get("state"))
-                entry_shipping = entry.get("shipping")
-                if isinstance(entry_shipping, dict):
-                    _push(entry_shipping.get("state"))
+                _push_postal(entry.get("billing"))
+                _push_postal(entry.get("shipping"))
         return found
 
     def _assert_vendor_has_supply_state(
@@ -201,13 +199,20 @@ class ScmHandoffService:
             raise ConflictException(
                 f"{label} has no State on Primary Address. "
                 "Open Vendors → Edit vendor, fill State, then create the PO. "
-                "IGST / CGST / SGST depend on that state."
+                "IGST / CGST / SGST depend on that state (not Source of Supply)."
             )
         if require_form_state and not form_state:
             raise ConflictException(
-                "Select the vendor State / source of supply before creating the PO. "
+                "Select the vendor State before creating the PO. "
                 "GST (IGST / CGST / SGST) is calculated from that state."
             )
+        if require_form_state and form_state:
+            allowed = {s.casefold() for s in states}
+            if form_state.casefold() not in allowed:
+                raise ConflictException(
+                    f"Selected State must match {label}'s address State on the vendor master "
+                    f"({', '.join(states)})."
+                )
 
     def _receipt_batch_tables_exist(self) -> bool:
         if self._receipt_batch_storage_ready is None:
@@ -499,6 +504,32 @@ class ScmHandoffService:
             source_document_id=ovf_id,
         )
         return [row for row in rows if row.status != OrderStatus.CANCELLED.value]
+
+    def _ovf_has_remaining_create_po_demand(
+        self,
+        ctx: TenantContext,
+        ovf_id: UUID,
+        handoff: dict | None = None,
+    ) -> bool:
+        """True when at least some vendor demand is still uncovered by a PO."""
+        payload = handoff or self._crm.get_handoff(ctx, ovf_id)
+        if bool(payload.get("scm_on_hold")):
+            return False
+        vendor_lines = payload.get("vendor_lines") or []
+        existing_orders = [
+            row
+            for row in self._active_orders_for_ovf(ctx, ovf_id)
+            if not self._vendor_rejected_order(row)
+        ]
+        required_po_qty = self._required_po_qty(vendor_lines)
+        ordered_po_qty = round(
+            sum(self._order_total_qty(order) for order in existing_orders),
+            4,
+        )
+        if required_po_qty > ordered_po_qty + 1e-9:
+            return True
+        po_groups = self._ovf_po_groups(ctx, vendor_lines, existing_orders)
+        return bool(self._open_distributor_names(po_groups))
 
     def _vendor_display_name(self, ctx: TenantContext, vendor_id) -> str | None:
         try:
@@ -1658,6 +1689,7 @@ class ScmHandoffService:
         freight_amount: float = 0,
         freight_tax_rate: float = 0,
         source_of_supply: str | None = None,
+        additional_ovf_ids: list[UUID] | None = None,
     ) -> ProcOrderHeader:
         if finalize and hold:
             raise ConflictException("Cannot finalize and hold a purchase order at the same time")
@@ -1686,6 +1718,27 @@ class ScmHandoffService:
                 None,
             )
         order_ref = (order_ref_cache or "").strip() or None
+        extra_ovf_ids = [
+            oid
+            for oid in dict.fromkeys(additional_ovf_ids or [])
+            if oid != ovf_id
+        ]
+        if extra_ovf_ids:
+            # Combine allows open + partial OVFs. Already-covered demand is not
+            # re-ordered; only remaining Create PO qty may be merged.
+            if not self._ovf_has_remaining_create_po_demand(ctx, ovf_id, handoff):
+                raise ConflictException(
+                    "Cannot combine OVFs: the primary OVF has no remaining Create PO demand. "
+                    "Only uncovered line items can be merged into one new PO."
+                )
+        for extra_id in extra_ovf_ids:
+            extra_handoff = self._crm.get_handoff(ctx, extra_id)
+            self._assert_ovf_allows_product_po(ctx, extra_handoff)
+            if not self._ovf_has_remaining_create_po_demand(ctx, extra_id, extra_handoff):
+                raise ConflictException(
+                    "Cannot combine an OVF with no remaining Create PO demand. "
+                    "Only uncovered line items can be merged into one new PO."
+                )
         if existing is not None:
             # Re-edit draft (e.g. after approval reject) - reassign company PO when entity changes.
             code = normalize_entity_code(entity_code)
@@ -1723,6 +1776,7 @@ class ScmHandoffService:
                 freight_amount=max(0.0, float(freight_amount or 0)),
                 freight_tax_rate=max(0.0, float(freight_tax_rate or 0)),
                 source_of_supply=(source_of_supply or "").strip() or None,
+                linked_ovf_ids=extra_ovf_ids or None,
             )
             if updated is None:
                 raise ConflictException("Failed to update draft purchase order")
@@ -1871,6 +1925,7 @@ class ScmHandoffService:
         order.freight_amount = max(0.0, float(freight_amount or 0))
         order.freight_tax_rate = max(0.0, float(freight_tax_rate or 0))
         order.source_of_supply = (source_of_supply or "").strip() or None
+        order.linked_ovf_ids = extra_ovf_ids or None
         self._db.flush()
 
         if hold:
@@ -2862,6 +2917,8 @@ class ScmHandoffService:
                     "vendor_id": order.vendor_id,
                     "status": order.status,
                     "currency_code": order.currency_code,
+                    "subtotal_amount": float(getattr(order, "subtotal_amount", 0) or 0),
+                    "tax_amount": float(getattr(order, "tax_amount", 0) or 0),
                     "total_amount": float(order.total_amount or 0),
                     "source_module": order.source_module,
                     "source_document_type": order.source_document_type,

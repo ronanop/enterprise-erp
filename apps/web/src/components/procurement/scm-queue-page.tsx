@@ -37,6 +37,7 @@ import { textTokenMatch } from "@/utils/procurement-search";
 import { getUnseenScmOvfIds, markScmQueueSeen } from "@/utils/scm-queue-seen";
 import {
   deriveScmOvfQueueStatus,
+  ovfEligibleForCombineCreatePo,
   pendingFinalizeOrderIds,
   type ScmOvfQueueStatus,
 } from "@/utils/scm-queue-ovf-status";
@@ -92,17 +93,6 @@ function payTermsLabel(days: number | null | undefined): string {
   const value = Number(days) || 0;
   if (value <= 0) return "-";
   return `Net ${value} days`;
-}
-
-function queuePoNumberLabels(row: ScmQueueItem): string[] {
-  const fromLinked = (row.purchase_orders || [])
-    .map((po) => (po.company_po_number || po.document_number || "").trim())
-    .filter(Boolean);
-  if (fromLinked.length > 0) {
-    return [...new Set(fromLinked)];
-  }
-  const single = (row.company_po_number || "").trim();
-  return single ? [single] : [];
 }
 
 function scmQueueRowMatchesSearch(
@@ -205,6 +195,7 @@ export function ScmQueuePage() {
   const [pendingApprovalOrderIds, setPendingApprovalOrderIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [selectedOvfIds, setSelectedOvfIds] = useState<Set<string>>(() => new Set());
   const queueOvfIdsRef = useRef<string[]>([]);
 
   const setFilter = useCallback(
@@ -321,6 +312,48 @@ export function ScmQueuePage() {
     });
   }, [enriched, filter, newOvfIds, query]);
 
+  const selectedCombineRows = useMemo(
+    () =>
+      filtered.filter(
+        (row) =>
+          selectedOvfIds.has(row.ovf_id) &&
+          ovfEligibleForCombineCreatePo(row, pendingApprovalOrderIds),
+      ),
+    [filtered, selectedOvfIds, pendingApprovalOrderIds],
+  );
+
+  // Drop selections that are no longer eligible (e.g. PO was created after select).
+  useEffect(() => {
+    setSelectedOvfIds((current) => {
+      if (current.size === 0) return current;
+      const next = new Set<string>();
+      for (const id of current) {
+        const row = enriched.find((item) => item.ovf_id === id);
+        if (row && ovfEligibleForCombineCreatePo(row, pendingApprovalOrderIds)) {
+          next.add(id);
+        }
+      }
+      return next.size === current.size ? current : next;
+    });
+  }, [enriched, pendingApprovalOrderIds]);
+
+  function toggleOvfSelection(ovfId: string, checked: boolean) {
+    setSelectedOvfIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(ovfId);
+      else next.delete(ovfId);
+      return next;
+    });
+  }
+
+  function startCombinedCreatePo() {
+    const ids = selectedCombineRows.map((row) => row.ovf_id);
+    if (ids.length < 2) return;
+    const [primary, ...rest] = ids;
+    const qs = new URLSearchParams({ combine: rest.join(",") });
+    router.push(`/procurement/scm/ovf/${primary}/po?${qs.toString()}`);
+  }
+
   return (
     <ProcurementPage>
       <PageHeader
@@ -432,12 +465,48 @@ export function ScmQueuePage() {
 
       {error ? <ProcurementErrorBanner>{error}</ProcurementErrorBanner> : null}
 
+      {selectedCombineRows.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-sm text-sky-950">
+          <p>
+            <span className="font-semibold tabular-nums">{selectedCombineRows.length}</span>{" "}
+            OVF{selectedCombineRows.length === 1 ? "" : "s"} selected
+            {selectedCombineRows.length < 2
+              ? " — select at least one more open or partial OVF."
+              : " — only uncovered line items merge into one new purchase order."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 cursor-pointer transition-colors duration-200"
+              onClick={() => setSelectedOvfIds(new Set())}
+            >
+              Clear
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 cursor-pointer gap-1.5 transition-colors duration-200"
+              disabled={selectedCombineRows.length < 2}
+              onClick={startCombinedCreatePo}
+            >
+              <ShoppingCart className="size-3.5" aria-hidden />
+              Create combined PO
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <ProcurementListPanel id="procurement-list" className="scroll-mt-24">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1080px] text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="px-3 py-2 font-bold">PO number</th>
+                <th className="w-10 px-3 py-2 font-bold">
+                  <span className="sr-only">Select</span>
+                </th>
+                <th className="px-3 py-2 font-bold">OVF number</th>
                 <th className="px-3 py-2 font-bold">Customer name</th>
                 <th className="px-3 py-2 font-bold">OVF owner</th>
                 <th className="px-3 py-2 font-bold">Customer pay terms</th>
@@ -452,14 +521,14 @@ export function ScmQueuePage() {
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
                     Loading SCM queue…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
                     {query.trim()
                       ? "No queue rows match your search."
                       : filter === "open"
@@ -478,6 +547,11 @@ export function ScmQueuePage() {
               ) : null}
               {filtered.map((row) => {
                 const ovfStatus = row.ovf_status;
+                const canCombine = ovfEligibleForCombineCreatePo(
+                  row,
+                  pendingApprovalOrderIds,
+                );
+                const isSelected = selectedOvfIds.has(row.ovf_id);
                 return (
                   <tr
                     key={row.ovf_id}
@@ -490,22 +564,34 @@ export function ScmQueuePage() {
                         router.push(`/procurement/scm/ovf/${row.ovf_id}`);
                       }
                     }}
-                    className="cursor-pointer border-b border-border/70 transition-colors duration-150 hover:bg-muted/30"
+                    className={cn(
+                      "cursor-pointer border-b border-border/70 transition-colors duration-150 hover:bg-muted/30",
+                      isSelected && "bg-sky-50/70",
+                    )}
                   >
+                    <td
+                      className="px-3 py-2"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        checked={isSelected}
+                        disabled={!canCombine}
+                        title={
+                          canCombine
+                            ? "Select to combine uncovered lines into one new PO"
+                            : "Only open or partial OVFs with remaining Create PO demand can be combined"
+                        }
+                        aria-label={`Select OVF ${row.ovf_no || row.customer_name || row.ovf_id}`}
+                        onChange={(event) =>
+                          toggleOvfSelection(row.ovf_id, event.target.checked)
+                        }
+                      />
+                    </td>
                     <td className="px-3 py-2 font-medium tabular-nums">
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        {(() => {
-                          const labels = queuePoNumberLabels(row);
-                          if (labels.length === 0) return <span>-</span>;
-                          return (
-                            <span className="flex flex-col gap-0.5">
-                              {labels.map((label) => (
-                                <span key={label}>{label}</span>
-                              ))}
-                            </span>
-                          );
-                        })()}
-                      </span>
+                      {(row.ovf_no || "").trim() || "-"}
                     </td>
                     <td className="px-3 py-2">{row.customer_name || "-"}</td>
                     <td className="px-3 py-2">{row.owner_name || "-"}</td>

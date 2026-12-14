@@ -55,6 +55,7 @@ import {
 import {
   findVendorAddressEntryByState,
   vendorAddressForState,
+  vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
@@ -262,6 +263,28 @@ export function ProcurementManualCreatePoPage() {
   const vendorStateOptions = useMemo(
     () => vendorSupplyStates(selectedVendor),
     [selectedVendor],
+  );
+
+  const vendorStateMissing = useMemo(
+    () =>
+      Boolean(selectedVendor) &&
+      Boolean(
+        vendorMissingSupplyStateMessage(selectedVendor, {
+          supplyStateOnForm: vendorSupplyState,
+        }),
+      ),
+    [selectedVendor, vendorSupplyState],
+  );
+
+  const sortedVendors = useMemo(
+    () =>
+      [...vendors].sort((a, b) => {
+        const aOk = vendorHasSupplyState(a);
+        const bOk = vendorHasSupplyState(b);
+        if (aOk !== bOk) return aOk ? -1 : 1;
+        return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+      }),
+    [vendors],
   );
 
   useEffect(() => {
@@ -839,9 +862,14 @@ export function ProcurementManualCreatePoPage() {
                 className="min-w-0 flex-1"
               >
                 <option value="">Select vendor</option>
-                {vendors.map((v) => (
-                  <option key={v.id} value={v.id}>{v.label}</option>
-                ))}
+                {sortedVendors.map((v) => {
+                  const hasState = vendorHasSupplyState(v);
+                  return (
+                    <option key={v.id} value={v.id} disabled={!hasState}>
+                      {hasState ? v.label : `${v.label} (State not defined)`}
+                    </option>
+                  );
+                })}
               </FinanceSelect>
               <Button
                 type="button"
@@ -855,31 +883,53 @@ export function ProcurementManualCreatePoPage() {
                 Add vendor
               </Button>
             </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Vendors without State on Primary Address cannot be used for Create PO — fill State
+              on the vendor master first (needed for IGST / CGST / SGST).
+            </p>
           </div>
 
           {vendorId ? (
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <FinanceField label="Vendor supply state">
+                <FinanceField
+                  label="Vendor supply state *"
+                  error={
+                    vendorStateMissing
+                      ? "State is required on the vendor master before Create PO."
+                      : undefined
+                  }
+                >
                   {vendorStateOptions.length > 1 ? (
                     <FinanceSelect
                       value={vendorSupplyState}
                       onChange={(e) => setVendorSupplyState(e.target.value)}
                       disabled={busy}
                       aria-label="Vendor supply state"
+                      aria-required
                     >
+                      <option value="">Select state…</option>
                       {vendorStateOptions.map((state) => (
                         <option key={state} value={state}>
                           {state}
                         </option>
                       ))}
                     </FinanceSelect>
-                  ) : (
+                  ) : vendorStateOptions.length === 1 ? (
                     <Input
-                      value={vendorSupplyState || "-"}
+                      value={vendorSupplyState}
                       readOnly
                       className="h-8 cursor-default bg-muted/30 font-medium text-foreground"
                       aria-label="Vendor supply state"
+                    />
+                  ) : (
+                    <Input
+                      value=""
+                      readOnly
+                      placeholder="State not defined"
+                      className="h-8 cursor-default border-amber-300 bg-amber-50/80 font-medium text-amber-950"
+                      aria-label="Vendor supply state"
+                      aria-invalid
                     />
                   )}
                 </FinanceField>
@@ -892,6 +942,18 @@ export function ProcurementManualCreatePoPage() {
                   />
                 </FinanceField>
               </div>
+              {vendorStateMissing ? (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  State not defined for this vendor.{" "}
+                  <Link
+                    href="/procurement/vendors"
+                    className="font-semibold underline underline-offset-2 transition-colors duration-200 hover:text-amber-800"
+                  >
+                    Open Vendors
+                  </Link>
+                  , edit the vendor, fill State on Primary Address, then create the PO.
+                </p>
+              ) : null}
               <FinanceField label="Vendor billing address">
                 <FinanceTextarea
                   value={vendorBillingAddressText}
@@ -1220,9 +1282,13 @@ export function ProcurementManualCreatePoPage() {
           type="button"
           variant="outline"
           className="cursor-pointer transition-colors duration-200"
-          disabled={busy || loading || pdfBusy || !vendorId}
+          disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
           onClick={() => void onPreviewDraftPdf()}
-          title="Preview draft PO PDF with DRAFT watermark"
+          title={
+            vendorStateMissing
+              ? "Fill State on the vendor master before previewing the PO"
+              : "Preview draft PO PDF with DRAFT watermark"
+          }
         >
           <Eye className="mr-1.5 size-3.5" />
           {pdfBusy ? "Preparing…" : "Preview PO PDF"}
@@ -1230,8 +1296,13 @@ export function ProcurementManualCreatePoPage() {
         <Button
           type="button"
           className="cursor-pointer transition-colors duration-200"
-          disabled={busy || loading || pdfBusy || !vendorId}
+          disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
           onClick={() => void onCreatePo()}
+          title={
+            vendorStateMissing
+              ? "Fill State on the vendor master before creating the PO"
+              : undefined
+          }
         >
           {busy ? "Creating PO…" : "Create purchase order"}
         </Button>

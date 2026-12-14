@@ -67,6 +67,7 @@ import {
   deriveScmOvfQueueStatus,
   type ScmOvfQueueStatus,
 } from "@/utils/scm-queue-ovf-status";
+import { parseVendorQuoteNo } from "@/components/crm/sales/ovf-order-lines-section";
 
 function ovfLineNameKey(name: string | null | undefined): string {
   return (name || "").trim().toLowerCase();
@@ -419,8 +420,8 @@ function ChargeTable({
           <colgroup>
             <col className="w-12" />
             <col className="min-w-[120px]" />
-            <col className="w-[6.5rem]" />
             <col className="min-w-[140px]" />
+            <col className="w-[6.5rem]" />
             <col className="w-16" />
             <col className="w-[7.25rem]" />
             <col className="w-[7.25rem]" />
@@ -431,8 +432,8 @@ function ChargeTable({
             <tr>
               <th className="px-3 py-2 text-left font-medium">S No.</th>
               <th className="px-3 py-2 text-left font-medium">Product name</th>
-              <th className="px-3 py-2 text-left font-medium">Item Code</th>
               <th className="px-3 py-2 text-left font-medium">Item description</th>
+              <th className="px-3 py-2 text-left font-medium">Item Code</th>
               <th className="px-3 py-2 text-right font-medium tabular-nums">Qty</th>
               <th className="px-3 py-2 text-right font-medium tabular-nums whitespace-nowrap">
                 Unit (INR)
@@ -460,11 +461,11 @@ function ChargeTable({
                 <tr key={row.line_id} className="border-b border-border/70">
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{index + 1}</td>
                   <td className="px-3 py-2 font-medium">{textOrDash(row.product_name)}</td>
+                  <td className="max-w-[280px] px-3 py-2 text-muted-foreground">
+                    {textOrDash(parseVendorQuoteNo(row.description).description)}
+                  </td>
                   <td className="px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
                     {textOrDash(row.item_code)}
-                  </td>
-                  <td className="max-w-[280px] px-3 py-2 text-muted-foreground">
-                    {textOrDash(row.description)}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{row.qty}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
@@ -539,8 +540,8 @@ function VendorPurchaseTable({
           <colgroup>
             <col className="w-12" />
             <col className="min-w-[120px]" />
-            <col className="w-[6.5rem]" />
             <col className="min-w-[120px]" />
+            <col className="w-[6.5rem]" />
             <col className="w-16" />
             <col className="min-w-[120px]" />
             <col className="w-[7.5rem]" />
@@ -552,8 +553,8 @@ function VendorPurchaseTable({
             <tr>
               <th className="px-3 py-2 text-left font-medium">S No.</th>
               <th className="px-3 py-2 text-left font-medium">Product name</th>
-              <th className="px-3 py-2 text-left font-medium">Item Code</th>
               <th className="px-3 py-2 text-left font-medium">Item description</th>
+              <th className="px-3 py-2 text-left font-medium">Item Code</th>
               <th className="px-3 py-2 text-right font-medium tabular-nums">Qty</th>
               <th className="px-3 py-2 text-left font-medium">Distributor</th>
               <th className="px-3 py-2 text-right font-medium tabular-nums whitespace-nowrap">
@@ -582,11 +583,11 @@ function VendorPurchaseTable({
                 <tr key={row.line_id} className="border-b border-border/70">
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{index + 1}</td>
                   <td className="px-3 py-2 font-medium">{textOrDash(row.product_name)}</td>
+                  <td className="max-w-[220px] px-3 py-2 text-muted-foreground">
+                    {textOrDash(parseVendorQuoteNo(row.description).description)}
+                  </td>
                   <td className="px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
                     {textOrDash(row.item_code)}
-                  </td>
-                  <td className="max-w-[220px] px-3 py-2 text-muted-foreground">
-                    {textOrDash(row.description)}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{row.qty}</td>
                   <td className="px-3 py-2 font-medium text-slate-700">
@@ -1131,6 +1132,28 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                 </DetailItem>
               </dl>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <DetailItem label="Vendor name">
+                  {textOrDash(
+                    (() => {
+                      const linked = (preview.vendor_name || "").trim();
+                      if (linked) return linked;
+                      const distributor = (preview.distributor_name || "").trim();
+                      if (distributor) return distributor;
+                      const fromLines = [
+                        ...new Set(
+                          (preview.vendor_lines || [])
+                            .map((ln) => (ln.distributor_name || "").trim())
+                            .filter(Boolean),
+                        ),
+                      ];
+                      if (fromLines.length > 0) return fromLines.join(", ");
+                      const open = (preview.open_distributor_names || [])
+                        .map((name) => String(name || "").trim())
+                        .filter(Boolean);
+                      return open.length > 0 ? open.join(", ") : null;
+                    })(),
+                  )}
+                </DetailItem>
                 <DetailItem label="Project title">
                   {textOrDash(preview.project_title)}
                 </DetailItem>
@@ -1138,11 +1161,11 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                   {textOrDash(preview.oem_name)}
                 </DetailItem>
                 <DetailItem label="Approved by">{textOrDash(preview.ovf_approver)}</DetailItem>
+              </dl>
+              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DetailItem label="Approval status">
                   <FinanceStatusBadge status={preview.approval_status || "pending"} />
                 </DetailItem>
-              </dl>
-              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DetailItem label="Margin (total)">{moneyPrecise(preview.total_margin_amount)}</DetailItem>
                 <DetailItem label="Margin %">{pct(preview.total_margin_pct)}</DetailItem>
               </dl>

@@ -326,6 +326,8 @@ class OrderResponse(BaseModel):
     awb_number: str | None = None
     delivery_milestone: str | None = None
     actual_delivery_date: date | None = None
+    subtotal_amount: float = 0
+    tax_amount: float = 0
     total_amount: float
     received_amount: float = 0
     status: str
@@ -731,6 +733,8 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     freight_tax_rate: float = Field(default=0, ge=0, le=100)
     # Vendor GST state (place of supply) used to split IGST vs CGST+SGST on the PO PDF.
     source_of_supply: str | None = Field(default=None, max_length=100)
+    # Extra OVFs whose vendor lines are merged into this PO (SCM Queue combine).
+    additional_ovf_ids: list[UUID] = Field(default_factory=list)
 
 
 class ScmInventoryPoLineRequest(BaseModel):
@@ -1582,6 +1586,8 @@ class ScmVendorPoResponse(BaseModel):
     vendor_id: UUID
     status: str
     currency_code: str
+    subtotal_amount: float = 0
+    tax_amount: float = 0
     total_amount: float
     source_module: str | None = None
     source_document_type: str | None = None

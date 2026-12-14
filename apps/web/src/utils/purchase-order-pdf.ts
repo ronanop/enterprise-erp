@@ -1,6 +1,12 @@
 import { GState, jsPDF } from "jspdf";
 
+import {
+  entityGstState,
+  formatEntityGstBlock,
+  resolveCompanyEntity,
+} from "@/config/company-entities";
 import { companyPoLocationByEntityCode } from "@/utils/company-po-locations";
+import { normalizeIndianState } from "@/utils/indian-states";
 import { loadCacheLogo } from "@/utils/load-cache-logo";
 import { pdfImageFormat } from "@/utils/pdf-letterhead";
 import {
@@ -195,8 +201,9 @@ export function buildDefaultPoTaxes(params: {
   const taxable = Math.max(0, params.taxableAmount);
   if (pct <= 0 || taxable <= 0) return [];
 
-  const source = (params.sourceOfSupply || "").trim().toLowerCase();
-  const destination = (params.destinationOfSupply || "").trim().toLowerCase();
+  // Normalize HR→Haryana etc. so vendor codes match entity full names for GST split.
+  const source = normalizeIndianState(params.sourceOfSupply).toLowerCase();
+  const destination = normalizeIndianState(params.destinationOfSupply).toLowerCase();
   const bothSet = Boolean(source && destination);
   const sameState = bothSet && source === destination;
 
@@ -373,12 +380,26 @@ export function purchaseOrderPdfInputFromOrder(
               sourceOfSupply: supplySource,
               destinationOfSupply: supplyDestination,
             });
+  // Match Create PO preview: company block follows the PO's entity (CDT / CT / CMT),
+  // not a hard-coded Delhi letterhead. Display name never includes "- Mumbai".
+  const entity = resolveCompanyEntity(order.entity_code, companyPo);
+  const gstState = entityGstState(order.entity_code, companyPo);
+  const gstBlock = formatEntityGstBlock(entity, gstState);
+  const gstinMatch = gstBlock.match(/GSTIN\/UIN:\s*([A-Z0-9]+)/i);
+  const phoneMatch = gstBlock.match(/Tel:\s*(.+)/i);
+  const location = order.entity_code
+    ? companyPoLocationByEntityCode(String(order.entity_code))
+    : null;
+  const addressLines =
+    location && location.addressLines.length > 0
+      ? [...location.addressLines]
+      : [...entity.addressLines];
   return {
     company: {
-      name: DEFAULT_CACHE_COMPANY.name,
-      addressLines: [...DEFAULT_CACHE_COMPANY.addressLines],
-      phone: DEFAULT_CACHE_COMPANY.phone,
-      gstin: DEFAULT_CACHE_COMPANY.gstin,
+      name: entity.displayName,
+      addressLines,
+      phone: (phoneMatch?.[1] || DEFAULT_CACHE_COMPANY.phone).trim(),
+      gstin: (gstinMatch?.[1] || DEFAULT_CACHE_COMPANY.gstin).trim(),
       pan: DEFAULT_CACHE_COMPANY.pan,
       serviceTaxNo: DEFAULT_CACHE_COMPANY.serviceTaxNo,
     },

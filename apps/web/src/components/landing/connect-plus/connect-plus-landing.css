@@ -42,16 +42,16 @@
 .cp-header {
   position: fixed;
   inset: 0 0 auto;
-  z-index: 60;
+  z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem clamp(1rem, 3vw, 2.25rem);
   pointer-events: none;
+  isolation: isolate;
   transition: background-color 220ms ease, backdrop-filter 220ms ease,
-    border-color 220ms ease, transform 320ms cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 240ms ease;
+    border-color 220ms ease;
   border-bottom: 1px solid transparent;
 }
 
@@ -60,13 +60,6 @@
   background: rgba(5, 7, 15, 0.72);
   backdrop-filter: blur(14px) saturate(140%);
   border-bottom-color: var(--cp-hairline);
-}
-
-/* Retracts once the hero is behind us so sections read full-bleed. */
-.cp-header.is-hidden {
-  transform: translate3d(0, -110%, 0);
-  opacity: 0;
-  pointer-events: none;
 }
 
 .cp-header > * {
@@ -172,10 +165,18 @@
   height: 100dvh;
   overflow: hidden;
   display: block;
+  /* Decorative pin layer — never steal clicks from the fixed Sign in header. */
+  pointer-events: none;
+  z-index: 0;
   background:
     radial-gradient(ellipse 70% 55% at 50% 18%, rgba(63, 111, 255, 0.24), transparent 62%),
     radial-gradient(ellipse 60% 45% at 50% 100%, rgba(18, 38, 92, 0.55), transparent 72%),
     var(--cp-bg);
+}
+
+.cp-hero-sticky .cp-signin-hero {
+  pointer-events: auto;
+  margin-top: 1.25rem;
 }
 
 .cp-rays {
@@ -338,6 +339,12 @@
   line-height: 1.5;
   color: rgba(255, 255, 255, 0.78);
   text-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+}
+
+.cp-hero-copy .cp-signin-hero {
+  pointer-events: auto;
+  position: relative;
+  z-index: 6;
 }
 
 /* ============ AI report (inside the hero pin) ============ */

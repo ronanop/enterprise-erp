@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { ChevronDown, Search } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -11,11 +12,22 @@ import {
   IN_STOCK_DISTRIBUTOR_LABEL,
   isInStockDistributor,
 } from "@/utils/ovf-stock";
+import {
+  vendorHasSupplyState,
+  vendorSupplyStates,
+} from "@/utils/vendor-oem-match";
 
 type MenuCoords = {
   top: number;
   left: number;
   width: number;
+};
+
+type VendorPickRow = {
+  id?: string;
+  label: string;
+  states: string[];
+  selectable: boolean;
 };
 
 type VendorSearchSelectProps = {
@@ -27,6 +39,11 @@ type VendorSearchSelectProps = {
   className?: string;
   /** Always offer IN STOCK as the first selectable option. */
   includeInStock?: boolean;
+  /**
+   * Vendors without State stay visible but disabled — Create PO needs State for GST.
+   * Defaults to true.
+   */
+  requireSupplyState?: boolean;
 };
 
 export function VendorSearchSelect({
@@ -37,6 +54,7 @@ export function VendorSearchSelect({
   placeholder = "Select vendor…",
   className,
   includeInStock = false,
+  requireSupplyState = true,
 }: VendorSearchSelectProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -46,28 +64,88 @@ export function VendorSearchSelect({
   const [search, setSearch] = useState("");
   const [coords, setCoords] = useState<MenuCoords | null>(null);
 
+  const vendorByKey = useMemo(() => {
+    const map = new Map<string, VendorOption>();
+    for (const row of vendors) {
+      const label = row.label.trim();
+      if (!label || isInStockDistributor(label)) continue;
+      const key = label.toLowerCase();
+      const existing = map.get(key);
+      // Prefer a record that already has State when names collide.
+      if (!existing || (!vendorHasSupplyState(existing) && vendorHasSupplyState(row))) {
+        map.set(key, row);
+      }
+    }
+    return map;
+  }, [vendors]);
+
   const options = useMemo(() => {
-    const labels = vendors
-      .map((row) => row.label.trim())
-      .filter(Boolean)
-      .filter((label) => !isInStockDistributor(label))
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-    const base = includeInStock ? [IN_STOCK_DISTRIBUTOR_LABEL, ...labels] : labels;
+    const rows: VendorPickRow[] = [];
+    for (const [key, vendor] of vendorByKey.entries()) {
+      const label = vendor.label.trim();
+      const states = vendorSupplyStates(vendor);
+      const selectable = !requireSupplyState || states.length > 0;
+      rows.push({ id: vendor.id, label, states, selectable });
+      void key;
+    }
+    rows.sort((a, b) => {
+      // Selectable (has State) first, then A–Z.
+      if (a.selectable !== b.selectable) return a.selectable ? -1 : 1;
+      return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+    });
+
+    const withStock: VendorPickRow[] = includeInStock
+      ? [{ label: IN_STOCK_DISTRIBUTOR_LABEL, states: [], selectable: true }, ...rows]
+      : rows;
+
     const current = value.trim();
     if (
       current &&
-      !base.some((label) => label.toLowerCase() === current.toLowerCase())
+      !withStock.some((row) => row.label.toLowerCase() === current.toLowerCase())
     ) {
-      return [current, ...base];
+      const matched = vendorByKey.get(current.toLowerCase());
+      const states = vendorSupplyStates(matched);
+      return [
+        {
+          id: matched?.id,
+          label: current,
+          states,
+          selectable: !requireSupplyState || states.length > 0 || isInStockDistributor(current),
+        },
+        ...withStock,
+      ];
     }
-    return base;
-  }, [vendors, value, includeInStock]);
+    return withStock;
+  }, [vendorByKey, value, includeInStock, requireSupplyState]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((label) => label.toLowerCase().includes(q));
+    return options.filter((row) => {
+      if (row.label.toLowerCase().includes(q)) return true;
+      return row.states.some((state) => state.toLowerCase().includes(q));
+    });
   }, [options, search]);
+
+  const selectedStates = useMemo(() => {
+    const key = value.trim().toLowerCase();
+    if (!key || isInStockDistributor(value)) return [] as string[];
+    const fromOptions = options.find((row) => row.label.toLowerCase() === key);
+    if (fromOptions) return fromOptions.states;
+    return vendorSupplyStates(vendorByKey.get(key));
+  }, [value, options, vendorByKey]);
+
+  const valueMissingFromMaster = useMemo(() => {
+    const key = value.trim().toLowerCase();
+    if (!key || isInStockDistributor(value)) return false;
+    return !vendorByKey.has(key);
+  }, [value, vendorByKey]);
+
+  const missingFromMaster = useMemo(() => {
+    const key = value.trim().toLowerCase();
+    if (!key || isInStockDistributor(value)) return false;
+    return !vendorByKey.has(key);
+  }, [value, vendorByKey]);
 
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
@@ -76,7 +154,7 @@ export function VendorSearchSelect({
     setCoords({
       top: rect.bottom + 4,
       left: rect.left,
-      width: Math.max(rect.width, 220),
+      width: Math.max(rect.width, 280),
     });
   }, []);
 
@@ -97,8 +175,9 @@ export function VendorSearchSelect({
     setSearch("");
   }
 
-  function selectOption(label: string) {
-    onChange(label);
+  function selectOption(row: VendorPickRow) {
+    if (!row.selectable) return;
+    onChange(row.label);
     closePicker();
   }
 
@@ -136,6 +215,8 @@ export function VendorSearchSelect({
     };
   }, [open]);
 
+  const triggerText = value.trim() || placeholder;
+
   return (
     <>
       <button
@@ -143,17 +224,31 @@ export function VendorSearchSelect({
         type="button"
         disabled={disabled}
         onClick={() => (open ? closePicker() : openPicker())}
+        title={
+          valueMissingFromMaster
+            ? "Not in vendor master — first add this vendor in the vendor database."
+            : value.trim() &&
+                selectedStates.length === 0 &&
+                !isInStockDistributor(value)
+              ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
+              : value.trim() || undefined
+        }
         className={cn(
-          "flex h-8 w-full min-w-[160px] max-w-[240px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
+          "flex h-8 w-full min-w-[160px] max-w-[280px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
           "hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           disabled && "cursor-not-allowed opacity-70 hover:bg-background",
           !value.trim() && "text-muted-foreground",
+          (valueMissingFromMaster ||
+            (value.trim() &&
+              selectedStates.length === 0 &&
+              !isInStockDistributor(value))) &&
+            "border-amber-300 text-amber-950",
           className,
         )}
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className="min-w-0 truncate">{value.trim() || placeholder}</span>
+        <span className="min-w-0 truncate">{triggerText}</span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
 
@@ -166,7 +261,7 @@ export function VendorSearchSelect({
               style={{
                 top: coords.top,
                 left: coords.left,
-                width: coords.width,
+                width: Math.max(coords.width, 300),
               }}
             >
               <div className="relative border-b border-border/60 p-2">
@@ -178,34 +273,72 @@ export function VendorSearchSelect({
                   ref={searchRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search vendors…"
+                  placeholder="Search vendor or state…"
                   className="h-8 pl-8 text-xs"
                   aria-label="Search vendors"
                 />
               </div>
-              <ul className="max-h-56 overflow-y-auto p-1">
+              <ul className="max-h-64 overflow-y-auto p-1">
                 {filtered.length === 0 ? (
                   <li className="px-2.5 py-3 text-center text-xs text-muted-foreground">
-                    No vendors match
+                    No vendors match your search.
                   </li>
                 ) : (
-                  filtered.map((label) => {
-                    const selected = label.toLowerCase() === value.trim().toLowerCase();
+                  filtered.map((row) => {
+                    const selected =
+                      row.label.toLowerCase() === value.trim().toLowerCase();
+                    const missingState =
+                      requireSupplyState &&
+                      !row.selectable &&
+                      !isInStockDistributor(row.label);
+                    const vendorHref = row.id
+                      ? `/procurement/vendors?edit=${encodeURIComponent(row.id)}`
+                      : "/procurement/vendors";
+                    if (missingState) {
+                      return (
+                        <li key={row.label}>
+                          <div
+                            role="option"
+                            aria-selected={false}
+                            aria-disabled
+                            title="State not defined — fill State on the vendor master, then you can create a PO for this distributor."
+                            className="flex w-full flex-col items-stretch rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground opacity-90"
+                          >
+                            <span className="min-w-0 truncate font-medium">{row.label}</span>
+                            <span className="mt-0.5 text-[10px] leading-snug text-amber-800">
+                              State not defined —{" "}
+                              <Link
+                                href={vendorHref}
+                                className="cursor-pointer font-semibold underline underline-offset-2 transition-colors duration-150 hover:text-amber-950"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  closePicker();
+                                }}
+                              >
+                                open vendor page
+                              </Link>{" "}
+                              to fill State, then Create PO for this distributor.
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    }
                     return (
-                      <li key={label}>
+                      <li key={row.label}>
                         <button
                           type="button"
                           role="option"
                           aria-selected={selected}
+                          title={row.label}
                           className={cn(
-                            "flex w-full cursor-pointer items-center rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150",
+                            "flex w-full flex-col items-stretch rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
                             selected
                               ? "bg-sky-50 font-medium text-sky-950"
                               : "text-foreground hover:bg-muted/60",
                           )}
-                          onClick={() => selectOption(label)}
+                          onClick={() => selectOption(row)}
                         >
-                          <span className="truncate">{label}</span>
+                          <span className="min-w-0 truncate font-medium">{row.label}</span>
                         </button>
                       </li>
                     );

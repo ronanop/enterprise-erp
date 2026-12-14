@@ -40,6 +40,7 @@ import {
 } from "@/utils/company-po-locations";
 import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
 import {
+  vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
@@ -298,6 +299,26 @@ export function ProcurementInventoryCreatePoPage() {
     () => vendorSupplyStates(selectedVendor)[0] || "",
     [selectedVendor],
   );
+  const vendorStateMissing = useMemo(
+    () =>
+      Boolean(selectedVendor) &&
+      Boolean(
+        vendorMissingSupplyStateMessage(selectedVendor, {
+          supplyStateOnForm: vendorSupplyState,
+        }),
+      ),
+    [selectedVendor, vendorSupplyState],
+  );
+  const sortedVendors = useMemo(
+    () =>
+      [...vendors].sort((a, b) => {
+        const aOk = vendorHasSupplyState(a);
+        const bOk = vendorHasSupplyState(b);
+        if (aOk !== bOk) return aOk ? -1 : 1;
+        return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+      }),
+    [vendors],
+  );
   const taxBreakdown = useMemo(
     () =>
       buildPoTaxesFromBuckets({
@@ -498,7 +519,14 @@ export function ProcurementInventoryCreatePoPage() {
             />
           </FinanceField>
 
-          <FinanceField label="Vendor">
+          <FinanceField
+            label="Vendor"
+            error={
+              vendorStateMissing
+                ? "State is required on the vendor master before Create PO."
+                : undefined
+            }
+          >
             <div className="flex gap-2">
               <FinanceSelect
                 value={vendorId}
@@ -507,9 +535,14 @@ export function ProcurementInventoryCreatePoPage() {
                 className="min-w-0 flex-1"
               >
                 <option value="">Select vendor</option>
-                {vendors.map((v) => (
-                  <option key={v.id} value={v.id}>{v.label}</option>
-                ))}
+                {sortedVendors.map((v) => {
+                  const hasState = vendorHasSupplyState(v);
+                  return (
+                    <option key={v.id} value={v.id} disabled={!hasState}>
+                      {hasState ? v.label : `${v.label} (State not defined)`}
+                    </option>
+                  );
+                })}
               </FinanceSelect>
               <Button
                 type="button"
@@ -523,6 +556,21 @@ export function ProcurementInventoryCreatePoPage() {
                 Add vendor
               </Button>
             </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              Vendors without State on Primary Address cannot be used — fill State first for GST.
+            </p>
+            {vendorStateMissing ? (
+              <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950">
+                State not defined.{" "}
+                <Link
+                  href="/procurement/vendors"
+                  className="font-semibold underline underline-offset-2 transition-colors duration-200 hover:text-amber-800"
+                >
+                  Open Vendors
+                </Link>{" "}
+                and fill State, then create the PO.
+              </p>
+            ) : null}
           </FinanceField>
 
           <FinanceField label="Payment terms">
@@ -789,8 +837,15 @@ export function ProcurementInventoryCreatePoPage() {
         <Button
           type="button"
           className="cursor-pointer transition-colors duration-200"
-          disabled={busy || loading || !vendorId || poLines.length === 0}
+          disabled={
+            busy || loading || !vendorId || poLines.length === 0 || vendorStateMissing
+          }
           onClick={() => void onCreatePo()}
+          title={
+            vendorStateMissing
+              ? "Fill State on the vendor master before creating the PO"
+              : undefined
+          }
         >
           {busy ? "Creating PO…" : "Create purchase order"}
         </Button>

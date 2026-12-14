@@ -16,7 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database.base import Base
@@ -117,6 +117,10 @@ class ProcOrderHeader(Base, *ProcTransactionMixin):
     source_module: Mapped[str | None] = mapped_column(String(50), nullable=True)
     source_document_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     source_document_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    # Extra OVFs whose lines were merged into this PO (SCM "combine Create PO").
+    linked_ovf_ids: Mapped[list[UUID] | None] = mapped_column(
+        ARRAY(PG_UUID(as_uuid=True)), nullable=True
+    )
     # product (default OVF/inventory) | vendor_service | internal_service (Cache Service).
     order_kind: Mapped[str] = mapped_column(
         String(32), nullable=False, default="product", server_default="product", index=True

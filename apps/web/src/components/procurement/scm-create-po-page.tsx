@@ -77,10 +77,14 @@ import {
 } from "@/utils/purchase-order-pdf";
 import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
 import { buildScmPoPrintPdfAttachment } from "@/utils/scm-po-pdf-attach";
+import { normalizeIndianState } from "@/utils/indian-states";
+import { ovfEligibleForCombineCreatePo } from "@/utils/scm-queue-ovf-status";
 import {
   findVendorAddressEntryByState,
   matchVendorByDistributor,
+  vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
+  vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 import {
   bindOvfItemPlanRowsToPo,
@@ -153,11 +157,10 @@ function applyVendorAddressFields(
   return {
     vendorAddress: entry?.address || "",
     vendorGstNumber: entry?.gstNumber || fallbackGst || "",
-    sourceOfSupply:
-      entry?.sourceOfSupply ||
-      entry?.billing?.state ||
-      entry?.shipping?.state ||
-      "",
+    // Place of supply for GST = address State only (never Source of Supply).
+    sourceOfSupply: normalizeIndianState(
+      entry?.billing?.state || entry?.shipping?.state || "",
+    ),
     destinationOfSupply: entry?.destinationOfSupply || "",
   };
 }
@@ -708,7 +711,19 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const { isAdmin } = useProcurementRole();
   const remainderFromStock = searchParams.get("from") === "stock-remainder";
   const distributorParam = searchParams.get("distributor");
-  const distributorStateParam = (searchParams.get("state") || "").trim();
+  const distributorStateParam = normalizeIndianState(searchParams.get("state"));
+  const combineOvfIds = useMemo(() => {
+    const raw = (searchParams.get("combine") || "").trim();
+    if (!raw) return [] as string[];
+    return [
+      ...new Set(
+        raw
+          .split(",")
+          .map((id) => id.trim())
+          .filter((id) => id && id !== ovfId),
+      ),
+    ];
+  }, [searchParams, ovfId]);
   const shippingMenuRef = useRef<HTMLDivElement>(null);
   const vendorAddressMenuRef = useRef<HTMLDivElement>(null);
   const ovfPdfAttachKeyRef = useRef<string | null>(null);
@@ -983,18 +998,48 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [ovf, vendorRows] = await Promise.all([
+      const [ovf, vendorRows, ...combinedPreviews] = await Promise.all([
         getScmOvfPreview(ovfId),
         listVendorOptions().catch(() => [] as VendorOption[]),
+        ...combineOvfIds.map((id) => getScmOvfPreview(id)),
       ]);
       setPreview(ovf);
       setVendors(vendorRows);
 
-      const seedVendorLines = ovfCreatePoSeedVendorLines(ovf, {
-        ovfId,
-        distributorParam,
-        remainderFromStock,
-      });
+      if (combineOvfIds.length > 0) {
+        const combineSources = [ovf, ...combinedPreviews];
+        const blocked = combineSources.filter(
+          (row) => !ovfEligibleForCombineCreatePo(row),
+        );
+        if (blocked.length > 0) {
+          throw new Error(
+            "Cannot combine these OVFs. Only open or partial OVFs with remaining Create PO demand can be merged.",
+          );
+        }
+      }
+
+      const combining = combineOvfIds.length > 0;
+      const seedVendorLines = [
+        ...ovfCreatePoSeedVendorLines(ovf, {
+          ovfId,
+          distributorParam,
+          remainderFromStock,
+          remainingOnly: combining,
+        }),
+        ...combinedPreviews.flatMap((extra) =>
+          ovfCreatePoSeedVendorLines(extra, {
+            ovfId: extra.ovf_id,
+            distributorParam,
+            remainderFromStock: false,
+            remainingOnly: true,
+          }),
+        ),
+      ];
+      if (combining && seedVendorLines.length === 0) {
+        throw new Error(
+          "No uncovered line items left to combine. Only products without a PO are merged.",
+        );
+      }
       const selectedDistributor = resolvePoDistributorName(
         ovf,
         distributorParam,
@@ -1006,10 +1051,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         COMPANY_LOCATIONS.find((loc) => loc.id === "kailash-colony") ?? COMPANY_LOCATIONS[0];
       setForm((current) => {
         const keepVendor =
-          Boolean(current.vendorId) && vendorRows.some((row) => row.id === current.vendorId);
+          Boolean(current.vendorId) &&
+          vendorRows.some(
+            (row) => row.id === current.vendorId && vendorHasSupplyState(row),
+          );
+        // Only auto-link when the master already has State (GST place of supply).
         const matched = keepVendor
           ? null
-          : matchVendorByDistributor(vendorRows, selectedDistributor);
+          : (() => {
+              const hit = matchVendorByDistributor(vendorRows, selectedDistributor);
+              return hit && vendorHasSupplyState(hit) ? hit : null;
+            })();
         const matchedEntry =
           (matched
             ? findVendorAddressEntryByState(matched, distributorStateParam)?.entry
@@ -1021,13 +1073,25 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             sourceOfSupply: current.sourceOfSupply || "",
           }
           : matched
-            ? {
-              ...applyVendorAddressFields(matchedEntry, matched.taxNumber || ""),
-              sourceOfSupply:
-                matchedEntry?.sourceOfSupply ||
-                distributorStateParam ||
-                "",
-            }
+            ? (() => {
+                const fields = applyVendorAddressFields(
+                  matchedEntry,
+                  matched.taxNumber || "",
+                );
+                const fromMaster = fields.sourceOfSupply;
+                const fromParam = normalizeIndianState(distributorStateParam);
+                const masterStates = vendorSupplyStates(matched);
+                const paramOk =
+                  fromParam &&
+                  masterStates.some(
+                    (state) => state.toLowerCase() === fromParam.toLowerCase(),
+                  );
+                return {
+                  ...fields,
+                  // Prefer a State that exists on the vendor address book.
+                  sourceOfSupply: paramOk ? fromParam : fromMaster,
+                };
+              })()
             : {
               vendorAddress: "",
               vendorGstNumber: "",
@@ -1160,14 +1224,18 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
 
       const pendingItemPlanRows = peekOvfPendingItemPlanPoRows(ovfId);
       const fromItemPlan = pendingItemPlanRows.length > 0;
-      // Item-plan / remainder Create PO always starts a new series.
+      // Item-plan / remainder / combine Create PO always starts a new series.
       const draftTarget =
-        fromItemPlan || remainderFromStock
+        fromItemPlan || remainderFromStock || combining
           ? null
           : resolveCreatePoDraftTarget(ovf, selectedDistributor);
       if (draftTarget) {
         setBanner(
           `Editing draft ${draftTarget.companyPoNumber || ovf.purchase_order_number || "PO"}.`,
+        );
+      } else if (combining) {
+        setBanner(
+          "Combining OVFs: only uncovered line items (no PO yet) are included. Already-created PO lines are left out.",
         );
       } else if (remainderFromStock && ovf.can_create_po) {
         const taken = (ovf.stock_availability || [])
@@ -1244,11 +1312,15 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       }
     } catch (err) {
       setPreview(null);
-      setError(err instanceof ApiClientError ? err.message : "Failed to load OVF");
+      setError(
+        err instanceof ApiClientError || err instanceof Error
+          ? err.message
+          : "Failed to load OVF",
+      );
     } finally {
       setLoading(false);
     }
-  }, [ovfId, remainderFromStock, distributorParam, distributorStateParam]);
+  }, [ovfId, remainderFromStock, distributorParam, distributorStateParam, combineOvfIds]);
 
   useEffect(() => {
     void load();
@@ -1353,7 +1425,12 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
 
   const taxBreakdown = useMemo(() => {
     if (allLinesUsd) return [];
-    const buckets = form.totalTaxable
+    const place = {
+      sourceOfSupply: form.sourceOfSupply,
+      destinationOfSupply: entityGstState,
+    };
+    // Keep items GST and freight GST as separate rows — never merge into one IGST line.
+    const itemBuckets = form.totalTaxable
       ? lines
           .filter((row) => !isUsdLine(row))
           .map((row) => ({
@@ -1361,18 +1438,28 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             taxPct: toNumber(row.taxPct),
           }))
       : [];
-    if (form.freightTaxable && freightAmount > 0) {
-      buckets.push({
-        taxableAmount: freightAmount,
-        taxPct: toNumber(form.taxPercentage),
-      });
-    }
-    if (buckets.length === 0) return [];
-    return buildPoTaxesFromBuckets({
-      buckets,
-      sourceOfSupply: form.sourceOfSupply,
-      destinationOfSupply: entityGstState,
-    });
+    const itemTaxes =
+      itemBuckets.length > 0
+        ? buildPoTaxesFromBuckets({ buckets: itemBuckets, ...place })
+        : [];
+    const freightTaxes =
+      form.freightTaxable && freightAmount > 0
+        ? buildPoTaxesFromBuckets({
+            buckets: [
+              {
+                taxableAmount: freightAmount,
+                taxPct: toNumber(form.taxPercentage),
+              },
+            ],
+            ...place,
+          }).map((tax) => ({
+            ...tax,
+            label: tax.label.startsWith("Freight ")
+              ? tax.label
+              : `Freight ${tax.label}`,
+          }))
+        : [];
+    return [...itemTaxes, ...freightTaxes];
   }, [
     allLinesUsd,
     lines,
@@ -1882,11 +1969,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         // (leftover qty must not reuse / merge into the prior draft).
         force_new:
           remainderFromStock ||
+          combineOvfIds.length > 0 ||
           peekOvfPendingItemPlanPoRows(ovfId).length > 0,
         freight_amount: allLinesUsd ? 0 : freightAmount,
         freight_tax_rate:
           allLinesUsd || !form.freightTaxable ? 0 : toNumber(form.taxPercentage),
-        source_of_supply: form.sourceOfSupply?.trim() || null,
+        source_of_supply: normalizeIndianState(form.sourceOfSupply) || null,
+        additional_ovf_ids: combineOvfIds.length > 0 ? combineOvfIds : undefined,
         lines: poLines,
       });
       for (const document of scmDocuments) {
@@ -1976,29 +2065,39 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         DEFAULT_ENTITY_ADDRESS;
       const shipping =
         (form.shippingAddress || "").trim() || DEFAULT_SHIPPING_ADDRESS;
-      const buckets: Array<{ taxableAmount: number; taxPct: number }> =
+      const place = {
+        sourceOfSupply: form.sourceOfSupply,
+        destinationOfSupply: location.gstState,
+      };
+      const itemBuckets: Array<{ taxableAmount: number; taxPct: number }> =
         allUsdLines(lines) || !form.totalTaxable
           ? []
           : lines
-            .filter((row) => !isUsdLine(row))
-            .map((row) => ({
-              taxableAmount: lineSubtotal(row, distiPct, form.distiSign),
-              taxPct: toNumber(row.taxPct),
-            }));
-      if (!allUsdLines(lines) && form.freightTaxable && freightAmount > 0) {
-        buckets.push({
-          taxableAmount: freightAmount,
-          taxPct: toNumber(form.taxPercentage),
-        });
-      }
-      const taxes = buildPoTaxesFromBuckets({
-        buckets,
-        sourceOfSupply: form.sourceOfSupply,
-        destinationOfSupply: location.gstState,
-      });
+              .filter((row) => !isUsdLine(row))
+              .map((row) => ({
+                taxableAmount: lineSubtotal(row, distiPct, form.distiSign),
+                taxPct: toNumber(row.taxPct),
+              }));
+      // PDF: fold freight GST into CGST/SGST/IGST totals — no separate Freight tax rows.
+      const pdfTaxBuckets: Array<{ taxableAmount: number; taxPct: number }> = [
+        ...itemBuckets,
+        ...(!allUsdLines(lines) && form.freightTaxable && freightAmount > 0
+          ? [
+              {
+                taxableAmount: freightAmount,
+                taxPct: toNumber(form.taxPercentage),
+              },
+            ]
+          : []),
+      ];
+      const taxes =
+        pdfTaxBuckets.length > 0
+          ? buildPoTaxesFromBuckets({ buckets: pdfTaxBuckets, ...place })
+          : [];
       const input: PurchaseOrderPdfInput = {
         company: {
-          name: location.label,
+          // addressHeader has no "- Mumbai" suffix; label is only for the entity dropdown.
+          name: location.addressHeader,
           addressLines: [...location.addressLines],
           phone: "011-47105700-25",
         },
@@ -2131,6 +2230,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           </div>
         }
       />
+
+      {combineOvfIds.length > 0 ? (
+        <div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+          Combining <span className="font-semibold tabular-nums">{combineOvfIds.length + 1}</span>{" "}
+          OVFs into one PO — only uncovered line items (no PO yet) are listed below.
+        </div>
+      ) : null}
 
       {scmHoldBanner ? (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
@@ -2268,11 +2374,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                         }}
                       >
                         <option value="">Link existing vendor…</option>
-                        {vendors.map((row) => (
-                          <option key={row.id} value={row.id}>
-                            {row.label}
-                          </option>
-                        ))}
+                        {vendors
+                          .filter((row) => vendorHasSupplyState(row))
+                          .map((row) => (
+                            <option key={row.id} value={row.id}>
+                              {row.label}
+                            </option>
+                          ))}
                       </FinanceSelect>
                     ) : null}
                   </div>

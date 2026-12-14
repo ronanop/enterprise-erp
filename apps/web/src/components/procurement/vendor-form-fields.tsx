@@ -13,6 +13,7 @@ import {
   type VendorDocument,
   type VendorPostalAddress,
 } from "@/services/procurement-service";
+import { INDIAN_STATE_NAMES } from "@/utils/indian-states";
 
 const VENDOR_DOC_TYPES = [
   "GST certificate",
@@ -24,30 +25,8 @@ const VENDOR_DOC_TYPES = [
 
 const MAX_VENDOR_DOC_BYTES = 2 * 1024 * 1024;
 
-export const INDIAN_STATES = [
-  "Andhra Pradesh",
-  "Assam",
-  "Bihar",
-  "Chhattisgarh",
-  "Delhi",
-  "Goa",
-  "Gujarat",
-  "Haryana",
-  "Himachal Pradesh",
-  "Jharkhand",
-  "Karnataka",
-  "Kerala",
-  "Madhya Pradesh",
-  "Maharashtra",
-  "Odisha",
-  "Punjab",
-  "Rajasthan",
-  "Tamil Nadu",
-  "Telangana",
-  "Uttar Pradesh",
-  "Uttarakhand",
-  "West Bengal",
-] as const;
+/** Full state names shown on the vendor form (same list as GST place-of-supply). */
+export const INDIAN_STATES = INDIAN_STATE_NAMES;
 
 export type VendorFormAddressBlock = {
   billing: VendorPostalAddress;
@@ -143,11 +122,12 @@ export function vendorFormFromOption(row: {
             (base?.street || "").trim() ||
             (entry.address || "").trim() ||
             (row.addresses?.[index] || "").trim();
+          const legacySource = (entry.sourceOfSupply || "").trim();
           const vendorAddress = emptyPostalAddress({
             country: base?.country,
             street: streetFallback,
             city: base?.city,
-            state: base?.state,
+            state: base?.state || legacySource,
             pincode: base?.pincode,
           });
           return emptyVendorFormAddressBlock({

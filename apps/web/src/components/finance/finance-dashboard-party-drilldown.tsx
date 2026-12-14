@@ -294,8 +294,14 @@ export function PartyDrilldownPanel({
             >
               {parties.map((party) => {
                 const settled = settledOf(party);
-                const total = settled + party.outstanding_amount;
-                const pct = total > 0 ? Math.round((settled / total) * 100) : 0;
+                const pending = party.outstanding_amount;
+                const total = settled + pending;
+                const pct =
+                  total <= 0
+                    ? 0
+                    : pending > 0.005
+                      ? Math.min(99, Math.floor((settled / total) * 100))
+                      : 100;
                 return (
                   <li key={party.key}>
                     <button

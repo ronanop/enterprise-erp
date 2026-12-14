@@ -14,8 +14,11 @@ export function SettledProgress({
   className?: string;
   showLabel?: boolean;
 }) {
+  const pending = Math.max(0, total - settled);
   const percent = total > 0 ? Math.min(100, Math.max(0, (settled / total) * 100)) : 0;
-  const rounded = Math.round(percent);
+  // Don't label 100% while a remainder is still open (rounding used to hide small dues).
+  const rounded =
+    total <= 0 ? 0 : pending > 0.005 ? Math.min(99, Math.floor(percent)) : 100;
   return (
     <div className={cn("flex items-center gap-2", className)}>
       <div

@@ -10,6 +10,7 @@ import {
   resourceService,
 } from "@/services/api-client";
 import { env, getApiUrl } from "@/utils/env";
+import { normalizeIndianState } from "@/utils/indian-states";
 
 /** Short TTL so tab switches reuse in-flight / recent list responses. */
 const PROCUREMENT_LIST_TTL_MS = 300_000;
@@ -591,6 +592,10 @@ export type ScmVendorPo = {
   vendor_id: string;
   status: string;
   currency_code: string;
+  /** Vendor PO amount before GST. */
+  subtotal_amount?: number;
+  /** Vendor PO GST / tax. */
+  tax_amount?: number;
   total_amount: number;
   source_module: string | null;
   source_document_type: string | null;
@@ -628,6 +633,10 @@ export type ProcOrder = {
   scm_approval_stage?: ScmApprovalStage | null;
   currency_code: string;
   payment_terms: string | null;
+  /** Line amounts before GST (excludes tax). */
+  subtotal_amount?: number;
+  /** GST / tax total on the PO. */
+  tax_amount?: number;
   total_amount: number;
   received_amount: number;
   source_module: string | null;
@@ -900,6 +909,8 @@ export async function createPoFromOvf(
     freight_amount?: number;
     freight_tax_rate?: number;
     source_of_supply?: string | null;
+    /** Extra OVFs whose lines are merged into this PO (SCM Queue combine). */
+    additional_ovf_ids?: string[];
     lines?: Array<{
       product_name: string;
       qty: number;
@@ -2625,11 +2636,11 @@ function parseAddressEntry(entry: unknown, fallbackGst = ""): VendorAddressEntry
       (typeof row.gstNumber === "string" && row.gstNumber) ||
       (typeof row.tax_number === "string" && row.tax_number) ||
       fallbackGst,
-    sourceOfSupply:
+    sourceOfSupply: normalizeIndianState(
       (typeof row.source_of_supply === "string" && row.source_of_supply) ||
-      (typeof row.sourceOfSupply === "string" && row.sourceOfSupply) ||
-      (typeof row.state === "string" && row.state) ||
-      "",
+        (typeof row.sourceOfSupply === "string" && row.sourceOfSupply) ||
+        "",
+    ),
     destinationOfSupply:
       (typeof row.destination_of_supply === "string" && row.destination_of_supply) ||
       (typeof row.destinationOfSupply === "string" && row.destinationOfSupply) ||
@@ -2702,7 +2713,9 @@ export function buildVendorAddressJson(
     city: billing.city || "",
     country_code: billing.country === "India" || !billing.country ? "IN" : billing.country.slice(0, 3).toUpperCase(),
     postal_code: billing.pincode || null,
-    state: billing.state || primary.sourceOfSupply || null,
+    // Address State only — never copy Source of Supply into state (that let POs
+    // create while the vendor State field stayed empty).
+    state: billing.state || null,
     contact: {
       first_name: extras?.contactFirstName?.trim() || null,
       last_name: extras?.contactLastName?.trim() || null,

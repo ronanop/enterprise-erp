@@ -95,6 +95,13 @@ function customerPoLabel(po: string | null | undefined): string {
   return value;
 }
 
+/** Blank or a bare "0" from import → NA (no company PO on file). */
+function companyPoLabel(po: string | null | undefined): string {
+  const value = (po ?? "").trim();
+  if (!value || /^0+(\.0+)?$/.test(value)) return "NA";
+  return value;
+}
+
 function salesEmployeeLabel(name: string | null | undefined): string {
   const value = (name ?? "").trim();
   if (!value || /^0+(\.0+)?$/.test(value)) return "Not set";
@@ -347,10 +354,10 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   const companyPo: DataTableColumn<ObligationRow> = {
     key: "company_po",
     header: "Company PO number",
-    // Never fall back to customer PO — blank stays blank.
-    cell: (row) => row.company_po_number?.trim() || "-",
-    searchValue: (row) => row.company_po_number ?? "",
-    sortValue: (row) => row.company_po_number,
+    // Never fall back to customer PO — blank / zero → NA.
+    cell: (row) => companyPoLabel(row.company_po_number),
+    searchValue: (row) => companyPoLabel(row.company_po_number),
+    sortValue: (row) => companyPoLabel(row.company_po_number),
   };
   const companyEntity: DataTableColumn<ObligationRow> = {
     key: "company_entity",
@@ -464,7 +471,6 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
   if (view === "payable") {
     return [
       party,
-      companyEntity,
       salesEmployee,
       invoiceNumber,
       invoiceDate,
@@ -477,6 +483,7 @@ function buildColumns(view: ObligationsView, actions: RowActions): DataTableColu
       tds,
       pending,
       companyPo,
+      companyEntity,
       action,
     ];
   }

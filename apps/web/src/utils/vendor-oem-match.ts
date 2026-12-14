@@ -2,8 +2,19 @@ import type {
   VendorAddressEntry,
   VendorOption,
 } from "@/services/procurement-service";
+import { normalizeIndianState } from "@/utils/indian-states";
 
-/** Unique supply states from a vendor's address book. */
+/** True when the vendor master has at least one address State (not Source of Supply). */
+export function vendorHasSupplyState(
+  vendor: VendorOption | null | undefined,
+): boolean {
+  return vendorSupplyStates(vendor).length > 0;
+}
+
+/**
+ * Unique address States from the vendor master (full names, e.g. Haryana not HR).
+ * IGST / CGST+SGST place-of-supply uses this State only — never Source of Supply.
+ */
 export function vendorSupplyStates(
   vendor: VendorOption | null | undefined,
 ): string[] {
@@ -11,12 +22,9 @@ export function vendorSupplyStates(
   const out: string[] = [];
   const seen = new Set<string>();
   for (const entry of vendor.addressEntries) {
-    const state = (
-      entry.sourceOfSupply ||
-      entry.billing?.state ||
-      entry.shipping?.state ||
-      ""
-    ).trim();
+    const state = normalizeIndianState(
+      entry.billing?.state || entry.shipping?.state || "",
+    );
     if (!state) continue;
     const key = state.toLowerCase();
     if (seen.has(key)) continue;
@@ -27,8 +35,8 @@ export function vendorSupplyStates(
 }
 
 /**
- * Block PO create when the vendor master has no State / source of supply.
- * IGST vs CGST+SGST is driven by that place of supply.
+ * Block PO create when the vendor master has no address State.
+ * IGST vs CGST+SGST is driven by that State (not Source of Supply).
  */
 export function vendorMissingSupplyStateMessage(
   vendor: VendorOption | null | undefined,
@@ -36,33 +44,37 @@ export function vendorMissingSupplyStateMessage(
 ): string | null {
   if (!vendor) return null;
   const bookStates = vendorSupplyStates(vendor);
-  const formState = (options?.supplyStateOnForm || "").trim();
+  const formState = normalizeIndianState(options?.supplyStateOnForm || "");
   const name = (vendor.label || "This vendor").trim() || "This vendor";
   if (bookStates.length === 0) {
     return `${name} has no State on Primary Address. Open Vendors → Edit vendor, fill State, then create the PO. IGST / CGST / SGST depend on that state.`;
   }
   if (!formState) {
-    return "Select the vendor State / source of supply before creating the PO. GST (IGST / CGST / SGST) is calculated from that state.";
+    return "Select the vendor State before creating the PO. GST (IGST / CGST / SGST) is calculated from that state.";
+  }
+  const allowed = bookStates.some(
+    (state) => state.toLowerCase() === formState.toLowerCase(),
+  );
+  if (!allowed) {
+    return `Selected State must match ${name}'s address State on the vendor master (${bookStates.join(", ")}).`;
   }
   return null;
 }
 
-/** Address entry matching a supply/billing state (falls back to first entry). */
+/** Address entry matching a billing/shipping State (falls back to first entry). */
 export function findVendorAddressEntryByState(
   vendor: VendorOption | null | undefined,
   state: string | null | undefined,
 ): { entry: VendorAddressEntry; index: number } | null {
   if (!vendor?.addressEntries?.length) return null;
-  const needle = (state || "").trim().toLowerCase();
+  const needle = normalizeIndianState(state).toLowerCase();
   if (!needle) {
     return { entry: vendor.addressEntries[0], index: 0 };
   }
   const index = vendor.addressEntries.findIndex((entry) => {
-    const candidates = [
-      entry.sourceOfSupply,
-      entry.billing?.state,
-      entry.shipping?.state,
-    ].map((value) => (value || "").trim().toLowerCase());
+    const candidates = [entry.billing?.state, entry.shipping?.state].map((value) =>
+      normalizeIndianState(value).toLowerCase(),
+    );
     return candidates.includes(needle);
   });
   if (index < 0) return null;
@@ -136,10 +148,19 @@ export function matchVendorByDistributor(
         ...parties.map((party) => scoreVendorLabelForParty(row.label, party)),
         0,
       );
-      return score > 0 ? { row, score } : null;
+      return score > 0 ? { row, score, hasState: vendorHasSupplyState(row) } : null;
     })
-    .filter((entry): entry is { row: VendorOption; score: number } => entry != null)
-    .sort((a, b) => b.score - a.score || a.row.label.length - b.row.label.length);
+    .filter(
+      (entry): entry is { row: VendorOption; score: number; hasState: boolean } =>
+        entry != null,
+    )
+    // Prefer a master record that already has State (needed for GST / Create PO).
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Number(b.hasState) - Number(a.hasState) ||
+        a.row.label.length - b.row.label.length,
+    );
 
   return ranked[0]?.row ?? null;
 }

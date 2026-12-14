@@ -726,18 +726,114 @@ export function ovfPoSeedVendorLines(
   return groups[0].lines;
 }
 
+/**
+ * Vendor lines that still need a Create PO (skip fully covered distributors;
+ * for partial coverage, keep only remaining qty).
+ */
+export function ovfRemainingCreatePoVendorLines(
+  preview: Pick<
+    ScmOvfPreview,
+    "vendor_lines" | "po_groups" | "purchase_orders" | "open_distributor_names"
+  >,
+): ScmVendorLine[] {
+  const all = (preview.vendor_lines || []).filter(
+    (ln) => !ovfLineIsInventoryFulfillment(ln),
+  );
+  if (all.length === 0) return [];
+
+  const groups = preview.po_groups || [];
+  const hasAnyCoverage =
+    groups.some((group) => {
+      const ordered = Number(group.ordered_qty);
+      return group.has_po || (Number.isFinite(ordered) && ordered > 0);
+    }) || (preview.purchase_orders || []).some((order) => !isCancelledPoStatus(order.status));
+
+  if (!hasAnyCoverage) return all;
+
+  const openNames = new Set(
+    (preview.open_distributor_names || [])
+      .map((name) => ovfDistributorKey(name))
+      .filter(Boolean),
+  );
+
+  const out: ScmVendorLine[] = [];
+  for (const group of ovfVendorPoGroups(all)) {
+    const poGroup =
+      findPoGroupForDistributor(groups, group.distributorName) ||
+      groups.find((row) => ovfDistributorKey(row.distributor_name) === group.key);
+
+    if (!poGroup) {
+      out.push(...group.lines);
+      continue;
+    }
+
+    const required = Number(poGroup.required_qty);
+    const ordered = Number(poGroup.ordered_qty);
+    const hasFiniteQty =
+      Number.isFinite(required) && required > 0 && Number.isFinite(ordered);
+
+    if (hasFiniteQty) {
+      const remaining = Math.max(0, Number((required - ordered).toFixed(4)));
+      if (remaining <= 1e-9) continue;
+      const lineTotal = group.lines.reduce(
+        (sum, ln) => sum + Math.max(0, Number(ln.qty) || 0),
+        0,
+      );
+      if (lineTotal <= 1e-9) {
+        out.push(...group.lines.map((ln) => ({ ...ln, qty: remaining })));
+        continue;
+      }
+      let left = remaining;
+      group.lines.forEach((ln, idx) => {
+        const share = Math.max(0, Number(ln.qty) || 0);
+        const qty =
+          idx === group.lines.length - 1
+            ? left
+            : Math.min(
+                left,
+                Number(((share / lineTotal) * remaining).toFixed(4)),
+              );
+        left = Number(Math.max(0, left - qty).toFixed(4));
+        if (qty > 1e-9) out.push({ ...ln, qty });
+      });
+      continue;
+    }
+
+    if (poGroup.has_po) continue;
+    if (openNames.size > 0 && group.key !== "__unassigned__" && !openNames.has(group.key)) {
+      continue;
+    }
+    out.push(...group.lines);
+  }
+  return out;
+}
+
 /** Vendor lines used to seed Create PO (distributor filter or remainder-from-stock). */
 export function ovfCreatePoSeedVendorLines(
-  preview: Pick<ScmOvfPreview, "vendor_lines">,
+  preview: Pick<
+    ScmOvfPreview,
+    "vendor_lines" | "po_groups" | "purchase_orders" | "open_distributor_names"
+  >,
   options: {
     ovfId: string;
     distributorParam?: string | null;
     remainderFromStock?: boolean;
+    /** When combining OVFs, only seed uncovered / remaining qty lines. */
+    remainingOnly?: boolean;
   },
 ): ScmVendorLine[] {
   const all = preview.vendor_lines || [];
   let seed: ScmVendorLine[];
-  if (options.remainderFromStock) {
+  if (options.remainingOnly) {
+    seed = ovfRemainingCreatePoVendorLines(preview);
+    const needle = (options.distributorParam || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (needle) {
+      const match = seed.filter(
+        (ln) => ovfDistributorKey(ln.distributor_name) === needle,
+      );
+      if (match.length > 0) seed = match;
+    }
+  } else if (options.remainderFromStock) {
     // Peek (not take) so React remounts / dual seed calls still see the same selection.
     const limited = peekOvfPoRemainderProducts(options.ovfId);
     if (!limited || limited.length === 0) {

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Gauge, ScanSearch, Sparkles, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -163,24 +162,10 @@ function LogoMark({ large = false }: { large?: boolean }) {
 
 function Header() {
   const [scrolled, setScrolled] = useState(false);
-  const [hidden, setHidden] = useState(false);
-  const lastY = useRef(0);
 
   useEffect(() => {
-    lastY.current = window.scrollY;
     const onScroll = () => {
-      const y = window.scrollY;
-      setScrolled(y > 24);
-      // Hide while scrolling down, reveal again when scrolling up.
-      // Always show near the top of the page.
-      if (y < 48) {
-        setHidden(false);
-      } else if (y > lastY.current + 4) {
-        setHidden(true);
-      } else if (y < lastY.current - 4) {
-        setHidden(false);
-      }
-      lastY.current = y;
+      setScrolled(window.scrollY > 24);
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -188,19 +173,15 @@ function Header() {
   }, []);
 
   return (
-    <header
-      className={`cp-header${scrolled ? " is-scrolled" : ""}${
-        hidden ? " is-hidden" : ""
-      }`}
-      aria-hidden={hidden}
-    >
-      <Link href="/" className="cp-logo" aria-label="Connect Plus home">
+    <header className={`cp-header${scrolled ? " is-scrolled" : ""}`}>
+      <a href="/" className="cp-logo" aria-label="Connect Plus home">
         <LogoMark />
         <span>Connect Plus</span>
-      </Link>
-      <Link href="/login" className="cp-signin">
+      </a>
+      {/* Hard navigation — sticky hero / Lenis must never trap client routing. */}
+      <a href="/login" className="cp-signin">
         Sign in
-      </Link>
+      </a>
     </header>
   );
 }
@@ -330,6 +311,9 @@ function HeroSection() {
                   {HERO.headline[1]}
                 </h1>
                 <p>{HERO.sub}</p>
+                <a href="/login" className="cp-signin cp-signin-hero">
+                  Sign in
+                </a>
               </div>
             </div>
           </div>
@@ -672,9 +656,9 @@ function CtaSection() {
             </div>
             <h2>{CTA.title}</h2>
             <p>{CTA.body}</p>
-            <Link href="/login" className="cp-signin">
+            <a href="/login" className="cp-signin">
               Sign in
-            </Link>
+            </a>
           </div>
         </div>
       </div>

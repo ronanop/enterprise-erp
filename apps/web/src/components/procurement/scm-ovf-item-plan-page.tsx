@@ -40,6 +40,7 @@ import {
   type OvfItemPlanSplitRow,
   type OvfShipDocumentKind,
 } from "@/utils/ovf-stock";
+import { normalizeIndianState } from "@/utils/indian-states";
 import {
   matchVendorByDistributor,
   vendorSupplyStates,
@@ -126,12 +127,14 @@ function normalizeSavedRows(
     // Only lock a row after a real PO was created. Opening Create PO alone must not stick.
     const poStarted = Boolean(linkedPoId);
     const distributorName = (row.distributor_name || "").trim();
-    const savedState = (row.distributor_state || "").trim();
+    const savedState = normalizeIndianState(row.distributor_state);
     const states = vendorSupplyStates(matchVendorByDistributor(vendors, distributorName));
+    // Only keep a State that exists on the vendor address book — never Source of Supply
+    // leftovers or orphan saved values (those used to show Haryana with Create PO enabled).
     const distributorState =
       savedState && states.some((state) => state.toLowerCase() === savedState.toLowerCase())
-        ? savedState
-        : states[0] || savedState || null;
+        ? states.find((state) => state.toLowerCase() === savedState.toLowerCase()) || null
+        : states[0] || null;
     return {
       ...row,
       distributor_state: distributorState,
@@ -309,7 +312,7 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
   }
 
   function persistDistributorState(row: OvfItemPlanSplitRow, state: string) {
-    const nextState = state.trim();
+    const nextState = normalizeIndianState(state);
     persistRows(
       planRows.map((current) =>
         current.id === row.id
@@ -588,8 +591,16 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                       const matchedVendor = isInStockDistributor(vendorName)
                         ? null
                         : matchVendorByDistributor(vendors, vendorName);
+                      const vendorMissingFromMaster =
+                        Boolean((vendorName || "").trim()) &&
+                        !isInStockDistributor(vendorName) &&
+                        !matchedVendor;
                       const stateOptions = vendorSupplyStates(matchedVendor);
-                      const selectedState = (row.distributor_state || "").trim();
+                      const selectedStateRaw = normalizeIndianState(row.distributor_state);
+                      const selectedState =
+                        stateOptions.find(
+                          (state) => state.toLowerCase() === selectedStateRaw.toLowerCase(),
+                        ) || "";
                       const canBookInventory =
                         isInStockDistributor(vendorName) && remaining > 0 && !onHold;
                       const poEligible =
@@ -668,43 +679,80 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                             )}
                           </td>
                           <td className="px-3 py-2">
-                            <VendorSearchSelect
-                              value={vendorName}
-                              vendors={vendors}
-                              includeInStock
-                              disabled={!canChangeDistributor || savingRowId === row.id}
-                              placeholder="Select vendor…"
-                              onChange={(label) => {
-                                void persistDistributor(row, label);
-                              }}
-                            />
+                            <div className="flex min-w-[10rem] max-w-[18rem] flex-col gap-0.5">
+                              <VendorSearchSelect
+                                value={vendorName}
+                                vendors={vendors}
+                                includeInStock
+                                disabled={!canChangeDistributor || savingRowId === row.id}
+                                placeholder="Select vendor…"
+                                onChange={(label) => {
+                                  void persistDistributor(row, label);
+                                }}
+                              />
+                              {vendorMissingFromMaster ? (
+                                <span className="text-[10px] leading-snug text-amber-800">
+                                  Not in vendor master —{" "}
+                                  <Link
+                                    href="/procurement/vendors"
+                                    className="cursor-pointer font-medium underline underline-offset-2 transition-colors duration-150 hover:text-amber-950"
+                                  >
+                                    first add this vendor
+                                  </Link>{" "}
+                                  in the vendor database.
+                                </span>
+                              ) : null}
+                            </div>
                           </td>
                           <td className="px-3 py-2">
                             {isInStockDistributor(vendorName) ? (
                               <span className="text-xs text-muted-foreground">—</span>
                             ) : (
-                              <select
-                                value={selectedState}
-                                disabled={!canChangeState || savingRowId === row.id}
-                                aria-label={`Distributor state for ${row.product_name}`}
-                                className="h-8 w-full min-w-[8.5rem] max-w-[12rem] cursor-pointer rounded-md border border-input bg-background px-2 text-xs outline-none transition-colors duration-200 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
-                                onChange={(event) => {
-                                  persistDistributorState(row, event.target.value);
-                                }}
-                              >
-                                <option value="">
-                                  {matchedVendor
-                                    ? stateOptions.length > 0
-                                      ? "Select state…"
-                                      : "No state on vendor"
-                                    : "Select vendor first"}
-                                </option>
-                                {stateOptions.map((state) => (
-                                  <option key={state} value={state}>
-                                    {state}
+                              <div className="flex min-w-[8.5rem] max-w-[14rem] flex-col gap-0.5">
+                                <select
+                                  value={selectedState}
+                                  disabled={!canChangeState || savingRowId === row.id}
+                                  aria-label={`Distributor state for ${row.product_name}`}
+                                  title={
+                                    vendorMissingFromMaster
+                                      ? "First add this vendor in the vendor database, then fill State."
+                                      : matchedVendor && stateOptions.length === 0
+                                        ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
+                                        : undefined
+                                  }
+                                  className={cn(
+                                    "h-8 w-full cursor-pointer rounded-md border bg-background px-2 text-xs outline-none transition-colors duration-200 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60",
+                                    vendorMissingFromMaster ||
+                                      (matchedVendor && stateOptions.length === 0)
+                                      ? "border-amber-300 text-amber-950"
+                                      : "border-input",
+                                  )}
+                                  onChange={(event) => {
+                                    persistDistributorState(row, event.target.value);
+                                  }}
+                                >
+                                  <option value="">
+                                    {vendorMissingFromMaster
+                                      ? "Add vendor first"
+                                      : matchedVendor
+                                        ? stateOptions.length > 0
+                                          ? "Select state…"
+                                          : "State not defined"
+                                        : "Select vendor first"}
                                   </option>
-                                ))}
-                              </select>
+                                  {stateOptions.map((state) => (
+                                    <option key={state} value={state}>
+                                      {state}
+                                    </option>
+                                  ))}
+                                </select>
+                                {matchedVendor && stateOptions.length === 0 ? (
+                                  <span className="text-[10px] leading-snug text-amber-800">
+                                    Fill State on vendor master, then Create PO for this
+                                    distributor.
+                                  </span>
+                                ) : null}
+                              </div>
                             )}
                           </td>
                           <td className="px-3 py-2">
@@ -742,9 +790,22 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                                   type="button"
                                   size="sm"
                                   className="cursor-pointer transition-colors duration-200"
-                                  disabled={createPoPending || row.create_qty <= 0}
+                                  disabled={
+                                    createPoPending ||
+                                    row.create_qty <= 0 ||
+                                    vendorMissingFromMaster ||
+                                    (!isInStockDistributor(vendorName) &&
+                                      stateOptions.length === 0)
+                                  }
                                   title={
-                                    vendorName ? undefined : "Select a vendor before creating a PO"
+                                    !vendorName
+                                      ? "Select a vendor before creating a PO"
+                                      : vendorMissingFromMaster
+                                        ? "First add this vendor in the vendor database, then create the PO."
+                                        : !isInStockDistributor(vendorName) &&
+                                            stateOptions.length === 0
+                                          ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
+                                          : undefined
                                   }
                                   onClick={() => openCreatePoForRow(row)}
                                 >

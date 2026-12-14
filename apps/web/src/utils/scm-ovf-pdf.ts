@@ -68,7 +68,29 @@ function pct(value: number): string {
 }
 
 function vendorLabelFromPreview(preview: ScmOvfPreview): string {
-  return preview.distributor_name?.trim() || "-";
+  const linked = (preview.vendor_name || "").trim();
+  if (linked) return linked;
+  const distributor = (preview.distributor_name || "").trim();
+  if (distributor) return distributor;
+  const fromLines = [
+    ...new Set(
+      (preview.vendor_lines || [])
+        .map((ln) => (ln.distributor_name || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (fromLines.length > 0) return fromLines.join(", ");
+  const open = (preview.open_distributor_names || [])
+    .map((name) => String(name || "").trim())
+    .filter(Boolean);
+  return open.length > 0 ? open.join(", ") : "-";
+}
+
+function vendorPurchaseSectionTitle(preview: ScmOvfPreview): string {
+  const name = vendorLabelFromPreview(preview);
+  return name && name !== "-"
+    ? `Vendor purchase — ${name}`
+    : "Vendor purchase";
 }
 
 function computeMarginSummary(preview: ScmOvfPreview) {
@@ -353,6 +375,10 @@ async function renderScmOvfPdfDocument(preview: ScmOvfPreview): Promise<jsPDF> {
       value: dash(preview.customer_name || preview.account_name),
     },
     {
+      label: "OVF owner",
+      value: dash(preview.owner_name),
+    },
+    {
       label: "Project title",
       value: dash(preview.project_title),
     },
@@ -427,7 +453,7 @@ async function renderScmOvfPdfDocument(preview: ScmOvfPreview): Promise<jsPDF> {
     "No customer charge lines on this OVF.",
   );
 
-  y = drawSectionTitle(doc, y, "Vendor purchase");
+  y = drawSectionTitle(doc, y, vendorPurchaseSectionTitle(preview));
   y = drawLineTable(
     doc,
     y,

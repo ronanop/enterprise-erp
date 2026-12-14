@@ -195,17 +195,21 @@ function ViewOnlyPdfPages({
         }
         setPageCount(doc.numPages);
         const width = Math.max(host.clientWidth || 640, 320);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
         for (let pageNo = 1; pageNo <= doc.numPages; pageNo += 1) {
           if (cancelled) break;
           const page = await doc.getPage(pageNo);
           const base = page.getViewport({ scale: 1 });
-          const scale = Math.min(1.5, width / base.width);
-          const viewport = page.getViewport({ scale });
+          // Render sharp enough for screen (avoid CSS stretch blur from low-res canvases).
+          const cssScale = Math.min(2.25, width / base.width);
+          const viewport = page.getViewport({ scale: cssScale * dpr });
           const canvas = document.createElement("canvas");
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
+          canvas.style.width = `${Math.floor(base.width * cssScale)}px`;
+          canvas.style.height = `${Math.floor(base.height * cssScale)}px`;
           canvas.className =
-            "mx-auto mb-3 block w-full max-w-full rounded border border-border/40 bg-white shadow-sm last:mb-0";
+            "mx-auto mb-3 block max-w-full rounded border border-border/40 bg-white shadow-sm last:mb-0";
           canvas.setAttribute("aria-label", `${fileName} page ${pageNo}`);
           const ctx = canvas.getContext("2d");
           if (!ctx) continue;

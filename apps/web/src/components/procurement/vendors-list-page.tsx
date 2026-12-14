@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, Fragment } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
@@ -67,6 +68,9 @@ function groupOrdersByVendor(orders: ProcOrder[]): Record<string, VendorPoSummar
 }
 
 export function VendorsListPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const editVendorId = searchParams.get("edit")?.trim() || "";
   const cachedVendorsOnMount = peekVendorOptionsFromCache();
   const [rows, setRows] = useState<VendorOption[]>(() =>
     cachedVendorsOnMount
@@ -92,6 +96,7 @@ export function VendorsListPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
+  const openedEditFromQueryRef = useRef<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -185,6 +190,16 @@ export function VendorsListPage() {
     setDraft(vendorFormFromOption(row));
     setDialogOpen(true);
   }
+
+  useEffect(() => {
+    if (!editVendorId || loading || rows.length === 0) return;
+    if (openedEditFromQueryRef.current === editVendorId) return;
+    const match = rows.find((row) => row.id === editVendorId);
+    if (!match) return;
+    openedEditFromQueryRef.current = editVendorId;
+    openEditDialog(match);
+    router.replace("/procurement/vendors", { scroll: false });
+  }, [editVendorId, loading, rows, router]);
 
   function closeDialog() {
     setDialogOpen(false);

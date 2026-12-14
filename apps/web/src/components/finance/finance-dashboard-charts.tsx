@@ -87,7 +87,13 @@ export function SettledDonut({
   pendingLabel: string;
 }) {
   const total = settled + pending;
-  const pct = total > 0 ? Math.round((settled / total) * 100) : 0;
+  // Floor while anything is still pending so a tiny remainder never reads as 100%.
+  const pct =
+    total <= 0
+      ? 0
+      : pending > 0.005
+        ? Math.min(99, Math.floor((settled / total) * 100))
+        : 100;
   const slices =
     total > 0
       ? [

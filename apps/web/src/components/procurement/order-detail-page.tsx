@@ -54,6 +54,7 @@ import {
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
+import { deriveGrnStatus } from "@/utils/procurement-po-buckets";
 import type { GrnReceiptPdfContext } from "@/utils/grn-batch-pdf-download";
 import { resolveReceiptBatchId } from "@/utils/resolve-receipt-batch-id";
 import {
@@ -1350,6 +1351,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                         fulfillment_stage: order.fulfillment_stage,
                         vendor_response_status: order.vendor_response_status,
                         po_sent_to_vendor_at: order.po_sent_to_vendor_at,
+                        grn_status: deriveGrnStatus(order),
                       });
                       return (
                         <Badge

@@ -60,8 +60,13 @@ const ENTITIES: CompanyEntityConfig[] = [
 ];
 
 export function entityCodeFromCompanyPo(companyPo: string | null | undefined): string | null {
-  const value = (companyPo || "").trim();
-  const match = value.match(/^PO\/([^/]+)\//i);
+  const value = (companyPo || "").trim().toUpperCase();
+  if (!value) return null;
+  // New series: "CDT PO/26-27/001", "CT PO/26-27/001", "CDT PO/26-27/001M" (Mumbai → CMT).
+  if (value.startsWith("CT PO/")) return "CT";
+  if (value.startsWith("CDT PO/")) return /\/\d+M$/i.test(value) ? "CMT" : "CDT";
+  // Legacy: "PO/CDT/001", "PO/CMT/001", "PO/CT/001".
+  const match = value.match(/^PO\/(CDT|CMT|CT)\//i);
   return match?.[1]?.toUpperCase() ?? null;
 }
 

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
 import { ResourceListView } from "@/components/module/resource-list-view";
@@ -49,7 +50,13 @@ export default async function ProcurementResourcePage({ params }: PageProps) {
     );
   }
   if (resourceKey === "installation") return <InstallationPage />;
-  if (resourceKey === "vendors") return <VendorsListPage />;
+  if (resourceKey === "vendors") {
+    return (
+      <Suspense fallback={null}>
+        <VendorsListPage />
+      </Suspense>
+    );
+  }
   if (resourceKey === "inventory") return <ProcurementInventoryListPage />;
   if (resourceKey === "inventory-aging") return <InventoryAgingPage />;
   if (resourceKey === "service-contracts") return <ServiceContractsPage />;

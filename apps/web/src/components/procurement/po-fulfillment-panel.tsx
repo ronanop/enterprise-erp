@@ -29,6 +29,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { deriveGrnStatus } from "@/utils/procurement-po-buckets";
+import {
+  poLifecycleBadgeClass,
+  resolvePoLifecycleStatus,
+} from "@/utils/procurement-po-lifecycle-status";
 import { ApiClientError } from "@/services/api-client";
 import {
   consumeProcurementInventoryUnits,
@@ -662,6 +667,26 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     }
   }
 
+  const poProcessStatus = useMemo(() => {
+    if (rejected) return null;
+    return resolvePoLifecycleStatus({
+      status: order.status,
+      scm_approval_stage: order.scm_approval_stage,
+      fulfillment_stage: stage,
+      vendor_response_status: order.vendor_response_status,
+      po_sent_to_vendor_at: order.po_sent_to_vendor_at,
+      grn_status: deriveGrnStatus(order),
+    });
+  }, [
+    rejected,
+    order.status,
+    order.scm_approval_stage,
+    order.vendor_response_status,
+    order.po_sent_to_vendor_at,
+    order.lines,
+    stage,
+  ]);
+
   const statusBadge = useMemo(() => {
     if (rejected) {
       return (
@@ -670,10 +695,17 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         </Badge>
       );
     }
-    if (stage === "delivered") {
+    if (poProcessStatus) {
       return (
-        <Badge className="rounded-full border-transparent bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-          Delivered
+        <Badge
+          variant="outline"
+          className={cn(
+            "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+            poLifecycleBadgeClass(poProcessStatus),
+          )}
+          title="PO process status (Open / Partial / Close by GRN)"
+        >
+          {poProcessStatus}
         </Badge>
       );
     }
@@ -682,7 +714,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         {STEPS[Math.min(activeIdx, STEPS.length - 1)]?.label || "Fulfillment"}
       </Badge>
     );
-  }, [activeIdx, rejected, stage]);
+  }, [activeIdx, rejected, poProcessStatus]);
 
   function qtyDefaultsFromLines(lines: ScmFulfillmentLineState[]): Record<string, string> {
     const next: Record<string, string> = {};
@@ -804,37 +836,51 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
           </p>
         ) : null}
 
-        <ol className="flex flex-wrap gap-2">
-          {STEPS.map((step, idx) => {
-            const done = !rejected && activeIdx > idx;
-            const current = !rejected && activeIdx === idx;
-            const failed = rejected && idx === 1;
-            return (
-              <li
-                key={step.id}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-200 ${failed
-                  ? "border-red-200 bg-red-50 text-red-800"
-                  : done
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : current
-                      ? "border-sky-200 bg-sky-50 text-sky-900"
-                      : "border-border/70 bg-muted/30 text-muted-foreground"
-                  }`}
-              >
-                {failed ? (
-                  <XCircle className="size-3.5" aria-hidden />
-                ) : done ? (
-                  <CheckCircle2 className="size-3.5" aria-hidden />
-                ) : current ? (
-                  <Package className="size-3.5" aria-hidden />
-                ) : (
-                  <Circle className="size-3.5" aria-hidden />
-                )}
-                {step.label}
-              </li>
-            );
-          })}
-        </ol>
+        <div className="flex flex-wrap items-center gap-2">
+          {poProcessStatus ? (
+            <Badge
+              variant="outline"
+              className={cn(
+                "rounded-full px-2.5 py-1 text-[11px] font-semibold",
+                poLifecycleBadgeClass(poProcessStatus),
+              )}
+              title="Pending Approval → Open → Partial → Close (by GRN)"
+            >
+              Status: {poProcessStatus}
+            </Badge>
+          ) : null}
+          <ol className="flex flex-wrap gap-2">
+            {STEPS.map((step, idx) => {
+              const done = !rejected && activeIdx > idx;
+              const current = !rejected && activeIdx === idx;
+              const failed = rejected && idx === 1;
+              return (
+                <li
+                  key={step.id}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-200 ${failed
+                    ? "border-red-200 bg-red-50 text-red-800"
+                    : done
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : current
+                        ? "border-sky-200 bg-sky-50 text-sky-900"
+                        : "border-border/70 bg-muted/30 text-muted-foreground"
+                    }`}
+                >
+                  {failed ? (
+                    <XCircle className="size-3.5" aria-hidden />
+                  ) : done ? (
+                    <CheckCircle2 className="size-3.5" aria-hidden />
+                  ) : current ? (
+                    <Package className="size-3.5" aria-hidden />
+                  ) : (
+                    <Circle className="size-3.5" aria-hidden />
+                  )}
+                  {step.label}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
 
         {loading && !state ? (
           <p className="text-xs text-muted-foreground">Loading fulfillment…</p>

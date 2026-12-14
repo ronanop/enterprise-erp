@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, LogIn } from "lucide-react";
 
 import { AuthCardShell, AuthFormError } from "@/components/auth/auth-card-shell";
@@ -35,7 +35,6 @@ function safeReturnPath(value: string | null): string | null {
 }
 
 export default function LoginPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = safeReturnPath(searchParams.get("next"));
 
@@ -47,6 +46,19 @@ export default function LoginPage() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(searchParams.get("error"));
+
+  useEffect(() => {
+    // Break stale AuthGate / PWA cache loops that keep showing Loading….
+    try {
+      window.sessionStorage.removeItem("erp.auth.gate.startedAt");
+    } catch {
+      /* ignore */
+    }
+    if (!("serviceWorker" in navigator)) return;
+    void navigator.serviceWorker.getRegistrations().then((regs) => {
+      for (const reg of regs) void reg.unregister();
+    });
+  }, []);
 
   async function finishSignIn() {
     let redirect = nextPath ?? "/home";
@@ -74,12 +86,12 @@ export default function LoginPage() {
       // Session cookie is set; AuthGate re-validates on the next page.
     }
     if (mustChange) {
-      router.replace(`/change-password?next=${encodeURIComponent(redirect)}`);
+      window.location.assign(`/change-password?next=${encodeURIComponent(redirect)}`);
       return;
     }
     queueWelcomeSplash(userName);
-    router.replace(redirect);
-    router.refresh();
+    // Hard navigation avoids AuthGate soft-router stalls after sign-in.
+    window.location.assign(redirect);
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {

@@ -173,7 +173,7 @@ export function GrnsListPage() {
     [rows],
   );
 
-  const tableColSpan = 10;
+  const tableColSpan = 9;
 
   async function onExport() {
     setError(null);
@@ -290,9 +290,9 @@ export function GrnsListPage() {
                 <th className="px-3 py-2 font-bold">Company PO number</th>
                 <th className="px-3 py-2 font-bold">PO date</th>
                 <th className="px-3 py-2 font-bold">Vendor</th>
-                <th className="px-3 py-2 font-bold">Vendor amt</th>
-                <th className="px-3 py-2 font-bold">Customer amt</th>
-                <th className="px-3 py-2 font-bold">Margin</th>
+                <th className="px-3 py-2 text-right font-bold">Amount</th>
+                <th className="px-3 py-2 text-right font-bold">GST amount</th>
+                <th className="px-3 py-2 text-right font-bold">Total amount</th>
                 <th className="px-3 py-2 font-bold">GRN</th>
                 <th className="px-3 py-2 font-bold">Received</th>
                 <th className="px-3 py-2 text-center font-bold">GRN detail</th>
@@ -322,11 +322,11 @@ export function GrnsListPage() {
                   (sum, ln) => sum + (Number(ln.quantity_received) || 0),
                   0,
                 );
-                const vendorAmt = Number(row.vendor_total ?? row.total_amount) || 0;
-                const customerAmt = Number(row.customer_total) || 0;
-                const marginAmt =
-                  Number(row.margin_amount) ||
-                  (customerAmt > 0 ? customerAmt - vendorAmt : 0);
+                const totalAmount = Number(row.total_amount) || 0;
+                const gstAmount = Number(row.tax_amount) || 0;
+                const amountBeforeGst =
+                  Number(row.subtotal_amount) ||
+                  Math.max(0, totalAmount - gstAmount);
                 const grnLabel = formatGrnStatusBadgeLabel(row.grn_status);
                 return (
                   <tr key={row.id} className="border-b border-border/70">
@@ -337,12 +337,14 @@ export function GrnsListPage() {
                     <td className="px-3 py-2">
                       {vendors[row.vendor_id]?.label || row.vendor_id.slice(0, 8)}
                     </td>
-                    <td className="px-3 py-2 tabular-nums">{formatInr(vendorAmt)}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {customerAmt > 0 ? formatInr(customerAmt) : "-"}
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatInr(amountBeforeGst)}
                     </td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {customerAmt > 0 || Number(row.margin_amount) ? formatInr(marginAmt) : "-"}
+                    <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                      {formatInr(gstAmount)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums font-medium">
+                      {formatInr(totalAmount)}
                     </td>
                     <td className="px-3 py-2">
                       <Badge variant={grnBadgeVariant(row.grn_status)} className="uppercase">

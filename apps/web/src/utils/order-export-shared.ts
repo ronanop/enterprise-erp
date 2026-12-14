@@ -36,16 +36,7 @@ export const ORDER_EXPORT_COLUMN_WIDTHS = [
 
 const PO_STATUS_HEADER = "Status";
 
-/** Fulfillment chain before GRN is complete → Excel "Pending". */
-const PRE_GRN_FULFILLMENT_STAGES = new Set([
-  "awaiting_vendor_send",
-  "awaiting_vendor_response",
-  "vendor_accepted",
-  "customer_notified",
-  "vendor_dispatch_recorded",
-]);
-
-/** PO status labels for Excel (lifecycle vocabulary; pre-GRN chain → Pending). */
+/** PO status labels for Excel — same Open / Partial / Close / Pending Approval vocabulary. */
 export function formatPoStatusForExport(
   status: string,
   extras?: {
@@ -53,30 +44,17 @@ export function formatPoStatusForExport(
     fulfillment_stage?: string | null;
     vendor_response_status?: string | null;
     po_sent_to_vendor_at?: string | null;
+    grn_status?: string | null;
   },
 ): string {
   if (!(status || "").trim() && !extras) return "";
-  const statusKey = (status || "").trim().toLowerCase();
-  if (
-    statusKey !== "cancelled" &&
-    statusKey !== "canceled" &&
-    statusKey !== "closed" &&
-    statusKey !== "received" &&
-    statusKey !== "partially_received" &&
-    statusKey !== "draft" &&
-    statusKey !== "submitted"
-  ) {
-    const fulfillment = (extras?.fulfillment_stage || "").trim().toLowerCase();
-    if (PRE_GRN_FULFILLMENT_STAGES.has(fulfillment)) {
-      return "Pending";
-    }
-  }
   return resolvePoLifecycleStatus({
     status,
     scm_approval_stage: extras?.scm_approval_stage,
     fulfillment_stage: extras?.fulfillment_stage,
     vendor_response_status: extras?.vendor_response_status,
     po_sent_to_vendor_at: extras?.po_sent_to_vendor_at,
+    grn_status: extras?.grn_status,
   });
 }
 

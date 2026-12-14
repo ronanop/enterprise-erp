@@ -52,6 +52,8 @@ class OrderRepository(ProcScopedRepository):
         source_document_type: str,
         source_document_id: UUID,
     ) -> list[ProcOrderHeader]:
+        from sqlalchemy import or_
+
         stmt = (
             select(ProcOrderHeader)
             .options(selectinload(ProcOrderHeader.lines))
@@ -60,7 +62,11 @@ class OrderRepository(ProcScopedRepository):
                 ProcOrderHeader.is_deleted.is_(False),
                 ProcOrderHeader.source_module == source_module,
                 ProcOrderHeader.source_document_type == source_document_type,
-                ProcOrderHeader.source_document_id == source_document_id,
+                or_(
+                    ProcOrderHeader.source_document_id == source_document_id,
+                    # Combined POs also appear on every OVF whose lines were merged in.
+                    ProcOrderHeader.linked_ovf_ids.contains([source_document_id]),
+                ),
             )
             .order_by(ProcOrderHeader.created_at.desc())
         )

@@ -131,6 +131,7 @@ function orderMatchesQuery(
           fulfillment_stage: row.fulfillment_stage,
           vendor_response_status: row.vendor_response_status,
           po_sent_to_vendor_at: row.po_sent_to_vendor_at,
+          grn_status: row.grn_status,
         }),
         token,
       ) ||
@@ -445,7 +446,7 @@ export function OrdersListPage() {
           />
         </div>
         <div className={procurementUi.tableScroll}>
-          <table className={cn(procurementUi.table, "min-w-[980px] leading-normal")}>
+          <table className={cn(procurementUi.table, "min-w-[1120px] leading-normal")}>
             <thead className={procurementUi.thead}>
               <tr>
                 <th className="px-3 py-3.5 font-bold">S.No</th>
@@ -454,20 +455,22 @@ export function OrdersListPage() {
                 <th className="px-3 py-3.5 font-bold">PO date</th>
                 <th className="px-3 py-3.5 font-bold">Vendor</th>
                 <th className="px-3 py-3.5 font-bold">Status</th>
-                <th className="px-3 py-3.5 font-bold">Amount</th>
+                <th className="px-3 py-3.5 text-right font-bold">Amount</th>
+                <th className="px-3 py-3.5 text-right font-bold">GST amount</th>
+                <th className="px-3 py-3.5 text-right font-bold">Total amount</th>
               </tr>
             </thead>
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
                     Loading purchase orders…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
                     No purchase orders match this filter.
                   </td>
                 </tr>
@@ -475,6 +478,12 @@ export function OrdersListPage() {
               {filtered.map((row, index) => {
                 const orderHref = `/procurement/orders/${row.id}`;
                 const poLabel = row.company_po_number || row.document_number || "-";
+                const gstAmount =
+                  Number(row.tax_amount) || Number(row.vendor_tax_amount) || 0;
+                const totalAmount = Number(row.total_amount) || 0;
+                const amountBeforeGst =
+                  Number(row.subtotal_amount) ||
+                  Math.max(0, totalAmount - gstAmount);
                 return (
                   <tr
                     key={row.id}
@@ -507,6 +516,7 @@ export function OrdersListPage() {
                           fulfillment_stage: row.fulfillment_stage,
                           vendor_response_status: row.vendor_response_status,
                           po_sent_to_vendor_at: row.po_sent_to_vendor_at,
+                          grn_status: row.grn_status,
                         });
                         return (
                           <Badge
@@ -519,7 +529,15 @@ export function OrdersListPage() {
                         );
                       })()}
                     </td>
-                    <td className="px-3 py-3.5 tabular-nums">{formatInr(row.total_amount)}</td>
+                    <td className="px-3 py-3.5 text-right tabular-nums">
+                      {formatInr(amountBeforeGst)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right tabular-nums text-muted-foreground">
+                      {formatInr(gstAmount)}
+                    </td>
+                    <td className="px-3 py-3.5 text-right tabular-nums font-medium">
+                      {formatInr(totalAmount)}
+                    </td>
                   </tr>
                 );
               })}
