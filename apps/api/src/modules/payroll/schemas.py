@@ -665,7 +665,7 @@ class PayrollPolicyCreate(BaseModel):
     leave_cycle_type: str = "calendar_month"
     leave_balance_credit_timing: str = "after_calendar_month_end"
     salary_proration_mode: str = "per_day_x_over_n"
-    period_day_denominator: str = "all_calendar_days_in_period"
+    period_day_denominator: str = "fixed_30"
     lop_source: str = "attendance"
     basic_percent: Decimal = Decimal("0.6000")
     hra_percent_of_basic: Decimal = Decimal("0.5000")

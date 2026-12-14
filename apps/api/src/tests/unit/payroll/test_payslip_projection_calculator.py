@@ -102,7 +102,7 @@ def test_june_joiner_projection_starts_june_not_full_fy():
 
 
 def test_june_joiner_projection_counts_missing_months_from_june():
-    """Posting started in Oct — projection still starts June, not from first slip."""
+    """Posting started in Oct — YTD gap-fills Jun–Sep; projection still Jun–Mar."""
     posted = (
         _month("2026-10", gross=78_000, net=74_200, deductions=3_800),
         _month("2026-11", gross=78_000, net=74_200, deductions=3_800),
@@ -117,9 +117,35 @@ def test_june_joiner_projection_counts_missing_months_from_june():
             recurring_deductions_ex_tds=Decimal("3800"),
         )
     )
-    assert summary["ytd"]["earnings"] == 78_000 * 2  # YTD stays actual posted
+    # YTD = 2 posted + 4 gap months at full recurring (no gap deductions).
+    assert summary["ytd"]["earnings"] == 78_000 * 6
+    assert summary["ytd"]["net"] == 74_200 * 2 + 78_000 * 4
+    assert summary["ytd"]["months"] == 6
     assert summary["projection"]["missing_months"] == 4  # Jun–Sep
     assert summary["projection"]["earnings"] == 780_000
+
+
+def test_aug_joiner_nov_only_ytd_gap_fills_aug_sep_oct():
+    """Navin-like: join Aug, only Nov posted → YTD includes Aug–Oct at full pay."""
+    posted = (
+        _month("2026-11", gross=197_000, net=194_000, deductions=3_000, pf=3_000),
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-11",
+            joining_date=date(2026, 8, 11),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("197000"),
+            recurring_deductions_ex_tds=Decimal("3000"),
+        )
+    )
+    assert summary["projection"]["missing_months"] == 3
+    assert summary["ytd"]["earnings"] == 197_000 * 4
+    # Gap months add full recurring to net; current-month estimated TDS still folds into YTD net.
+    assert summary["ytd"]["net"] == 194_000 + 197_000 * 3 - summary["ytd"]["tds"]
+    assert summary["ytd"]["pf_employee"] == 3_000  # posted-only
+    assert summary["projection"]["earnings"] == 197_000 * 8  # Aug–Mar
 
 
 def test_scenario_b_november_ytd_sums_processed_months_not_current_only():
@@ -160,12 +186,12 @@ def test_scenario_c_lop_counted_once_in_projection():
             recurring_deductions_ex_tds=Decimal("1800"),
         )
     )
-    # YTD uses LOP-reduced gross; future + missing (Aug–Oct, no slip) use full
-    # recurring — LOP is not subtracted a second time from the projection.
-    assert summary["ytd"]["earnings"] == 193_717
+    # YTD = Nov (LOP-reduced) + Aug–Oct gap at full recurring; LOP not subtracted again.
+    assert summary["ytd"]["earnings"] == 193_717 + 197_000 * 3
+    assert summary["ytd"]["net"] == 191_917 + 197_000 * 3 - summary["ytd"]["tds"]
     assert summary["ytd"]["lop"] == 3_283
-    assert summary["projection"]["earnings"] == 193_717 + 197_000 * (4 + 3)
-    assert summary["projection"]["earnings"] != 193_717 + 197_000 * (4 + 3) - 3_283
+    assert summary["projection"]["earnings"] == summary["ytd"]["earnings"] + 197_000 * 4
+    assert summary["projection"]["earnings"] != summary["ytd"]["earnings"] + 197_000 * 4 - 3_283
 
 
 def test_scenario_d_tds_balance_and_remaining_schedule():

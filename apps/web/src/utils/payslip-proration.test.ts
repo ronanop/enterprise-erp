@@ -75,7 +75,7 @@ describe("reconcilePayslipProration", () => {
 });
 
 describe("payslipFigures LOP repair", () => {
-  it("shows prorated gross and keeps EDLI/Admin out of total deductions", () => {
+  it("shows prorated gross and keeps Other/Allowance out of total deductions", () => {
     const structure = { basic: 94000, hra: 47000, specialAllowance: 14257 };
     const figures = payslipFigures(baseSlip(), structure);
     expect(figures.monthlyGross).toBe(Math.round((155257 * 23.5) / 30));
@@ -83,10 +83,11 @@ describe("payslipFigures LOP repair", () => {
     expect(figures.lopDays).toBe(6.5);
     expect(figures.net).toBe(figures.monthlyGross - 3000);
     expect(figures.monthlyDeductions).toBe(3000);
-    expect(figures.deductions.some((r) => r.label === "EDLI (0.5%)")).toBe(true);
+    expect(figures.deductions.some((r) => /edli/i.test(r.label))).toBe(false);
+    expect(figures.deductions.some((r) => r.label === "Other / Allowance")).toBe(true);
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
-    // Yearly uses full-month rate × 12
+    // Yearly figure still uses full-month rate × 12 (not shown on slip tables)
     expect(figures.yearlyGross).toBe(155257 * 12);
   });
 });
@@ -140,14 +141,15 @@ describe("YTD + projection joining window", () => {
       [nov, dec],
       structure,
     );
-    expect(ctx.ytdEarnings).toBe(
-      155257 + Math.round((155257 * 23.5) / 30),
-    );
+    // Nov + Dec posted; Aug–Oct gap-filled at full recurring into YTD.
+    const decEarned = Math.round((155257 * 23.5) / 30);
+    expect(ctx.missingMonths).toBe(3);
+    expect(ctx.ytdEarnings).toBe(155257 + decEarned + 155257 * 3);
     expect(ctx.ytdLabel.toLowerCase()).toContain("august");
     expect(ctx.projectionLabel.toLowerCase()).toContain("august");
     const figures = payslipFigures(dec, structure);
     const projection = payslipProjection(figures, ctx);
-    // Full-month recurring for remaining + missing months
+    // Remaining FY months only (gap already inside YTD).
     expect(projection.earnings).toBeGreaterThan(ctx.ytdEarnings ?? 0);
   });
 });

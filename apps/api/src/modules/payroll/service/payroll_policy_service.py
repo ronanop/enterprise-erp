@@ -49,7 +49,7 @@ class PayrollPolicyService:
 
     @staticmethod
     def _normalize_statutory_fields(policy: dict) -> dict:
-        """Heal stale fixed-30 / fixed ₹1800–1900 policies to FY 2026-27 statutory."""
+        """Heal stale fixed ₹1800–1900 PF policies; keep payslip day basis at fixed 30."""
         from decimal import Decimal
 
         out = dict(policy)
@@ -61,9 +61,10 @@ class PayrollPolicyService:
         stale_fixed = er_n in {Decimal("1800"), Decimal("1900"), Decimal("0")} and str(
             out.get("pf_mode") or ""
         ) in {"fixed_split", "fixed_total", ""}
-        if stale_fixed or str(out.get("period_day_denominator") or "") == "fixed_30":
-            out["salary_proration_mode"] = "per_day_x_over_n"
-            out["period_day_denominator"] = "all_calendar_days_in_period"
+        # Always align pay denominator to fixed 30 (slip + proration).
+        out["salary_proration_mode"] = "per_day_x_over_n"
+        out["period_day_denominator"] = "fixed_30"
+        if stale_fixed:
             out["pf_mode"] = "statutory_percent"
             out["pf_employee_percent"] = Decimal("0.1200")
             out["pf_employer_percent"] = Decimal("0.1300")
@@ -130,9 +131,9 @@ class PayrollPolicyService:
         existing = self._repo.get_active(ctx, cid)
         fields = default_company_payroll_policy_fields()
         if existing is not None:
-            # Persist heal for stale fixed PF / fixed-30 so UI + API stay aligned.
+            # Persist heal: prefer fixed_30 day basis; upgrade stale PF modes.
             patch: dict = {}
-            if str(existing.period_day_denominator or "") == "fixed_30":
+            if str(existing.period_day_denominator or "") != "fixed_30":
                 patch["period_day_denominator"] = fields["period_day_denominator"]
                 patch["salary_proration_mode"] = fields["salary_proration_mode"]
             if str(existing.pf_mode or "") in {"fixed_split", "fixed_total"} and float(

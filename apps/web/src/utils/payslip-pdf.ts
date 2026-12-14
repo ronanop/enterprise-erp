@@ -14,6 +14,10 @@ import {
 } from "@/lib/salary-structure-excel";
 import { amountInIndianWords, dash, formatInrPdf } from "@/utils/purchase-order-amount-words";
 import {
+  buildPayrollCycle,
+  countWeekdaysInRange,
+} from "@/lib/payroll-cycle";
+import {
   fullMonthRecurringEarnings,
   payslipProrationParts,
   reconcilePayslipProration,
@@ -367,6 +371,26 @@ export function payslipPdfContext(
     ? ytdLopAmounts.reduce((sum, amount) => sum + amount, 0)
     : null;
 
+  // Client gap-fill when API fy_summary is absent: full recurring into YTD earnings + net.
+  const currentFigures = payslipFigures(slip, structureParts);
+  const payFactor =
+    currentFigures.salaryDays > 0
+      ? Math.min(1, Math.max(0, currentFigures.payableDays / currentFigures.salaryDays))
+      : 1;
+  const clientRecurring = Math.round(
+    fullMonthRecurringEarnings(
+      currentFigures.earnings.map((row) => ({
+        label: row.label,
+        amount: row.monthly,
+        recurring: row.recurring,
+      })),
+      payFactor,
+    ),
+  );
+  const clientGapFill = clientRecurring * missingMonths;
+  const postedYtdEarnings = pool.length ? pool.reduce((sum, row) => sum + row.gross, 0) : null;
+  const postedYtdNet = pool.length ? pool.reduce((sum, row) => sum + row.net, 0) : null;
+
   return {
     employeeCode: clean(record?.employeeCode || option?.code || slip.employeeCode),
     department: capitalizeWords(clean(record?.departmentName || option?.department || slip.department)),
@@ -395,9 +419,9 @@ export function payslipPdfContext(
     ytdLabel,
     ytdEarnings: useApi
       ? (apiYtd?.earnings ?? null)
-      : pool.length
-        ? pool.reduce((sum, row) => sum + row.gross, 0)
-        : null,
+      : postedYtdEarnings == null
+        ? null
+        : postedYtdEarnings + clientGapFill,
     ytdDeductions: useApi
       ? (apiYtd?.deductions ?? null)
       : pool.length
@@ -405,9 +429,9 @@ export function payslipPdfContext(
         : null,
     ytdNet: useApi
       ? (apiYtd?.net ?? null)
-      : pool.length
-        ? pool.reduce((sum, row) => sum + row.net, 0)
-        : null,
+      : postedYtdNet == null
+        ? null
+        : postedYtdNet + clientGapFill,
     ytdTds: useApi ? (apiYtd?.tds ?? null) : sumOrNull((row) => lineAmount(row, /tds|income tax/)),
     ytdPf: useApi
       ? (apiYtd?.pf_employee ?? null)
@@ -425,7 +449,9 @@ export function payslipPdfContext(
       if (ytdLopClient != null && ytdLopClient > 0) return ytdLopClient;
       return fromApi != null ? Number(fromApi) : null;
     })(),
-    ytdMonths: useApi ? Number(apiYtd?.months ?? pool.length) : pool.length,
+    ytdMonths: useApi
+      ? Number(apiYtd?.months ?? pool.length + missingMonths)
+      : pool.length + missingMonths,
     monthsLeft,
     nextMonths,
     taxRegime,
@@ -471,8 +497,11 @@ function moneyOrBlank(value: number | null): string {
 export type PayslipMoneyRow = { label: string; monthly: number; yearly: number; recurring: boolean };
 
 export type PayslipFigures = {
-  /** Period days (N) from payroll — not scheduled working days. */
+  /** Pay-basis denominator (fixed 30) used for money proration. */
   salaryDays: number;
+  /** Scheduled office days (exclude week-off + holidays) — slip "Total Working Days". */
+  totalWorkingDays: number;
+  /** Net payable / paid days. */
   payableDays: number;
   presentDays: number;
   leaveDays: number;
@@ -536,12 +565,57 @@ function isEmployerLabel(label: string): boolean {
   return (
     value.includes("employer") ||
     /\bedli\b/.test(value) ||
-    /pf admin|admin charges/.test(value)
+    /pf admin|admin charges/.test(value) ||
+    /other\s*\/?\s*allowance/.test(value)
   );
 }
 
+/** LOP on slip prefers stored lop; else absent + unpaid + half×0.5 + sandwich. */
+function lopDisplayDays(slip: {
+  lopDays?: number;
+  absentDays?: number;
+  unpaidLeaveDays?: number;
+  halfDays?: number;
+  sandwichLopDays?: number;
+}): number {
+  const stored = Number(slip.lopDays ?? 0);
+  if (stored > 0) return Math.round(stored * 10) / 10;
+  const half = Number(slip.halfDays ?? 0);
+  const computed =
+    (Number(slip.absentDays ?? 0) || 0) +
+    (Number(slip.unpaidLeaveDays ?? 0) || 0) +
+    half * 0.5 +
+    (Number(slip.sandwichLopDays ?? 0) || 0);
+  return Math.round(computed * 10) / 10;
+}
+
+/**
+ * Total Working Days = scheduled office days in the pay cycle (default 21→20):
+ * weekdays only, holidays excluded. Never calendar 28–31 / pay-basis 30.
+ */
+export function resolveTotalWorkingDays(
+  slip: Pick<PayslipRecord, "month" | "scheduledWorkingDays" | "weeklyOff" | "holidays">,
+  scheduledFromFigures = 0,
+): number {
+  const scheduled = Number(scheduledFromFigures || slip.scheduledWorkingDays || 0);
+  if (scheduled > 0) return scheduled;
+  const holidays = Math.max(0, Number(slip.holidays ?? 0));
+  const month = (slip.month || "").slice(0, 7);
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    const cycle = buildPayrollCycle(month, 21);
+    const weekdays = countWeekdaysInRange(cycle.start, cycle.end);
+    // holiday count from day ledger is RH inside the cycle (Sat/Sun already out).
+    return Math.max(0, weekdays - holidays);
+  }
+  const weekOff = Math.max(0, Number(slip.weeklyOff ?? 0));
+  if (weekOff > 0 || holidays > 0) {
+    return Math.max(0, 30 - weekOff - holidays);
+  }
+  return 0;
+}
+
 function isTdsLabel(label: string): boolean {
-  return /tds|income tax/i.test(label);
+  return /tds|income tax|^tax$/i.test(label);
 }
 
 function isEmployeePfLabel(label: string): boolean {
@@ -788,16 +862,23 @@ export function payslipFigures(
         ? employerPf + employerEsi
         : Math.round(postedEmployer);
 
-  // Employee lines + EDLI/Admin shown in Deductions (B). EDLI/Admin are employer cost —
-  // listed for visibility only; excluded from Total Deductions / Net / YTD / projection.
-  const deductions: PayslipMoneyRow[] = deductionLines.map((row) =>
-    moneyRow(row.label, row.amount, !isOneTimeDeduction(row.label)),
-  );
-  if (employerEdli > 0) {
-    deductions.push(moneyRow("EDLI (0.5%)", employerEdli, true));
+  // Employee deduction lines. Rename TDS → Tax (once). Drop EDLI. PF Admin → Other / Allowance
+  // (employer cost; excluded from totals via isEmployerLabel).
+  const deductions: PayslipMoneyRow[] = deductionLines.map((row) => {
+    const label = isTdsLabel(row.label) ? "Tax" : row.label;
+    return moneyRow(label, row.amount, !isOneTimeDeduction(row.label));
+  });
+  const hasTax = deductions.some((row) => isTdsLabel(row.label) || /^tax$/i.test(row.label));
+  if (!hasTax) {
+    const tdsFromSlip = reconciled.deductions
+      .filter((row) => isTdsLabel(row.label))
+      .reduce((sum, row) => sum + row.amount, 0);
+    if (tdsFromSlip > 0) {
+      deductions.push(moneyRow("Tax", tdsFromSlip, true));
+    }
   }
   if (employerAdmin > 0) {
-    deductions.push(moneyRow("PF Admin Charges (0.5%)", employerAdmin, true));
+    deductions.push(moneyRow("Other / Allowance", employerAdmin, true));
   }
   const employeeDeductionRows = deductions.filter((row) => !isEmployerLabel(row.label));
   const monthlyDeductions = employeeDeductionRows.reduce((sum, row) => sum + row.monthly, 0);
@@ -807,17 +888,46 @@ export function payslipFigures(
     return sum + (row.recurring ? full * 12 : row.yearly);
   }, 0);
 
+  const halfDays = reconciled.halfDays ?? slip.halfDays ?? 0;
+  let presentDays = reconciled.presentDays ?? slip.presentDays ?? 0;
+  const scheduledRaw =
+    reconciled.scheduledWorkingDays ?? slip.scheduledWorkingDays ?? 0;
+  const lopDays = lopDisplayDays({
+    lopDays: reconciled.lopDays ?? slip.lopDays,
+    absentDays: reconciled.absentDays ?? slip.absentDays,
+    unpaidLeaveDays: reconciled.unpaidLeaveDays ?? slip.unpaidLeaveDays,
+    halfDays,
+    sandwichLopDays: reconciled.sandwichLopDays ?? slip.sandwichLopDays,
+  });
+  const totalWorkingDays = resolveTotalWorkingDays(reconciled, scheduledRaw);
+  // Old slips often stored calendar 31 as Present — clamp to scheduled working when no LOP.
+  if (
+    totalWorkingDays > 0 &&
+    presentDays >= 28 &&
+    presentDays > totalWorkingDays + 0.01 &&
+    lopDays <= 0
+  ) {
+    presentDays = totalWorkingDays;
+  }
+  // Net payable display: pay basis is fixed 30; never show calendar 31.
+  let payableDays = payable;
+  if (payableDays > 30) {
+    payableDays = lopDays > 0 ? Math.max(0, 30 - lopDays) : 30;
+  }
+
   return {
-    salaryDays: periodDays,
-    payableDays: payable,
-    presentDays: reconciled.presentDays ?? slip.presentDays ?? 0,
+    // Money proration stays on fixed-30; Total Working Days = cycle scheduled office days.
+    salaryDays: periodDays > 0 && periodDays <= 30 ? periodDays : 30,
+    totalWorkingDays,
+    payableDays,
+    presentDays,
     leaveDays: reconciled.leaveDays ?? slip.leaveDays ?? 0,
     unpaidLeaveDays: reconciled.unpaidLeaveDays ?? slip.unpaidLeaveDays ?? 0,
     absentDays: reconciled.absentDays ?? slip.absentDays ?? 0,
-    halfDays: reconciled.halfDays ?? slip.halfDays ?? 0,
-    scheduledWorkingDays: reconciled.scheduledWorkingDays ?? slip.scheduledWorkingDays ?? 0,
+    halfDays,
+    scheduledWorkingDays: totalWorkingDays > 0 ? totalWorkingDays : scheduledRaw,
     lateCount: reconciled.lateCount ?? slip.lateCount ?? 0,
-    lopDays: reconciled.lopDays ?? slip.lopDays ?? 0,
+    lopDays,
     sandwichLopDays: reconciled.sandwichLopDays ?? slip.sandwichLopDays ?? 0,
     weeklyOff: reconciled.weeklyOff ?? slip.weeklyOff ?? 0,
     holidays: reconciled.holidays ?? slip.holidays ?? 0,
@@ -846,10 +956,9 @@ export function payslipFigures(
 /**
  * Annual projection starts from the joining month, not the full financial year:
  * period = joining month → FY end (June joining in Apr–Mar FY = Jun–Mar).
- * Earnings = actual YTD (from joining) + recurring × remaining FY months
- * + recurring × eligible months (joining→current) with no payslip at all.
- * YTD stays actual posted amounts; a 12-month annualisation is never used
- * for a mid-FY joiner.
+ * Earnings = YTD (posted + gap-fill for no-slip months) + recurring × remaining FY months.
+ * Gap months are already inside ctx.ytdEarnings — do not add them again.
+ * A 12-month annualisation is never used for a mid-FY joiner.
  */
 export function payslipProjection(
   figures: PayslipFigures,
@@ -893,14 +1002,15 @@ export function payslipProjection(
       : earnedRecurringDed / factor,
   );
 
-  // Joining month → FY end: actual YTD + future months + no-slip months since joining.
+  // Joining month → FY end: YTD (incl. gap-fill) + remaining FY months only.
   const remaining = Math.max(0, ctx.monthsLeft);
   const missing = Math.max(0, ctx.missingMonths ?? 0);
   const earnings =
     ctx.ytdEarnings == null
       ? recurringEarnings * 12 + oneTimeEarnings
-      : ctx.ytdEarnings + recurringEarnings * (remaining + missing);
+      : ctx.ytdEarnings + recurringEarnings * remaining;
 
+  // Posted Tax only — display-only estimated Tax is added later in buildPayslipView.
   const postedMonthTds = deductionAmount(figures, isTdsLabel);
   const hadTdsLine = postedMonthTds > 0;
   const provisionalYearTds =
@@ -933,7 +1043,8 @@ export function payslipProjection(
     currentMonthHadTds: hadTdsLine,
   });
 
-  // Projected deductions = YTD (+ injected current TDS) + future/no-slip recurring + balance TDS.
+  // Projected deductions = YTD (+ injected current TDS) + remaining/gap recurring EE + balance TDS.
+  // Gap months still contribute recurring EE deductions to the annual projection (not to YTD PF/PT).
   const ytdDeductionsBase = ctx.ytdDeductions ?? 0;
   const ytdWithCurrentTds = hadTdsLine ? ytdDeductionsBase : ytdDeductionsBase + monthTds;
   const deductions =
@@ -994,14 +1105,24 @@ function projectionFromApi(
 }
 
 /**
- * Slip view = posted payroll record. Never invent TDS/LOP that changes Net
- * (list Net Pay must equal slip Net Payable).
+ * Slip view = posted payroll record. Net stays posted (list Net = slip Net).
+ * When payroll omitted TDS, show computed month Tax as a display-only Deduction (B)
+ * line — same treatment as Other/Allowance (visible, not in Total Deduction / Net).
  */
 export function buildPayslipView(slip: PayslipRecord, ctx: PayslipPdfContext) {
-  const figures = payslipFigures(slip, ctx.structureParts);
+  let figures = payslipFigures(slip, ctx.structureParts);
   const regime = (slip.taxRegime === "old" || ctx.taxRegime === "old" ? "old" : "new") as TaxRegime;
   const fromApi = projectionFromApi(slip, figures, regime);
   const projection = fromApi ?? payslipProjection(figures, ctx, regime);
+  const hasTaxLine = figures.deductions.some((row) => isTdsLabel(row.label));
+  const displayTax = Math.max(0, Math.round(Number(projection.monthTds ?? 0)));
+  if (!hasTaxLine && displayTax > 0) {
+    figures = {
+      ...figures,
+      deductions: [...figures.deductions, moneyRow("Tax", displayTax, true)],
+      // monthlyDeductions / net unchanged — display-only estimate
+    };
+  }
   return { figures, projection };
 }
 
@@ -1066,9 +1187,13 @@ function drawSlipPage(
     ["UAN", dash(ctx.uan), "PAN", dash(ctx.pan)],
     ["Bank Account Number", dash(ctx.bankAccountNumber), "Bank Name", dash(ctx.bankName)],
     ["IFSC", dash(ctx.ifsc), "Late Count", fmtDayPdf(figures.lateCount)],
-    ["Working Days", String(figures.salaryDays), "Present", fmtDayPdf(figures.presentDays)],
-    ["Paid Leave", fmtDayPdf(figures.leaveDays), "Unpaid Leave", fmtDayPdf(figures.unpaidLeaveDays)],
-    ["LOP Days", fmtDayPdf(figures.lopDays), "Pay Days", fmtDayPdf(figures.payableDays)],
+    [
+      "Total Working Days",
+      fmtDayPdf(figures.totalWorkingDays),
+      "Present",
+      fmtDayPdf(figures.presentDays),
+    ],
+    ["LOP Days", fmtDayPdf(figures.lopDays), "Net Payable Days", fmtDayPdf(figures.payableDays)],
   ];
   const metaRowH = 5.2;
   const metaH = rows.length * metaRowH;
@@ -1109,10 +1234,8 @@ function drawSlipPage(
     lines: PayslipMoneyRow[],
     totalLabel: string,
     totalMonthly: number,
-    totalYearly: number,
   ) {
-    const labelW = half * 0.46;
-    const moneyW = (half - labelW) / 2;
+    const labelW = half * 0.62;
     doc.setFillColor(236, 236, 236);
     doc.rect(x, y, half, moneyHeadH, "F");
     doc.setTextColor(0);
@@ -1120,11 +1243,9 @@ function drawSlipPage(
     doc.setFontSize(7.5);
     const headBase = y + moneyHeadH - 1.6;
     doc.text(fitText(doc, title, labelW - 2.4), x + 1.4, headBase);
-    doc.text("Monthly", x + labelW + moneyW - 1.3, headBase, { align: "right" });
-    doc.text("Yearly", x + half - 1.3, headBase, { align: "right" });
+    doc.text("Monthly", x + half - 1.3, headBase, { align: "right" });
     gridLine(doc, x, y + moneyHeadH, x + half, y + moneyHeadH);
     gridLine(doc, x + labelW, y, x + labelW, y + tableH);
-    gridLine(doc, x + labelW + moneyW, y, x + labelW + moneyW, y + tableH);
 
     const body: Array<PayslipMoneyRow | null> = [...lines];
     while (body.length < dataRows) body.push(null);
@@ -1136,8 +1257,7 @@ function drawSlipPage(
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7);
       doc.text(fitText(doc, line.label, labelW - 2.6), x + 1.4, baseline);
-      doc.text(money(line.monthly), x + labelW + moneyW - 1.3, baseline, { align: "right" });
-      doc.text(money(line.yearly), x + half - 1.3, baseline, { align: "right" });
+      doc.text(money(line.monthly), x + half - 1.3, baseline, { align: "right" });
     });
     const totalTop = y + moneyHeadH + dataRows * moneyRowH;
     gridLine(doc, x, totalTop, x + half, totalTop);
@@ -1145,8 +1265,7 @@ function drawSlipPage(
     doc.setFontSize(7);
     const totalBase = totalTop + moneyRowH - 1.6;
     doc.text(fitText(doc, totalLabel, labelW - 2.6), x + 1.4, totalBase);
-    doc.text(money(totalMonthly), x + labelW + moneyW - 1.3, totalBase, { align: "right" });
-    doc.text(money(totalYearly), x + half - 1.3, totalBase, { align: "right" });
+    doc.text(money(totalMonthly), x + half - 1.3, totalBase, { align: "right" });
   }
 
   drawMoneyTable(
@@ -1155,7 +1274,6 @@ function drawSlipPage(
     figures.earnings,
     "Total Earnings (A)",
     figures.monthlyGross,
-    figures.yearlyGross,
   );
   drawMoneyTable(
     margin + half,
@@ -1163,7 +1281,6 @@ function drawSlipPage(
     figures.deductions,
     "Total Deductions (B)",
     figures.monthlyDeductions,
-    figures.yearlyDeductions,
   );
   gridLine(doc, margin + half, y, margin + half, y + tableH);
   strokeRect(doc, margin, y, contentW, tableH);
@@ -1178,7 +1295,7 @@ function drawSlipPage(
   };
 
   const words = wrap(doc, `Amount In Words: ${amountInIndianWords(figures.net)}`, contentW - 6);
-  // Netpay: EPS/EPF/PF Total/ESI + Employer Contribution. EDLI + Admin live in Deductions (B).
+  // Netpay: EPS/EPF/PF Total/ESI + Employer Contribution. Other/Allowance may appear in Deductions (B).
   const summaryLines: Array<[string, string, "normal" | "bold"?]> = [
     ["Net Payable Salary", money(figures.net), "bold"],
     ["Cost To Company (Monthly)", money(figures.costToCompany)],
@@ -1231,7 +1348,7 @@ function drawSlipPage(
   const columns: Array<{ title: string; subtitle: string; rows: Array<[string, string]> }> = [
     {
       title: "Year To Date",
-      subtitle: ctx.ytdLabel || ctx.yearLabel,
+      subtitle: `${ctx.ytdLabel || ctx.yearLabel || ""} · incl. gap months at full pay`.trim(),
       rows: [
         ["Total Earnings", moneyOrBlank(ctx.ytdEarnings)],
         ["Total Deductions", moneyOrBlank(ctx.ytdDeductions)],

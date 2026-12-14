@@ -1161,7 +1161,14 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
       monthLabel: monthLabel(month),
       department: "—",
       bankAccount: "",
-      presentDays: pick(counts.present, att.present, dayCounts.present),
+      presentDays: (() => {
+        const half = pick(att.half_day, counts.half_day, dayCounts.half_day);
+        const raw = pick(att.present, counts.present, dayCounts.present);
+        // New builder writes present_full + present (already + half×0.5). Old slips: apply here.
+        if (att.present_full != null && att.present_full !== "") return raw;
+        if (half > 0 && Number.isInteger(raw)) return Math.round((raw + half * 0.5) * 10) / 10;
+        return raw;
+      })(),
       leaveDays: pick(
         counts.paid_leave,
         att.paid_leave,
@@ -1173,12 +1180,19 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
       absentDays: pick(counts.absent, att.absent, dayCounts.absent),
       halfDays: pick(counts.half_day, att.half_day, dayCounts.half_day),
       scheduledWorkingDays: pick(
+        att.total_working_days,
         counts.scheduled_working,
         att.scheduled_working,
         dayCounts.scheduled_working,
       ),
       lateCount: pick(counts.late_count, counts.late, att.late_count, dayCounts.late),
-      payableDays: payableRaw == null || payableRaw === "" ? undefined : Number(payableRaw),
+      payableDays:
+        payableRaw == null || payableRaw === ""
+          ? att.net_payable_days == null || att.net_payable_days === ""
+            ? undefined
+            : Number(att.net_payable_days)
+          : Number(payableRaw),
+      // Slip money basis is fixed 30; calendar period length is not the pay denominator.
       periodDays: Number(att.period_days ?? json.period_days ?? SALARY_DAY_BASIS) || SALARY_DAY_BASIS,
       lopDays: pick(att.lop_days, counts.lop, dayCounts.lop, json.lop_days),
       sandwichLopDays: pick(counts.sandwich_lop, att.sandwich_lop, dayCounts.sandwich_lop),
@@ -1225,14 +1239,22 @@ function payslipsFromRunLines(run: PayrollRun, lines: PayrollRunEmployeeLine[]):
         monthLabel: monthLabel(month),
         department: reconciledLine.department,
         bankAccount: reconciledLine.bankAccount,
-        presentDays: reconciledLine.presentDays,
+        presentDays: (() => {
+          const att = splitPresentAndHalf(
+            reconciledLine.presentDays,
+            reconciledLine.halfDays ?? 0,
+          );
+          return att.half > 0
+            ? Math.round((att.present + att.half * 0.5) * 10) / 10
+            : att.present;
+        })(),
         leaveDays: reconciledLine.leaveDays,
         unpaidLeaveDays: reconciledLine.unpaidLeaveDays ?? 0,
         absentDays: reconciledLine.absentDays ?? 0,
         halfDays: reconciledLine.halfDays ?? 0,
         lateCount: reconciledLine.lateCount ?? 0,
         payableDays: reconciledLine.payableDays,
-        periodDays: reconciledLine.periodDays ?? reconciledLine.workingDaysInCycle,
+        periodDays: reconciledLine.periodDays ?? reconciledLine.workingDaysInCycle ?? SALARY_DAY_BASIS,
         lopDays: reconciledLine.lopDays,
         sandwichLopDays: reconciledLine.sandwichLopDays ?? 0,
         weeklyOff: reconciledLine.weeklyOff ?? 0,

@@ -89,13 +89,32 @@ def build_payslip_document(
             }
         )
 
-    paid = _f(paid_days or bd.get("paid_days"))
-    period_n = _f(period_days or bd.get("period_days"))
+    # Pay denominator is always fixed 30 on the slip (not calendar 28–31).
+    period_n = 30.0
+    scheduled = _f(counts.get("scheduled_working") if counts else 0)
+    half = _f(counts.get("half_day") if counts else 0)
+    present_full = _f(counts.get("present") if counts else 0)
+    absent = _f(counts.get("absent") if counts else 0)
+    if counts and counts.get("paid_leave") is not None:
+        paid_leave = _f(counts.get("paid_leave"))
+    else:
+        paid_leave = _f(leave_days)
+    unpaid_leave = _f(counts.get("unpaid_leave") if counts else 0)
+    sandwich = _f(counts.get("sandwich_lop") if counts else 0)
+    # Present includes half-days at 0.5; LOP includes absent + unpaid leave + half × 0.5 + sandwich.
+    present_display = present_full + half * 0.5
+    lop_display = absent + unpaid_leave + half * 0.5 + sandwich
+    # Prefer payroll-computed LOP when it already includes sandwich / policy rules.
     lop_n = _f(lop_days)
+    if lop_n > lop_display:
+        lop_display = lop_n
+    # Net payable days: prefer run-line paid_days (authoritative for money).
+    paid = _f(paid_days)
+    if paid <= 0:
+        paid = max(0.0, present_display + paid_leave)
     # Surface LOP as its own deduction row for YTD / projection (earnings stay prorated).
-    if lop_n > 0 and paid > 0 and period_n > paid:
+    if lop_display > 0 and paid > 0 and period_n > paid:
         gross_f = _f(gross_earnings or bd.get("gross"))
-        # Reconstruct full-month gross from payable factor, then LOP = full − paid gross.
         factor = paid / period_n if period_n > 0 else 1.0
         if factor > 0 and factor < 0.999:
             full_gross = gross_f / factor
@@ -108,22 +127,23 @@ def build_payslip_document(
         "period_days": period_n,
         "paid_days": paid,
         "payable_days": paid,
-        "lop_days": lop_n,
-        "leave_days": _f(leave_days),
-        "scheduled_working": _f(counts.get("scheduled_working") if counts else 0),
-        "paid_leave": _f(counts.get("paid_leave") if counts else 0),
-        "unpaid_leave": _f(counts.get("unpaid_leave") if counts else 0),
-        # Present = attendance punches only — never invent from payable days.
-        "present": _f(counts.get("present") if counts else 0),
-        "absent": _f(counts.get("absent") if counts else 0),
-        "half_day": _f(counts.get("half_day") if counts else 0),
+        "net_payable_days": paid,
+        "lop_days": lop_display,
+        "leave_days": paid_leave,
+        "total_working_days": scheduled,
+        "scheduled_working": scheduled,
+        "paid_leave": paid_leave,
+        "unpaid_leave": unpaid_leave,
+        # Slip "Present" = full present + half×0.5 (never invent from payable days alone).
+        "present": present_display,
+        "present_full": present_full,
+        "absent": absent,
+        "half_day": half,
         "week_off": _f(counts.get("week_off") if counts else 0),
         "holiday": _f(counts.get("holiday") if counts else 0),
-        "sandwich_lop": _f(counts.get("sandwich_lop") if counts else 0),
+        "sandwich_lop": sandwich,
+        "late_count": _f(counts.get("late") if counts else 0),
     }
-    attendance["late_count"] = _f(counts.get("late") if counts else 0)
-    attendance["half_day"] = _f(counts.get("half_day") if counts else 0)
-    attendance["sandwich_lop"] = _f(counts.get("sandwich_lop") if counts else 0)
 
     doc: dict[str, Any] = {
         "version": 1,
@@ -171,19 +191,15 @@ def format_payslip_text(doc: dict[str, Any]) -> str:
         f"Employee: {emp.get('name') or '-'} ({emp.get('code') or emp.get('id')})",
         "-" * 42,
         "ATTENDANCE (payroll cycle)",
-        f"  Period days       {att.get('period_days', 30)}",
-        f"  Payable days      {att.get('payable_days', att.get('paid_days', 0))}",
-        f"  Scheduled working {att.get('scheduled_working', 0)}",
+        f"  Pay basis days    {att.get('period_days', 30)}",
+        f"  Total working     {att.get('total_working_days', att.get('scheduled_working', 0))}",
         f"  Present           {att.get('present', 0)}",
-        f"  Absent            {att.get('absent', 0)}",
-        f"  Half day          {att.get('half_day', 0)}",
-        f"  Paid leave        {att.get('paid_leave', 0)}",
-        f"  Unpaid leave      {att.get('unpaid_leave', 0)}",
+        f"  Net payable days  {att.get('net_payable_days', att.get('payable_days', att.get('paid_days', 0)))}",
         f"  LOP days          {att.get('lop_days', 0)}",
-        f"  Sandwich LOP      {att.get('sandwich_lop', 0)}",
+        f"  Late count        {att.get('late_count', 0)}",
+        f"  Half day          {att.get('half_day', 0)}",
         f"  Weekly off        {att.get('week_off', 0)}",
         f"  Holiday           {att.get('holiday', 0)}",
-        f"  Late count        {att.get('late_count', 0)}",
         "-" * 42,
         "EARNINGS",
     ]

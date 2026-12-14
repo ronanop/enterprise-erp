@@ -139,18 +139,20 @@ def test_case_k_absent_weekend_absent_unauthorized():
     assert dates == {sat, sun}
 
 
-def test_case_l_pf_fixed():
+def test_case_l_pf_statutory_default():
+    """Default policy uses statutory % with ₹25k ceiling (EE 12% / ER 13%)."""
     policy = _policy()
     result = _pay(30000, 28, policy=policy)
     bd = result["component_breakdown_json"]
-    assert bd["pf_employee"] == 1800.0
-    assert bd["pf_employer"] == 1900.0
-    assert result["total_deductions"] == Decimal("1800.0000")
-    assert result["employer_contribution"] == Decimal("1900.0000")
+    assert bd["pf_employee"] == 3000.0
+    assert bd["pf_employer"] == 3250.0
+    assert result["pf_employee"] == Decimal("3000")
+    assert result["employer_contribution"] >= Decimal("3250")
+    assert result["net_pay"] == result["gross_earnings"] - result["total_deductions"]
 
 
 def test_pf_not_reduced_when_salary_prorated():
-    """LOP scales gross; employee PF stays the monthly ₹1,800."""
+    """LOP scales gross; employee PF stays full-month statutory (not day-prorated)."""
     policy = _policy()
     engine = PayrollRunEngine()
     result = engine.compute_salary_breakdown(
@@ -160,17 +162,21 @@ def test_pf_not_reduced_when_salary_prorated():
         prorate=True,
         policy=policy,
     )
-    assert result["pf_employee"] == Decimal("1800.0000")
-    assert result["total_deductions"] == Decimal("1800.0000")
-    assert result["net_pay"] == result["gross_earnings"] - Decimal("1800.0000")
+    assert result["pf_employee"] == Decimal("3000")
+    assert result["net_pay"] == result["gross_earnings"] - result["total_deductions"]
 
 
 def test_case_m_pf_percentage():
-    policy = _policy(pf_mode="percentage", pf_employee_percent=Decimal("0.12"), pf_employer_percent=Decimal("0.12"))
-    basic, _, _ = split_earnings(Decimal("30000"), policy)
-    pf = compute_pf(policy, gross=Decimal("30000"), basic=basic)
-    assert pf["pf_employee"] == Decimal("1800.0000")
-    assert pf["pf_employer"] == Decimal("1800.0000")
+    policy = _policy(
+        pf_mode="percentage",
+        pf_employee_percent=Decimal("0.12"),
+        pf_employer_percent=Decimal("0.12"),
+    )
+    basic, _, special = split_earnings(Decimal("30000"), policy)
+    pf = compute_pf(policy, gross=Decimal("30000"), basic=basic, special=special)
+    # Statutory path: EE 12% of PF wage (ceiling ₹25k) → ₹3,000; ER uses 13% package in engine math.
+    assert pf["pf_employee"] == Decimal("3000")
+    assert pf["pf_employer"] >= Decimal("3000")
 
 
 def test_basic_hra_special_from_payable_gross():

@@ -7,6 +7,7 @@ import {
   payslipFigures,
   payslipPdfContext,
   payslipProjection,
+  resolveTotalWorkingDays,
   type PayslipPdfContext,
 } from "@/utils/payslip-pdf";
 import { tdsForTheYear } from "@/lib/salary-structure-excel";
@@ -127,11 +128,69 @@ describe("payslip company letterhead", () => {
 });
 
 describe("payslipFigures", () => {
+  it("uses scheduled working days and half-day 0.5 present/LOP display", () => {
+    const figures = payslipFigures(
+      slip({
+        month: "2026-11",
+        presentDays: 20.5,
+        halfDays: 1,
+        scheduledWorkingDays: 22,
+        periodDays: 30,
+        payableDays: 29.5,
+        lopDays: 0.5,
+        absentDays: 0,
+        unpaidLeaveDays: 0,
+      }),
+    );
+    expect(figures.salaryDays).toBe(30);
+    expect(figures.totalWorkingDays).toBe(22);
+    expect(figures.presentDays).toBe(20.5);
+    expect(figures.lopDays).toBe(0.5);
+    expect(figures.payableDays).toBe(29.5);
+  });
+
+  it("Total Working Days uses 21→20 cycle weekdays, never calendar 31", () => {
+    // Nov 2026 pay cycle = 21 Oct – 20 Nov → 23 Mon–Fri (no RH in slip).
+    expect(
+      resolveTotalWorkingDays({
+        month: "2026-11",
+        scheduledWorkingDays: 0,
+        weeklyOff: 0,
+        holidays: 0,
+      }),
+    ).toBe(23);
+    // Dec 2026 cycle = 21 Nov – 20 Dec → 20 weekdays.
+    expect(
+      resolveTotalWorkingDays({
+        month: "2026-12",
+        scheduledWorkingDays: 0,
+        holidays: 0,
+      }),
+    ).toBe(20);
+
+    const stale = payslipFigures(
+      slip({
+        month: "2026-11",
+        presentDays: 31,
+        scheduledWorkingDays: 0,
+        periodDays: 31,
+        payableDays: 31,
+        lopDays: 0,
+        holidays: 0,
+      }),
+    );
+    expect(stale.totalWorkingDays).toBe(23);
+    expect(stale.presentDays).toBe(23);
+    expect(stale.payableDays).toBe(30);
+    expect(stale.salaryDays).toBe(30);
+  });
+
   it("annualizes recurring lines and keeps bonus as a one-time amount", () => {
     const figures = payslipFigures(slip());
     const basic = figures.earnings.find((row) => row.label === "Basic");
     const bonus = figures.earnings.find((row) => row.label === "Bonus");
     expect(figures.salaryDays).toBe(30);
+    expect(figures.totalWorkingDays).toBe(22);
     expect(figures.payableDays).toBe(30);
     expect(basic?.yearly).toBe(360000);
     expect(bonus?.yearly).toBe(5000);
@@ -139,11 +198,11 @@ describe("payslipFigures", () => {
     expect(figures.deductions.map((row) => row.label)).toEqual([
       "Employee PF",
       "Professional Tax",
-      "EDLI (0.5%)",
-      "PF Admin Charges (0.5%)",
+      "Other / Allowance",
     ]);
-    // Total Deduction (B) stays employee-only; EDLI/Admin are listed but not summed.
+    // Total Deduction (B) stays employee-only; Other/Allowance (ex-admin) listed but not summed.
     expect(figures.monthlyDeductions).toBe(3800);
+    expect(figures.deductions.some((row) => /edli/i.test(row.label))).toBe(false);
     // Dec 2025 ceiling ₹15k → ER 12% (EPS+EPF) = 1800 (ignore stale labeled 3600)
     expect(figures.employerPf).toBe(1800);
     expect(figures.employerEdli).toBe(75);
@@ -312,14 +371,14 @@ describe("payslipProjection", () => {
         net: 194000,
       }),
     );
-    // CTC employer = 12% (EPS+EPF) = 3000; EDLI+Admin listed in Deductions (B), not in CTC / Net
+    // CTC employer = 12% (EPS+EPF) = 3000; Admin remapped to Other/Allowance (not in CTC / Net)
     expect(figures.employerPf).toBe(3000);
     expect(figures.employerEps).toBe(2083);
     expect(figures.employerEpf).toBe(917);
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
-    expect(figures.deductions.some((row) => row.label === "EDLI (0.5%)")).toBe(true);
-    expect(figures.deductions.some((row) => row.label === "PF Admin Charges (0.5%)")).toBe(true);
+    expect(figures.deductions.some((row) => /edli/i.test(row.label))).toBe(false);
+    expect(figures.deductions.some((row) => row.label === "Other / Allowance")).toBe(true);
     expect(figures.monthlyDeductions).toBe(3000);
     expect(figures.employerEps + figures.employerEpf).toBe(3000);
     expect(
@@ -528,8 +587,8 @@ describe("payslipProjection", () => {
       ytdLabel: "April 2026 – September 2026",
     });
     const { figures, projection } = buildPayslipView(high, ctx);
-    // Deduction (B) stays posted-only — do not invent TDS that changes Net vs list.
-    expect(figures.deductions.some((row) => /tds|income tax/i.test(row.label))).toBe(false);
+    // Computed Tax is display-only in Deduction (B); Net / Total Deduction stay posted.
+    expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
     expect(figures.net).toBe(high.net);
     expect(figures.monthlyDeductions).toBe(1800);
     expect(projection.earnings).toBe(197000 * 5 + 197000 * 6);
@@ -573,7 +632,8 @@ describe("payslipProjection", () => {
       taxRegime: "old",
     });
     const { figures, projection } = buildPayslipView(withTds, ctx);
-    expect(figures.deductions.filter((row) => /tds|income tax/i.test(row.label))).toHaveLength(1);
+    expect(figures.deductions.filter((row) => /^tax$/i.test(row.label))).toHaveLength(1);
+    expect(figures.deductions.some((row) => /edli/i.test(row.label))).toBe(false);
     expect(projection.monthTds).toBe(8750);
     expect(projection.tax.ytdTds).toBe(78750);
     expect(projection.tax.standardDeduction).toBe(50000);
@@ -641,8 +701,83 @@ describe("payslipProjection", () => {
       addressLines: [],
       fiscalStartMonth: 4,
     }], [voided, draft, current]);
-    expect(ctx.ytdMonths).toBe(1);
-    expect(ctx.ytdEarnings).toBe(193717);
+    // Draft/void months are not gap-filled; FY months with no slip at all are.
+    // Apr–Aug missing (Sep draft, Oct void, Nov issued) → 5 gap months.
+    expect(ctx.missingMonths).toBe(5);
+    expect(ctx.ytdMonths).toBe(1 + 5);
+    expect(ctx.ytdEarnings).toBe(193717 + 197000 * 5);
+    expect(ctx.ytdNet).toBe(191917 + 197000 * 5);
+  });
+
+  it("shows display-only Tax and gap-fills YTD for Aug joiner with Nov-only slip", () => {
+    const nov = slip({
+      id: "navin-nov",
+      employeeCode: "VPL5381",
+      employeeName: "Navin Narayanan Nair",
+      month: "2026-11",
+      monthLabel: "November 2026",
+      status: "issued",
+      gross: 197000,
+      totalDeductions: 3000,
+      net: 194000,
+      deductions: [{ label: "Employee PF", amount: 3000 }],
+      earnings: [
+        { label: "Basic", amount: 120000 },
+        { label: "HRA", amount: 60000 },
+        { label: "Special Allowance", amount: 17000 },
+      ],
+    });
+    const ctx = payslipPdfContext(
+      nov,
+      [],
+      [
+        {
+          id: "emp-navin",
+          employeeCode: "VPL5381",
+          displayName: "Navin Narayanan Nair",
+          joiningDate: "2026-08-11",
+          departmentName: "Technical",
+          designationName: "VP AI Practice",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "co-1",
+          companyName: "Co",
+          extension: {
+            employment: {
+              joiningDate: "2026-08-11",
+              employmentType: "permanent",
+              location: "Delhi",
+            },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: {},
+          },
+        } as never,
+      ],
+      [
+        {
+          id: "co-1",
+          legalName: "Co",
+          companyName: "Co",
+          pan: "",
+          tan: "",
+          logoUrl: "",
+          addressLines: [],
+          fiscalStartMonth: 4,
+        },
+      ],
+      [nov],
+    );
+    expect(ctx.missingMonths).toBe(3); // Aug–Oct
+    expect(ctx.ytdEarnings).toBe(197000 + 197000 * 3);
+    expect(ctx.ytdNet).toBe(194000 + 197000 * 3);
+    const { figures, projection } = buildPayslipView(nov, ctx);
+    expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
+    expect(figures.monthlyDeductions).toBe(3000);
+    expect(figures.net).toBe(194000);
+    expect(projection.monthTds).toBeGreaterThan(0);
+    expect(projection.earnings).toBe((ctx.ytdEarnings ?? 0) + 197000 * 4);
   });
 
   it("prefers backend fySummary over client recalculation", () => {

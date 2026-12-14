@@ -58,7 +58,8 @@ def default_company_payroll_policy_fields() -> dict[str, Any]:
         "leave_cycle_type": PayrollCycleType.CALENDAR_MONTH.value,
         "leave_balance_credit_timing": LeaveBalanceCreditTiming.AFTER_CALENDAR_MONTH_END.value,
         "salary_proration_mode": SalaryProrationMode.PER_DAY_X_OVER_N.value,
-        "period_day_denominator": PayrollPeriodDayDenominator.ALL_CALENDAR_DAYS_IN_PERIOD.value,
+        # Payslip / proration basis: fixed 30 (not calendar 28–31).
+        "period_day_denominator": PayrollPeriodDayDenominator.FIXED_30.value,
         "lop_source": "attendance",
         "basic_percent": Decimal("0.6000"),
         "hra_percent_of_basic": Decimal("0.5000"),

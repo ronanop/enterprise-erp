@@ -42,13 +42,11 @@ function MoneyTable({
   rows,
   totalLabel,
   totalMonthly,
-  totalYearly,
 }: {
   title: string;
   rows: PayslipMoneyRow[];
   totalLabel: string;
   totalMonthly: number;
-  totalYearly: number;
 }) {
   return (
     <div className="overflow-hidden rounded-md border border-border">
@@ -58,13 +56,12 @@ function MoneyTable({
           <tr className="border-b border-border text-muted-foreground">
             <th className="px-2 py-1 text-left font-medium">Component</th>
             <th className="px-2 py-1 text-right font-medium">Monthly</th>
-            <th className="px-2 py-1 text-right font-medium">Yearly</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td className="px-2 py-2 text-muted-foreground" colSpan={3}>
+              <td className="px-2 py-2 text-muted-foreground" colSpan={2}>
                 —
               </td>
             </tr>
@@ -73,14 +70,12 @@ function MoneyTable({
               <tr key={row.label} className="border-b border-border/70">
                 <td className="px-2 py-1">{row.label}</td>
                 <td className="px-2 py-1 text-right tabular-nums">{formatInr(row.monthly)}</td>
-                <td className="px-2 py-1 text-right tabular-nums">{formatInr(row.yearly)}</td>
               </tr>
             ))
           )}
           <tr className="font-semibold">
             <td className="px-2 py-1.5">{totalLabel}</td>
             <td className="px-2 py-1.5 text-right tabular-nums">{formatInr(totalMonthly)}</td>
-            <td className="px-2 py-1.5 text-right tabular-nums">{formatInr(totalYearly)}</td>
           </tr>
         </tbody>
       </table>
@@ -153,9 +148,13 @@ export function PayslipLetterhead({
             ["UAN", show(ctx.uan), "PAN", show(ctx.pan)],
             ["Bank Account Number", show(ctx.bankAccountNumber), "Bank Name", show(ctx.bankName)],
             ["IFSC", show(ctx.ifsc), "Late Count", fmtDay(figures.lateCount)],
-            ["Working Days", String(figures.salaryDays), "Present", fmtDay(figures.presentDays)],
-            ["Paid Leave", fmtDay(figures.leaveDays), "Unpaid Leave", fmtDay(figures.unpaidLeaveDays)],
-            ["LOP Days", fmtDay(figures.lopDays), "Pay Days", fmtDay(figures.payableDays)],
+            [
+              "Total Working Days",
+              fmtDay(figures.totalWorkingDays),
+              "Present",
+              fmtDay(figures.presentDays),
+            ],
+            ["LOP Days", fmtDay(figures.lopDays), "Net Payable Days", fmtDay(figures.payableDays)],
           ] as const
         ).map(([l1, v1, l2, v2], index) => (
           <div
@@ -176,14 +175,12 @@ export function PayslipLetterhead({
           rows={figures.earnings}
           totalLabel="Total Earnings (A)"
           totalMonthly={figures.monthlyGross}
-          totalYearly={figures.yearlyGross}
         />
         <MoneyTable
           title="Deductions (B)"
           rows={figures.deductions}
           totalLabel="Total Deductions (B)"
           totalMonthly={figures.monthlyDeductions}
-          totalYearly={figures.yearlyDeductions}
         />
       </div>
 
@@ -234,6 +231,9 @@ export function PayslipLetterhead({
         <div className="rounded-md border border-border p-2">
           <p className="text-[11px] font-semibold">
             Year To Date {(ctx.ytdLabel || ctx.yearLabel) ? `(${ctx.ytdLabel || ctx.yearLabel})` : ""}
+          </p>
+          <p className="mb-1 text-[10px] text-muted-foreground">
+            Posted slips + missing months at full recurring salary (no gap-month deductions)
           </p>
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
           <FieldLine label="Total Deductions" value={moneyOrBlank(ctx.ytdDeductions)} />

@@ -4,15 +4,18 @@ Source of truth for payslip FY math. Frontend mirrors these formulas and must
 prefer API `fy_summary` when present.
 
 Rules:
-- YTD = sum of finalized/processed payslip values only (generated/issued).
+- YTD starts as sum of finalized/processed payslip values (generated/issued).
+  Eligible months from joining → current with no slip at all are gap-filled into
+  YTD Total Earnings and Net Salary Paid at full recurring salary (no PF/TDS/LOP
+  for those gap months). YTD PF / PT / LOP stay posted-only.
 - Annual projection starts from the joining month, not the full financial year:
   projection period = max(FY start, joining month) → FY end (e.g. June joining
-  in Apr–Mar FY = June–March, 10 months). Never April for a mid-FY joiner,
+    in Apr–Mar FY = June–March, 10 months). Never April for a mid-FY joiner,
   and never a 12-month annualisation of a mid-FY joiner.
-- Projected earnings = actual YTD (from joining) + recurring monthly × months
-  still to run after the current month + recurring × eligible months between
-  joining and the current month that have no payslip at all (paid before this
-  system started posting). Months with a draft/void slip are not filled.
+  Prior-year joiner: window starts at FY start (1 Apr).
+- Projected earnings = YTD (posted + gap-fill) + recurring × remaining FY months
+  after the current month. Gap months are not double-counted.
+  Months with a draft/void slip are not filled.
     - Current-month LOP already in YTD gross must not be subtracted again.
 - Employer contributions are never employee deductions.
 - Tax regime must be supplied by the caller (never assumed silently beyond default).
@@ -406,9 +409,8 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     proj_start = projection_start_key(current, fiscal, inp.joining_date)
     proj_end = fy_end_key(current, fiscal)
     projection_months_total = len(month_keys_between(proj_start, proj_end))
-    # Eligible months (joining → current) with no payslip of any status are
-    # counted at recurring rate so the projection still starts at joining
-    # even when payroll posting started later in this system.
+    # Eligible months (joining → current) with no payslip of any status:
+    # gap-fill into YTD earnings + net at full recurring (no deductions).
     posted_any_keys = {
         (row.month_key or "")[:7]
         for row in (inp.posted or ())
@@ -417,9 +419,12 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     missing_months = len(
         [k for k in month_keys_between(proj_start, current) if k not in posted_any_keys]
     )
-    projected_earnings = (
-        ytd_earnings + recurring_earnings * Decimal(months_left + missing_months)
-    )
+    gap_fill = recurring_earnings * Decimal(missing_months)
+    ytd_earnings = ytd_earnings + gap_fill
+    ytd_net = ytd_net + gap_fill
+    ytd_months = ytd_months + missing_months
+    # Remaining FY months only — gap months already sit inside YTD.
+    projected_earnings = ytd_earnings + recurring_earnings * Decimal(months_left)
 
     current_had_tds = any(_d(row.tds) > 0 and row.month_key[:7] == current for row in pool)
     posted_month_tds = next(
