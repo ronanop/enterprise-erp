@@ -26,7 +26,12 @@ function friendlyStageLabel(
       return resolveSalesStageLabel({ entityType: "ovf", blueprintState: raw });
     }
   }
-  if (key.includes("current_stage") || key.includes("blueprint_state")) {
+  if (key.includes("current_stage")) {
+    // Reports enrich current_stage from Timeline titles (already human-readable).
+    if (/\s/.test(raw) || !/^[a-z0-9_]+$/i.test(raw)) return raw;
+    return resolveSalesStageLabel({ entityType: "opportunity", blueprintState: raw });
+  }
+  if (key.includes("blueprint_state")) {
     return resolveSalesStageLabel({ entityType: "opportunity", blueprintState: raw });
   }
   if (raw.includes("_")) {

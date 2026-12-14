@@ -202,7 +202,45 @@ def _milestone_title(
         return _ACTION_MILESTONE[action_key]
     if et in _TO_STATE_MILESTONE and state_key in _TO_STATE_MILESTONE[et]:
         return _TO_STATE_MILESTONE[et][state_key]
+    return None
+
+
+# Titles that count as the deal "Current State" path (matches timeline UI).
+_CURRENT_STATE_TITLES: frozenset[str] = frozenset(
+    {
+        *_ACTION_MILESTONE.values(),
+        *(title for mapping in _TO_STATE_MILESTONE.values() for title in mapping.values()),
+        "OVF Sent for Approval",
+        "OVF Approved",
+        "Customer PO Approved",
+        "BOQ attachment requested",
+        "SOW attachment requested",
+        "BOQ/SOW Attached",
+        "BOQ Studied",
+        "SOW Studied",
+        "BOQ/SOW Studied",
+        "Vendor Quote Attached",
+        "Deal Won",
+        "Deal Lost",
+        "Lost Deal",
+        "OVF Created · Draft",
+        "OVF Created",
+        "Deal Registration Submitted",
+        "DR Registration Submitted",
+        "Deal Registration",
+    }
+)
+
+
+def _normalize_current_state_title(title: str | None) -> str | None:
+    text = (title or "").strip()
+    if not text:
         return None
+    if text == "OVF Created · Draft":
+        return "OVF Created"
+    if text in {"Deal Registration Submitted", "DR Registration Submitted"}:
+        return "Deal Registration"
+    return text
 
 
 class OpportunityTimelineService:
@@ -926,6 +964,21 @@ class OpportunityTimelineService:
             "opportunity_name": opp.opportunity_name,
             "events": events,
         }
+
+    def current_milestone_title(self, ctx: TenantContext, opportunity_id: UUID) -> str | None:
+        """Latest Timeline Current State title for reports / stage badges."""
+        payload = self.timeline(ctx, opportunity_id)
+        current: str | None = None
+        for event in payload.get("events") or []:
+            title = _normalize_current_state_title(
+                event.get("title") if isinstance(event, dict) else None
+            )
+            if not title:
+                continue
+            if title not in _CURRENT_STATE_TITLES:
+                continue
+            current = title
+        return current
 
     def _resolve_users(self, tenant_id: UUID, user_ids: set[UUID]) -> dict[UUID, str]:
         names: dict[UUID, str] = {}

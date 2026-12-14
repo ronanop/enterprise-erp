@@ -294,7 +294,7 @@ class CRMReportService:
         order = {k: i for i, k in enumerate(valid_cols)}
         col_meta.sort(key=lambda c: order.get(c["key"], 999))
 
-        rows = self._load_module_rows(ctx, primary_module, cid)
+        rows = self._load_module_rows(ctx, primary_module, cid, columns=valid_cols)
         rows = self._apply_non_admin_scope(ctx, primary_module, rows)
         rows = self._apply_filters(primary_module, rows, filters)
         name_map = self._employee_name_map(ctx, rows, valid_cols)
@@ -613,13 +613,20 @@ class CRMReportService:
             )
         )
 
-    def _load_module_rows(self, ctx: TenantContext, module_key: str, company_id: UUID) -> list:
+    def _load_module_rows(
+        self,
+        ctx: TenantContext,
+        module_key: str,
+        company_id: UUID,
+        *,
+        columns: list[str] | None = None,
+    ) -> list:
         if module_key == "companies":
             return self._list_companies_for_report(ctx, company_id)
         if module_key == "leads":
             return self._enrich_leads_with_company(ctx, company_id)
         if module_key == "opportunities":
-            return self._enrich_opportunities_with_lead(ctx, company_id)
+            return self._enrich_opportunities_with_lead(ctx, company_id, columns=columns)
         if module_key == "quotes":
             return QuoteService(self._db).list(ctx, company_id)
         if module_key == "ovf":
@@ -691,13 +698,24 @@ class CRMReportService:
             )
         return rows
 
-    def _enrich_opportunities_with_lead(self, ctx: TenantContext, company_id: UUID) -> list:
+    def _enrich_opportunities_with_lead(
+        self,
+        ctx: TenantContext,
+        company_id: UUID,
+        *,
+        columns: list[str] | None = None,
+    ) -> list:
         """Merge opportunity + linked lead (and company name) so report columns
         include lead-creation fields shown on the opportunity detail page.
 
         Converted leads are excluded from LeadService.list (Leads module UX), so
         we load linked leads by id - including converted - for report joins.
+
+        When ``current_stage`` is selected, override it with the latest Timeline
+        Current State title (same labels as the opportunity Timeline panel).
         """
+        from modules.crm.service.opportunity_timeline_service import OpportunityTimelineService
+
         opps = OpportunityService(self._db).list(ctx, company_id)
         lead_ids = [opp.lead_id for opp in opps if getattr(opp, "lead_id", None)]
         leads_by_id = {
@@ -705,6 +723,8 @@ class CRMReportService:
             for lead in LeadRepository(self._db).list_by_ids(ctx, company_id, lead_ids)
         }
         companies = self._companies_by_id(ctx, company_id)
+        need_timeline_stage = "current_stage" in set(columns or [])
+        timeline = OpportunityTimelineService(self._db) if need_timeline_stage else None
         rows: list = []
         for opp in opps:
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
@@ -715,12 +735,20 @@ class CRMReportService:
             extras = SimpleNamespace(
                 company_account_name=_row_get(account, "customer_name") if account else None,
             )
+            sources: list = [opp, extras]
             if lead is not None:
                 # Prefer opportunity values when both exist (e.g. product_type);
                 # lead-only fields fill via fallback on _ReportRow.
-                rows.append(_ReportRow(opp, extras, lead))
-            else:
-                rows.append(_ReportRow(opp, extras))
+                sources.append(lead)
+            if timeline is not None:
+                try:
+                    stage_title = timeline.current_milestone_title(ctx, opp.id)
+                except Exception:
+                    stage_title = None
+                if stage_title:
+                    # First source wins — put timeline stage ahead of ORM current_stage.
+                    sources.insert(0, SimpleNamespace(current_stage=stage_title))
+            rows.append(_ReportRow(*sources))
         return rows
 
     def _derive_from_leads(self, ctx: TenantContext, company_id: UUID, *, kind: str) -> list:
