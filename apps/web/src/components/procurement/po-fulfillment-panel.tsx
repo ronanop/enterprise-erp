@@ -854,9 +854,26 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               const done = !rejected && activeIdx > idx;
               const current = !rejected && activeIdx === idx;
               const failed = rejected && idx === 1;
+              const vendorEddLabel = dateOnly(state?.expected_delivery_date);
+              const customerEddLabel = dateOnly(state?.customer_promised_delivery_date);
+              const customerDeliveryLabel = dateOnly(
+                String(state?.customer_delivery_meta?.delivery_date || ""),
+              );
+              const stepDetail =
+                step.id === "customer_mail" && (vendorEddLabel || customerEddLabel)
+                  ? [
+                      vendorEddLabel ? `Vendor ${displayDate(vendorEddLabel)}` : null,
+                      customerEddLabel ? `Customer ${displayDate(customerEddLabel)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : step.id === "delivery" && customerDeliveryLabel
+                    ? displayDate(customerDeliveryLabel)
+                    : null;
               return (
                 <li
                   key={step.id}
+                  title={stepDetail ? `${step.label}: ${stepDetail}` : step.label}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-200 ${failed
                     ? "border-red-200 bg-red-50 text-red-800"
                     : done
@@ -875,12 +892,52 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                   ) : (
                     <Circle className="size-3.5" aria-hidden />
                   )}
-                  {step.label}
+                  <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1">
+                    <span>{step.label}</span>
+                    {stepDetail ? (
+                      <span className="tabular-nums font-semibold opacity-90">
+                        · {stepDetail}
+                      </span>
+                    ) : null}
+                  </span>
                 </li>
               );
             })}
           </ol>
         </div>
+
+        {dateOnly(state?.expected_delivery_date) ||
+        dateOnly(state?.customer_promised_delivery_date) ||
+        dateOnly(String(state?.customer_delivery_meta?.delivery_date || "")) ? (
+          <dl className="grid gap-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
+              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Vendor EDD
+              </dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                {displayDate(state?.expected_delivery_date)}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
+              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Customer EDD
+              </dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                {displayDate(state?.customer_promised_delivery_date)}
+              </dd>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
+              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                Customer delivery
+              </dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
+                {displayDate(
+                  String(state?.customer_delivery_meta?.delivery_date || ""),
+                )}
+              </dd>
+            </div>
+          </dl>
+        ) : null}
 
         {loading && !state ? (
           <p className="text-xs text-muted-foreground">Loading fulfillment…</p>
