@@ -2520,11 +2520,12 @@ class KycRecordResponse(OrmModel):
 
 
 class ReportFilterSpec(BaseModel):
-    """Saved-report filter. Company/account filters are intentionally unsupported."""
+    """Saved/runtime report filter against catalog columns for the primary module."""
 
     field: str
-    op: str = "eq"  # eq | in | gte | lte
-    value: str | list[str] | None = None
+    op: str = "eq"
+    # eq | neq | contains | not_contains | starts_with | is_empty | is_not_empty | in | gte | lte
+    value: str | list[str] | bool | None = None
 
 
 class SavedReportCreate(BaseModel):
@@ -2580,6 +2581,7 @@ class ReportRunResponse(BaseModel):
     record_count: int
     primary_module: str
     module_label: str
+    generated_at: str | None = None
 
 
 class SalesTargetUpsert(BaseModel):

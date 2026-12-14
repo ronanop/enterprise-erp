@@ -1,4 +1,4 @@
-/** Indian rupee compact display for CRM report amount columns. */
+/** Indian rupee display helpers for CRM report amount columns. */
 
 const AMOUNT_HINT =
   /(amount|revenue|price|freight|charges|budget|grand_total|mrr|arr|unit_cost|sale_value|committed)/i;
@@ -6,6 +6,13 @@ const AMOUNT_HINT =
 const NON_AMOUNT_HINT = /(percent|_pct$|probability|rate|qty|quantity|count|days|revision)/i;
 
 const STAGE_COLUMN_RE = /(^|_)(stage|blueprint_state|quote_stage|current_stage)(_|$)/i;
+
+const INR_FULL = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 /** True when a report column should render as an orange/green stage badge. */
 export function isReportStageColumn(key: string): boolean {
@@ -20,36 +27,17 @@ export function isReportAmountColumn(key: string): boolean {
 }
 
 /**
- * Format amounts in rupees with 2 decimal places.
- * K = thousands, L = lakhs, C = crore.
- * Examples: ₹999.50 · ₹1.50K · ₹2.25L · ₹1.00C
+ * Format amounts as full INR (en-IN), never compact K / L / C / M.
+ * Example: ₹12,50,000.00
  */
 export function formatReportAmountInr(value: number): string {
   if (!Number.isFinite(value)) return "-";
-  const sign = value < 0 ? "-" : "";
-  const abs = Math.abs(value);
-
-  if (abs >= 1_00_00_000) {
-    return `${sign}₹${(abs / 1_00_00_000).toFixed(2)}C`;
-  }
-  if (abs >= 1_00_000) {
-    return `${sign}₹${(abs / 1_00_000).toFixed(2)}L`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}₹${(abs / 1_000).toFixed(2)}K`;
-  }
-  return `${sign}₹${abs.toFixed(2)}`;
+  return INR_FULL.format(value);
 }
 
-/** Full INR with 2 decimals (for tooltips / accessibility). */
+/** Alias kept for tooltips / accessibility — same full INR as the cell value. */
 export function formatReportAmountInrFull(value: number): string {
-  if (!Number.isFinite(value)) return "-";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+  return formatReportAmountInr(value);
 }
 
 export function formatReportCellValue(columnKey: string, value: unknown): string {

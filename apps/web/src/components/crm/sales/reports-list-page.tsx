@@ -19,8 +19,10 @@ import { FinanceField, FinanceSelect } from "@/components/finance/journals/finan
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RowActionsItem, RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { ApiClientError } from "@/services/api-client";
 import {
+  deleteSavedCrmReport,
   listCrmReportModules,
   listSavedCrmReports,
   type CrmReportModule,
@@ -45,6 +47,7 @@ export function ReportsListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedModule, setSelectedModule] = useState("");
   const [reportNameDraft, setReportNameDraft] = useState("");
+  const [menuReportId, setMenuReportId] = useState<string | null>(null);
 
   const moduleLabelByKey = useMemo(() => {
     const map = new Map<string, string>();
@@ -138,18 +141,19 @@ export function ReportsListPage() {
                 <th className={CRM_TABLE_HEAD_CELL}>Folder</th>
                 <th className={CRM_TABLE_HEAD_CELL}>Primary Module</th>
                 <th className={CRM_TABLE_HEAD_CELL}>Last Updated</th>
+                <th className={CRM_TABLE_HEAD_CELL}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                     Loading reports…
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                     No saved reports yet for your login. Use “Create Report” to
                     build one — only you will see reports you save.
                   </td>
@@ -177,6 +181,45 @@ export function ReportsListPage() {
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground">
                       {formatLastUpdated(row.updated_at)}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <RowActionsMenu
+                        open={menuReportId === row.id}
+                        onOpenChange={(open) =>
+                          setMenuReportId(open ? row.id : null)
+                        }
+                      >
+                        <RowActionsItem href={`/crm/reports/${row.id}`}>
+                          Open
+                        </RowActionsItem>
+                        <RowActionsItem href={`/crm/reports/${row.id}/edit`}>
+                          Edit
+                        </RowActionsItem>
+                        <RowActionsItem
+                          destructive
+                          onClick={() => {
+                            setMenuReportId(null);
+                            void (async () => {
+                              const ok = window.confirm(
+                                `Delete report “${row.report_name}”?`,
+                              );
+                              if (!ok) return;
+                              try {
+                                await deleteSavedCrmReport(row.id);
+                                await load();
+                              } catch (err) {
+                                setError(
+                                  err instanceof ApiClientError
+                                    ? err.message
+                                    : "Failed to delete report",
+                                );
+                              }
+                            })();
+                          }}
+                        >
+                          Delete
+                        </RowActionsItem>
+                      </RowActionsMenu>
                     </td>
                   </tr>
                 ))

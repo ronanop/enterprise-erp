@@ -16,7 +16,17 @@ export type CrmReportColumn = {
 
 export type CrmReportFilter = {
   field: string;
-  op: "eq" | "in" | "gte" | "lte";
+  op:
+    | "eq"
+    | "neq"
+    | "contains"
+    | "not_contains"
+    | "starts_with"
+    | "is_empty"
+    | "is_not_empty"
+    | "in"
+    | "gte"
+    | "lte";
   value: string | string[] | boolean | null;
 };
 
@@ -53,6 +63,7 @@ export type CrmReportRunResult = {
   record_count: number;
   primary_module: string;
   module_label: string;
+  generated_at?: string | null;
 };
 
 export type CrmSavedReportCreateInput = {

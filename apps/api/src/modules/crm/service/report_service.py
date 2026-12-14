@@ -310,6 +310,7 @@ class CRMReportService:
             "record_count": record_count,
             "primary_module": primary_module,
             "module_label": module_label,
+            "generated_at": utcnow().isoformat(),
         }
 
     def run_saved(
@@ -331,17 +332,29 @@ class CRMReportService:
             preview_limit=preview_limit,
         )
 
+    _FILTER_OPS = frozenset(
+        {
+            "eq",
+            "neq",
+            "contains",
+            "not_contains",
+            "starts_with",
+            "is_empty",
+            "is_not_empty",
+            "in",
+            "gte",
+            "lte",
+        }
+    )
+
     @staticmethod
     def _normalize_filters(primary_module: str, filters: list | None) -> list[dict]:
-        """Allow status/stage/date filters for quotes + OVF only (no company filter)."""
+        """Accept filters against any catalog column for the module."""
         if not filters:
             return []
-        allowed_by_module = {
-            "quotes": {"quote_stage", "approval_status", "created_at", "updated_at"},
-            "ovf": {"blueprint_state", "approval_status", "created_at", "updated_at", "shared_to_scm"},
-        }
-        allowed = allowed_by_module.get(primary_module)
-        if not allowed:
+        try:
+            allowed = {c["key"] for c in report_catalog.list_columns(primary_module)}
+        except ValidationException:
             return []
         out: list[dict] = []
         for raw in filters:
@@ -355,7 +368,7 @@ class CRMReportService:
             if field not in allowed:
                 continue
             op = str(item.get("op") or "eq").strip().lower()
-            if op not in {"eq", "in", "gte", "lte"}:
+            if op not in CRMReportService._FILTER_OPS:
                 continue
             value = item.get("value")
             out.append({"field": field, "op": op, "value": value})
@@ -381,31 +394,88 @@ class CRMReportService:
             except ValueError:
                 return None
 
+        def as_text(raw) -> str:
+            if raw is None:
+                return ""
+            if isinstance(raw, bool):
+                return "true" if raw else "false"
+            return str(raw).strip()
+
+        def is_empty(raw) -> bool:
+            if raw is None:
+                return True
+            if isinstance(raw, str) and raw.strip() == "":
+                return True
+            return False
+
+        def as_bool(raw) -> bool | None:
+            if isinstance(raw, bool):
+                return raw
+            if raw is None:
+                return None
+            text = str(raw).strip().lower()
+            if text in {"1", "true", "yes", "y"}:
+                return True
+            if text in {"0", "false", "no", "n"}:
+                return False
+            return None
+
         def matches(row, spec: dict) -> bool:
             field = spec["field"]
             op = spec["op"]
             expected = spec.get("value")
             actual = _row_get(row, field)
+
+            if op == "is_empty":
+                return is_empty(actual)
+            if op == "is_not_empty":
+                return not is_empty(actual)
+
             if op in {"gte", "lte"}:
                 left = parse_dt(actual)
                 right = parse_dt(expected)
-                if left is None or right is None:
+                if left is not None and right is not None:
+                    if left.tzinfo is not None:
+                        left = left.replace(tzinfo=None)
+                    if right.tzinfo is not None:
+                        right = right.replace(tzinfo=None)
+                    return left >= right if op == "gte" else left <= right
+                try:
+                    ln = float(actual)
+                    rn = float(expected)  # type: ignore[arg-type]
+                except (TypeError, ValueError):
                     return False
-                # Compare timezone-naive for report filters.
-                if left.tzinfo is not None:
-                    left = left.replace(tzinfo=None)
-                if right.tzinfo is not None:
-                    right = right.replace(tzinfo=None)
-                return left >= right if op == "gte" else left <= right
+                return ln >= rn if op == "gte" else ln <= rn
+
             if op == "in":
                 values = expected if isinstance(expected, list) else [expected]
-                needle = {str(v).strip().lower() for v in values if v is not None and str(v).strip()}
-                return str(actual or "").strip().lower() in needle
+                needle = {as_text(v).lower() for v in values if v is not None and as_text(v)}
+                return as_text(actual).lower() in needle
+
+            left_text = as_text(actual).lower()
+            right_text = as_text(expected).lower()
+
+            if op == "contains":
+                return bool(right_text) and right_text in left_text
+            if op == "not_contains":
+                return not right_text or right_text not in left_text
+            if op == "starts_with":
+                return bool(right_text) and left_text.startswith(right_text)
+            if op == "neq":
+                if field in {"shared_to_scm", "deal_won", "locked"} or isinstance(expected, bool):
+                    lb = as_bool(actual)
+                    rb = as_bool(expected)
+                    if lb is not None and rb is not None:
+                        return lb is not rb
+                return left_text != right_text
+
             # eq
-            if isinstance(expected, bool) or field in {"shared_to_scm", "deal_won", "locked"}:
-                return bool(actual) is bool(expected if not isinstance(expected, str)
-                                            else expected.strip().lower() in {"1", "true", "yes"})
-            return str(actual or "").strip().lower() == str(expected or "").strip().lower()
+            if field in {"shared_to_scm", "deal_won", "locked"} or isinstance(expected, bool):
+                lb = as_bool(actual)
+                rb = as_bool(expected)
+                if lb is not None and rb is not None:
+                    return lb is rb
+            return left_text == right_text
 
         return [row for row in rows if all(matches(row, spec) for spec in normalized)]
 
@@ -714,6 +784,9 @@ class CRMReportService:
     def _row_to_dict(self, row, columns: list[str], *, name_map: dict[str, str] | None = None) -> dict:
         resolve_keys = _EMPLOYEE_NAME_COLUMNS | _USER_NAME_COLUMNS
         out: dict = {}
+        record_id = _row_get(row, "id")
+        if record_id is not None:
+            out["_record_id"] = str(record_id)
         for key in columns:
             value = _row_get(row, key)
             if key in resolve_keys and value is not None and name_map:

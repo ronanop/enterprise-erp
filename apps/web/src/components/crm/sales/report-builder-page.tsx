@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Columns3, Filter, GripVertical } from "lucide-react";
+import { Columns3, GripVertical } from "lucide-react";
 
 import {
   CrmErrorBanner,
@@ -13,10 +13,16 @@ import {
   CRM_TABLE_HEAD_ROW,
   CrmIconBadge,
 } from "@/components/crm/crm-ui";
+import { ReportFilterPanel } from "@/components/crm/sales/report-filter-panel";
 import { ReportStageAwareCell } from "@/components/crm/sales/report-stage-cell";
-import { FinanceField, FinanceSelect } from "@/components/finance/journals/finance-form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  draftsToFilters,
+  filtersToDrafts,
+  newReportFilterDraft,
+  type ReportFilterDraft,
+} from "@/lib/crm/report-runtime";
 import { ApiClientError, formatApiError } from "@/services/api-client";
 import {
   createSavedCrmReport,
@@ -32,27 +38,6 @@ import {
 
 const PREVIEW_LIMIT = 25;
 const RUN_DEBOUNCE_MS = 350;
-
-const QUOTE_STAGE_OPTIONS = [
-  "draft",
-  "sent",
-  "accepted",
-  "rejected",
-  "revised",
-  "expired",
-] as const;
-
-const OVF_STATE_OPTIONS = [
-  "draft",
-  "approval",
-  "approved",
-  "shared_scm",
-  "deal_won",
-] as const;
-
-function supportsModuleFilters(moduleKey: string): boolean {
-  return moduleKey === "quotes" || moduleKey === "ovf";
-}
 
 export function ReportBuilderPage({
   mode,
@@ -75,9 +60,10 @@ export function ReportBuilderPage({
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [columnSearch, setColumnSearch] = useState("");
   const [version, setVersion] = useState<number | undefined>(undefined);
-  const [stageFilter, setStageFilter] = useState("");
-  const [createdFrom, setCreatedFrom] = useState("");
-  const [createdTo, setCreatedTo] = useState("");
+  const [filterDrafts, setFilterDrafts] = useState<ReportFilterDraft[]>([
+    newReportFilterDraft(),
+  ]);
+  const [appliedFilters, setAppliedFilters] = useState<CrmReportFilter[]>([]);
   const [dragKey, setDragKey] = useState<string | null>(null);
 
   const [preview, setPreview] = useState<CrmReportRunResult | null>(null);
@@ -110,25 +96,6 @@ export function ReportBuilderPage({
       .filter((c): c is CrmReportColumn => Boolean(c));
   }, [availableColumns, selectedKeys]);
 
-  const activeFilters = useMemo((): CrmReportFilter[] => {
-    if (!supportsModuleFilters(primaryModule)) return [];
-    const filters: CrmReportFilter[] = [];
-    if (stageFilter.trim()) {
-      filters.push({
-        field: primaryModule === "quotes" ? "quote_stage" : "blueprint_state",
-        op: "eq",
-        value: stageFilter.trim(),
-      });
-    }
-    if (createdFrom.trim()) {
-      filters.push({ field: "created_at", op: "gte", value: createdFrom.trim() });
-    }
-    if (createdTo.trim()) {
-      filters.push({ field: "created_at", op: "lte", value: `${createdTo.trim()}T23:59:59` });
-    }
-    return filters;
-  }, [primaryModule, stageFilter, createdFrom, createdTo]);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -146,16 +113,9 @@ export function ReportBuilderPage({
           setVersion(report.version);
 
           const savedFilters = report.definition_json?.filters ?? [];
-          const stage = savedFilters.find(
-            (f) => f.field === "quote_stage" || f.field === "blueprint_state",
-          );
-          const from = savedFilters.find((f) => f.field === "created_at" && f.op === "gte");
-          const to = savedFilters.find((f) => f.field === "created_at" && f.op === "lte");
-          setStageFilter(typeof stage?.value === "string" ? stage.value : "");
-          setCreatedFrom(typeof from?.value === "string" ? from.value.slice(0, 10) : "");
-          setCreatedTo(
-            typeof to?.value === "string" ? String(to.value).slice(0, 10) : "",
-          );
+          const drafts = filtersToDrafts(savedFilters);
+          setFilterDrafts(drafts);
+          setAppliedFilters(draftsToFilters(drafts));
 
           const [mods, cols] = await Promise.all([
             listCrmReportModules(),
@@ -189,6 +149,8 @@ export function ReportBuilderPage({
           setModuleLabel(mods.find((m) => m.key === moduleKey)?.label ?? moduleKey);
           setAvailableColumns(cols);
           setSelectedKeys([]);
+          setFilterDrafts([newReportFilterDraft()]);
+          setAppliedFilters([]);
         }
       } catch (err) {
         if (!cancelled) {
@@ -242,10 +204,10 @@ export function ReportBuilderPage({
   useEffect(() => {
     if (loadingMeta || !primaryModule) return;
     const timer = window.setTimeout(() => {
-      void executePreview(primaryModule, selectedKeys, activeFilters);
+      void executePreview(primaryModule, selectedKeys, appliedFilters);
     }, RUN_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [loadingMeta, primaryModule, selectedKeys, activeFilters, executePreview]);
+  }, [loadingMeta, primaryModule, selectedKeys, appliedFilters, executePreview]);
 
   function toggleColumn(key: string) {
     setSelectedKeys((prev) =>
@@ -305,7 +267,7 @@ export function ReportBuilderPage({
         const updated = await updateSavedCrmReport(reportId, {
           report_name: name,
           columns: selectedKeys,
-          filters: activeFilters,
+          filters: appliedFilters,
           version,
         });
         router.push(`/crm/reports/${updated.id}`);
@@ -315,7 +277,7 @@ export function ReportBuilderPage({
         report_name: name,
         primary_module: primaryModule,
         columns: selectedKeys,
-        filters: activeFilters,
+        filters: appliedFilters,
       });
       // Land on the personal reports list so the newly saved row is visible.
       router.push("/crm/reports");
@@ -490,54 +452,19 @@ export function ReportBuilderPage({
               </p>
             </div>
 
-            {supportsModuleFilters(primaryModule) ? (
-              <div className="rounded-xl border border-border/80 bg-card shadow-sm">
-                <div className="flex items-center gap-2.5 border-b border-border/70 px-4 py-3">
-                  <CrmIconBadge icon={Filter} />
-                  <h2 className={CRM_SECTION_TITLE}>
-                    {primaryModule === "quotes" ? "Quote filters" : "OVF filters"}
-                  </h2>
-                </div>
-                <div className="space-y-3 p-3">
-                  <FinanceField
-                    label={primaryModule === "quotes" ? "Quote stage" : "Blueprint state"}
-                  >
-                    <FinanceSelect
-                      value={stageFilter}
-                      onChange={(e) => setStageFilter(e.target.value)}
-                    >
-                      <option value="">All</option>
-                      {(primaryModule === "quotes" ? QUOTE_STAGE_OPTIONS : OVF_STATE_OPTIONS).map(
-                        (opt) => (
-                          <option key={opt} value={opt}>
-                            {opt.replaceAll("_", " ")}
-                          </option>
-                        ),
-                      )}
-                    </FinanceSelect>
-                  </FinanceField>
-                  <FinanceField label="Created from">
-                    <Input
-                      type="date"
-                      value={createdFrom}
-                      onChange={(e) => setCreatedFrom(e.target.value)}
-                      className="h-8"
-                    />
-                  </FinanceField>
-                  <FinanceField label="Created to">
-                    <Input
-                      type="date"
-                      value={createdTo}
-                      onChange={(e) => setCreatedTo(e.target.value)}
-                      className="h-8"
-                    />
-                  </FinanceField>
-                  <p className="text-[11px] text-muted-foreground">
-                    Company / account filters are reserved for Analytics.
-                  </p>
-                </div>
-              </div>
-            ) : null}
+            <ReportFilterPanel
+              columns={availableColumns}
+              drafts={filterDrafts}
+              onChange={setFilterDrafts}
+              onApply={() => setAppliedFilters(draftsToFilters(filterDrafts))}
+              onClear={() => {
+                const blank = [newReportFilterDraft()];
+                setFilterDrafts(blank);
+                setAppliedFilters([]);
+              }}
+              title="Filters"
+              applyLabel="Apply to preview"
+            />
           </aside>
 
           <div className="min-w-0 flex-1 space-y-3">
