@@ -644,6 +644,9 @@ class LeadService:
             raise NotFoundException("Lead not found")
         if self._apply_sales_doc_requirements(ctx, row):
             self._db.flush()
+        # "Edit opportunity" saves through this lead form — keep the opportunity
+        # display name in sync with Project Title / Opportunity name.
+        self._sync_converted_opportunity_name(ctx, row)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="crm_lead",
@@ -653,6 +656,23 @@ class LeadService:
         )
         self._sync_lead_doc_requests(ctx, lead_id)
         return self.get(ctx, lead_id)
+
+    def _sync_converted_opportunity_name(self, ctx: TenantContext, lead: CrmLead) -> None:
+        """Push lead project_title onto the linked opportunity name fields."""
+        opp_id = getattr(lead, "converted_opportunity_id", None)
+        if opp_id is None:
+            return
+        title = (lead.project_title or "").strip()
+        if not title:
+            return
+        from modules.crm.repository.opportunity_repository import OpportunityRepository
+
+        OpportunityRepository(self._db).update(
+            ctx,
+            opp_id,
+            opportunity_name=title[:255],
+            project_title=title[:255],
+        )
 
     def _notify_admins_lead_created(self, ctx: TenantContext, lead: CrmLead) -> None:
         try:

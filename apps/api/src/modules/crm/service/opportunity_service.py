@@ -161,6 +161,12 @@ class OpportunityService:
             fields["custom_fields"] = CrmSettingsService.sanitize_custom_fields(
                 effective, "opportunity", fields.get("custom_fields")
             )
+        # Keep project_title aligned when the display name is edited.
+        if "opportunity_name" in fields and fields["opportunity_name"] is not None:
+            name = str(fields["opportunity_name"]).strip()
+            if name:
+                fields["opportunity_name"] = name[:255]
+                fields.setdefault("project_title", name[:255])
         if opp.distributor_discount_locked and "distributor_discount_percent" in fields:
             fields.pop("distributor_discount_percent", None)
         if (
@@ -207,6 +213,13 @@ class OpportunityService:
         row = self._repo.update(ctx, opportunity_id, **fields)
         if row is None:
             raise NotFoundException("Opportunity not found")
+        # Mirror name onto the source lead so Edit opportunity / lead form stay aligned.
+        if "opportunity_name" in fields and row.lead_id is not None:
+            title = (row.opportunity_name or "").strip()
+            if title:
+                from modules.crm.repository.lead_repository import LeadRepository
+
+                LeadRepository(self._db).update(ctx, row.lead_id, project_title=title[:255])
         return row
 
     def delete(self, ctx: TenantContext, opportunity_id: UUID) -> None:

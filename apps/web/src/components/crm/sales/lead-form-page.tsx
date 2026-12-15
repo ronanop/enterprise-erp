@@ -914,7 +914,10 @@ export function LeadFormPage({
           <FinanceField label="Company">
             <Input value={company?.customer_name ?? ""} disabled aria-readonly="true" />
           </FinanceField>
-          <FinanceField label="Project Title *" className="md:col-span-2">
+          <FinanceField
+            label={isOpportunityEdit ? "Opportunity name *" : "Project Title *"}
+            className="md:col-span-2"
+          >
             <Input value={form.project_title ?? ""} onChange={(e) => set("project_title", e.target.value)} />
           </FinanceField>
 
