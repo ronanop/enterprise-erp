@@ -565,24 +565,24 @@ export function QuoteFormPage({
 
   function copyAddress(direction: "billing_to_shipping" | "shipping_to_billing") {
     markDirty();
-    setForm((current) => {
+    setForm((current) =>
       direction === "billing_to_shipping"
         ? {
-          ...current,
-          shipping_street: current.billing_street,
-          shipping_city: current.billing_city,
-          shipping_state: current.billing_state,
-          shipping_zip: current.billing_zip,
-          shipping_country: current.billing_country,
-        }
+            ...current,
+            shipping_street: current.billing_street,
+            shipping_city: current.billing_city,
+            shipping_state: current.billing_state,
+            shipping_zip: current.billing_zip,
+            shipping_country: current.billing_country,
+          }
         : {
-          ...current,
-          billing_street: current.shipping_street,
-          billing_city: current.shipping_city,
-          billing_state: current.shipping_state,
-          billing_zip: current.shipping_zip,
-          billing_country: current.shipping_country,
-        },
+            ...current,
+            billing_street: current.shipping_street,
+            billing_city: current.shipping_city,
+            billing_state: current.shipping_state,
+            billing_zip: current.shipping_zip,
+            billing_country: current.shipping_country,
+          },
     );
   }
 
