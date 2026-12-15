@@ -377,10 +377,15 @@ class ApprovalTaskService:
         remarks: str | None = None,
         priority: str = "normal",
         email_attachments: list[dict] | None = None,
-        include_admin_copies: bool = False,
+        include_admin_copies: bool = True,
         sub_entity_id: UUID | None = None,
     ) -> CrmApprovalTask:
-        """Create My Jobs tasks for step owners only (no admin fan-out by default)."""
+        """Create My Jobs for step owners and CRM/ERP admins (admin_copy fan-out).
+
+        Step owners remain the primary assignees. Super / tenant / CRM module
+        admins also get an ``admin_copy`` so every approval (legal, finance, …)
+        appears in their inbox and notifications. List views collapse duplicates.
+        """
         recipient_ids: list[UUID] = []
         seen: set[UUID] = set()
         for uid in assigned_user_ids or []:

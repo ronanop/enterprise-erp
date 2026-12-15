@@ -384,6 +384,10 @@ export async function loadPlatformMyJobs(input?: {
 }): Promise<PlatformMyJobModuleSection[]> {
   const sections: PlatformMyJobModuleSection[] = [];
   const currentUserId = input?.currentUserId ?? null;
+  /** ERP / CRM admins get the full tenant CRM inbox (legal, finance, …), not only their own assignments. */
+  const crmAdminInbox = Boolean(
+    input?.isErpAdmin || (input?.adminModuleKeys ?? []).includes("crm"),
+  );
 
   const loaders: Array<{
     key: (typeof MODULE_ORDER)[number];
@@ -392,11 +396,14 @@ export async function loadPlatformMyJobs(input?: {
       {
         key: "crm",
         run: async () => {
-          const mine = assignedToMe(
-            await listMyJobs({ mine: true, status: "pending" }),
-            currentUserId,
-          );
-          return crmRows(mine);
+          const tasks = await listMyJobs({
+            mine: !crmAdminInbox,
+            status: "pending",
+          });
+          const visible = crmAdminInbox
+            ? tasks
+            : assignedToMe(tasks, currentUserId);
+          return crmRows(visible);
         },
       },
       {
