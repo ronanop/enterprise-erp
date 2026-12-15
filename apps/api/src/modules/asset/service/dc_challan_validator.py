@@ -41,6 +41,64 @@ def is_manual_entry_challan(row) -> bool:
     return source == MANUAL_ENTRY
 
 
+def _digits_only(value: object) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+def normalize_aadhaar(value: object) -> str | None:
+    digits = _digits_only(value)
+    return digits or None
+
+
+def normalize_pan(value: object) -> str | None:
+    text = _text(value)
+    if not text:
+        return None
+    return text.upper().replace(" ", "")
+
+
+def validate_aadhaar_value(value: object) -> str | None:
+    digits = normalize_aadhaar(value)
+    if digits is None:
+        return None
+    if len(digits) != 12:
+        raise DcChallanValidationError("Aadhaar must be a 12-digit number")
+    return digits
+
+
+def validate_pan_value(value: object) -> str | None:
+    pan = normalize_pan(value)
+    if pan is None:
+        return None
+    if len(pan) != 10 or not pan[:5].isalpha() or not pan[5:9].isdigit() or not pan[9].isalpha():
+        raise DcChallanValidationError("PAN must look like ABCDE1234F")
+    return pan
+
+
+def scm_request_ready(row) -> bool:
+    """Send-to-SCM gate: employee snapshot + entity + KYC + laptop identity."""
+    if not employee_snapshots_ready(row):
+        return False
+    if not _text(getattr(row, "entity_name", None)):
+        return False
+    if not normalize_aadhaar(getattr(row, "aadhaar_number", None)):
+        return False
+    if not normalize_pan(getattr(row, "pan_number", None)):
+        return False
+    # Laptop identity for SCM — at least tag/name and serial or make+model.
+    has_asset_label = bool(
+        _text(getattr(row, "asset_tag", None)) or _text(getattr(row, "asset_name", None))
+    )
+    has_hardware = bool(
+        _text(getattr(row, "serial_number", None))
+        or (
+            _text(getattr(row, "make", None))
+            and _text(getattr(row, "model", None))
+        )
+    )
+    return has_asset_label and has_hardware
+
+
 def employee_snapshots_ready(row) -> bool:
     """Send-to-SCM gate. MASTER_DATA: code + name + email. MANUAL_ENTRY: name + phone."""
     name = _text(getattr(row, "employee_name", None))
@@ -62,9 +120,29 @@ def employee_email_missing(row) -> bool:
 
 
 def send_to_scm_snapshot_error(row) -> str:
-    if is_manual_entry_challan(row):
-        return "Employee name and phone are required before sending to SCM"
-    return "Employee code, name, and email are required before sending to SCM"
+    if not employee_snapshots_ready(row):
+        if is_manual_entry_challan(row):
+            return "Employee name and phone are required before sending to SCM"
+        return "Employee code, name, and email are required before sending to SCM"
+    if not _text(getattr(row, "entity_name", None)):
+        return "Entity is required before sending to SCM"
+    if not normalize_aadhaar(getattr(row, "aadhaar_number", None)):
+        return "Aadhaar is required before sending to SCM (HR profile or enter manually)"
+    if not normalize_pan(getattr(row, "pan_number", None)):
+        return "PAN is required before sending to SCM (HR profile or enter manually)"
+    if not (
+        _text(getattr(row, "asset_tag", None)) or _text(getattr(row, "asset_name", None))
+    ):
+        return "Laptop asset name or tag is required before sending to SCM"
+    if not (
+        _text(getattr(row, "serial_number", None))
+        or (
+            _text(getattr(row, "make", None))
+            and _text(getattr(row, "model", None))
+        )
+    ):
+        return "Laptop serial number (or make + model) is required before sending to SCM"
+    return "DC challan is not ready to send to SCM"
 
 
 def validate_dc_document_url(url: str | None) -> str:

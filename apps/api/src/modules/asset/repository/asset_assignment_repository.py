@@ -3,13 +3,14 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
 from modules.asset.models import AstAsset, AstAssetAssignment
 from modules.asset.repository.base import AstScopedRepository, utcnow
 from modules.foundation.domain.value_objects import TenantContext
+from modules.master_data.published import EmployeeRead
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,8 @@ class AssetAssignmentListFilters:
     status: str | None = None
     allocation_type: str | None = None
     search: str | None = None
+    # newest | assignee_asc | assignee_desc | name_asc
+    sort: str | None = "assignee_asc"
 
 
 class AssetAssignmentRepository(AstScopedRepository):
@@ -80,10 +83,48 @@ class AssetAssignmentRepository(AstScopedRepository):
         stmt = self.apply_ast_filter(stmt, AstAssetAssignment, ctx, branch_scoped=True)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total = int(self.db.scalar(count_stmt) or 0)
+        sort = (filters.sort or "assignee_asc").strip().lower()
+        full_name = func.trim(
+            func.concat(
+                func.coalesce(EmployeeRead.first_name, ""),
+                " ",
+                func.coalesce(EmployeeRead.last_name, ""),
+            )
+        )
+        assignee_name = func.lower(
+            func.nullif(
+                func.trim(
+                    func.coalesce(
+                        func.nullif(
+                            func.trim(AstAssetAssignment.manual_employee_name), ""
+                        ),
+                        full_name,
+                    )
+                ),
+                "",
+            )
+        )
+        stmt = stmt.outerjoin(
+            EmployeeRead,
+            and_(
+                EmployeeRead.id == AstAssetAssignment.employee_id,
+                EmployeeRead.is_deleted.is_(False),
+            ),
+        )
+        if sort == "assignee_desc":
+            order = (
+                assignee_name.desc().nulls_last(),
+                AstAsset.asset_name.asc(),
+                AstAssetAssignment.id.asc(),
+            )
+        else:
+            order = (
+                assignee_name.asc().nulls_last(),
+                AstAsset.asset_name.asc(),
+                AstAssetAssignment.id.asc(),
+            )
         rows = list(
-            self.db.scalars(
-                stmt.order_by(AstAssetAssignment.created_at.desc()).offset(offset).limit(limit)
-            ).all()
+            self.db.scalars(stmt.order_by(*order).offset(offset).limit(limit)).all()
         )
         return rows, total
 

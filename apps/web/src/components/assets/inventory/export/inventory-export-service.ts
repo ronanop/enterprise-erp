@@ -48,6 +48,7 @@ export type ExportInventoryRegisterInput = {
   preset: InventoryPresetId;
   filters: InventoryFilterValues;
   headerLocationId: string;
+  sort?: string;
   lookup: InventoryExportLookupContext;
   /** Allow empty file with headers only (default true). */
   allowEmpty?: boolean;
@@ -136,6 +137,7 @@ export async function fetchAllInventoryRowsForExport(input: {
         headerLocationId: input.headerLocationId,
         page,
         pageSize,
+        sort: input.sort,
       });
       const res = await listAssets(query);
       total = res.total;

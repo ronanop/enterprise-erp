@@ -2127,6 +2127,7 @@ export type AssetOperationsListParams = {
   assignment_state?: string;
   make?: string;
   model?: string;
+  sort?: string;
 };
 
 function buildAssetListQuery(params: AssetOperationsListParams): Record<string, string | number> {
@@ -2147,6 +2148,7 @@ function buildAssetListQuery(params: AssetOperationsListParams): Record<string, 
   if (params.assignment_state) query.assignment_state = params.assignment_state;
   if (params.make) query.make = params.make;
   if (params.model) query.model = params.model;
+  if (params.sort) query.sort = params.sort;
   return query;
 }
 
@@ -2229,6 +2231,7 @@ export const assetOperationsService = {
     q?: string;
     asset_id?: string;
     allocation_type?: string;
+    sort?: string;
   } = {}): Promise<AssetPaginatedListResult> {
     const query: Record<string, string | number> = {
       page: params.page ?? 1,
@@ -2240,6 +2243,7 @@ export const assetOperationsService = {
     if (params.q) query.q = params.q;
     if (params.asset_id) query.asset_id = params.asset_id;
     if (params.allocation_type) query.allocation_type = params.allocation_type;
+    if (params.sort) query.sort = params.sort;
     const res = await resourceService.list<AssetPaginatedListResult>(
       "/assets/asset-assignments",
       query,
@@ -2943,6 +2947,9 @@ export type DcChallanRow = {
   employee_phone?: string | null;
   employee_email?: string | null;
   deployed_to?: string | null;
+  entity_name?: string | null;
+  aadhaar_number?: string | null;
+  pan_number?: string | null;
   asset_name?: string | null;
   asset_tag?: string | null;
   make?: string | null;
@@ -3055,7 +3062,11 @@ export const dcChallanService = {
     asset_id: string;
     assignment_id?: string;
     employee_id?: string;
+    employee_name?: string;
     employee_phone?: string;
+    entity_name?: string;
+    aadhaar_number?: string;
+    pan_number?: string;
     remarks?: string;
   }): Promise<DcChallanRow> {
     const res = await resourceService.create<DcChallanRow>(DC_CHALLAN_PATH, body);

@@ -69,6 +69,7 @@ class AssetService:
         assignment_state: str | None = None,
         make: str | None = None,
         model: str | None = None,
+        sort: str | None = None,
         offset: int = 0,
         limit: int = 25,
     ) -> tuple[list[AstAsset], int]:
@@ -78,6 +79,11 @@ class AssetService:
         if state is not None and state not in {"assigned", "unassigned"}:
             raise RegistrationValidationError(
                 "assignment_state must be 'assigned' or 'unassigned'"
+            )
+        sort_key = (sort or "assignee_asc").strip().lower() or "assignee_asc"
+        if sort_key not in {"assignee_asc", "assignee_desc"}:
+            raise RegistrationValidationError(
+                "sort must be one of: assignee_asc, assignee_desc"
             )
         # Default-filter to IT when no domain query param (preserve existing IT screens).
         domain = (asset_domain or "").strip().upper() or "IT"
@@ -97,6 +103,7 @@ class AssetService:
             assignment_state=state,
             make=make,
             model=model,
+            sort=sort_key,
         )
         return self._repo.search(ctx, filters, offset=offset, limit=limit)
 

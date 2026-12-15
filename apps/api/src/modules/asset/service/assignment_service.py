@@ -84,10 +84,16 @@ class AssignmentService:
         status: str | None = None,
         allocation_type: str | None = None,
         search: str | None = None,
+        sort: str | None = None,
         offset: int = 0,
         limit: int = 25,
     ) -> tuple[list[AstAssetAssignment], int]:
         cid = self._scope.resolve_company_id(ctx, company_id)
+        sort_key = (sort or "assignee_asc").strip().lower() or "assignee_asc"
+        if sort_key not in {"assignee_asc", "assignee_desc"}:
+            raise AssignmentValidationError(
+                "sort must be one of: assignee_asc, assignee_desc"
+            )
         filters = AssetAssignmentListFilters(
             company_id=cid,
             asset_id=asset_id,
@@ -95,6 +101,7 @@ class AssignmentService:
             status=status,
             allocation_type=allocation_type,
             search=search,
+            sort=sort_key,
         )
         return self._repo.search(ctx, filters, offset=offset, limit=limit)
 

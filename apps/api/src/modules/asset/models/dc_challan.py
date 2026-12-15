@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from database.base import Base
 from modules.asset.models.mixins import AstTransactionMixin
+from security.encrypted_types import EncryptedString
 
 DC_CHALLAN_OPEN_STATUSES = (
     "PENDING",
@@ -85,6 +86,12 @@ class AstDcChallan(Base, *AstTransactionMixin):
     employee_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     employee_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     deployed_to: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # Billing / legal entity for SCM paperwork (IT fills before send).
+    entity_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # KYC snapshot for SCM (HR profile prefill; IT may correct while PENDING).
+    aadhaar_number: Mapped[str | None] = mapped_column(EncryptedString, nullable=True)
+    pan_number: Mapped[str | None] = mapped_column(EncryptedString, nullable=True)
 
     asset_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     asset_tag: Mapped[str | None] = mapped_column(String(50), nullable=True)

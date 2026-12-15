@@ -16,6 +16,7 @@ const sample: InventoryUiSnapshot = {
   appliedFilters: { ...EMPTY_INVENTORY_FILTERS, operationalStatus: "ASSIGNED", search: "lap" },
   quickSearch: "lap",
   page: 3,
+  sort: "assignee_asc",
 };
 
 beforeEach(() => {

@@ -16,10 +16,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  ASSET_LIST_SORT_OPTIONS,
+  DEFAULT_ASSET_LIST_SORT,
   TABLE_SERIAL_HEADER_LABEL,
   tableRowSerial,
   tableSerialCellClassName,
   tableSerialHeaderClassName,
+  type AssetListSortValue,
 } from "@/components/assets/shared";
 import {
   formatAssignmentDate,
@@ -271,6 +274,7 @@ export function AssetAssignmentWorkspace() {
   const [statusFilter, setStatusFilter] = useState("");
   const [allocationTypeFilter, setAllocationTypeFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<AssetListSortValue>(DEFAULT_ASSET_LIST_SORT);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -426,6 +430,7 @@ export function AssetAssignmentWorkspace() {
       const query = new URLSearchParams({
         page: String(page),
         page_size: String(pageSize),
+        sort,
       });
       if (statusFilter) query.set("status", statusFilter);
       if (allocationTypeFilter) query.set("allocation_type", allocationTypeFilter);
@@ -468,6 +473,7 @@ export function AssetAssignmentWorkspace() {
     page,
     pageSize,
     search,
+    sort,
     statusFilter,
   ]);
 
@@ -754,7 +760,7 @@ export function AssetAssignmentWorkspace() {
       <Card>
         <CardHeader className="space-y-3 pb-3">
           <CardTitle className="text-base">Assigned assets</CardTitle>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               aria-label="Search assignments"
               placeholder="Search document or asset"
@@ -804,6 +810,28 @@ export function AssetAssignmentWorkspace() {
                 {ALLOCATION_TYPES.map((type) => (
                   <SelectItem key={type} value={type} className="cursor-pointer">
                     {type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={sort}
+              onValueChange={(value) => {
+                setPage(1);
+                setSort(value as AssetListSortValue);
+              }}
+            >
+              <SelectTrigger
+                aria-label="Sort assignments"
+                className="w-[11.5rem] cursor-pointer transition-colors duration-200"
+                data-testid="assignment-sort-select"
+              >
+                <SelectValue placeholder="Sort" />
+              </SelectTrigger>
+              <SelectContent>
+                {ASSET_LIST_SORT_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value} className="cursor-pointer">
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>

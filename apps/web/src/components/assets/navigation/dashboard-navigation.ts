@@ -11,6 +11,7 @@ import {
 import { assignmentNavigationPaths } from "@/components/assets/navigation/assignment-navigation";
 import {
   BRANCH_ALL_VALUE,
+  DEFAULT_ASSET_LIST_SORT,
   EMPTY_INVENTORY_FILTERS,
 } from "@/components/assets/shared";
 
@@ -40,6 +41,7 @@ function inventorySnapshot(
     appliedFilters: { ...EMPTY_INVENTORY_FILTERS },
     quickSearch: "",
     page: 1,
+    sort: DEFAULT_ASSET_LIST_SORT,
   };
 }
 

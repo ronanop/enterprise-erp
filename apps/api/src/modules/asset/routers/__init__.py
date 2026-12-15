@@ -330,6 +330,10 @@ def list_assets(
     assignment_state: str | None = None,
     make: str | None = None,
     model: str | None = None,
+    sort: str | None = Query(
+        default="assignee_asc",
+        description="assignee_asc | assignee_desc",
+    ),
 ):
     """List assets with composable server-side filters (Phase 5F).
 
@@ -357,6 +361,7 @@ def list_assets(
         assignment_state=assignment_state,
         make=make,
         model=model,
+        sort=sort,
         offset=pagination.offset,
         limit=pagination.page_size,
     )
@@ -932,6 +937,10 @@ def list_asset_assignments(
     status: str | None = None,
     allocation_type: str | None = None,
     q: str | None = None,
+    sort: str | None = Query(
+        default="assignee_asc",
+        description="assignee_asc | assignee_desc",
+    ),
 ):
     items, total = AssignmentService(db).search(
         ctx,
@@ -941,6 +950,7 @@ def list_asset_assignments(
         status=status,
         allocation_type=allocation_type,
         search=q,
+        sort=sort,
         offset=pagination.offset,
         limit=pagination.page_size,
     )

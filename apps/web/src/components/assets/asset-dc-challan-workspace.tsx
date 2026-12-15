@@ -109,6 +109,10 @@ export function AssetDcChallanWorkspace() {
   const [bulkResult, setBulkResult] = useState<DcChallanBulkSendResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [drawerRow, setDrawerRow] = useState<DcChallanRow | null>(null);
+  const [draftEmployeeName, setDraftEmployeeName] = useState("");
+  const [draftEntityName, setDraftEntityName] = useState("");
+  const [draftAadhaar, setDraftAadhaar] = useState("");
+  const [draftPan, setDraftPan] = useState("");
   const [createOpen, setCreateOpen] = useState(Boolean(queryAssetId) && !queryChallanId);
   const [createAssetId, setCreateAssetId] = useState(queryAssetId);
   const [createAssignmentId, setCreateAssignmentId] = useState(queryAssignmentId);
@@ -266,11 +270,35 @@ export function AssetDcChallanWorkspace() {
     }
   };
 
+  useEffect(() => {
+    if (!drawerRow) {
+      setDraftEmployeeName("");
+      setDraftEntityName("");
+      setDraftAadhaar("");
+      setDraftPan("");
+      return;
+    }
+    setDraftEmployeeName(drawerRow.employee_name ?? "");
+    setDraftEntityName(drawerRow.entity_name ?? "");
+    setDraftAadhaar(drawerRow.aadhaar_number ?? "");
+    setDraftPan(drawerRow.pan_number ?? "");
+  }, [drawerRow]);
+
   const isManualEmployee = Boolean(drawerRow && isManualEntryDcChallan(drawerRow));
   const phoneWarning =
     drawerRow && !isManualEmployee && !String(drawerRow.employee_phone ?? "").trim();
   const emailWarning =
     drawerRow && isManualEmployee && !String(drawerRow.employee_email ?? "").trim();
+
+  const savePendingScmFields = async () => {
+    if (!drawerRow || drawerRow.status !== "PENDING") return drawerRow;
+    return dcChallanService.update(drawerRow.id, {
+      employee_name: draftEmployeeName.trim() || undefined,
+      entity_name: draftEntityName.trim() || undefined,
+      aadhaar_number: draftAadhaar.trim() || undefined,
+      pan_number: draftPan.trim() || undefined,
+    });
+  };
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const applyStatusKpiFilter = (status: string) => {
@@ -282,7 +310,6 @@ export function AssetDcChallanWorkspace() {
     <div className="space-y-4">
       <PageHeader
         title="DC Challan"
-        description="Track delivery challans independently of assignment delivery references."
         actions={
           <>
             <Button
@@ -669,31 +696,124 @@ export function AssetDcChallanWorkspace() {
 
             <section className="mt-5 space-y-2">
               <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Employee</h3>
-              <dl className="grid grid-cols-2 gap-2 text-sm">
-                <div>
-                  <dt className="text-xs text-muted-foreground">Name</dt>
-                  <dd>{drawerRow.employee_name ?? "—"}</dd>
-                </div>
-                {isManualEmployee ? (
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Deployed to</dt>
-                    <dd data-testid="dc-challan-deployed-to">{drawerRow.deployed_to}</dd>
+              {drawerRow.status === "PENDING" ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dc-drawer-employee-name">Employee name</Label>
+                    <Input
+                      id="dc-drawer-employee-name"
+                      value={draftEmployeeName}
+                      onChange={(e) => setDraftEmployeeName(e.target.value)}
+                      className="transition-colors duration-200"
+                    />
                   </div>
-                ) : (
+                  <dl className="grid grid-cols-2 gap-2 text-sm">
+                    {isManualEmployee ? (
+                      <div>
+                        <dt className="text-xs text-muted-foreground">Deployed to</dt>
+                        <dd data-testid="dc-challan-deployed-to">{drawerRow.deployed_to}</dd>
+                      </div>
+                    ) : (
+                      <div>
+                        <dt className="text-xs text-muted-foreground">Code</dt>
+                        <dd>{drawerRow.employee_code ?? "—"}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Email</dt>
+                      <dd>{drawerRow.employee_email ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Phone</dt>
+                      <dd>{drawerRow.employee_phone || "—"}</dd>
+                    </div>
+                  </dl>
+                </div>
+              ) : (
+                <dl className="grid grid-cols-2 gap-2 text-sm">
                   <div>
-                    <dt className="text-xs text-muted-foreground">Code</dt>
-                    <dd>{drawerRow.employee_code ?? "—"}</dd>
+                    <dt className="text-xs text-muted-foreground">Name</dt>
+                    <dd>{drawerRow.employee_name ?? "—"}</dd>
                   </div>
-                )}
-                <div>
-                  <dt className="text-xs text-muted-foreground">Email</dt>
-                  <dd>{drawerRow.employee_email ?? "—"}</dd>
+                  {isManualEmployee ? (
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Deployed to</dt>
+                      <dd data-testid="dc-challan-deployed-to">{drawerRow.deployed_to}</dd>
+                    </div>
+                  ) : (
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Code</dt>
+                      <dd>{drawerRow.employee_code ?? "—"}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Email</dt>
+                    <dd>{drawerRow.employee_email ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Phone</dt>
+                    <dd>{drawerRow.employee_phone || "—"}</dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+
+            <section className="mt-5 space-y-2">
+              <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Entity &amp; KYC (SCM)
+              </h3>
+              {drawerRow.status === "PENDING" ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dc-drawer-entity">Entity</Label>
+                    <Input
+                      id="dc-drawer-entity"
+                      value={draftEntityName}
+                      onChange={(e) => setDraftEntityName(e.target.value)}
+                      placeholder="Billing / legal entity"
+                      className="transition-colors duration-200"
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="dc-drawer-aadhaar">Aadhaar</Label>
+                      <Input
+                        id="dc-drawer-aadhaar"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        value={draftAadhaar}
+                        onChange={(e) => setDraftAadhaar(e.target.value)}
+                        className="transition-colors duration-200"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="dc-drawer-pan">PAN</Label>
+                      <Input
+                        id="dc-drawer-pan"
+                        autoComplete="off"
+                        value={draftPan}
+                        onChange={(e) => setDraftPan(e.target.value.toUpperCase())}
+                        className="transition-colors duration-200"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Phone</dt>
-                  <dd>{drawerRow.employee_phone || "—"}</dd>
-                </div>
-              </dl>
+              ) : (
+                <dl className="grid grid-cols-2 gap-2 text-sm">
+                  <div className="col-span-2">
+                    <dt className="text-xs text-muted-foreground">Entity</dt>
+                    <dd>{drawerRow.entity_name ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">Aadhaar</dt>
+                    <dd>{drawerRow.aadhaar_number ? `****${drawerRow.aadhaar_number.slice(-4)}` : "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">PAN</dt>
+                    <dd>{drawerRow.pan_number ? `****${drawerRow.pan_number.slice(-4)}` : "—"}</dd>
+                  </div>
+                </dl>
+              )}
             </section>
 
             <section className="mt-5 space-y-2">
@@ -772,9 +892,14 @@ export function AssetDcChallanWorkspace() {
                 <Button
                   type="button"
                   size="sm"
-                  className="cursor-pointer"
+                  className="cursor-pointer transition-colors duration-200"
                   disabled={busy}
-                  onClick={() => void runDrawerAction(() => dcChallanService.sendToScm(drawerRow.id))}
+                  onClick={() =>
+                    void runDrawerAction(async () => {
+                      await savePendingScmFields();
+                      return dcChallanService.sendToScm(drawerRow.id);
+                    })
+                  }
                 >
                   Send to SCM
                 </Button>

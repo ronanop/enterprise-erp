@@ -21,6 +21,7 @@ from modules.asset.service.dc_challan_validator import (
     employee_phone_missing,
     employee_snapshots_ready,
     format_employee_name,
+    scm_request_ready,
     validate_dc_document_url,
 )
 from modules.foundation.domain.value_objects import TenantContext
@@ -96,6 +97,10 @@ def _row(**overrides):
         employee_name="Ada Lovelace",
         employee_phone="9999999999",
         employee_email="ada@example.com",
+        deployed_to=None,
+        entity_name="Cache Digitech Pvt Ltd",
+        aadhaar_number="123456789012",
+        pan_number="ABCDE1234F",
         asset_name="Laptop",
         asset_tag="AST-1",
         make="Dell",
@@ -117,6 +122,9 @@ def _svc() -> DcChallanService:
     svc._audit.log_entity_change = MagicMock()
     svc._scm.send_dc_request = MagicMock()
     svc._scm.push_status_update = MagicMock()
+    svc._hr.get_kyc_for_employee = MagicMock(
+        return_value={"aadhaar_number": "123456789012", "pan_number": "ABCDE1234F"}
+    )
     svc._docs = MagicMock()
     svc._docs.list_active.return_value = []
     svc._docs.get_active.return_value = None
@@ -254,6 +262,17 @@ def test_send_blocked_when_email_missing() -> None:
     svc._scm.send_dc_request.assert_not_called()
 
 
+def test_send_blocked_when_entity_or_kyc_missing() -> None:
+    svc = _svc()
+    ctx = _ctx()
+    row = _row(entity_name="", aadhaar_number=None, pan_number=None)
+    assert scm_request_ready(row) is False
+    with patch.object(svc, "get", return_value=row):
+        with pytest.raises(DcChallanValidationError, match="Entity"):
+            svc.send_to_scm(ctx, row.id)
+    svc._scm.send_dc_request.assert_not_called()
+
+
 def test_send_allows_blank_phone() -> None:
     svc = _svc()
     ctx = _ctx()
@@ -266,6 +285,10 @@ def test_send_allows_blank_phone() -> None:
         result = svc.send_to_scm(ctx, row.id)
     assert result.status == DcChallanStatus.SENT_TO_SCM.value
     svc._scm.send_dc_request.assert_called_once()
+    kwargs = svc._scm.send_dc_request.call_args.kwargs
+    assert kwargs["entity_name"] == "Cache Digitech Pvt Ltd"
+    assert kwargs["employee_snapshot"]["aadhaar_number"] == "123456789012"
+    assert kwargs["asset_snapshot"]["serial_number"] == "SN-1"
 
 
 def test_callback_idempotent_same_url() -> None:

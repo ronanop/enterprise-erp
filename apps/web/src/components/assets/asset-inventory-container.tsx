@@ -53,7 +53,9 @@ import type { InventoryPresetId } from "@/components/assets/inventory.types";
 import { PRESET_OPERATIONAL_STATUS } from "@/components/assets/inventory.types";
 import {
   BRANCH_ALL_VALUE,
+  DEFAULT_ASSET_LIST_SORT,
   EMPTY_INVENTORY_FILTERS,
+  type AssetListSortValue,
   type InventoryFilterValues,
 } from "@/components/assets/shared";
 import {
@@ -112,6 +114,7 @@ const DEFAULT_UI_SNAPSHOT: InventoryUiSnapshot = {
   appliedFilters: EMPTY_INVENTORY_FILTERS,
   quickSearch: "",
   page: 1,
+  sort: DEFAULT_ASSET_LIST_SORT,
 };
 
 function readInventoryUiOnMount(): InventoryUiSnapshot {
@@ -124,6 +127,7 @@ export async function fetchInventoryPage(input: {
   filters: InventoryFilterValues;
   headerLocationId: string;
   page: number;
+  sort?: string;
   deps?: {
     listAssets?: typeof assetOperationsService.listAssets;
     listAssignments?: typeof assetOperationsService.listAssignments;
@@ -139,6 +143,7 @@ export async function fetchInventoryPage(input: {
     headerLocationId: input.headerLocationId,
     page: input.page,
     pageSize: PAGE_SIZE,
+    sort: input.sort,
   });
 
   // Assignments API caps page_size at 200 — paginate instead of requesting 500 (422).
@@ -220,6 +225,7 @@ export function AssetInventoryContainer({
   const [appliedFilters, setAppliedFilters] = useState<InventoryFilterValues>(initialUi.appliedFilters);
   const [quickSearch, setQuickSearch] = useState(initialUi.quickSearch);
   const [page, setPage] = useState(initialUi.page);
+  const [sort, setSort] = useState<AssetListSortValue>(initialUi.sort ?? DEFAULT_ASSET_LIST_SORT);
   const [rows, setRows] = useState<ReturnType<typeof mapAssetsToInventoryRows>>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -313,6 +319,7 @@ export function AssetInventoryContainer({
         filters: appliedFilters,
         headerLocationId,
         page,
+        sort,
       });
 
       let locationLabels: Record<string, string> = {};
@@ -365,6 +372,7 @@ export function AssetInventoryContainer({
     headerLocationId,
     page,
     preset,
+    sort,
   ]);
 
   useEffect(() => {
@@ -395,8 +403,9 @@ export function AssetInventoryContainer({
       appliedFilters,
       quickSearch,
       page,
+      sort,
     });
-  }, [appliedFilters, draftFilters, headerLocationId, page, preset, quickSearch]);
+  }, [appliedFilters, draftFilters, headerLocationId, page, preset, quickSearch, sort]);
 
   const onPresetChange = useCallback((next: InventoryPresetId) => {
     setPreset(next);
@@ -544,6 +553,7 @@ export function AssetInventoryContainer({
           preset,
           filters: appliedFilters,
           headerLocationId,
+          sort,
           lookup: {
             branchLabels,
             departmentLabels,
@@ -577,6 +587,7 @@ export function AssetInventoryContainer({
       employeeLookup,
       headerLocationId,
       preset,
+      sort,
     ],
   );
 
@@ -597,6 +608,11 @@ export function AssetInventoryContainer({
         quickSearch={quickSearch}
         onQuickSearchChange={setQuickSearch}
         onQuickSearchSubmit={onQuickSearchSubmit}
+        sort={sort}
+        onSortChange={(next) => {
+          setSort(next);
+          setPage(1);
+        }}
         draftFilters={draftFilters}
         appliedFilters={appliedFilters}
         onDraftFiltersChange={(patch) => setDraftFilters((f) => ({ ...f, ...patch }))}

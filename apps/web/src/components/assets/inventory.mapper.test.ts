@@ -41,7 +41,20 @@ describe("buildInventoryListQuery", () => {
       page_size: 25,
       q: "laptop",
       operational_status: "ASSIGNED",
+      sort: "assignee_asc",
     });
+  });
+
+  it("passes explicit sort through to the list query", () => {
+    const q = buildInventoryListQuery({
+      preset: "all",
+      filters: EMPTY_INVENTORY_FILTERS,
+      headerLocationId: BRANCH_ALL_VALUE,
+      page: 1,
+      pageSize: 25,
+      sort: "assignee_desc",
+    });
+    expect(q.sort).toBe("assignee_desc");
   });
 
   it("uses header location when set", () => {
@@ -79,6 +92,7 @@ describe("buildInventoryListQuery", () => {
       q: undefined,
       operational_status: undefined,
       location_id: undefined,
+      sort: "assignee_asc",
     });
   });
 

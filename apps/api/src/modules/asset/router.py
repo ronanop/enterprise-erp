@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from modules.asset.routers.dc_challan import dc_challan_router
 from modules.asset.routers.domain_membership import domain_membership_router
 from modules.asset.routers.asset_type import asset_types_router
+from modules.asset.routers.integration import asset_integration_router
 from modules.asset.nonit.router import nonit_router
 from modules.asset.routers.site_location import site_buildings_router, site_locations_router
 from modules.asset.routers import (
@@ -33,6 +34,7 @@ from modules.asset.routers import (
 )
 
 asset_router = APIRouter(prefix="/assets")
+asset_router.include_router(asset_integration_router)
 asset_router.include_router(asset_categories_router)
 asset_router.include_router(asset_types_router)
 asset_router.include_router(assets_router)

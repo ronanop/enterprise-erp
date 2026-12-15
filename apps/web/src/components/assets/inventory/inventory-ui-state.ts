@@ -6,11 +6,15 @@
 import type { InventoryPresetId } from "@/components/assets/inventory.types";
 import {
   BRANCH_ALL_VALUE,
+  DEFAULT_ASSET_LIST_SORT,
   EMPTY_INVENTORY_FILTERS,
+  type AssetListSortValue,
   type InventoryFilterValues,
 } from "@/components/assets/shared";
 
 const UI_STATE_KEY = "cr004.inventory.uiState";
+
+const SORT_VALUES = new Set<string>(["assignee_asc", "assignee_desc"]);
 
 export type InventoryUiSnapshot = {
   preset: InventoryPresetId;
@@ -20,6 +24,7 @@ export type InventoryUiSnapshot = {
   appliedFilters: InventoryFilterValues;
   quickSearch: string;
   page: number;
+  sort: AssetListSortValue;
 };
 
 function canUseSessionStorage(): boolean {
@@ -43,6 +48,7 @@ export function peekInventoryUiSnapshot(): InventoryUiSnapshot | null {
     const parsed = JSON.parse(raw) as InventoryUiSnapshot;
     if (!parsed || typeof parsed !== "object") return null;
     const legacyHeader = (parsed as { headerBranchId?: string }).headerBranchId;
+    const sortRaw = typeof parsed.sort === "string" ? parsed.sort : DEFAULT_ASSET_LIST_SORT;
     return {
       preset: parsed.preset ?? "all",
       headerLocationId:
@@ -51,6 +57,7 @@ export function peekInventoryUiSnapshot(): InventoryUiSnapshot | null {
       appliedFilters: { ...EMPTY_INVENTORY_FILTERS, ...parsed.appliedFilters },
       quickSearch: parsed.quickSearch ?? "",
       page: typeof parsed.page === "number" && parsed.page > 0 ? parsed.page : 1,
+      sort: (SORT_VALUES.has(sortRaw) ? sortRaw : DEFAULT_ASSET_LIST_SORT) as AssetListSortValue,
     };
   } catch {
     return null;

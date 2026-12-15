@@ -153,6 +153,9 @@ def create_dc_challan(
         employee_name=body.employee_name,
         employee_phone=body.employee_phone,
         employee_email=body.employee_email,
+        entity_name=body.entity_name,
+        aadhaar_number=body.aadhaar_number,
+        pan_number=body.pan_number,
         remarks=body.remarks,
         company_id=body.company_id,
     )

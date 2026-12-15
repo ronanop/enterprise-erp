@@ -26,7 +26,8 @@ import {
   type InventoryPresetId,
 } from "@/components/assets/inventory.types";
 import {
-  BranchSelector,
+  ASSET_LIST_SORT_OPTIONS,
+  DEFAULT_ASSET_LIST_SORT,
   EmptyState,
   StatusBadge,
   TABLE_SERIAL_HEADER_LABEL,
@@ -34,6 +35,7 @@ import {
   tableRowSerial,
   tableSerialCellClassName,
   tableSerialHeaderClassName,
+  type AssetListSortValue,
   type BranchOption,
   type InventoryFilterOption,
   type InventoryFilterValues,
@@ -47,11 +49,18 @@ import { InventoryExportToolbar } from "@/components/assets/inventory/export/inv
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { applyOperationalGatesToInventoryPermissions } from "@/components/assets/navigation/inventory-permissions";
 import { isOperationalStatus } from "@/components/assets/shared/asset-status";
 import { BRANCH_ALL_VALUE } from "@/components/assets/shared";
-import { Plus } from "lucide-react";
+import { ArrowUpDown, Plus } from "lucide-react";
 import Link from "next/link";
 
 function hasActiveInventoryFilters(
@@ -72,6 +81,8 @@ export type AssetInventoryWorkspaceProps = {
   quickSearch: string;
   onQuickSearchChange: (value: string) => void;
   onQuickSearchSubmit: () => void;
+  sort?: AssetListSortValue;
+  onSortChange?: (value: AssetListSortValue) => void;
   draftFilters: InventoryFilterValues;
   appliedFilters?: InventoryFilterValues;
   onDraftFiltersChange: (patch: Partial<InventoryFilterValues>) => void;
@@ -134,6 +145,8 @@ export function AssetInventoryWorkspace({
   quickSearch,
   onQuickSearchChange,
   onQuickSearchSubmit,
+  sort = DEFAULT_ASSET_LIST_SORT,
+  onSortChange,
   draftFilters,
   appliedFilters,
   onDraftFiltersChange: _onDraftFiltersChange,
@@ -224,13 +237,6 @@ export function AssetInventoryWorkspace({
         description={pageDescription}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <BranchSelector
-              value={headerLocationId}
-              onChange={onHeaderLocationChange}
-              branches={siteLocations}
-              aria-label="Location"
-              allLabel="All"
-            />
             {onExportExcel && onExportCsv ? (
               <InventoryExportToolbar
                 exporting={exportBusy}
@@ -254,7 +260,7 @@ export function AssetInventoryWorkspace({
       <Card className={ASSETS_SURFACE_CARD}>
         <div className="space-y-3 border-b border-border/50 p-4">
           <div
-            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+            className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             data-testid="inventory-search-filter-row"
           >
             <InventorySearchTypeahead
@@ -271,19 +277,53 @@ export function AssetInventoryWorkspace({
               }
               placeholder="Asset tag, name, serial, make, model, employee, status…"
             />
-            <select
-              aria-label="Filter by operational status"
-              data-testid="inventory-status-filter"
-              className="flex h-9 w-full cursor-pointer rounded-md border border-input bg-background px-3 text-sm transition-colors duration-200 sm:w-[13.5rem] sm:shrink-0"
-              value={preset}
-              onChange={(e) => onPresetChange(e.target.value as InventoryPresetId)}
-            >
-              {INVENTORY_PRESETS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <select
+                aria-label="Filter by operational status"
+                data-testid="inventory-status-filter"
+                className="flex h-9 w-full cursor-pointer rounded-md border border-input bg-background px-3 text-sm transition-colors duration-200 sm:w-[13.5rem] sm:shrink-0"
+                value={preset}
+                onChange={(e) => onPresetChange(e.target.value as InventoryPresetId)}
+              >
+                {INVENTORY_PRESETS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <div
+                className="flex w-full shrink-0 items-center gap-2 sm:w-auto"
+                data-testid="inventory-sort-control"
+              >
+                <ArrowUpDown
+                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+                <label htmlFor="inventory-sort-select" className="sr-only">
+                  Sort assets
+                </label>
+                <Select
+                  value={sort}
+                  onValueChange={(value) => onSortChange?.(value as AssetListSortValue)}
+                >
+                  <SelectTrigger
+                    id="inventory-sort-select"
+                    aria-label="Sort assets by employee name"
+                    className="w-full cursor-pointer transition-colors duration-200 sm:w-[12.5rem]"
+                    data-testid="inventory-sort-select"
+                  >
+                    <SelectValue placeholder="Sort by employee" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ASSET_LIST_SORT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value} className="cursor-pointer">
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
           </div>
           <InventoryActiveFilterChips
             filters={currentApplied}

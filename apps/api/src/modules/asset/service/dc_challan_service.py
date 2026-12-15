@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException, ForbiddenException, NotFoundException
+from modules.asset.adapters.hr_profile_port import AssetHrProfileAdapter
 from modules.asset.adapters.master_data_port import AssetMasterDataAdapter
 from modules.asset.adapters.scm_port import AssetScmAdapter
 from modules.asset.domain.enums import (
@@ -56,10 +57,12 @@ from modules.asset.service.dc_challan_file import (
 )
 from modules.asset.service.dc_challan_validator import (
     DcChallanValidator,
-    employee_snapshots_ready,
     format_employee_name,
+    scm_request_ready,
     send_to_scm_snapshot_error,
+    validate_aadhaar_value,
     validate_dc_document_url,
+    validate_pan_value,
 )
 from modules.asset.service.document_number_service import DocumentNumberService
 from modules.asset.storage import StorageBackend, get_storage
@@ -161,6 +164,30 @@ def _blank(value: str | None) -> str | None:
     return stripped or None
 
 
+def _optional_aadhaar(value: object, *, strict: bool) -> str | None:
+    text = _blank(str(value)) if value is not None else None
+    if not text:
+        return None
+    try:
+        return validate_aadhaar_value(text)
+    except DcChallanValidationError:
+        if strict:
+            raise
+        return None
+
+
+def _optional_pan(value: object, *, strict: bool) -> str | None:
+    text = _blank(str(value)) if value is not None else None
+    if not text:
+        return None
+    try:
+        return validate_pan_value(text)
+    except DcChallanValidationError:
+        if strict:
+            raise
+        return None
+
+
 def _append_remark(existing: str | None, remark: str) -> str:
     note = remark.strip()
     current = (existing or "").strip()
@@ -188,6 +215,7 @@ class DcChallanService:
         self._scope = AssetScopeValidator(db)
         self._numbers = DocumentNumberService(db)
         self._master = AssetMasterDataAdapter(db)
+        self._hr = AssetHrProfileAdapter(db)
         self._scm = AssetScmAdapter(db)
         self._audit = AuditService(db)
         self._storage = storage if storage is not None else get_storage()
@@ -260,6 +288,9 @@ class DcChallanService:
         employee_name: str | None = None,
         employee_phone: str | None = None,
         employee_email: str | None = None,
+        entity_name: str | None = None,
+        aadhaar_number: str | None = None,
+        pan_number: str | None = None,
         remarks: str | None = None,
         company_id: UUID | None = None,
     ) -> AstDcChallan:
@@ -288,6 +319,9 @@ class DcChallanService:
             employee_name=employee_name,
             employee_phone=employee_phone,
             employee_email=employee_email,
+            entity_name=entity_name,
+            aadhaar_number=aadhaar_number,
+            pan_number=pan_number,
         )
 
         dc_number = self._numbers.generate(
@@ -339,6 +373,9 @@ class DcChallanService:
             "employee_name",
             "employee_phone",
             "employee_email",
+            "entity_name",
+            "aadhaar_number",
+            "pan_number",
             "asset_name",
             "asset_tag",
             "make",
@@ -350,9 +387,20 @@ class DcChallanService:
         payload = {k: v for k, v in fields.items() if k in allowed and v is not None}
         if "purchase_cost" in payload and payload["purchase_cost"] is not None:
             payload["purchase_cost"] = Decimal(str(payload["purchase_cost"]))
-        for key in ("employee_code", "employee_name", "employee_phone", "employee_email", "remarks"):
+        for key in (
+            "employee_code",
+            "employee_name",
+            "employee_phone",
+            "employee_email",
+            "entity_name",
+            "remarks",
+        ):
             if key in payload:
                 payload[key] = _blank(payload[key]) if isinstance(payload[key], str) else payload[key]
+        if "aadhaar_number" in payload:
+            payload["aadhaar_number"] = validate_aadhaar_value(payload["aadhaar_number"])
+        if "pan_number" in payload:
+            payload["pan_number"] = validate_pan_value(payload["pan_number"])
         if not payload:
             return row
         updated = self._repo.update(ctx, row_id, **payload)
@@ -369,7 +417,7 @@ class DcChallanService:
     def send_to_scm(self, ctx: TenantContext, row_id: UUID) -> AstDcChallan:
         row = self.get(ctx, row_id)
         self._validator.validate_transition(row, DcChallanStatus.SENT_TO_SCM.value)
-        if not employee_snapshots_ready(row):
+        if not scm_request_ready(row):
             raise DcChallanValidationError(send_to_scm_snapshot_error(row))
         now = utcnow()
         self._scm.send_dc_request(
@@ -389,7 +437,10 @@ class DcChallanService:
                 "employee_phone": row.employee_phone,
                 "employee_email": row.employee_email,
                 "deployed_to": getattr(row, "deployed_to", None),
+                "aadhaar_number": getattr(row, "aadhaar_number", None),
+                "pan_number": getattr(row, "pan_number", None),
             },
+            entity_name=getattr(row, "entity_name", None),
             requested_by=ctx.user_id,
             callback_url=CALLBACK_URL_TEMPLATE.format(id=row.id),
         )
@@ -1029,6 +1080,9 @@ class DcChallanService:
         employee_name: str | None = None,
         employee_phone: str | None = None,
         employee_email: str | None = None,
+        entity_name: str | None = None,
+        aadhaar_number: str | None = None,
+        pan_number: str | None = None,
     ) -> dict:
         payload: dict = {}
         if asset is not None:
@@ -1042,6 +1096,7 @@ class DcChallanService:
                     "purchase_cost": asset.purchase_cost,
                 }
             )
+        payload["entity_name"] = _blank(entity_name)
         source = (
             str(getattr(assignment, "employee_source", None) or "").strip()
             if assignment is not None
@@ -1059,6 +1114,8 @@ class DcChallanService:
                 getattr(assignment, "manual_employee_email", None)
             )
             payload["deployed_to"] = _blank(getattr(assignment, "manual_employee_deployed_to", None))
+            payload["aadhaar_number"] = _optional_aadhaar(aadhaar_number, strict=True)
+            payload["pan_number"] = _optional_pan(pan_number, strict=True)
             return payload
         payload["deployed_to"] = None
         if employee_id is not None:
@@ -1069,11 +1126,24 @@ class DcChallanService:
             payload["employee_name"] = _blank(employee_name) or format_employee_name(employee)
             payload["employee_phone"] = _blank(employee_phone) or _blank(getattr(employee, "mobile", None))
             payload["employee_email"] = _blank(employee_email) or employee.email
+            kyc = self._hr.get_kyc_for_employee(ctx, employee_id)
+            if _blank(aadhaar_number):
+                payload["aadhaar_number"] = _optional_aadhaar(aadhaar_number, strict=True)
+            else:
+                payload["aadhaar_number"] = _optional_aadhaar(
+                    kyc.get("aadhaar_number"), strict=False
+                )
+            if _blank(pan_number):
+                payload["pan_number"] = _optional_pan(pan_number, strict=True)
+            else:
+                payload["pan_number"] = _optional_pan(kyc.get("pan_number"), strict=False)
         else:
             payload["employee_code"] = _blank(employee_code)
             payload["employee_name"] = _blank(employee_name)
             payload["employee_phone"] = _blank(employee_phone)
             payload["employee_email"] = _blank(employee_email)
+            payload["aadhaar_number"] = _optional_aadhaar(aadhaar_number, strict=True)
+            payload["pan_number"] = _optional_pan(pan_number, strict=True)
         return payload
 
     def _sync_assignment_delivery_reference(self, ctx: TenantContext, assignment, dc_number: str) -> None:

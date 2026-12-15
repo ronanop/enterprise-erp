@@ -101,16 +101,19 @@ export function buildInventoryListQuery(input: {
   headerLocationId: string;
   page: number;
   pageSize: number;
+  sort?: string;
 }): {
   page: number;
   page_size: number;
   q?: string;
   operational_status?: string;
   location_id?: string;
+  sort?: string;
 } {
   const operational = resolveOperationalStatusForQuery(input.preset, input.filters);
   const locationId =
     input.headerLocationId !== BRANCH_ALL_VALUE ? input.headerLocationId : undefined;
+  const sort = (input.sort ?? "assignee_asc").trim() || "assignee_asc";
 
   return {
     page: input.page,
@@ -118,6 +121,7 @@ export function buildInventoryListQuery(input: {
     q: input.filters.search.trim() || undefined,
     operational_status: operational,
     location_id: locationId,
+    sort,
   };
 }
 

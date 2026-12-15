@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from modules.asset.domain.enums import AssetAssignmentStatus, AssetOperationalStatus
@@ -36,6 +36,8 @@ class AssetListFilters:
     assignment_state: str | None = None  # "assigned" | "unassigned"
     make: str | None = None
     model: str | None = None
+    # newest | assignee_asc | assignee_desc | name_asc
+    sort: str | None = "assignee_asc"
 
 
 @dataclass(frozen=True)
@@ -277,12 +279,69 @@ class AssetRepository(AstScopedRepository):
         total = int(self.db.scalar(count_stmt) or 0)
         rows = list(
             self.db.scalars(
-                stmt.order_by(AstAsset.created_at.desc(), AstAsset.id.desc())
+                stmt.order_by(*self._order_by(filters))
                 .offset(offset)
                 .limit(limit)
             ).all()
         )
         return rows, total
+
+    def _order_by(self, filters: AssetListFilters):
+        sort = (filters.sort or "assignee_asc").strip().lower()
+        if sort == "assignee_desc":
+            return (
+                self._assignee_sort_name(filters.company_id).desc().nulls_last(),
+                AstAsset.asset_name.asc(),
+                AstAsset.id.asc(),
+            )
+        return (
+            self._assignee_sort_name(filters.company_id).asc().nulls_last(),
+            AstAsset.asset_name.asc(),
+            AstAsset.id.asc(),
+        )
+
+    @staticmethod
+    def _assignee_sort_name(company_id: UUID | None):
+        """Lowercased display name for the active assignment (manual name or employee)."""
+        full_name = func.trim(
+            func.concat(
+                func.coalesce(EmployeeRead.first_name, ""),
+                " ",
+                func.coalesce(EmployeeRead.last_name, ""),
+            )
+        )
+        display = func.nullif(
+            func.trim(
+                func.coalesce(
+                    func.nullif(func.trim(AstAssetAssignment.manual_employee_name), ""),
+                    full_name,
+                )
+            ),
+            "",
+        )
+        return (
+            select(func.lower(display))
+            .select_from(AstAssetAssignment)
+            .outerjoin(
+                EmployeeRead,
+                and_(
+                    EmployeeRead.id == AstAssetAssignment.employee_id,
+                    EmployeeRead.is_deleted.is_(False),
+                ),
+            )
+            .where(
+                AstAssetAssignment.asset_id == AstAsset.id,
+                (
+                    AstAssetAssignment.company_id == company_id
+                    if company_id is not None
+                    else true()
+                ),
+                AstAssetAssignment.is_deleted.is_(False),
+                AstAssetAssignment.status == _ACTIVE_ASSIGNMENT,
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
 
     @staticmethod
     def _exists_active_assignment(

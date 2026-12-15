@@ -26,6 +26,7 @@ Sent conceptually when status moves `PENDING` → `SENT_TO_SCM`. Adapter is log-
 {
   "dc_number": "DC-2026-000001",
   "dc_challan_id": "uuid",
+  "entity_name": "Cache Digitech Pvt Ltd",
   "asset": {
     "asset_name": "string",
     "asset_tag": "AST-…",
@@ -39,19 +40,25 @@ Sent conceptually when status moves `PENDING` → `SENT_TO_SCM`. Adapter is log-
         "employee_name": "string",
         "employee_phone": "string | null",
         "employee_email": "string | null",
-        "deployed_to": "string | null"
+        "deployed_to": "string | null",
+        "aadhaar_number": "string",
+        "pan_number": "string"
       },
   "requested_by": "uuid",
   "callback_url": "/api/v1/assets/asset-dc-challans/{id}/scm-callback"
 }
 ```
 
+IT Admin creates a DC for a **specific asset**, confirms **employee name**, fills **entity**, and ensures **Aadhaar/PAN** (auto-filled from HR employee profile when linked; editable while `PENDING`). Send-to-SCM is blocked until entity + KYC + laptop identity (tag/name and serial or make+model) are present.
+
 Send-to-SCM employee snapshot rules, branched by assignment `employee_source`:
 
 | Source | Required | Optional | Notes |
 |---|---|---|---|
-| `MASTER_DATA` (directory) | `employee_code`, `employee_name`, `employee_email` | `employee_phone` (soft warning if blank) | Unchanged from the previous lock. |
-| `MANUAL_ENTRY` (off-directory / deployed staff) | `employee_name`, `employee_phone` | `employee_email` (soft warning if blank: sending is still allowed) | `employee_code` is **absent / null** — it is not required and must not be treated as missing. `deployed_to` is snapshotted from the assignment (free text, e.g. `"Airtel — Gurugram office"`) and may be present on the outbound payload. |
+| `MASTER_DATA` (directory) | `employee_code`, `employee_name`, `employee_email` | `employee_phone` (soft warning if blank) | KYC auto-filled from HR profile when available. |
+| `MANUAL_ENTRY` (off-directory / deployed staff) | `employee_name`, `employee_phone` | `employee_email` (soft warning if blank: sending is still allowed) | `employee_code` is **absent / null**. `deployed_to` is snapshotted from the assignment. Aadhaar/PAN must be entered on the DC. |
+
+Also required on every send: `entity_name`, `aadhaar_number`, `pan_number`, and laptop snapshot (`asset_tag`/`asset_name` plus `serial_number` or make+model).
 
 `employee_code` may legitimately be null for manually-entered employees. `deployed_to` is null for directory employees.
 

@@ -10,6 +10,7 @@ import {
 } from "@/components/assets/navigation/dc-challan-navigation";
 import { StatusBadge } from "@/components/assets/shared";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { listEmployeeDirectory } from "@/lib/org-options";
 import { cn } from "@/lib/utils";
@@ -98,6 +99,10 @@ export function DcChallanCreateDialog({
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [employeeName, setEmployeeName] = useState("");
+  const [entityName, setEntityName] = useState("");
+  const [aadhaarNumber, setAadhaarNumber] = useState("");
+  const [panNumber, setPanNumber] = useState("");
 
   const locked = Boolean(lockPrefill && initialAssetId);
 
@@ -108,6 +113,10 @@ export function DcChallanCreateDialog({
     setAsset(null);
     setAssignment(null);
     setAssignmentChoices([]);
+    setEmployeeName("");
+    setEntityName("");
+    setAadhaarNumber("");
+    setPanNumber("");
     if (!initialAssetId) return;
 
     let cancelled = false;
@@ -209,9 +218,18 @@ export function DcChallanCreateDialog({
     };
   }, [open, asset, initialAssignmentId]);
 
+  useEffect(() => {
+    if (!assignment?.employeeLabel) return;
+    setEmployeeName((prev) => prev.trim() || assignment.employeeLabel || "");
+  }, [assignment]);
+
   const submit = async () => {
     if (!asset) {
       setError("Select an asset to create a DC challan.");
+      return;
+    }
+    if (!entityName.trim()) {
+      setError("Entity is required for the SCM request.");
       return;
     }
     setSubmitting(true);
@@ -220,6 +238,10 @@ export function DcChallanCreateDialog({
       const row = await dcChallanService.create({
         asset_id: asset.id,
         assignment_id: assignment?.id,
+        employee_name: employeeName.trim() || undefined,
+        entity_name: entityName.trim(),
+        aadhaar_number: aadhaarNumber.trim() || undefined,
+        pan_number: panNumber.trim() || undefined,
       });
       onCreated(row);
       onOpenChange(false);
@@ -258,7 +280,7 @@ export function DcChallanCreateDialog({
           Create DC Challan
         </h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Employee allocations only when linking an assignment. Case 2 (asset only) is allowed.
+          Specific asset DC for SCM — IT fills employee + entity; Aadhaar/PAN from HR (or enter if missing).
         </p>
 
         <div className="mt-4 space-y-4">
@@ -384,6 +406,64 @@ export function DcChallanCreateDialog({
             <p className="rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-sm">
               Link to current assignment: {assignment?.documentNumber}
             </p>
+          ) : null}
+
+          {asset ? (
+            <div className="space-y-3 rounded-lg border border-border/80 p-3">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                SCM request details
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="dc-create-employee-name">Employee name</Label>
+                <Input
+                  id="dc-create-employee-name"
+                  value={employeeName}
+                  onChange={(e) => setEmployeeName(e.target.value)}
+                  placeholder={assignment?.employeeLabel ?? "Employee full name"}
+                  className="transition-colors duration-200"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="dc-create-entity">Entity</Label>
+                <Input
+                  id="dc-create-entity"
+                  value={entityName}
+                  onChange={(e) => setEntityName(e.target.value)}
+                  placeholder="Billing / legal entity for challan"
+                  className="transition-colors duration-200"
+                  required
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dc-create-aadhaar">Aadhaar (HR)</Label>
+                  <Input
+                    id="dc-create-aadhaar"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={aadhaarNumber}
+                    onChange={(e) => setAadhaarNumber(e.target.value)}
+                    placeholder="12-digit / HR profile"
+                    className="transition-colors duration-200"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dc-create-pan">PAN (HR)</Label>
+                  <Input
+                    id="dc-create-pan"
+                    autoComplete="off"
+                    value={panNumber}
+                    onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                    placeholder="ABCDE1234F / HR profile"
+                    className="transition-colors duration-200"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Linked employees auto-fill KYC from HR on create when available. You can still
+                correct values before Send to SCM.
+              </p>
+            </div>
           ) : null}
 
           {error ? (

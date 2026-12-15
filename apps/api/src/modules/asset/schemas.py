@@ -2004,6 +2004,9 @@ class DcChallanCreate(BaseModel):
     employee_name: str | None = None
     employee_phone: str | None = None
     employee_email: str | None = None
+    entity_name: str | None = Field(default=None, max_length=255)
+    aadhaar_number: str | None = Field(default=None, max_length=20)
+    pan_number: str | None = Field(default=None, max_length=20)
     remarks: str | None = None
 
 
@@ -2012,6 +2015,9 @@ class DcChallanUpdate(BaseModel):
     employee_name: str | None = None
     employee_phone: str | None = None
     employee_email: str | None = None
+    entity_name: str | None = Field(default=None, max_length=255)
+    aadhaar_number: str | None = Field(default=None, max_length=20)
+    pan_number: str | None = Field(default=None, max_length=20)
     asset_name: str | None = None
     asset_tag: str | None = None
     make: str | None = None
@@ -2040,6 +2046,9 @@ class DcChallanResponse(OrmModel):
     employee_phone: str | None = None
     employee_email: str | None = None
     deployed_to: str | None = None
+    entity_name: str | None = None
+    aadhaar_number: str | None = None
+    pan_number: str | None = None
     asset_name: str | None = None
     asset_tag: str | None = None
     make: str | None = None

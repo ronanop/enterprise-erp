@@ -121,6 +121,27 @@ class Settings(BaseSettings):
         alias="ASSET_DC_CHALLAN_SCM_API_KEY",
         description="Shared secret for SCM callback POST on asset DC challans.",
     )
+    asset_integration_api_key: str = Field(
+        default="",
+        alias="ASSET_INTEGRATION_API_KEY",
+        description=(
+            "Shared secret for HRMS pull of assigned IT assets "
+            "(X-Asset-Integration-Key). When set, skips UI key rotation."
+        ),
+    )
+    asset_integration_tenant_id: str = Field(
+        default="",
+        alias="ASSET_INTEGRATION_TENANT_ID",
+        description=(
+            "Tenant UUID that ASSET_INTEGRATION_API_KEY maps to "
+            "(required when env key is set)."
+        ),
+    )
+    asset_integration_base_path: str = Field(
+        default="/api/v1/assets/integration",
+        alias="ASSET_INTEGRATION_BASE_PATH",
+        description="Public base path advertised for Asset → HRMS pull APIs.",
+    )
     asset_dc_challan_scm_allowed_hosts: str = Field(
         default="",
         alias="ASSET_DC_CHALLAN_SCM_ALLOWED_HOSTS",
