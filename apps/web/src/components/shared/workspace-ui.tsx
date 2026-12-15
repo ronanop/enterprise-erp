@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { FormEventHandler, ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 
@@ -23,11 +23,18 @@ export const SECTION_TITLE = cn(
 export function WorkspacePage({
   children,
   className,
+  onChange,
 }: {
   children: ReactNode;
   className?: string;
+  /** Bubbles from form controls — used for unsaved-change tracking. */
+  onChange?: FormEventHandler<HTMLDivElement>;
 }) {
-  return <div className={cn("space-y-4", className)}>{children}</div>;
+  return (
+    <div className={cn("space-y-4", className)} onChange={onChange}>
+      {children}
+    </div>
+  );
 }
 
 export function InfoBanner({ children }: { children: ReactNode }) {

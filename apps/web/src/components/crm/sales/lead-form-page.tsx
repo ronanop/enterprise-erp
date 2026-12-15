@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -69,6 +69,7 @@ import {
 } from "@/lib/crm/lead-sourcing-channels";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { formFieldsMap, pushRequired } from "@/lib/crm/crm-settings-ui";
 import { ApiClientError, authService } from "@/services/api-client";
 import type { UserProfile } from "@/types/api";
@@ -226,6 +227,26 @@ export function LeadFormPage({
   const [masterOemNames, setMasterOemNames] = useState<string[]>([]);
   const [distributorRows, setDistributorRows] = useState<LeadPartnerRow[]>([emptyLeadPartnerRow()]);
   const [distributorNameOptions, setDistributorNameOptions] = useState<string[]>(["IN STOCK"]);
+  const [dirty, setDirty] = useState(false);
+  const trackEditsRef = useRef(false);
+
+  useEffect(() => {
+    if (loading) {
+      trackEditsRef.current = false;
+      return;
+    }
+    setDirty(false);
+    const id = window.requestAnimationFrame(() => {
+      trackEditsRef.current = true;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [loading]);
+
+  const markDirty = useCallback(() => {
+    if (trackEditsRef.current) setDirty(true);
+  }, []);
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   const industryCatalogValues = useMemo(() => {
     const opts = catalogOptions(settings, "industries");
@@ -503,10 +524,12 @@ export function LeadFormPage({
   }, [load]);
 
   function set<K extends keyof LeadCreateFromCompanyInput>(key: K, value: LeadCreateFromCompanyInput[K]) {
+    markDirty();
     setForm((f) => ({ ...f, [key]: value }));
   }
 
   function onProductTypesChange(types: string[]) {
+    markDirty();
     setForm((f) => {
       const options = new Set(subProductOptionsForTypes(types));
       const keepCategories = parseLeadSubProductCategories(f.sub_product_category).filter((cat) =>
@@ -531,6 +554,7 @@ export function LeadFormPage({
   }
 
   function onSubProductCategoriesChange(categories: string[]) {
+    markDirty();
     setForm((f) => ({
       ...f,
       sub_product_category: formatLeadSubProductCategories(categories),
@@ -561,6 +585,7 @@ export function LeadFormPage({
   const sourcingChannels = parseLeadSourcingChannels(form.deal_type);
 
   function setSourcingChannel(kind: "hardware" | "service", value: string | string[]) {
+    markDirty();
     setForm((f) => {
       const types = parseLeadProductTypes(f.product_type);
       const next = { ...parseLeadSourcingChannels(f.deal_type) };
@@ -590,11 +615,13 @@ export function LeadFormPage({
   }
 
   function onOemRowsChange(rows: LeadPartnerRow[]) {
+    markDirty();
     setOemRows(rows);
     setForm((f) => ({ ...f, ...formatOemPartnerFields(rows) }));
   }
 
   function onDistributorRowsChange(rows: LeadPartnerRow[]) {
+    markDirty();
     setDistributorRows(rows);
     setForm((f) => ({ ...f, ...formatDistributorPartnerFields(rows) }));
   }
@@ -619,6 +646,7 @@ export function LeadFormPage({
   }, [distributorRows, distributorCatalogOptions]);
 
   function onEntityPickChange(value: string) {
+    markDirty();
     setEntityPick(value);
     if (!value) {
       setForm((f) => ({
@@ -791,6 +819,8 @@ export function LeadFormPage({
           ...payload,
           version: existingLead.version,
         });
+        trackEditsRef.current = false;
+        setDirty(false);
         if (existingLead.converted_opportunity_id) {
           router.push(`/crm/opportunities/${existingLead.converted_opportunity_id}`);
         } else {
@@ -799,6 +829,8 @@ export function LeadFormPage({
         return;
       }
       const lead = await createLeadFromCompany(companyAccountId, payload);
+      trackEditsRef.current = false;
+      setDirty(false);
       router.push(`/crm/leads/${lead.id}`);
     } catch (err) {
       setError(
@@ -841,7 +873,7 @@ export function LeadFormPage({
   }
 
   return (
-    <CrmPage>
+    <CrmPage onChange={markDirty}>
       {error ? <CrmErrorBanner>{error}</CrmErrorBanner> : null}
 
       {isEdit && existingLead && blueprint ? (
@@ -1299,7 +1331,14 @@ export function LeadFormPage({
         </div>
       </CrmSection>
 
-      <CrmCustomFieldsSection entity="lead" values={customFields} onChange={setCustomFields} />
+      <CrmCustomFieldsSection
+        entity="lead"
+        values={customFields}
+        onChange={(next) => {
+          markDirty();
+          setCustomFields(next);
+        }}
+      />
 
       <CrmSection title="Lead Remarks" icon={MessageSquareText}>
         <FinanceField label="Remarks">

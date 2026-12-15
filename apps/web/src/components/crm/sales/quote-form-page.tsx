@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { quoteServiceTypeOptions } from "@/services/crm-settings-service";
 import { formFieldsMap, pushRequired } from "@/lib/crm/crm-settings-ui";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
@@ -301,6 +302,26 @@ export function QuoteFormPage({
   const [openingVendorKey, setOpeningVendorKey] = useState<string | null>(null);
   const [leadProductType, setLeadProductType] = useState<string | null>(null);
   const [leadSubProductCategories, setLeadSubProductCategories] = useState<string[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const trackEditsRef = useRef(false);
+
+  useEffect(() => {
+    if (loading) {
+      trackEditsRef.current = false;
+      return;
+    }
+    setDirty(false);
+    const id = window.requestAnimationFrame(() => {
+      trackEditsRef.current = true;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [loading]);
+
+  const markDirty = useCallback(() => {
+    if (trackEditsRef.current) setDirty(true);
+  }, []);
+
+  useUnsavedChangesWarning(dirty && !saving);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -538,11 +559,13 @@ export function QuoteFormPage({
   }, [load]);
 
   function setField<K extends keyof QuoteDraft>(key: K, value: QuoteDraft[K]) {
+    markDirty();
     setForm((current) => ({ ...current, [key]: value }));
   }
 
   function copyAddress(direction: "billing_to_shipping" | "shipping_to_billing") {
-    setForm((current) =>
+    markDirty();
+    setForm((current) => {
       direction === "billing_to_shipping"
         ? {
           ...current,
@@ -591,6 +614,7 @@ export function QuoteFormPage({
           : `${valid.length} vendor quotations ready — will upload when you save the quote.`,
       );
     }
+    markDirty();
     setVendorQuotes((current) => {
       const keys = new Set(
         current.map((row) =>
@@ -638,10 +662,12 @@ export function QuoteFormPage({
         return;
       }
     }
+    markDirty();
     setVendorQuotes((current) => current.filter((item) => item.key !== row.key));
   }
 
   function setLine(key: string, field: keyof Omit<LineDraft, "key">, value: string) {
+    markDirty();
     setLines((current) =>
       current.map((line) => (line.key === key ? { ...line, [field]: value } : line)),
     );
@@ -792,12 +818,18 @@ export function QuoteFormPage({
   }
 
   function addLineRow(lineType: string) {
+    markDirty();
     const defaultSub =
       leadSubProductCategories.length === 1 ? leadSubProductCategories[0] : "";
     setLines((current) => [
       ...current,
       { ...newLine(lineType), sub_product_category: defaultSub },
     ]);
+  }
+
+  function removeLineRow(key: string) {
+    markDirty();
+    setLines((current) => current.filter((row) => row.key !== key));
   }
 
   function renderSubProductSelect(line: LineDraft) {
@@ -924,12 +956,16 @@ export function QuoteFormPage({
               ? uploadErr.message
               : "Vendor quotation upload failed after quote create";
           window.alert(message);
+          trackEditsRef.current = false;
+          setDirty(false);
           router.push(`/crm/quotes/${created.id}/edit`);
           return;
         }
         savedId = created.id;
       }
 
+      trackEditsRef.current = false;
+      setDirty(false);
       router.push(`/crm/quotes/${savedId}`);
     } catch (err) {
       setError(
@@ -956,7 +992,10 @@ export function QuoteFormPage({
   const backLabel = isEdit ? formatCrmCode(quote?.quote_no) || "Quote" : "Opportunity";
 
   return (
-    <CrmPage className="grid min-w-0 max-w-full grid-cols-1 gap-4 overflow-x-clip space-y-0">
+    <CrmPage
+      className="grid min-w-0 max-w-full grid-cols-1 gap-4 overflow-x-clip space-y-0"
+      onChange={markDirty}
+    >
       <Link
         href={backHref}
         className="inline-flex w-fit cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80"
@@ -1355,9 +1394,7 @@ export function QuoteFormPage({
                             size="icon-xs"
                             className="cursor-pointer text-destructive"
                             disabled={lines.length <= 1}
-                            onClick={() =>
-                              setLines((current) => current.filter((row) => row.key !== line.key))
-                            }
+                            onClick={() => removeLineRow(line.key)}
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
@@ -1508,9 +1545,7 @@ export function QuoteFormPage({
                             size="icon-xs"
                             className="cursor-pointer text-destructive"
                             disabled={lines.length <= 1}
-                            onClick={() =>
-                              setLines((current) => current.filter((row) => row.key !== line.key))
-                            }
+                            onClick={() => removeLineRow(line.key)}
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
@@ -1546,7 +1581,14 @@ export function QuoteFormPage({
         </div>
       </CrmListPanel>
 
-      <CrmCustomFieldsSection entity="quote" values={customFields} onChange={setCustomFields} />
+      <CrmCustomFieldsSection
+        entity="quote"
+        values={customFields}
+        onChange={(next) => {
+          markDirty();
+          setCustomFields(next);
+        }}
+      />
 
       <RequiredFieldsDialog
         open={mandateOpen}

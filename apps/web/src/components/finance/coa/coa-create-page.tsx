@@ -76,9 +76,6 @@ export function CoaCreatePage() {
           <Link
             href="/finance/chart-of-accounts"
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium transition-colors hover:bg-muted"
-            onClick={(e) => {
-              if (isDirty && !window.confirm("Discard unsaved changes?")) e.preventDefault();
-            }}
           >
             <ArrowLeft className="size-3.5" /> Cancel
           </Link>

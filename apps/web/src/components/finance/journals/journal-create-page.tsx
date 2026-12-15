@@ -476,11 +476,6 @@ export function JournalCreatePage() {
           <Link
             href="/finance/journals"
             className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-border/80 bg-card px-3 text-sm font-medium transition-colors duration-200 hover:bg-muted"
-            onClick={(e) => {
-              if (isDirty && !window.confirm("Discard unsaved changes?")) {
-                e.preventDefault();
-              }
-            }}
           >
             Cancel
           </Link>

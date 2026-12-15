@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, Plus, Trash2 } from "lucide-react";
@@ -44,6 +44,7 @@ import { ApiClientError } from "@/services/api-client";
 import { extractCustomerPo } from "@/services/crm-deal-controls-service";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
+import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { formFieldsMap, pushRequired } from "@/lib/crm/crm-settings-ui";
 import { loadCrmDistributorOptions } from "@/lib/crm/lead-distributor-options";
 import { computeFinanceCostPct } from "@/lib/crm/ovf-finance-cost";
@@ -309,6 +310,27 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   const [leadProductType, setLeadProductType] = useState<string | null>(null);
   const [marginInputsDirty, setMarginInputsDirty] = useState(false);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
+  const [dirty, setDirty] = useState(false);
+  const trackEditsRef = useRef(false);
+
+  useEffect(() => {
+    if (loading) {
+      trackEditsRef.current = false;
+      return;
+    }
+    setDirty(false);
+    const id = window.requestAnimationFrame(() => {
+      trackEditsRef.current = true;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [loading]);
+
+  const markDirty = useCallback(() => {
+    if (trackEditsRef.current) setDirty(true);
+  }, []);
+
+  useUnsavedChangesWarning(dirty && !saving);
+
   const showSupportingItems = opportunityIncludesServices(opportunity, leadProductType);
   const freightBlocked =
     freightPending ||
@@ -710,6 +732,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }, [load]);
 
   function setField<K extends keyof OvfDraft>(key: K, value: OvfDraft[K]) {
+    markDirty();
     if (
       key === "vendor_payment_days" ||
       key === "customer_payment_days" ||
@@ -721,11 +744,13 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }
 
   function onCustomerRowsChange(rows: CustomerChargeRow[]) {
+    markDirty();
     setMarginInputsDirty(true);
     setCustomerRows(rows);
   }
 
   function onVendorRowsChange(rows: VendorChargeRow[]) {
+    markDirty();
     setMarginInputsDirty(true);
     setVendorRows(rows);
   }
@@ -835,6 +860,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }
 
   function updatePoDraft(key: string, patch: Partial<PoDraft>) {
+    markDirty();
     setPoDrafts((current) =>
       current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)),
     );
@@ -842,6 +868,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
 
   function addPoDraft() {
     if (saving) return;
+    markDirty();
     const anchor = poDrafts[0];
     const next = emptyPoDraft({
       // Same customer: start from the first ship-to's state/country, user edits the address.
@@ -859,6 +886,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
 
   function removePoDraft(key: string) {
     if (saving || poDrafts.length <= 1) return;
+    markDirty();
     const remaining = poDrafts.filter((draft) => draft.key !== key);
     setPoDrafts(remaining);
     setCustomerRows((rows) =>
@@ -1093,6 +1121,8 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           total_margin_pct: payload.total_margin_pct,
           finance_cost_pct: payload.finance_cost_pct,
         });
+        trackEditsRef.current = false;
+        setDirty(false);
         router.push(`/crm/ovf/${saved.id}`);
         return;
       }
@@ -1112,6 +1142,8 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         { listOvfLines, addOvfLine, updateOvfLine, createAttachment, fileToBase64 },
         poIdMapFrom(created.customer_pos),
       );
+      trackEditsRef.current = false;
+      setDirty(false);
       router.push(`/crm/ovf/${created.id}`);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : isEdit ? "Failed to update OVF" : "Failed to create OVF");
@@ -1130,7 +1162,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   const backLabel = isEdit ? ovf?.ovf_no ?? "OVF" : "Opportunity";
 
   return (
-    <CrmPage>
+    <CrmPage onChange={markDirty}>
       <Link
         href={backHref}
         className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80"
@@ -1453,7 +1485,14 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         disabled={saving}
       />
 
-      <CrmCustomFieldsSection entity="ovf" values={customFields} onChange={setCustomFields} />
+      <CrmCustomFieldsSection
+        entity="ovf"
+        values={customFields}
+        onChange={(next) => {
+          markDirty();
+          setCustomFields(next);
+        }}
+      />
 
       <RequiredFieldsDialog
         open={mandateOpen}
