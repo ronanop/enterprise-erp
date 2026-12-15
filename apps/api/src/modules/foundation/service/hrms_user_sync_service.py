@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.exceptions import ConflictException
@@ -114,51 +115,59 @@ class HrmsUserSyncService:
         valid_user_ids: set[UUID] = set()
 
         for email, group in by_email.items():
-            user, was_created = self._login_for(
-                tenant_id=tenant_id, email=email, employees=group, actor_user_id=actor_user_id
-            )
-            if user is None:
+            try:
+                with self._db.begin_nested():
+                    user, was_created = self._login_for(
+                        tenant_id=tenant_id,
+                        email=email,
+                        employees=group,
+                        actor_user_id=actor_user_id,
+                    )
+                    if user is None:
+                        skipped += 1
+                        continue
+                    created += int(was_created)
+                    valid_user_ids.add(user.id)
+
+                    changed = False
+                    if user.is_deleted:
+                        user.is_deleted = False
+                        user.deleted_at = None
+                        user.deleted_by = None
+                        changed = True
+                    if user.status == "inactive":
+                        user.status = "active"
+                        changed = True
+                    first = group[0]
+                    hr_name = f"{first.first_name} {first.last_name}".replace(" .", "").strip()
+                    if hr_name and user.display_name != hr_name:
+                        user.display_name = hr_name
+                        changed = True
+                    if user.email != email:
+                        conflict = self._find_user_by_email(tenant_id, email)
+                        if conflict is None or conflict.id == user.id:
+                            user.email = email
+                            changed = True
+
+                    for emp in group:
+                        if emp.user_id != user.id:
+                            if emp.user_id is None:
+                                linked += 1
+                            self._employees.link_user(emp.id, user.id, updated_by=actor_user_id)
+                    if user.employee_id is None or user.employee_id not in {e.id for e in group}:
+                        user.employee_id = first.id
+                        changed = True
+                    updated += int(changed and not was_created)
+
+                    self._org.ensure_default_scope(
+                        tenant_id=tenant_id,
+                        user_id=user.id,
+                        company_id=first.company_id,
+                        branch_id=first.branch_id,
+                    )
+            except IntegrityError:
                 skipped += 1
                 continue
-            created += int(was_created)
-            valid_user_ids.add(user.id)
-
-            changed = False
-            if user.is_deleted:
-                user.is_deleted = False
-                user.deleted_at = None
-                user.deleted_by = None
-                changed = True
-            if user.status == "inactive":
-                user.status = "active"
-                changed = True
-            first = group[0]
-            hr_name = f"{first.first_name} {first.last_name}".replace(" .", "").strip()
-            if hr_name and user.display_name != hr_name:
-                user.display_name = hr_name
-                changed = True
-            if user.email != email:
-                conflict = self._find_user_by_email(tenant_id, email)
-                if conflict is None or conflict.id == user.id:
-                    user.email = email
-                    changed = True
-
-            for emp in group:
-                if emp.user_id != user.id:
-                    if emp.user_id is None:
-                        linked += 1
-                    self._employees.link_user(emp.id, user.id, updated_by=actor_user_id)
-            if user.employee_id is None or user.employee_id not in {e.id for e in group}:
-                user.employee_id = first.id
-                changed = True
-            updated += int(changed and not was_created)
-
-            self._org.ensure_default_scope(
-                tenant_id=tenant_id,
-                user_id=user.id,
-                company_id=first.company_id,
-                branch_id=first.branch_id,
-            )
 
         deactivated = self._deactivate_not_onboarded(
             tenant_id=tenant_id,

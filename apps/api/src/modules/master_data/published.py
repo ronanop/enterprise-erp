@@ -124,7 +124,12 @@ class EmployeeCommands:
         row.is_deleted = True
         row.deleted_at = datetime.now(timezone.utc)
         row.deleted_by = deleted_by
-        row.employee_code = f"{row.employee_code}-DEL-{suffix}"[:50]
+        # Keep the unique suffix (id + caller suffix). Truncating a long code+suffix
+        # from the left used to collide on uk_master_employee_company_code mid-sync.
+        unique_tail = f"-DEL-{row.id.hex[:8]}-{suffix}"
+        base_budget = max(1, 50 - len(unique_tail))
+        base = (row.employee_code or "EMP")[:base_budget]
+        row.employee_code = f"{base}{unique_tail}"[:50]
         row.email = f"deleted-{row.id.hex[:12]}-{suffix}@cleared.local"[:255]
         self._touch(row, deleted_by)
 

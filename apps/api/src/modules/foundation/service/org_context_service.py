@@ -58,6 +58,9 @@ class OrgContextService:
         company_id: UUID,
         branch_id: UUID | None,
     ) -> None:
+        """Ensure a default org scope row exists. Flush only — never commit mid-request."""
+        from sqlalchemy.exc import IntegrityError
+
         existing = self._scopes.get_default_scope(user_id, tenant_id)
         if existing:
             return
@@ -65,21 +68,26 @@ class OrgContextService:
             if row.company_id == company_id:
                 if not row.is_default:
                     row.is_default = True
-                    self._db.commit()
+                    self._db.flush()
                 return
-        self._db.add(
-            SecUserOrgScope(
-                id=uuid4(),
-                tenant_id=tenant_id,
-                user_id=user_id,
-                company_id=company_id,
-                branch_id=branch_id,
-                is_default=True,
-                assigned_at=utcnow(),
-                assigned_by=None,
-            )
-        )
-        self._db.commit()
+        try:
+            with self._db.begin_nested():
+                self._db.add(
+                    SecUserOrgScope(
+                        id=uuid4(),
+                        tenant_id=tenant_id,
+                        user_id=user_id,
+                        company_id=company_id,
+                        branch_id=branch_id,
+                        is_default=True,
+                        assigned_at=utcnow(),
+                        assigned_by=None,
+                    )
+                )
+                self._db.flush()
+        except IntegrityError:
+            # Concurrent / duplicate (user, company, branch) — scope already present.
+            self._db.expire_all()
 
     def get_tenant_primary_org(self, tenant_id: UUID) -> tuple[OrgCompany | None, OrgBranch | None]:
         return self._get_tenant_primary_org(tenant_id)

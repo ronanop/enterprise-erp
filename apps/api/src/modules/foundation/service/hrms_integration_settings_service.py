@@ -11,6 +11,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from core.exceptions import AppException
@@ -486,14 +487,20 @@ class HrmsIntegrationSettingsService:
                 unchanged += 1
                 continue
 
-            result = self._upsert_employee(
-                tenant_id=tenant_id,
-                company_id=company_id,
-                branch_id=branch_id,
-                department_id=department_id,
-                data=data,
-                actor_user_id=actor_user_id,
-            )
+            try:
+                with self._db.begin_nested():
+                    result = self._upsert_employee(
+                        tenant_id=tenant_id,
+                        company_id=company_id,
+                        branch_id=branch_id,
+                        department_id=department_id,
+                        data=data,
+                        actor_user_id=actor_user_id,
+                    )
+            except IntegrityError:
+                # Email/code unique clash for one remote row must not abort the whole sync.
+                skipped += 1
+                continue
             if result == "created":
                 created += 1
                 changed_rows.append(row)
@@ -1041,8 +1048,6 @@ class HrmsIntegrationSettingsService:
                 continue
 
             # Local/fallback DBs may lag HR profile migrations; never fail employee sync.
-            from sqlalchemy.exc import ProgrammingError, DataError
-
             try:
                 with self._db.begin_nested():
                     self._upsert_hr_employee_profile_from_remote(
@@ -1050,7 +1055,7 @@ class HrmsIntegrationSettingsService:
                         data=data,
                         actor_user_id=actor_user_id,
                     )
-            except (ProgrammingError, DataError):
+            except (ProgrammingError, DataError, IntegrityError):
                 pass
 
             if emp.user_id is None:
@@ -1066,7 +1071,7 @@ class HrmsIntegrationSettingsService:
                         data=data,
                         actor_user_id=actor_user_id,
                     )
-            except (ProgrammingError, DataError):
+            except (ProgrammingError, DataError, IntegrityError):
                 pass
 
     def _raw(self, tenant_id: UUID, key: str) -> str | None:
@@ -1288,12 +1293,17 @@ class HrmsIntegrationSettingsService:
         for emp in rows:
             if emp.id in keep_ids:
                 continue
-            self._employees.soft_delete_freeing_identity(
-                emp.id,
-                suffix=f"{stamp}-{pruned}",
-                deleted_by=actor_user_id,
-            )
-            pruned += 1
+            try:
+                with self._db.begin_nested():
+                    self._employees.soft_delete_freeing_identity(
+                        emp.id,
+                        suffix=f"{stamp}-{pruned}",
+                        deleted_by=actor_user_id,
+                    )
+                pruned += 1
+            except IntegrityError:
+                # Skip a single prune collision; continue clearing the rest.
+                continue
         return pruned
 
     def _fetch_all_attendance(self, tenant_id: UUID) -> list[dict[str, Any]]:
@@ -1655,6 +1665,59 @@ class HrmsIntegrationSettingsService:
         row.version = int(row.version or 1) + 1
         return True
 
+    def _employee_by_code(
+        self, *, tenant_id: UUID, company_id: UUID, code: str
+    ) -> MasterEmployee | None:
+        return self._db.scalar(
+            select(MasterEmployee)
+            .where(
+                MasterEmployee.tenant_id == tenant_id,
+                MasterEmployee.company_id == company_id,
+                MasterEmployee.employee_code == code,
+            )
+            .order_by(MasterEmployee.is_deleted.asc(), MasterEmployee.created_at.asc())
+            .limit(1)
+        )
+
+    def _email_in_use(
+        self,
+        *,
+        tenant_id: UUID,
+        company_id: UUID,
+        email: str,
+        exclude_id: UUID | None,
+    ) -> bool:
+        email_key = pii_lookup(email)
+        if not email_key:
+            return False
+        stmt = select(MasterEmployee.id).where(
+            MasterEmployee.tenant_id == tenant_id,
+            MasterEmployee.company_id == company_id,
+            MasterEmployee.email_lookup == email_key,
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(MasterEmployee.id != exclude_id)
+        return self._db.scalar(stmt.limit(1)) is not None
+
+    def _safe_email_for(
+        self,
+        *,
+        tenant_id: UUID,
+        company_id: UUID,
+        email: str,
+        code: str,
+        exclude_id: UUID | None,
+    ) -> str:
+        """Prefer HRMS email; fall back to code-local when another master row owns it."""
+        if not self._email_in_use(
+            tenant_id=tenant_id,
+            company_id=company_id,
+            email=email,
+            exclude_id=exclude_id,
+        ):
+            return email
+        return f"{code.lower()}@hr-login.local"
+
     def _upsert_employee(
         self,
         *,
@@ -1695,33 +1758,43 @@ class HrmsIntegrationSettingsService:
         doj = _parse_date(data.get("date_of_joining")) or date.today()
         dol = _parse_date(data.get("date_of_leaving"))
         is_manager = bool(data.get("is_manager"))
-        fields = dict(
-            code=code,
-            email=email,
-            first=first,
-            last=last,
-            mobile=mobile,
-            designation=designation,
-            status=status,
-            doj=doj,
-            dol=dol,
-            is_manager=is_manager,
-            actor_user_id=actor_user_id,
-            company_id=company_id,
-            branch_id=branch_id,
-            department_id=department_id,
-        )
+
+        def _fields_for(row_id: UUID | None) -> dict[str, Any]:
+            return dict(
+                code=code,
+                email=self._safe_email_for(
+                    tenant_id=tenant_id,
+                    company_id=company_id,
+                    email=email,
+                    code=code,
+                    exclude_id=row_id,
+                ),
+                first=first,
+                last=last,
+                mobile=mobile,
+                designation=designation,
+                status=status,
+                doj=doj,
+                dol=dol,
+                is_manager=is_manager,
+                actor_user_id=actor_user_id,
+                company_id=company_id,
+                branch_id=branch_id,
+                department_id=department_id,
+            )
+
+        def _apply(row: MasterEmployee) -> str:
+            was_deleted = bool(row.is_deleted)
+            changed = self._apply_employee_fields(row, **_fields_for(row.id))
+            if changed:
+                self._db.flush()
+            if was_deleted:
+                return "created"
+            return "updated" if changed else "unchanged"
 
         # Match by code first (live or soft-deleted — unique includes deleted rows).
-        existing = self._db.scalar(
-            select(MasterEmployee)
-            .where(
-                MasterEmployee.tenant_id == tenant_id,
-                MasterEmployee.company_id == company_id,
-                MasterEmployee.employee_code == code,
-            )
-            .order_by(MasterEmployee.is_deleted.asc(), MasterEmployee.created_at.asc())
-            .limit(1)
+        existing = self._employee_by_code(
+            tenant_id=tenant_id, company_id=company_id, code=code
         )
         # Also match renamed soft-deleted codes: CODE-DEL-xxxxxxxx
         if existing is None:
@@ -1736,13 +1809,7 @@ class HrmsIntegrationSettingsService:
                 .limit(1)
             )
         if existing is not None:
-            was_deleted = bool(existing.is_deleted)
-            changed = self._apply_employee_fields(existing, **fields)
-            if changed:
-                self._db.flush()
-            if was_deleted:
-                return "created"
-            return "updated" if changed else "unchanged"
+            return _apply(existing)
 
         # Match by email_lookup across live + soft-deleted (unique includes deleted).
         email_key = pii_lookup(email)
@@ -1758,29 +1825,22 @@ class HrmsIntegrationSettingsService:
                 .limit(1)
             )
             if by_email is not None:
-                was_deleted = bool(by_email.is_deleted)
-                changed = self._apply_employee_fields(by_email, **fields)
-                if changed:
-                    self._db.flush()
-                if was_deleted:
-                    return "created"
-                return "updated" if changed else "unchanged"
-
-        # If this email is already used by another live employee with a different code,
-        # fall back to a code-based login email to avoid unique collisions in one sync.
-        if email_key:
-            clash = self._db.scalar(
-                select(MasterEmployee).where(
-                    MasterEmployee.tenant_id == tenant_id,
-                    MasterEmployee.company_id == company_id,
-                    MasterEmployee.email_lookup == email_key,
-                    MasterEmployee.is_deleted.is_(False),
-                    MasterEmployee.employee_code != code,
+                # If this email row would rename onto a code another row already owns,
+                # prefer the code owner (avoids uk_master_employee_company_code).
+                code_owner = self._employee_by_code(
+                    tenant_id=tenant_id, company_id=company_id, code=code
                 )
-            )
-            if clash is not None:
-                fields["email"] = f"{code.lower()}@hr-login.local"
+                if code_owner is not None and code_owner.id != by_email.id:
+                    return _apply(code_owner)
+                return _apply(by_email)
 
+        safe_email = self._safe_email_for(
+            tenant_id=tenant_id,
+            company_id=company_id,
+            email=email,
+            code=code,
+            exclude_id=None,
+        )
         self._employees.create_system_employee(
             created_by=actor_user_id,
             tenant_id=tenant_id,
@@ -1790,7 +1850,7 @@ class HrmsIntegrationSettingsService:
             employee_code=code[:50],
             first_name=first[:100],
             last_name=last[:100],
-            email=fields["email"][:255],
+            email=safe_email[:255],
             mobile=mobile[:30],
             designation=designation[:100],
             date_of_joining=doj,
