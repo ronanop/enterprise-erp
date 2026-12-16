@@ -489,9 +489,15 @@ class MeetingCreate(BaseModel):
     opportunity_id: UUID | None = None
     customer_id: UUID | None = None
     company_account_id: UUID | None = None
+    oem_id: UUID | None = None
     participants_text: str | None = None
     notes: str | None = None
+    outcome: str | None = None
     tagged_employee_id: UUID | None = None
+
+
+class MeetingCompleteRequest(BaseModel):
+    outcome: str | None = None
 
 
 class MeetingResponse(OrmModel):
@@ -514,6 +520,7 @@ class MeetingResponse(OrmModel):
     opportunity_id: UUID | None
     customer_id: UUID | None
     company_account_id: UUID | None = None
+    oem_id: UUID | None = None
     organizer_employee_id: UUID
     tagged_employee_id: UUID | None = None
     participants_text: str | None

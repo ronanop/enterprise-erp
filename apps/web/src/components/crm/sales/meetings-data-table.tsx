@@ -12,6 +12,7 @@ import { CrmSortableTh, type SortDir } from "@/components/crm/sales/crm-table-so
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
 import {
   formatMeetingWhen,
+  meetingOutcomeLabel,
   meetingRelatedToLabel,
   meetingTypeLabel,
 } from "@/lib/crm/meetings-display";
@@ -20,15 +21,16 @@ import type { CrmMeeting } from "@/services/sales-crm-service";
 export type MeetingSortKey =
   | "title"
   | "when"
+  | "party"
   | "meeting_type"
-  | "location"
-  | "related_to"
+  | "outcome"
   | "host"
   | "status";
 
 type MeetingsDataTableProps = {
   rows: CrmMeeting[];
   hostName: (employeeId: string) => string;
+  partyName: (row: CrmMeeting) => string;
   emptyMessage?: string;
   loading?: boolean;
   sortable?: {
@@ -38,18 +40,19 @@ type MeetingsDataTableProps = {
   };
 };
 
-const COL_COUNT = 8;
+const COL_COUNT = 9;
 
 export function MeetingsDataTable({
   rows,
   hostName,
+  partyName,
   emptyMessage = "No meetings yet",
   loading = false,
   sortable,
 }: MeetingsDataTableProps) {
   return (
     <div className="erp-scroll overflow-x-auto">
-      <table className="w-full min-w-[1040px] text-left text-sm">
+      <table className="w-full min-w-[1100px] text-left text-sm">
         <thead>
           <tr className={CRM_TABLE_HEAD_ROW}>
             <CrmSerialTh />
@@ -70,22 +73,22 @@ export function MeetingsDataTable({
                   onSort={sortable.onSort}
                 />
                 <CrmSortableTh
-                  label="Meeting Type"
+                  label="With"
+                  sortKey="party"
+                  activeKey={sortable.sortBy}
+                  dir={sortable.sortDir}
+                  onSort={sortable.onSort}
+                />
+                <CrmSortableTh
+                  label="Type"
                   sortKey="meeting_type"
                   activeKey={sortable.sortBy}
                   dir={sortable.sortDir}
                   onSort={sortable.onSort}
                 />
                 <CrmSortableTh
-                  label="Location"
-                  sortKey="location"
-                  activeKey={sortable.sortBy}
-                  dir={sortable.sortDir}
-                  onSort={sortable.onSort}
-                />
-                <CrmSortableTh
-                  label="Related To"
-                  sortKey="related_to"
+                  label="Outcome"
+                  sortKey="outcome"
                   activeKey={sortable.sortBy}
                   dir={sortable.sortDir}
                   onSort={sortable.onSort}
@@ -109,9 +112,9 @@ export function MeetingsDataTable({
               <>
                 <th className={CRM_TABLE_HEAD_CELL}>Meeting</th>
                 <th className={CRM_TABLE_HEAD_CELL}>When</th>
-                <th className={CRM_TABLE_HEAD_CELL}>Meeting Type</th>
-                <th className={CRM_TABLE_HEAD_CELL}>Location</th>
-                <th className={CRM_TABLE_HEAD_CELL}>Related To</th>
+                <th className={CRM_TABLE_HEAD_CELL}>With</th>
+                <th className={CRM_TABLE_HEAD_CELL}>Type</th>
+                <th className={CRM_TABLE_HEAD_CELL}>Outcome</th>
                 <th className={CRM_TABLE_HEAD_CELL}>Host</th>
                 <th className={CRM_TABLE_HEAD_CELL}>Status</th>
               </>
@@ -144,18 +147,24 @@ export function MeetingsDataTable({
                 <td className="px-4 py-2.5">
                   <div className="font-medium text-foreground">{row.title}</div>
                   <div className="text-[11px] text-muted-foreground">{row.meeting_code}</div>
+                  {row.notes?.trim() ? (
+                    <div className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                      {row.notes.trim()}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">
                   {formatMeetingWhen(row)}
                 </td>
+                <td className="max-w-[220px] px-4 py-2.5 text-muted-foreground">
+                  <div className="font-medium text-foreground/90">{partyName(row)}</div>
+                  <div className="text-[11px]">{meetingRelatedToLabel(row.related_to)}</div>
+                </td>
                 <td className="px-4 py-2.5 text-muted-foreground">
                   {meetingTypeLabel(row.meeting_mode)}
                 </td>
-                <td className="max-w-[200px] px-4 py-2.5 text-muted-foreground">
-                  <span className="line-clamp-2">{row.location?.trim() || "-"}</span>
-                </td>
                 <td className="px-4 py-2.5 text-muted-foreground">
-                  {meetingRelatedToLabel(row.related_to)}
+                  {meetingOutcomeLabel(row.outcome)}
                 </td>
                 <td className="px-4 py-2.5 text-muted-foreground">
                   {hostName(row.organizer_employee_id)}

@@ -70,6 +70,12 @@ class CrmMeeting(Base, *CrmTransactionMixin):
         nullable=True,
         index=True,
     )
+    oem_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("crm.crm_oem.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     organizer_employee_id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("master.master_employee.id", ondelete="RESTRICT"),

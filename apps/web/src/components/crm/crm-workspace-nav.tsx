@@ -7,6 +7,7 @@ import {
   BarChart3,
   Boxes,
   Building2,
+  CalendarDays,
   Gauge,
   GitBranch,
   Handshake,
@@ -52,7 +53,7 @@ export const CRM_ADMIN_ONLY_HREFS = new Set([
 
 /**
  * Slim CRM left nav: Dashboard, Reports, My Jobs, Company, Leads,
- * Opportunities, Inventory (read-only) — plus Users for CRM/ERP admins.
+ * Opportunities, Meetings, Inventory — plus Users for CRM/ERP admins.
  * Deal docs (quotes, PO, OVF, etc.) live under Company / Opportunity workspaces.
  */
 export const CRM_NAV: readonly CrmNavItem[] = [
@@ -62,6 +63,7 @@ export const CRM_NAV: readonly CrmNavItem[] = [
   { title: "Company", href: "/crm/companies", icon: Building2 },
   { title: "Leads", href: "/crm/leads", icon: UserPlus },
   { title: "Opportunities", href: "/crm/opportunities", icon: Target },
+  { title: "Meetings", href: "/crm/meetings", icon: CalendarDays },
   { title: "Timeline", href: "/crm/timeline", icon: GitBranch },
   { title: "Inventory", href: "/crm/inventory", icon: Boxes },
 ];

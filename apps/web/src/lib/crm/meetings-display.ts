@@ -10,10 +10,22 @@ export const MEETING_VENUE_LABELS: Record<string, string> = {
 };
 
 export const MEETING_RELATED_TO_LABELS: Record<string, string> = {
-  company: "Company",
+  company: "Customer",
   oem: "OEM",
   distributor: "Distributor",
 };
+
+export const MEETING_OUTCOME_LABELS: Record<string, string> = {
+  interested: "Interested",
+  need_follow_up: "Need follow-up",
+  closed: "Closed",
+  no_show: "No show",
+};
+
+export function meetingOutcomeLabel(value: string | null | undefined): string {
+  if (!value) return "-";
+  return MEETING_OUTCOME_LABELS[value] ?? value.replaceAll("_", " ");
+}
 
 export function formatMeetingWhen(row: CrmMeeting): string {
   const date = row.meeting_date;

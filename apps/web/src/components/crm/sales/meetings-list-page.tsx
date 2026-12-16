@@ -12,6 +12,7 @@ import {
 } from "@/components/crm/sales/meetings-data-table";
 import { MeetingFormDialog } from "@/components/crm/sales/meeting-form-dialog";
 import {
+  meetingOutcomeLabel,
   meetingRelatedToLabel,
   meetingTypeLabel,
 } from "@/lib/crm/meetings-display";
@@ -20,10 +21,13 @@ import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/services/api-client";
 import {
   getCompany,
+  listCompanies,
   listCrmMemberOptions,
   listMeetings,
+  listOems,
   type Company,
   type CrmMeeting,
+  type Oem,
   type Option,
 } from "@/services/sales-crm-service";
 
@@ -36,6 +40,8 @@ export function MeetingsListPage({
 } = {}) {
   const [rows, setRows] = useState<CrmMeeting[]>([]);
   const [employees, setEmployees] = useState<Option[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [oems, setOems] = useState<Oem[]>([]);
   const [companyAccount, setCompanyAccount] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -47,15 +53,19 @@ export function MeetingsListPage({
     setLoading(true);
     setError(null);
     try {
-      const [meetings, employeeOptions, company] = await Promise.all([
+      const [meetings, employeeOptions, companyRows, oemRows, company] = await Promise.all([
         listMeetings(companyAccountId),
         listCrmMemberOptions().catch(() => [] as Option[]),
+        listCompanies().catch(() => [] as Company[]),
+        listOems({ activeOnly: true }).catch(() => [] as Oem[]),
         companyAccountId
           ? getCompany(companyAccountId).catch(() => null)
           : Promise.resolve(null),
       ]);
       setRows(meetings);
       setEmployees(employeeOptions);
+      setCompanies(companyRows);
+      setOems(oemRows);
       setCompanyAccount(company);
     } catch (err) {
       setRows([]);
@@ -74,32 +84,53 @@ export function MeetingsListPage({
     [employees],
   );
 
+  const partyName = useCallback(
+    (row: CrmMeeting) => {
+      if (row.oem_id) {
+        return oems.find((oem) => oem.id === row.oem_id)?.oem_name ?? "OEM";
+      }
+      if (row.company_account_id) {
+        return (
+          companies.find((c) => c.id === row.company_account_id)?.customer_name ??
+          "Customer"
+        );
+      }
+      return meetingRelatedToLabel(row.related_to);
+    },
+    [companies, oems],
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter(
-      (row) =>
+    return rows.filter((row) => {
+      const party = partyName(row).toLowerCase();
+      return (
         row.title.toLowerCase().includes(q) ||
         row.meeting_code.toLowerCase().includes(q) ||
         (row.location ?? "").toLowerCase().includes(q) ||
+        (row.notes ?? "").toLowerCase().includes(q) ||
         (row.participants_text ?? "").toLowerCase().includes(q) ||
+        party.includes(q) ||
         meetingTypeLabel(row.meeting_mode).toLowerCase().includes(q) ||
-        meetingRelatedToLabel(row.related_to).toLowerCase().includes(q),
-    );
-  }, [rows, query]);
+        meetingRelatedToLabel(row.related_to).toLowerCase().includes(q) ||
+        meetingOutcomeLabel(row.outcome).toLowerCase().includes(q)
+      );
+    });
+  }, [rows, query, partyName]);
 
   const sorted = useMemo(
     () =>
       sortRows(filtered, sortBy, sortDir, {
         title: (r) => r.title,
         when: (r) => `${r.meeting_date} ${r.start_time ?? ""}`,
+        party: (r) => partyName(r),
         meeting_type: (r) => meetingTypeLabel(r.meeting_mode),
-        location: (r) => r.location ?? "",
-        related_to: (r) => meetingRelatedToLabel(r.related_to),
+        outcome: (r) => meetingOutcomeLabel(r.outcome),
         host: (r) => hostName(r.organizer_employee_id),
         status: (r) => r.status,
       }),
-    [filtered, sortBy, sortDir, hostName],
+    [filtered, sortBy, sortDir, hostName, partyName],
   );
 
   const actions = (
@@ -118,6 +149,7 @@ export function MeetingsListPage({
       {!embedded ? (
         <PageHeader
           title="Meetings"
+          description="All your CRM meetings — create for a customer or OEM without opening a company first."
           actions={actions}
         />
       ) : null}
@@ -133,16 +165,17 @@ export function MeetingsListPage({
           search={{
             value: query,
             onChange: setQuery,
-            placeholder: "Search meetings…",
+            placeholder: "Search meetings, customer, OEM, agenda…",
           }}
         />
 
         <MeetingsDataTable
           rows={sorted}
           hostName={hostName}
+          partyName={partyName}
           loading={loading}
           sortable={{ sortBy, sortDir, onSort }}
-          emptyMessage="No meetings yet. Create a meeting from here or from a company's Open Activities."
+          emptyMessage="No meetings yet. Create one here for any customer or OEM."
         />
       </CrmListPanel>
 

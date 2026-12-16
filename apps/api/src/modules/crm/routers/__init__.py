@@ -40,6 +40,7 @@ from modules.crm.schemas import (
     LeadUpdate,
     SalesLeadUpdate,
     LogResponse,
+    MeetingCompleteRequest,
     MeetingCreate,
     MeetingResponse,
     OpportunityCloseLostRequest,
@@ -569,8 +570,13 @@ def complete_meeting(
     meeting_id: UUID,
     ctx: Annotated[TenantContext, Depends(require_permission("crm.meeting:complete"))],
     db: Annotated[Session, Depends(get_db)],
+    body: MeetingCompleteRequest | None = None,
 ):
-    return APIResponse(message="OK", data=MeetingService(db).complete(ctx, meeting_id))
+    outcome = body.outcome if body is not None else None
+    return APIResponse(
+        message="OK",
+        data=MeetingService(db).complete(ctx, meeting_id, outcome=outcome),
+    )
 
 
 @call_logs_router.post("", response_model=APIResponse[LogResponse])

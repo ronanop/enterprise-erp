@@ -16,13 +16,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiClientError } from "@/services/api-client";
 import {
+  createFollowup,
   createMeeting,
   listBranchOptions,
   listCompanies,
   listCrmMemberOptions,
+  listOems,
   type Company,
   type CrmMeeting,
   type MeetingFormInput,
+  type Oem,
   type Option,
 } from "@/services/sales-crm-service";
 import { cn } from "@/lib/utils";
@@ -36,10 +39,18 @@ const VENUES = [
   { value: "phone", label: "Phone" },
 ] as const;
 
+/** Meeting party: Customer (company account) or OEM master. */
 const RELATED_TO = [
-  { value: "company", label: "Company" },
+  { value: "company", label: "Customer" },
   { value: "oem", label: "OEM" },
-  { value: "distributor", label: "Distributor" },
+] as const;
+
+const OUTCOMES = [
+  { value: "", label: "Not set yet" },
+  { value: "interested", label: "Interested" },
+  { value: "need_follow_up", label: "Need follow-up" },
+  { value: "closed", label: "Closed" },
+  { value: "no_show", label: "No show" },
 ] as const;
 
 const REMINDER_OPTIONS = [
@@ -72,7 +83,7 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onSaved: (meeting: CrmMeeting) => void;
-  /** Prefill company when opened from a company detail page. */
+  /** Prefill customer when opened from a company detail page. */
   companyAccount?: Company | null;
   defaultBranchId?: string | null;
 };
@@ -92,8 +103,14 @@ type FormState = {
   participants_text: string;
   related_to: string;
   company_account_id: string;
+  oem_id: string;
   notes: string;
+  outcome: string;
   reminder_primary: string;
+  schedule_followup: boolean;
+  followup_date: string;
+  followup_time: string;
+  followup_notes: string;
 };
 
 function emptyForm(branchId = "", accountId = "", hostId = ""): FormState {
@@ -111,10 +128,16 @@ function emptyForm(branchId = "", accountId = "", hostId = ""): FormState {
     organizer_employee_id: hostId,
     tagged_employee_id: "",
     participants_text: "",
-    related_to: "company",
+    related_to: accountId ? "company" : "company",
     company_account_id: accountId,
+    oem_id: "",
     notes: "",
+    outcome: "",
     reminder_primary: "15_minutes",
+    schedule_followup: false,
+    followup_date: date,
+    followup_time: defaultTime(24),
+    followup_notes: "",
   };
 }
 
@@ -160,6 +183,7 @@ export function MeetingFormDialog({
   const [form, setForm] = useState<FormState>(() => emptyForm());
   const [employees, setEmployees] = useState<Option[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [oems, setOems] = useState<Oem[]>([]);
   const [accountQuery, setAccountQuery] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -173,6 +197,8 @@ export function MeetingFormDialog({
     employees.find((e) => e.id === form.organizer_employee_id)?.label ||
     resolveSessionEmployeeLabel(employees, user);
 
+  const lockedToCompany = Boolean(companyAccount?.id);
+
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -184,21 +210,21 @@ export function MeetingFormDialog({
       listBranchOptions(),
       listCrmMemberOptions(),
       listCompanies().catch(() => [] as Company[]),
-    ]).then(([branches, employeeOptions, companyRows]) => {
+      listOems({ activeOnly: true }).catch(() => [] as Oem[]),
+    ]).then(([branches, employeeOptions, companyRows, oemRows]) => {
       setEmployees(employeeOptions);
       setCompanies(companyRows);
+      setOems(oemRows);
       const branchId = companyAccount?.branch_id || defaultBranchId || branches[0]?.id || "";
       const sessionOwnerId = resolveSessionEmployeeId(employeeOptions, user);
       const accountOwnerRaw = companyAccount?.account_owner_id ?? "";
       const accountOwnerId = accountOwnerRaw
         ? employeeOptions.find(
-          (row) => row.id === accountOwnerRaw || row.userId === accountOwnerRaw,
-        )?.id ?? ""
+            (row) => row.id === accountOwnerRaw || row.userId === accountOwnerRaw,
+          )?.id ?? ""
         : "";
       const hostId = sessionOwnerId || accountOwnerId || employeeOptions[0]?.id || "";
-      setForm(
-        emptyForm(branchId, companyAccount?.id ?? "", hostId),
-      );
+      setForm(emptyForm(branchId, companyAccount?.id ?? "", hostId));
     });
   }, [open, companyAccount, defaultBranchId, user]);
 
@@ -225,22 +251,30 @@ export function MeetingFormDialog({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
+  const isCustomer = form.related_to === "company";
+  const isOem = form.related_to === "oem";
   const titleInvalid = touched && !form.title.trim();
   const venueInvalid = touched && !form.meeting_mode;
   const fromInvalid = touched && !form.meeting_date;
   const toInvalid = touched && !form.end_date;
-  const accountInvalid = touched && !form.company_account_id;
+  const accountInvalid = touched && isCustomer && !form.company_account_id;
+  const oemInvalid = touched && isOem && !form.oem_id;
 
   async function save() {
     setTouched(true);
     const missing: string[] = [];
     if (!form.title.trim()) missing.push("Title");
     if (!form.meeting_mode) missing.push("Meeting Type");
-    if (!form.meeting_date) missing.push("From");
+    if (!form.meeting_date) missing.push("Date / From");
     if (!form.end_date) missing.push("To");
-    if (!form.company_account_id) missing.push("Company Name");
+    if (isCustomer && !form.company_account_id) missing.push("Customer");
+    if (isOem && !form.oem_id) missing.push("OEM");
     if (!form.organizer_employee_id) missing.push("Host");
     if (!form.branch_id) missing.push("Branch");
+    if (form.schedule_followup) {
+      if (!form.followup_date) missing.push("Follow-up date");
+      if (!form.followup_notes.trim()) missing.push("Follow-up notes");
+    }
     if (missing.length > 0) {
       setMandateMessage(missingRequiredMessage(missing));
       setMandateOpen(true);
@@ -267,13 +301,41 @@ export function MeetingFormDialog({
         participants_reminder: "none",
         reminder_primary: form.reminder_primary || "none",
         reminder_secondary: "none",
-        company_account_id: form.company_account_id,
+        company_account_id: isCustomer ? form.company_account_id : null,
+        oem_id: isOem ? form.oem_id : null,
         organizer_employee_id: form.organizer_employee_id,
         tagged_employee_id: form.tagged_employee_id || null,
         participants_text: form.participants_text.trim() || null,
         notes: form.notes.trim() || null,
+        outcome: form.outcome || null,
       };
       const saved = await createMeeting(payload);
+
+      if (form.schedule_followup) {
+        const followupAt = `${form.followup_date}T${
+          form.followup_time.length === 5 ? `${form.followup_time}:00` : form.followup_time || "09:00:00"
+        }`;
+        const oemName = oems.find((o) => o.id === form.oem_id)?.oem_name ?? null;
+        try {
+          await createFollowup({
+            branch_id: form.branch_id,
+            owner_employee_id: form.organizer_employee_id,
+            followup_at: followupAt,
+            followup_type: "call",
+            company_account_id: isCustomer ? form.company_account_id : null,
+            customer_name: isCustomer
+              ? selectedAccount?.customer_name ?? null
+              : oemName,
+            notes: form.followup_notes.trim(),
+          });
+        } catch {
+          // Meeting already saved — surface follow-up failure without rolling back.
+          setError("Meeting saved, but follow-up could not be created. Add it from Customer Follow Ups.");
+          onSaved(saved);
+          return;
+        }
+      }
+
       onSaved(saved);
       onClose();
     } catch (err) {
@@ -301,7 +363,10 @@ export function MeetingFormDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-border/70 px-5 py-4">
-          <h2 id="meeting-information-title" className="text-base font-extrabold tracking-tight text-foreground">
+          <h2
+            id="meeting-information-title"
+            className="text-base font-extrabold tracking-tight text-foreground"
+          >
             Meeting Information
           </h2>
         </div>
@@ -412,9 +477,7 @@ export function MeetingFormDialog({
               disabled
               aria-readonly="true"
               title="Set from your logged-in user account"
-              className={cn(
-                "h-9 rounded-none border-0 border-b border-border px-0 shadow-none",
-              )}
+              className="h-9 rounded-none border-0 border-b border-border px-0 shadow-none"
             />
           </FieldRow>
 
@@ -456,10 +519,19 @@ export function MeetingFormDialog({
             </div>
           </FieldRow>
 
-          <FieldRow label="Related To">
+          <FieldRow label="Related To" required>
             <FinanceSelect
               value={form.related_to}
-              onChange={(e) => set("related_to", e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                set("related_to", next);
+                if (next === "oem") {
+                  set("company_account_id", "");
+                } else {
+                  set("oem_id", "");
+                }
+              }}
+              disabled={lockedToCompany}
               className="h-9 rounded-none border-0 border-b border-border px-0 shadow-none focus-visible:border-primary focus-visible:ring-0"
             >
               {RELATED_TO.map((item) => (
@@ -470,67 +542,111 @@ export function MeetingFormDialog({
             </FinanceSelect>
           </FieldRow>
 
-          <FieldRow label="Company Name" required>
-            <div className="relative">
-              <div
-                className={cn(
-                  "flex items-center gap-2 border-b pb-1",
-                  accountInvalid ? "border-destructive" : "border-border",
-                )}
-              >
+          {isCustomer ? (
+            <FieldRow label="Customer" required>
+              {lockedToCompany ? (
                 <Input
-                  value={accountOpen ? accountQuery : selectedAccount?.customer_name ?? ""}
-                  onChange={(e) => {
-                    setAccountQuery(e.target.value);
-                    setAccountOpen(true);
-                  }}
-                  onFocus={() => {
-                    setAccountOpen(true);
-                    setAccountQuery(selectedAccount?.customer_name ?? "");
-                  }}
-                  className="h-8 flex-1 rounded-none border-0 px-0 shadow-none focus-visible:ring-0"
-                  placeholder="Search company name"
-                  aria-invalid={accountInvalid}
+                  value={selectedAccount?.customer_name ?? ""}
+                  disabled
+                  className={underlineInputClass()}
                 />
-                <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              </div>
-              {accountOpen ? (
-                <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border/80 bg-card py-1 shadow-md">
-                  {filteredAccounts.length === 0 ? (
-                    <li className="px-3 py-2 text-xs text-muted-foreground">No companies found</li>
-                  ) : (
-                    filteredAccounts.map((account) => (
-                      <li key={account.id}>
-                        <button
-                          type="button"
-                          className="flex w-full cursor-pointer flex-col items-start px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted/60"
-                          onClick={() => {
-                            set("company_account_id", account.id);
-                            if (!form.branch_id) set("branch_id", account.branch_id);
-                            setAccountOpen(false);
-                            setAccountQuery("");
-                          }}
-                        >
-                          <span className="font-medium text-foreground">{account.customer_name}</span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {account.account_number}
-                          </span>
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : null}
-            </div>
-          </FieldRow>
+              ) : (
+                <div className="relative">
+                  <div
+                    className={cn(
+                      "flex items-center gap-2 border-b pb-1",
+                      accountInvalid ? "border-destructive" : "border-border",
+                    )}
+                  >
+                    <Input
+                      value={accountOpen ? accountQuery : selectedAccount?.customer_name ?? ""}
+                      onChange={(e) => {
+                        setAccountQuery(e.target.value);
+                        setAccountOpen(true);
+                      }}
+                      onFocus={() => {
+                        setAccountOpen(true);
+                        setAccountQuery(selectedAccount?.customer_name ?? "");
+                      }}
+                      className="h-8 flex-1 rounded-none border-0 px-0 shadow-none focus-visible:ring-0"
+                      placeholder="Search customer / company"
+                      aria-invalid={accountInvalid}
+                    />
+                    <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </div>
+                  {accountOpen ? (
+                    <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border/80 bg-card py-1 shadow-md">
+                      {filteredAccounts.length === 0 ? (
+                        <li className="px-3 py-2 text-xs text-muted-foreground">No customers found</li>
+                      ) : (
+                        filteredAccounts.map((account) => (
+                          <li key={account.id}>
+                            <button
+                              type="button"
+                              className="flex w-full cursor-pointer flex-col items-start px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-muted/60"
+                              onClick={() => {
+                                set("company_account_id", account.id);
+                                if (!form.branch_id) set("branch_id", account.branch_id);
+                                setAccountOpen(false);
+                                setAccountQuery("");
+                              }}
+                            >
+                              <span className="font-medium text-foreground">{account.customer_name}</span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {account.account_number}
+                              </span>
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  ) : null}
+                </div>
+              )}
+            </FieldRow>
+          ) : (
+            <FieldRow label="OEM" required>
+              <FinanceSelect
+                value={form.oem_id}
+                onChange={(e) => set("oem_id", e.target.value)}
+                className={cn(
+                  "h-9 rounded-none border-0 border-b px-0 shadow-none focus-visible:border-primary focus-visible:ring-0",
+                  oemInvalid ? "border-destructive" : "border-border",
+                )}
+                aria-invalid={oemInvalid}
+              >
+                <option value="">Select OEM</option>
+                {oems.map((oem) => (
+                  <option key={oem.id} value={oem.id}>
+                    {oem.oem_name}
+                  </option>
+                ))}
+              </FinanceSelect>
+            </FieldRow>
+          )}
 
-          <FieldRow label="Description">
+          <FieldRow label="Agenda">
             <FinanceTextarea
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
               className="min-h-[88px] rounded-md"
               rows={4}
+              placeholder="What will be discussed?"
             />
+          </FieldRow>
+
+          <FieldRow label="Outcome">
+            <FinanceSelect
+              value={form.outcome}
+              onChange={(e) => set("outcome", e.target.value)}
+              className="h-9 rounded-none border-0 border-b border-border px-0 shadow-none focus-visible:border-primary focus-visible:ring-0"
+            >
+              {OUTCOMES.map((item) => (
+                <option key={item.value || "none"} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </FinanceSelect>
           </FieldRow>
 
           <FieldRow label="Reminder">
@@ -545,6 +661,45 @@ export function MeetingFormDialog({
                 </option>
               ))}
             </FinanceSelect>
+          </FieldRow>
+
+          <FieldRow label="Follow-up">
+            <div className="space-y-3 pt-1">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  checked={form.schedule_followup}
+                  onChange={(e) => set("schedule_followup", e.target.checked)}
+                  className="size-4 cursor-pointer rounded border-input accent-primary"
+                />
+                Schedule a follow-up
+              </label>
+              {form.schedule_followup ? (
+                <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      type="date"
+                      value={form.followup_date}
+                      onChange={(e) => set("followup_date", e.target.value)}
+                      className={underlineInputClass()}
+                    />
+                    <Input
+                      type="time"
+                      value={form.followup_time}
+                      onChange={(e) => set("followup_time", e.target.value)}
+                      className={underlineInputClass()}
+                    />
+                  </div>
+                  <FinanceTextarea
+                    value={form.followup_notes}
+                    onChange={(e) => set("followup_notes", e.target.value)}
+                    className="min-h-[72px] rounded-md"
+                    rows={3}
+                    placeholder="Follow-up action / notes"
+                  />
+                </div>
+              ) : null}
+            </div>
           </FieldRow>
         </div>
 

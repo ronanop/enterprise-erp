@@ -2320,6 +2320,7 @@ export type CrmMeeting = {
   opportunity_id?: string | null;
   customer_id?: string | null;
   company_account_id?: string | null;
+  oem_id?: string | null;
   organizer_employee_id: string;
   tagged_employee_id?: string | null;
   participants_text?: string | null;
@@ -2349,10 +2350,12 @@ export type MeetingFormInput = {
   lead_id?: string | null;
   opportunity_id?: string | null;
   company_account_id?: string | null;
+  oem_id?: string | null;
   organizer_employee_id: string;
   tagged_employee_id?: string | null;
   participants_text?: string | null;
   notes?: string | null;
+  outcome?: string | null;
 };
 
 export async function listMeetings(companyAccountId?: string): Promise<CrmMeeting[]> {
