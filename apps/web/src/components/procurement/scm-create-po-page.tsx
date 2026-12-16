@@ -49,6 +49,7 @@ import { scmHoldCreatePoNotice } from "@/utils/scm-ovf-hold";
 import {
   entityCodeFromCompanyPoNumber,
   formatCompanyPoNumber,
+  stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -286,8 +287,8 @@ const COMPANY_LOCATIONS = [
     addressHeader: "Cache Technologies",
     entityCode: "CT",
     gstState: "Delhi",
-    gstin: "07AAACC4248H1ZU",
-    pan: "AAACC4248H",
+    gstin: "07AAWPG7418G2ZC",
+    pan: "AAWPG7418G",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -327,12 +328,7 @@ function formatEntityAddress(
   location: (typeof COMPANY_LOCATIONS)[number] | undefined,
 ): string {
   if (!location) return "";
-  return [
-    location.addressHeader,
-    ...location.addressLines,
-    `GSTIN/UIN: ${location.gstin}`,
-    `PAN: ${location.pan}`,
-  ].join("\n");
+  return [location.addressHeader, ...location.addressLines].join("\n");
 }
 
 function formatShippingAddress(
@@ -2090,12 +2086,14 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const location =
         COMPANY_LOCATIONS.find((row) => row.id === form.companyLocationId) ||
         COMPANY_LOCATIONS[0];
-      const billing =
+      const billing = stripGstPanFromAddress(
         (form.billingAddress || "").trim() ||
-        formatEntityAddress(location) ||
-        DEFAULT_ENTITY_ADDRESS;
-      const shipping =
-        (form.shippingAddress || "").trim() || DEFAULT_SHIPPING_ADDRESS;
+          formatEntityAddress(location) ||
+          DEFAULT_ENTITY_ADDRESS,
+      );
+      const shipping = stripGstPanFromAddress(
+        (form.shippingAddress || "").trim() || DEFAULT_SHIPPING_ADDRESS,
+      );
       const place = {
         sourceOfSupply: form.sourceOfSupply,
         destinationOfSupply: location.gstState,
@@ -2131,6 +2129,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           name: location.addressHeader,
           addressLines: [...location.addressLines],
           phone: "011-47105700-25",
+          gstin: location.gstin,
+          pan: location.pan,
         },
         supplier: {
           name:
@@ -2614,7 +2614,9 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-x-6">
                 <PoField label="Billing address">
                   <FinanceTextarea
-                    value={form.billingAddress || DEFAULT_ENTITY_ADDRESS}
+                    value={stripGstPanFromAddress(
+                      form.billingAddress || DEFAULT_ENTITY_ADDRESS,
+                    )}
                     readOnly
                     rows={8}
                     className="min-h-[11rem] cursor-default resize-none overflow-y-auto bg-muted/30 font-medium text-foreground"

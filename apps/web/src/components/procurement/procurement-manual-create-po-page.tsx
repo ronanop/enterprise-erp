@@ -41,6 +41,7 @@ import {
   formatCompanyBillingAddress,
   formatCompanyShippingAddress,
   shippingOptionsForLocation,
+  stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
 import { buildScmPoPrintPdfAttachment } from "@/utils/scm-po-pdf-attach";
 import {
@@ -649,6 +650,7 @@ export function ProcurementManualCreatePoPage() {
           document_date: documentDate,
           company_po_number: nextPo || "DRAFT-PO",
           payment_terms: paymentTerms,
+          entity_code: companyLocation.entityCode,
           lines: previewLines,
         },
         {
@@ -1004,7 +1006,7 @@ export function ProcurementManualCreatePoPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6">
           <FinanceField label="Billing address">
             <FinanceTextarea
-              value={billingAddress}
+              value={stripGstPanFromAddress(billingAddress)}
               readOnly
               rows={8}
               className="min-h-[11rem] cursor-default resize-none overflow-y-auto bg-muted/30 font-medium text-foreground"

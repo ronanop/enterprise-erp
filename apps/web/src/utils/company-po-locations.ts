@@ -57,8 +57,8 @@ export const COMPANY_PO_LOCATIONS: CompanyPoLocation[] = [
     addressHeader: "Cache Technologies",
     entityCode: "CT",
     gstState: "Delhi",
-    gstin: "07AAACC4248H1ZU",
-    pan: "AAACC4248H",
+    gstin: "07AAWPG7418G2ZC",
+    pan: "AAWPG7418G",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -96,14 +96,19 @@ export const COMPANY_PO_SHIPPING_OPTIONS: CompanyPoShippingOption[] = [
 export const DEFAULT_COMPANY_PO_LOCATION = COMPANY_PO_LOCATIONS[0];
 export const DEFAULT_COMPANY_PO_SHIPPING_OPTION = COMPANY_PO_SHIPPING_OPTIONS[0];
 
+/** GST/PAN belong on the PO PDF GST NO / PAN NO fields, not in address boxes. */
+export function stripGstPanFromAddress(value: string): string {
+  return value
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*(GSTIN(?:\/UIN)?|PAN(?:\s*(?:NO\.?)?)?)\s*:/i.test(line.trim()))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function formatCompanyBillingAddress(location: CompanyPoLocation | undefined): string {
   if (!location) return "";
-  return [
-    location.addressHeader,
-    ...location.addressLines,
-    `GSTIN/UIN: ${location.gstin}`,
-    `PAN: ${location.pan}`,
-  ].join("\n");
+  return [location.addressHeader, ...location.addressLines].join("\n");
 }
 
 export function formatCompanyShippingAddress(

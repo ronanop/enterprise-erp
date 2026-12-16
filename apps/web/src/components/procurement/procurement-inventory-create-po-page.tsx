@@ -37,6 +37,7 @@ import {
   formatCompanyBillingAddress,
   formatCompanyShippingAddress,
   shippingOptionsForLocation,
+  stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
 import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
 import {
@@ -615,7 +616,7 @@ export function ProcurementInventoryCreatePoPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6">
           <FinanceField label="Billing address">
             <FinanceTextarea
-              value={billingAddress}
+              value={stripGstPanFromAddress(billingAddress)}
               readOnly
               rows={8}
               className="min-h-[11rem] cursor-default resize-none overflow-y-auto bg-muted/30 font-medium text-foreground"
