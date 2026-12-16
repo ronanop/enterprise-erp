@@ -5,7 +5,10 @@ import {
   formatEntityGstBlock,
   resolveCompanyEntity,
 } from "@/config/company-entities";
-import { companyPoLocationByEntityCode } from "@/utils/company-po-locations";
+import {
+  companyPoLocationByEntityCode,
+  stripGstPanFromAddress,
+} from "@/utils/company-po-locations";
 import { normalizeIndianState } from "@/utils/indian-states";
 import { loadCacheLogo } from "@/utils/load-cache-logo";
 import { pdfImageFormat } from "@/utils/pdf-letterhead";
@@ -350,7 +353,9 @@ export function purchaseOrderPdfInputFromOrder(
   const supplySource = (options?.sourceOfSupply ?? order.source_of_supply ?? "").trim();
   const supplyDestination = (
     options?.destinationOfSupply ??
-    (order.entity_code ? companyPoLocationByEntityCode(order.entity_code).gstState : "")
+    companyPoLocationByEntityCode(
+      resolveCompanyEntity(order.entity_code, (order.company_po_number || "").trim()).entityCode,
+    ).gstState
   ).trim();
   const taxes =
     options?.taxes && options.taxes.length > 0
@@ -387,11 +392,9 @@ export function purchaseOrderPdfInputFromOrder(
   const gstBlock = formatEntityGstBlock(entity, gstState);
   const gstinMatch = gstBlock.match(/GSTIN\/UIN:\s*([A-Z0-9]+)/i);
   const phoneMatch = gstBlock.match(/Tel:\s*(.+)/i);
-  const location = order.entity_code
-    ? companyPoLocationByEntityCode(String(order.entity_code))
-    : null;
+  const location = companyPoLocationByEntityCode(entity.entityCode);
   const addressLines =
-    location && location.addressLines.length > 0
+    location.addressLines.length > 0
       ? [...location.addressLines]
       : [...entity.addressLines];
   return {
@@ -399,8 +402,8 @@ export function purchaseOrderPdfInputFromOrder(
       name: entity.displayName,
       addressLines,
       phone: (phoneMatch?.[1] || DEFAULT_CACHE_COMPANY.phone).trim(),
-      gstin: (gstinMatch?.[1] || DEFAULT_CACHE_COMPANY.gstin).trim(),
-      pan: (entity.pan || DEFAULT_CACHE_COMPANY.pan).trim(),
+      gstin: (location.gstin || entity.gstin || gstinMatch?.[1] || DEFAULT_CACHE_COMPANY.gstin).trim(),
+      pan: (location.pan || entity.pan || DEFAULT_CACHE_COMPANY.pan).trim(),
       serviceTaxNo: DEFAULT_CACHE_COMPANY.serviceTaxNo,
     },
     supplier: {
@@ -482,6 +485,8 @@ export async function downloadPurchaseOrderPdf(
 ): Promise<{ filename: string; base64?: string } | void> {
   const payload: PurchaseOrderPdfInput = {
     ...input,
+    billingAddress: stripGstPanFromAddress(input.billingAddress || ""),
+    shippingAddress: stripGstPanFromAddress(input.shippingAddress || ""),
     company: {
       ...DEFAULT_CACHE_COMPANY,
       ...input.company,
