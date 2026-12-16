@@ -1,0 +1,9 @@
+[Unit]
+Description=Heal ESS Cloudflare tunnel (one-shot)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/heal-ess-tunnel.sh
+Nice=10

@@ -70,7 +70,6 @@ function buildUrl(
   return qs ? `${base}?${qs}` : base;
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
 let apiBaseReady: Promise<string> | null = null;
 const getInflight = new Map<string, Promise<ApiResponse<unknown>>>();
 
@@ -119,16 +118,21 @@ async function failoverApiBase(): Promise<void> {
   apiBaseReady = Promise.resolve(getApiUrl());
 }
 
-async function tryRefreshAccessToken(): Promise<boolean> {
+/** Refresh outcome — never treat network/5xx as a hard logout. */
+type RefreshResult = "ok" | "rejected" | "transient";
+
+let refreshInFlightResult: Promise<RefreshResult> | null = null;
+
+async function tryRefreshAccessToken(): Promise<RefreshResult> {
   // Already have a usable access token (another tab/request refreshed first).
   if (getAccessToken() && !isAccessTokenExpired()) {
-    return true;
+    return "ok";
   }
 
   const refreshToken = getRefreshToken();
 
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
+  if (!refreshInFlightResult) {
+    refreshInFlightResult = (async () => {
       try {
         await ensureApiBase();
         const response = await fetch(buildUrl("/auth/refresh"), {
@@ -141,21 +145,27 @@ async function tryRefreshAccessToken(): Promise<boolean> {
           credentials: "include",
           cache: "no-store",
         });
-        const payload = (await response.json()) as ApiResponse<TokenData> | ErrorResponse;
+        let payload: ApiResponse<TokenData> | ErrorResponse | null = null;
+        try {
+          payload = (await response.json()) as ApiResponse<TokenData> | ErrorResponse;
+        } catch {
+          return response.status === 401 || response.status === 403 ? "rejected" : "transient";
+        }
         if (!response.ok || payload.success === false || !payload.data?.access_token) {
-          return false;
+          if (response.status === 401 || response.status === 403) return "rejected";
+          return "transient";
         }
         setTokens(payload.data.access_token, payload.data.refresh_token);
-        return true;
+        return "ok";
       } catch {
-        return false;
+        return "transient";
       } finally {
-        refreshInFlight = null;
+        refreshInFlightResult = null;
       }
     })();
   }
 
-  return refreshInFlight;
+  return refreshInFlightResult;
 }
 
 /**
@@ -266,18 +276,23 @@ async function apiClientExecute<T>(
 
   if (auth && response.status === 401 && !_retried) {
     const refreshed = await tryRefreshAccessToken();
-    if (refreshed) {
+    if (refreshed === "ok") {
       return apiClient<T>(path, { ...options, _retried: true, _cookieOnly: false });
     }
     // Stale/invalid bearer shadows a still-valid HttpOnly cookie — retry cookie-only.
     if (sentBearer && !_cookieOnly) {
       return apiClient<T>(path, { ...options, _retried: true, _cookieOnly: true });
     }
+    // Only wipe the session when refresh explicitly rejected the credentials.
+    if (refreshed === "rejected") {
+      clearTokens();
+    }
   }
 
   if (!response.ok || payload.success === false) {
     const errorPayload = payload as ErrorResponse & { detail?: unknown };
-    if (auth && response.status === 401) {
+    if (auth && response.status === 401 && _retried) {
+      // Cookie-only / post-refresh retry still unauthorized → real expiry.
       clearTokens();
     }
     throw new ApiClientError(
@@ -373,10 +388,12 @@ async function apiUploadUnqueued<T>(
 
   if (response.status === 401 && !options._retried) {
     const refreshed = await tryRefreshAccessToken();
-    if (refreshed) {
+    if (refreshed === "ok") {
       return apiUploadUnqueued<T>(path, formData, { _retried: true });
     }
-    clearTokens();
+    if (refreshed === "rejected") {
+      clearTokens();
+    }
   }
 
   let payload: ApiResponse<T> | ErrorResponse;
@@ -453,10 +470,12 @@ export async function apiGetBlob(
 
     if (response.status === 401 && !options._retried) {
       const refreshed = await tryRefreshAccessToken();
-      if (refreshed) {
+      if (refreshed === "ok") {
         return apiGetBlob(path, query, { ...options, _retried: true });
       }
-      clearTokens();
+      if (refreshed === "rejected") {
+        clearTokens();
+      }
       throw new ApiClientError(await parseErrorMessage(response), 401);
     }
 
@@ -656,10 +675,12 @@ export async function downloadApiFile(
 
   if (response.status === 401 && !_retried) {
     const refreshed = await tryRefreshAccessToken();
-    if (refreshed) {
+    if (refreshed === "ok") {
       return downloadApiFile(path, query, fallbackName, true, _apiFailover);
     }
-    clearTokens();
+    if (refreshed === "rejected") {
+      clearTokens();
+    }
     throw new ApiClientError("Session expired. Please sign in again.", 401);
   }
 

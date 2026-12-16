@@ -69,7 +69,7 @@ flowchart TB
 | Coolify + proxy + db + redis + sentinel | Up | UI `:8000` |
 | ERP stack `ol4dqgpzjehkaalrxewcpmcd` | Up | web, api (healthy), employee-app, redis, rabbitmq, celery (unhealthy beat/worker) |
 | HRMS stack `fljaifvk1vcmzxbmizfbgy1y` | Up | separate compose on same VM |
-| `cloudflared-ess-api` | Up | **only** public tunnel for `ess-api` / related CF hostnames |
+| `cloudflared-ess-api` | Up | public tunnel for `ess` + `ess-api` (ERP net only; auto-healed by `/opt/heal-ess-tunnel.sh`) |
 | system `cloudflared` service | inactive | tunnel is Docker, not systemd |
 
 ## TLS today

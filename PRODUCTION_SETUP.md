@@ -41,7 +41,11 @@ DNS: `erp` / `api` → `172.16.200.157` (grey cloud). `ess` / `ess-api` → Clou
   - **HRMS** UUID prefix `fljaifvk1vcmzxbmizfbgy1y`
 - Traefik: `coolify-proxy` — ACME **Cloudflare DNS-01**; sslip uses `sslip-only` cert
 - Helper: `/opt/apply-https.sh` (refreshes file routes + joins Traefik to ERP docker network)
-- Tunnel container: `cloudflared-ess-api` (ESS API only — do not confuse with LAN erp HTTPS)
+- Tunnel container: `cloudflared-ess-api` on **prod-app only** (public `ess` + `ess-api`)
+- Tunnel must stay on ERP Docker network `ol4dqgpzjehkaalrxewcpmcd` only (never `coolify` — DNS clash)
+- **Never** run a second connector (test-app `172.16.200.154` must stay stopped — CF load-balances to old Next PWA)
+- Auto-heal after Coolify recreate: `/opt/heal-ess-tunnel.sh` + `heal-ess-tunnel.timer` + `heal-ess-tunnel-watch.service` (also hooked from `/opt/apply-https.sh`)
+- CF ingress: `ess` → `http://employee-app:3001` (Expo PWA), `ess-api` → `http://api:8000`
 - LE backups / rollback: `/data/coolify/proxy/backups/`
 
 ---

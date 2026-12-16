@@ -80,6 +80,8 @@ External (endpoint connect from Coolify env, not local compose DB/MinIO):
 16. Only after prod tunnel is healthy: stop/remove test container `cloudflared-ess-api` on `172.16.200.154` (one active connector).
 
 Done: prod `cloudflared-ess-api` on network `ol4dqgpzjehkaalrxewcpmcd`; test connector stopped; public health 200 → prod API logs.
+
+**Regression 2026-12-16:** test-app `cloudflared-ess-api` was running again (44h). Public `ess` mixed to old Next “Employee Portal” and `ess-api` 502’d because CF load-balanced connectors. Fixed: stopped + renamed container on `.154`, `restart=no`, `block-ess-tunnel-on-test.timer` keeps it down; prod auto-heal via `/opt/heal-ess-tunnel.sh`.
 17. Smoke mobile app login against the same URL (no store rebuild).
 
 ### E. Cutover hygiene

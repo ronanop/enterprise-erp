@@ -213,6 +213,7 @@ During a rolling update the new container may run `alembic upgrade head` while t
 
 1. API logs show `Starting uvicorn`
 2. `https://api.iconnectplus.in/api/v1/health` (and `https://ess-api.iconnectplus.in/api/v1/health` if that tunnel points here) returns OK
+3. `https://ess.iconnectplus.in` serves Expo PWA (`_expo` / title `iConnect+`), not Next.js admin/HRMS — if 502 or wrong UI after deploy, `/opt/heal-ess-tunnel.sh` runs via systemd timer/watch automatically
 3. Landing loads; Sign in accepts both codes
 4. Demo code → demo shell; iConnectPlus code → ERP sign-in page
 5. Confirm Coolify **Healthcheck** is green (not “Not configured”) before trusting auto-deploy on `main`
