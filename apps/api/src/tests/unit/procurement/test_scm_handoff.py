@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 from core.exceptions import ConflictException
+from modules.foundation.domain.enums import WorkflowStatus
 from modules.procurement.domain.enums import OrderStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState
 from modules.procurement.service.scm_handoff_service import ScmHandoffService, _grn_badge, _header_grn_badge
@@ -242,3 +243,66 @@ def test_ovf_vendor_baseline_uses_crm_totals_with_tax_not_negotiated_rates():
         svc._ovf_vendor_baseline_amount(handoff, distributor_name="Ingram Micro India")
         == 1180.0
     )
+
+
+def _pending_scm_order(**overrides):
+    values = dict(
+        id=uuid4(),
+        source_module="crm",
+        source_document_type="ovf",
+        status=OrderStatus.SUBMITTED.value,
+        workflow_status=WorkflowStatus.IN_PROGRESS.value,
+        scm_approval_stage="accept_po",
+        company_po_number="PO/CDT/042",
+        version=1,
+        created_by=uuid4(),
+        lines=[],
+    )
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def _draft_return_service(order):
+    svc = ScmHandoffService.__new__(ScmHandoffService)
+    svc._order_service = _FakeOrderService(order)
+    svc._db = SimpleNamespace(flush=lambda: None)
+    svc._audit = SimpleNamespace(log_entity_change=lambda **_k: None)
+    return svc
+
+
+def test_withdraw_finalize_approval_keeps_company_po_number():
+    requester = uuid4()
+    order = _pending_scm_order(created_by=requester)
+    svc = _draft_return_service(order)
+    svc._finalize_requester_user_id = lambda *_a, **_k: requester
+    svc._approvers = SimpleNamespace(can_decide_stage=lambda *_a, **_k: False)
+    ctx = SimpleNamespace(user_id=requester, tenant_id=uuid4())
+    result = svc.withdraw_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.DRAFT.value
+    assert result.workflow_status == WorkflowStatus.CANCELLED.value
+    assert result.scm_approval_stage is None
+    assert result.company_po_number == "PO/CDT/042"
+
+
+def test_reopen_accept_stage_clears_stage_and_keeps_po_number():
+    order = _pending_scm_order()
+    svc = _draft_return_service(order)
+    svc._ensure_can_decide_stage = lambda *_a, **_k: None
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    result = svc.reopen_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.DRAFT.value
+    assert result.workflow_status == WorkflowStatus.CANCELLED.value
+    assert result.scm_approval_stage is None
+    assert result.company_po_number == "PO/CDT/042"
+
+
+def test_reopen_after_accept_resumes_management_with_same_po_number():
+    order = _pending_scm_order(scm_approval_stage="management")
+    svc = _draft_return_service(order)
+    svc._ensure_can_decide_stage = lambda *_a, **_k: None
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    result = svc.reopen_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.DRAFT.value
+    assert result.workflow_status == WorkflowStatus.CANCELLED.value
+    assert result.scm_approval_stage == "management"
+    assert result.company_po_number == "PO/CDT/042"

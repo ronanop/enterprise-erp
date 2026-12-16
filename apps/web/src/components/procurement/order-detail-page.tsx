@@ -43,6 +43,8 @@ import {
   listOrderReceiptBatches,
   listVendorOptions,
   requestScmFinalizeApproval,
+  reopenScmFinalizeApproval,
+  withdrawScmFinalizeApproval,
   listVendorPos,
   updateLineReceipt,
   createInvoiceGenerationTasks,
@@ -310,6 +312,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const [busy, setBusy] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false);
+  const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
+  const [rollbackBusy, setRollbackBusy] = useState(false);
   const [savingReceipts, setSavingReceipts] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [grnPdfPickOpen, setGrnPdfPickOpen] = useState(false);
@@ -497,6 +502,44 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       setError(err instanceof ApiClientError ? err.message : "Failed to send PO for approval");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function onWithdrawApproval() {
+    if (!order) return;
+    setRollbackBusy(true);
+    setError(null);
+    try {
+      const updated = await withdrawScmFinalizeApproval(order.id);
+      setOrder(updated);
+      setWithdrawDialogOpen(false);
+      router.replace(`/procurement/orders/${order.id}`);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to roll back this request");
+    } finally {
+      setRollbackBusy(false);
+    }
+  }
+
+  async function onReopenApproval() {
+    if (!order) return;
+    setRollbackBusy(true);
+    setError(null);
+    try {
+      const updated = await reopenScmFinalizeApproval(order.id);
+      setOrder(updated);
+      setReopenDialogOpen(false);
+      const editHref =
+        updated.source_module === "crm" &&
+        updated.source_document_id &&
+        (updated.order_kind || "product").toLowerCase() === "product"
+          ? `/procurement/scm/ovf/${updated.source_document_id}/po`
+          : `/procurement/orders/${updated.id}`;
+      router.replace(editHref);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to reopen this purchase order");
+    } finally {
+      setRollbackBusy(false);
     }
   }
 
@@ -839,12 +882,17 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const pendingApproval = orderStatus === "submitted";
   const approvalRejected =
     Boolean(order) && orderStatus === "draft" && workflowStatus === "rejected";
+  const approvalRolledBack =
+    Boolean(order) && orderStatus === "draft" && workflowStatus === "cancelled";
   const approvalPendingFlag =
     searchParams.get("approval") === "pending" || pendingApproval;
   const awaitingIssue =
     Boolean(order) &&
     (orderStatus === "draft" || orderStatus === "submitted") &&
-    (approvalPendingFlag || order?.source_module === "crm" || approvalRejected);
+    (approvalPendingFlag ||
+      order?.source_module === "crm" ||
+      approvalRejected ||
+      approvalRolledBack);
   const finalizeBlockedByApproval =
     pendingApproval || (isAdmin && approvalPendingFlag);
   const orderKind = (order?.order_kind || "product").toLowerCase();
@@ -888,7 +936,10 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     (order.lines?.length ?? 0) > 0 &&
     !finalizeBlockedByApproval &&
     // Admins may also send Internal/Vendor Service POs for Accept PO → Management.
-    (!isAdmin || isInternalServicePo || isVendorServicePo);
+    (!isAdmin ||
+      isInternalServicePo ||
+      isVendorServicePo ||
+      approvalRolledBack);
   const isOpportunityServicePo =
     order?.source_document_type === "opportunity_service" ||
     isInternalServicePo ||
@@ -907,6 +958,8 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       : null;
   const canEditDraftPo = Boolean(order && orderStatus === "draft" && editPoHref);
   const canCancelDraftPo = Boolean(order && orderStatus === "draft");
+  const canWithdrawPending = Boolean(order && pendingApproval && !isAdmin);
+  const canReopenPending = Boolean(order && pendingApproval && isAdmin);
   const lineCount = order?.lines?.length ?? 0;
   const orderLines = useMemo(() => {
     const rows = [...(order?.lines || [])];
@@ -1152,10 +1205,36 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                 type="button"
                 size="sm"
                 className="cursor-pointer transition-colors duration-200"
-                disabled={busy || cancelBusy}
+                disabled={busy || cancelBusy || rollbackBusy}
                 onClick={() => void onFinalize()}
               >
-                {approvalRejected ? "Resubmit for approval" : "Send for admin approval"}
+                {approvalRejected || approvalRolledBack
+                  ? "Resubmit for approval"
+                  : "Send for admin approval"}
+              </Button>
+            ) : null}
+            {canWithdrawPending && !showGrnWorkspace ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="cursor-pointer transition-colors duration-200"
+                disabled={busy || rollbackBusy}
+                onClick={() => setWithdrawDialogOpen(true)}
+              >
+                Roll back request
+              </Button>
+            ) : null}
+            {canReopenPending && !showGrnWorkspace ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="cursor-pointer transition-colors duration-200"
+                disabled={busy || rollbackBusy}
+                onClick={() => setReopenDialogOpen(true)}
+              >
+                Reopen PO
               </Button>
             ) : null}
             {canCancelDraftPo && !showGrnWorkspace ? (
@@ -1235,10 +1314,12 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         >
           {approvalRejected
             ? "Admin rejected this finalize request. Edit the PO if needed, then resubmit for approval - the same company PO number is kept."
+            : approvalRolledBack
+              ? "The previous approval request was cancelled. Edit if needed, then resubmit. The same company PO number is kept."
             : approvalPendingFlag
               ? isAdmin
-                ? "A finalize request is waiting. Accept or reject it on Approval - do not issue this PO from here."
-                : "Sent for admin approval. GRN, receipt, and delivery challan stay locked until an admin accepts and issues this PO."
+                ? "A finalize request is waiting. Accept, reject, or reopen it from this PO. Reopening cancels the old request and keeps the same PO number."
+                : "Sent for admin approval. You can roll back this request, edit the PO, and resend it. The same company PO number is kept until an admin issues it."
               : "Draft PO. Send for admin approval before recording GRN or delivery."}
           {isAdmin && approvalPendingFlag ? (
             <>
@@ -1821,6 +1902,45 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           onClose={() => setGrnPdfPickOpen(false)}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={withdrawDialogOpen}
+        title="Roll back this approval request?"
+        confirmLabel="Roll back"
+        cancelLabel="Keep request"
+        busy={rollbackBusy}
+        onConfirm={() => void onWithdrawApproval()}
+        onCancel={() => {
+          if (!rollbackBusy) setWithdrawDialogOpen(false);
+        }}
+      >
+        <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            The PO stays as a draft with the same company PO number. You can edit it and
+            send it for approval again. The current request is removed from the approval inbox.
+          </p>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={reopenDialogOpen}
+        title="Reopen this purchase order?"
+        confirmLabel="Reopen for edit"
+        cancelLabel="Keep request"
+        busy={rollbackBusy}
+        onConfirm={() => void onReopenApproval()}
+        onCancel={() => {
+          if (!rollbackBusy) setReopenDialogOpen(false);
+        }}
+      >
+        <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            The pending approval request is cancelled. Edit the PO, then resubmit — if it
+            had already been accepted, the new request goes to Management. The company PO
+            number does not change.
+          </p>
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={cancelDialogOpen}
