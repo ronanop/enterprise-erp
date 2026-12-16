@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Boxes,
   Building2,
+  Clock3,
   LayoutDashboard,
   Shield,
   Users,
@@ -27,6 +28,12 @@ type AdminLink = {
 };
 
 const ADMIN_LINKS: AdminLink[] = [
+  {
+    title: "Approval Settings",
+    description: "SLA timers for every My Jobs approval type — breach alerts and email.",
+    href: "/admin/approval-settings",
+    icon: Clock3,
+  },
   {
     title: "Foundation",
     description: "Tenants, RBAC, workflows, notifications, audit, and settings.",

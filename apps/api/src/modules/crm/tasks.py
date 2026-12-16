@@ -167,7 +167,7 @@ def ovf_live_margin_refresh() -> dict:
 
 @celery_app.task(name="crm.boq_sow_sla_escalations")
 def boq_sow_sla_escalations() -> dict:
-    """Escalate BOQ/SOW tasks that missed the 1-hour response or 6-hour attach SLA."""
+    """Escalate My Jobs approvals that missed their configured SLA windows."""
     from database.session import SessionLocal
     from modules.crm.service.boq_sow_sla_service import BoqSowSlaService
 

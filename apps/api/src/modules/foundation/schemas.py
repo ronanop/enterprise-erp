@@ -508,6 +508,40 @@ class SettingUpsertRequest(BaseModel):
     scope: str = "tenant"
 
 
+class ApprovalSlaItemUpdate(BaseModel):
+    key: str = Field(min_length=1, max_length=80)
+    enabled: bool = True
+    due_days: int = Field(default=0, ge=0, le=365)
+    due_hours: int = Field(default=0, ge=0, le=168)
+    due_minutes: int = Field(default=0, ge=0, le=59)
+    response_hours: int | None = Field(default=None, ge=0, le=168)
+    response_minutes: int | None = Field(default=None, ge=0, le=59)
+    alert_email: bool = True
+    alert_in_app: bool = True
+
+
+class ApprovalSlaReplaceRequest(BaseModel):
+    items: list[ApprovalSlaItemUpdate]
+
+
+class ApprovalSlaItemResponse(BaseModel):
+    key: str
+    label: str
+    module: str
+    module_label: str
+    description: str
+    has_response_sla: bool
+    crm_action: str | None = None
+    enabled: bool
+    due_days: int
+    due_hours: int
+    due_minutes: int
+    response_hours: int | None = None
+    response_minutes: int | None = None
+    alert_email: bool
+    alert_in_app: bool
+
+
 class UserActivityItemResponse(BaseModel):
     user_id: UUID
     email: str

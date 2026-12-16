@@ -10,8 +10,10 @@ Audience:
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -168,15 +170,19 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
     ),
     "crm.email.assignee.task_assigned": (
         "CRM assignee — task assigned",
-        "Task assigned: {{task_title}}",
+        "This is your task: {{task_title}}",
         _SHELL_OPEN
         + "<p>Dear {{assignee_name}},</p>"
-        + "<p>You have been assigned <strong>{{task_title}}</strong> "
-        + "on {{entity_label}} <em>{{record_title}}</em>.</p>"
+        + "<p><strong>This is your task.</strong> You need to submit / complete "
+        + "<strong>{{task_title}}</strong> on {{entity_label}} "
+        + "<em>{{record_title}}</em>.</p>"
         + "<ul>"
         + "<li><strong>Assigned by:</strong> {{assigner_name}}</li>"
         + "<li><strong>Priority:</strong> {{priority}}</li>"
+        + "<li><strong>Time to submit:</strong> {{time_allowed}}</li>"
+        + "<li><strong>Due by:</strong> {{due_at_label}}</li>"
         + "</ul>"
+        + "<p>Please complete this within the time window above to avoid a time breach.</p>"
         + '<p><a href="{{record_url}}">Open My Jobs</a></p>'
         + _SIGNATURE_HTML
         + _SHELL_CLOSE,
@@ -212,17 +218,37 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
     ),
     "crm.email.approver.action_required": (
         "CRM approver — action required",
-        "Approval required – {{approval_type}}",
+        "This is your task: {{approval_type}}",
         _SHELL_OPEN
         + "<p>Dear Approver,</p>"
-        + "<p>A new request requires your approval. Please review the details below:</p>"
+        + "<p><strong>This is your task.</strong> You need to review and submit your "
+        + "decision on the request below.</p>"
         + "<ul>"
         + "<li><strong>Type:</strong> {{approval_type}}</li>"
         + "<li><strong>Record:</strong> {{record_title}}</li>"
         + "<li><strong>Requested by:</strong> {{requested_by_name}}</li>"
         + "<li><strong>Remarks:</strong> {{remarks}}</li>"
+        + "<li><strong>Time to submit:</strong> {{time_allowed}}</li>"
+        + "<li><strong>Due by:</strong> {{due_at_label}}</li>"
         + "</ul>"
-        + "<p>Please review and approve/reject at your earliest convenience.</p>"
+        + "<p>Please approve or reject within the time window above to avoid a time breach.</p>"
+        + '<p><a href="{{record_url}}">Open My Jobs</a></p>'
+        + _SIGNATURE_HTML
+        + _SHELL_CLOSE,
+    ),
+    "crm.email.approver.sla_breach": (
+        "CRM approver — SLA time breach",
+        "Time breach – {{approval_type}} was not completed on time",
+        _SHELL_OPEN
+        + "<p>Dear {{recipient_name}},</p>"
+        + "<p>An approval was not completed within the configured SLA window.</p>"
+        + "<ul>"
+        + "<li><strong>Type:</strong> {{approval_type}}</li>"
+        + "<li><strong>Record:</strong> {{record_title}}</li>"
+        + "<li><strong>Due by:</strong> {{due_at_label}}</li>"
+        + "<li><strong>Details:</strong> {{remarks}}</li>"
+        + "</ul>"
+        + "<p>Please action this immediately to clear the time breach.</p>"
         + '<p><a href="{{record_url}}">Open My Jobs</a></p>'
         + _SIGNATURE_HTML
         + _SHELL_CLOSE,
@@ -252,6 +278,43 @@ def _user_label(user: SecUser | None) -> str:
     return (user.display_name or user.email or "—").strip() or "—"
 
 
+def _format_due_at_label(due_at: datetime | None) -> str:
+    if due_at is None:
+        return "As soon as possible"
+    when = due_at
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    local = when.astimezone(ZoneInfo("Asia/Kolkata"))
+    return local.strftime("%d %b %Y, %I:%M %p IST")
+
+
+def _format_time_allowed(
+    *,
+    due_at: datetime | None,
+    created_at: datetime | None = None,
+) -> str:
+    if due_at is None:
+        return "Please complete as soon as possible"
+    start = created_at or datetime.now(timezone.utc)
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    end = due_at if due_at.tzinfo else due_at.replace(tzinfo=timezone.utc)
+    seconds = max(0, int((end - start).total_seconds()))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    parts: list[str] = []
+    if days:
+        parts.append(f"{days} day{'s' if days != 1 else ''}")
+    if hours:
+        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+    if minutes and not days:
+        parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    if not parts:
+        parts.append("less than 1 minute")
+    return f"You have {' '.join(parts)} to submit"
+
+
 class CrmEmailNotificationService:
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -259,8 +322,10 @@ class CrmEmailNotificationService:
         self._users = CrmUserLookupAdapter(db)
 
     def _ensure_template(self, tenant_id: UUID, template_code: str, created_by: UUID | None):
+        from modules.foundation.models.notification import NtfTemplate
+
         name, subject, body = CRM_EMAIL_TEMPLATES[template_code]
-        return self._notif.get_or_create_template(
+        tpl = self._notif.get_or_create_template(
             tenant_id=tenant_id,
             template_code=template_code,
             template_name=name,
@@ -269,6 +334,27 @@ class CrmEmailNotificationService:
             body_template=body,
             created_by=created_by,
         )
+        # Keep stock CRM templates in sync so new placeholders (e.g. SLA due) ship.
+        row = self._db.scalar(
+            select(NtfTemplate).where(
+                NtfTemplate.id == tpl.id,
+                NtfTemplate.tenant_id == tenant_id,
+                NtfTemplate.is_deleted.is_(False),
+            )
+        )
+        if row is not None and (
+            row.subject_template != subject
+            or row.body_template != body
+            or row.template_name != name
+        ):
+            row.subject_template = subject
+            row.body_template = body
+            row.template_name = name
+            self._db.flush()
+            tpl.subject_template = subject
+            tpl.body_template = body
+            tpl.template_name = name
+        return tpl
 
     def _get_user(self, tenant_id: UUID, user_id: UUID | None) -> SecUser | None:
         if user_id is None:
@@ -559,6 +645,8 @@ class CrmEmailNotificationService:
         remarks: str | None,
         is_admin_copy: bool,
         attachments: list[dict] | None = None,
+        due_at: datetime | None = None,
+        created_at: datetime | None = None,
     ) -> int:
         del entity_id  # reserved for future deep-links by entity
         if assignee_user_id is None or is_admin_copy:
@@ -576,6 +664,8 @@ class CrmEmailNotificationService:
         use_approver = action_key.startswith("approve") or action_key in {"approve", "approve_internally"}
         # Quote/OVF approval mails should include the print PDF for primary approvers.
         mail_attachments = attachments if use_approver else None
+        due_at_label = _format_due_at_label(due_at)
+        time_allowed = _format_time_allowed(due_at=due_at, created_at=created_at)
 
         sent = 0
         if use_approver:
@@ -589,6 +679,8 @@ class CrmEmailNotificationService:
                     "record_title": task_title,
                     "requested_by_name": _user_label(assigner),
                     "remarks": (remarks or "").strip() or "—",
+                    "due_at_label": due_at_label,
+                    "time_allowed": time_allowed,
                     "record_url": jobs_url,
                 },
                 created_by=assigner_user_id,
@@ -609,6 +701,8 @@ class CrmEmailNotificationService:
                 "record_title": task_title,
                 "assigner_name": _user_label(assigner),
                 "priority": priority or "normal",
+                "due_at_label": due_at_label,
+                "time_allowed": time_allowed,
                 "record_url": jobs_url,
             },
             created_by=assigner_user_id,
@@ -640,6 +734,35 @@ class CrmEmailNotificationService:
                 "record_title": record_title,
                 "approval_status": approval_status,
                 "comments": (comments or "").strip() or "—",
+                "record_url": record_url,
+            },
+            created_by=created_by,
+        )
+
+    def notify_sla_breach(
+        self,
+        *,
+        tenant_id: UUID,
+        recipient_user_id: UUID | None,
+        approval_type: str,
+        record_title: str,
+        due_at_label: str,
+        remarks: str,
+        record_url: str,
+        created_by: UUID | None = None,
+    ) -> bool:
+        user = self._get_user(tenant_id, recipient_user_id)
+        return self._send(
+            tenant_id=tenant_id,
+            template_code="crm.email.approver.sla_breach",
+            event_type="crm.email.approver.sla_breach",
+            recipient_user_id=recipient_user_id,
+            payload={
+                "recipient_name": _user_label(user),
+                "approval_type": approval_type,
+                "record_title": record_title,
+                "due_at_label": due_at_label or "—",
+                "remarks": (remarks or "").strip() or "—",
                 "record_url": record_url,
             },
             created_by=created_by,

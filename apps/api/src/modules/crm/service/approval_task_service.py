@@ -336,12 +336,12 @@ class ApprovalTaskService:
     ) -> CrmApprovalTask:
         if team_role not in APPROVAL_TEAM_ROLES:
             raise ConflictException(f"Unknown approval team role '{team_role}'")
-        from modules.crm.service.boq_sow_sla_service import sla_deadlines
+        from modules.foundation.service.approval_sla_service import ApprovalSlaService
 
         code = self._numbers.generate(CrmEntityType.APPROVAL_TASK, company_id, CrmApprovalTask, "task_code")
         task = self._repo.create(
             ctx,
-            **sla_deadlines(action),
+            **ApprovalSlaService(self._db).deadlines_for(ctx.tenant_id, action),
             company_id=company_id,
             branch_id=branch_id,
             task_code=code,
@@ -509,6 +509,8 @@ class ApprovalTaskService:
                 remarks=task.remarks,
                 is_admin_copy=is_admin_copy,
                 attachments=email_attachments,
+                due_at=task.due_at,
+                created_at=getattr(task, "created_at", None),
             )
         except Exception:  # noqa: BLE001
             pass

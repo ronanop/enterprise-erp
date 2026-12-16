@@ -49,6 +49,16 @@ def _run(tasks, now, monkeypatch):
     sent = []
     monkeypatch.setattr(sla, "notify_crm_user", lambda *a, **kw: sent.append(kw))
     monkeypatch.setattr(sla, "resolve_user_manager_user_id", lambda *a, **kw: uuid4())
+
+    class _SlaStub:
+        def get_item_for_action(self, *_a, **_k):
+            return {
+                "enabled": True,
+                "alert_email": False,
+                "alert_in_app": True,
+            }
+
+    monkeypatch.setattr(sla, "ApprovalSlaService", lambda _db: _SlaStub())
     counts = sla.BoqSowSlaService(db).escalate_breaches(now=now)
     return counts, sent
 
@@ -57,7 +67,8 @@ def test_missed_response_escalates_once(monkeypatch):
     task = _task()
     now = datetime(2026, 9, 28, 11, 30, tzinfo=timezone.utc)
     counts, sent = _run([task], now, monkeypatch)
-    assert counts == {"response_escalations": 1, "attach_escalations": 0}
+    assert counts["response_escalations"] == 1
+    assert counts["attach_escalations"] == 0
     assert task.escalation_level == 1
     assert task.priority == "high"
     # manager + requester + assignee
@@ -68,7 +79,8 @@ def test_missed_attach_escalates_to_level_two(monkeypatch):
     task = _task(escalation_level=1, responded_at=datetime(2026, 9, 28, 10, 20, tzinfo=timezone.utc))
     now = datetime(2026, 9, 28, 16, 30, tzinfo=timezone.utc)
     counts, _sent = _run([task], now, monkeypatch)
-    assert counts == {"response_escalations": 0, "attach_escalations": 1}
+    assert counts["response_escalations"] == 0
+    assert counts["attach_escalations"] == 1
     assert task.escalation_level == 2
 
 
@@ -76,7 +88,9 @@ def test_within_sla_does_nothing(monkeypatch):
     task = _task()
     now = datetime(2026, 9, 28, 10, 30, tzinfo=timezone.utc)
     counts, sent = _run([task], now, monkeypatch)
-    assert counts == {"response_escalations": 0, "attach_escalations": 0}
+    assert counts["response_escalations"] == 0
+    assert counts["attach_escalations"] == 0
+    assert counts["due_escalations"] == 0
     assert sent == []
 
 
@@ -84,5 +98,7 @@ def test_admin_copies_are_not_escalated(monkeypatch):
     task = _task(assigned_role="admin_copy")
     now = datetime(2026, 9, 28, 17, 0, tzinfo=timezone.utc)
     counts, sent = _run([task], now, monkeypatch)
-    assert counts == {"response_escalations": 0, "attach_escalations": 0}
+    assert counts["response_escalations"] == 0
+    assert counts["attach_escalations"] == 0
+    assert counts["due_escalations"] == 0
     assert sent == []

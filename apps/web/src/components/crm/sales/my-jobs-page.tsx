@@ -158,30 +158,32 @@ function shortTime(value: string): string {
   });
 }
 
-/** Reply (1h) and attach (6h) deadlines for BOQ/SOW requests. */
+/** SLA due / response windows from Approval Settings. */
 function SlaLine({ task, now }: { task: ApprovalTask; now: number }) {
-  if (!task.action || !ATTACHMENT_ACTIONS.has(task.action) || task.status !== "pending") return null;
+  if (task.status !== "pending") return null;
+  const isAttach = Boolean(task.action && ATTACHMENT_ACTIONS.has(task.action));
+  if (!task.due_at && !task.response_due_at && !task.escalation_level) return null;
   const replyLate = !task.responded_at && task.response_due_at && now > Date.parse(task.response_due_at);
-  const attachLate = task.due_at && now > Date.parse(task.due_at);
+  const dueLate = task.due_at && now > Date.parse(task.due_at);
   return (
     <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px]">
-      {task.responded_at ? (
+      {isAttach && task.responded_at ? (
         <span className={task.response === "cannot_submit" ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}>
           {task.response === "cannot_submit" ? `Cannot submit: ${task.response_reason ?? "-"}` : "Confirmed - will submit"}
         </span>
-      ) : task.response_due_at ? (
+      ) : isAttach && task.response_due_at ? (
         <span className={replyLate ? "font-semibold text-red-700 dark:text-red-400" : "text-muted-foreground"}>
           Reply by {shortTime(task.response_due_at)}
           {replyLate ? " (missed)" : ""}
         </span>
       ) : null}
       {task.due_at ? (
-        <span className={attachLate ? "font-semibold text-red-700 dark:text-red-400" : "text-muted-foreground"}>
-          Attach by {shortTime(task.due_at)}
-          {attachLate ? " (overdue)" : ""}
+        <span className={dueLate ? "font-semibold text-red-700 dark:text-red-400" : "text-muted-foreground"}>
+          {isAttach ? "Attach by" : "Due by"} {shortTime(task.due_at)}
+          {dueLate ? " (time breach)" : ""}
         </span>
       ) : null}
-      {task.escalation_level ? <span className="font-semibold text-red-700 dark:text-red-400">Escalated to manager</span> : null}
+      {task.escalation_level ? <span className="font-semibold text-red-700 dark:text-red-400">Time breach alert sent</span> : null}
     </div>
   );
 }
