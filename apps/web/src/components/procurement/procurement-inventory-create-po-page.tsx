@@ -497,6 +497,20 @@ export function ProcurementInventoryCreatePoPage() {
               ))}
             </FinanceSelect>
           </FinanceField>
+          <FinanceField label="GST number">
+            <Input
+              value={companyLocation.gstin}
+              readOnly
+              className="h-8 cursor-default bg-muted/30 font-mono"
+            />
+          </FinanceField>
+          <FinanceField label="PAN number">
+            <Input
+              value={companyLocation.pan}
+              readOnly
+              className="h-8 cursor-default bg-muted/30 font-mono"
+            />
+          </FinanceField>
 
           <FinanceField
             label="PO number"

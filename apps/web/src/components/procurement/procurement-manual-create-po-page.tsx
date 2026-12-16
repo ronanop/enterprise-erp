@@ -984,6 +984,22 @@ export function ProcurementManualCreatePoPage() {
               ))}
             </FinanceSelect>
           </FinanceField>
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <FinanceField label="GST number">
+              <Input
+                value={companyLocation.gstin}
+                readOnly
+                className="h-8 cursor-default bg-muted/30 font-mono"
+              />
+            </FinanceField>
+            <FinanceField label="PAN number">
+              <Input
+                value={companyLocation.pan}
+                readOnly
+                className="h-8 cursor-default bg-muted/30 font-mono"
+              />
+            </FinanceField>
+          </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6">
           <FinanceField label="Billing address">

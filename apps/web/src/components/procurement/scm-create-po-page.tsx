@@ -275,6 +275,8 @@ const COMPANY_LOCATIONS = [
     addressHeader: "Cache DigiTech Pvt. Ltd.",
     entityCode: "CDT",
     gstState: "Delhi",
+    gstin: "07AAACC4248H1ZU",
+    pan: "AAACC4248H",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -284,6 +286,8 @@ const COMPANY_LOCATIONS = [
     addressHeader: "Cache Technologies",
     entityCode: "CT",
     gstState: "Delhi",
+    gstin: "07AAACC4248H1ZU",
+    pan: "AAACC4248H",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -293,6 +297,8 @@ const COMPANY_LOCATIONS = [
     addressHeader: "Cache DigiTech Pvt. Ltd.",
     entityCode: "CMT",
     gstState: "Maharashtra",
+    gstin: "27AAACC4248H1ZS",
+    pan: "AAACC4248H",
     addressLines: MUMBAI_ADDRESS_LINES,
     lockShippingToEntity: true,
   },
@@ -321,7 +327,12 @@ function formatEntityAddress(
   location: (typeof COMPANY_LOCATIONS)[number] | undefined,
 ): string {
   if (!location) return "";
-  return [location.addressHeader, ...location.addressLines].join("\n");
+  return [
+    location.addressHeader,
+    ...location.addressLines,
+    `GSTIN/UIN: ${location.gstin}`,
+    `PAN: ${location.pan}`,
+  ].join("\n");
 }
 
 function formatShippingAddress(
@@ -2584,6 +2595,22 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                   ))}
                 </FinanceSelect>
               </PoField>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-x-6">
+                <PoField label="GST number">
+                  <Input
+                    value={companyLocationById(form.companyLocationId).gstin}
+                    readOnly
+                    className="h-8 cursor-default bg-muted/30 font-mono"
+                  />
+                </PoField>
+                <PoField label="PAN number">
+                  <Input
+                    value={companyLocationById(form.companyLocationId).pan}
+                    readOnly
+                    className="h-8 cursor-default bg-muted/30 font-mono"
+                  />
+                </PoField>
+              </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-x-6">
                 <PoField label="Billing address">
                   <FinanceTextarea

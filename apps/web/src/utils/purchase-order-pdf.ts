@@ -400,7 +400,7 @@ export function purchaseOrderPdfInputFromOrder(
       addressLines,
       phone: (phoneMatch?.[1] || DEFAULT_CACHE_COMPANY.phone).trim(),
       gstin: (gstinMatch?.[1] || DEFAULT_CACHE_COMPANY.gstin).trim(),
-      pan: DEFAULT_CACHE_COMPANY.pan,
+      pan: (entity.pan || DEFAULT_CACHE_COMPANY.pan).trim(),
       serviceTaxNo: DEFAULT_CACHE_COMPANY.serviceTaxNo,
     },
     supplier: {

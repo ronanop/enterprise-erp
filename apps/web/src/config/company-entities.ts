@@ -21,6 +21,7 @@ export type CompanyEntityConfig = {
   displayName: string;
   addressLines: readonly string[];
   gstBlock: string;
+  pan: string;
 };
 
 const ENTITIES: CompanyEntityConfig[] = [
@@ -28,9 +29,10 @@ const ENTITIES: CompanyEntityConfig[] = [
     entityCode: "CDT",
     displayName: "Cache DigiTech Pvt. Ltd.",
     addressLines: KAILASH_LINES,
+    pan: "AAACC4248H",
     gstBlock: [
       "GSTIN/UIN: 07AAACC4248H1ZU",
-      "GSTIN/UIN: 27AAACC4248H1Z2",
+      "GSTIN/UIN: 27AAACC4248H1ZS",
       "GSTIN/UIN: 09AAACC4248H1Z0",
       "GSTIN/UIN: 06AAACC4248H1Z2",
       "Tel: 011-47105700-25",
@@ -40,9 +42,10 @@ const ENTITIES: CompanyEntityConfig[] = [
     entityCode: "CT",
     displayName: "Cache Technologies",
     addressLines: KAILASH_LINES,
+    pan: "AAACC4248H",
     gstBlock: [
       "GSTIN/UIN: 07AAACC4248H1ZU",
-      "GSTIN/UIN: 27AAACC4248H1Z2",
+      "GSTIN/UIN: 27AAACC4248H1ZS",
       "GSTIN/UIN: 09AAACC4248H1Z0",
       "GSTIN/UIN: 06AAACC4248H1Z2",
       "Tel: 011-47105700-25",
@@ -52,8 +55,9 @@ const ENTITIES: CompanyEntityConfig[] = [
     entityCode: "CMT",
     displayName: "Cache DigiTech Pvt. Ltd.",
     addressLines: MUMBAI_LINES,
+    pan: "AAACC4248H",
     gstBlock: [
-      "GSTIN/UIN: 27AAACC4248H1Z2",
+      "GSTIN/UIN: 27AAACC4248H1ZS",
       "Tel: 011-47105700-25",
     ].join("\n"),
   },

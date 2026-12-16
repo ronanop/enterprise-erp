@@ -27,6 +27,8 @@ export type CompanyPoLocation = {
   addressHeader: string;
   entityCode: string;
   gstState: string;
+  gstin: string;
+  pan: string;
   addressLines: readonly string[];
   lockShippingToEntity: boolean;
 };
@@ -44,6 +46,8 @@ export const COMPANY_PO_LOCATIONS: CompanyPoLocation[] = [
     addressHeader: "Cache DigiTech Pvt. Ltd.",
     entityCode: "CDT",
     gstState: "Delhi",
+    gstin: "07AAACC4248H1ZU",
+    pan: "AAACC4248H",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -53,6 +57,8 @@ export const COMPANY_PO_LOCATIONS: CompanyPoLocation[] = [
     addressHeader: "Cache Technologies",
     entityCode: "CT",
     gstState: "Delhi",
+    gstin: "07AAACC4248H1ZU",
+    pan: "AAACC4248H",
     addressLines: KAILASH_ADDRESS_LINES,
     lockShippingToEntity: false,
   },
@@ -62,6 +68,8 @@ export const COMPANY_PO_LOCATIONS: CompanyPoLocation[] = [
     addressHeader: "Cache DigiTech Pvt. Ltd.",
     entityCode: "CMT",
     gstState: "Maharashtra",
+    gstin: "27AAACC4248H1ZS",
+    pan: "AAACC4248H",
     addressLines: MUMBAI_ADDRESS_LINES,
     lockShippingToEntity: true,
   },
@@ -90,7 +98,12 @@ export const DEFAULT_COMPANY_PO_SHIPPING_OPTION = COMPANY_PO_SHIPPING_OPTIONS[0]
 
 export function formatCompanyBillingAddress(location: CompanyPoLocation | undefined): string {
   if (!location) return "";
-  return [location.addressHeader, ...location.addressLines].join("\n");
+  return [
+    location.addressHeader,
+    ...location.addressLines,
+    `GSTIN/UIN: ${location.gstin}`,
+    `PAN: ${location.pan}`,
+  ].join("\n");
 }
 
 export function formatCompanyShippingAddress(
