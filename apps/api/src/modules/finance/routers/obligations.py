@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from core.exceptions import ValidationException
+from core.exceptions import ForbiddenException, ValidationException
 from database.session import get_db
 from modules.finance.obligation_schemas import (
     ObligationImportRequest,
@@ -24,6 +24,7 @@ from modules.finance.obligation_schemas import (
 from modules.finance.service.obligations_import_service import ObligationsImportService
 from modules.finance.service.obligations_service import ObligationsService
 from modules.foundation.dependencies import require_permission
+from modules.foundation.domain.org_data_scope import is_platform_admin
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.service.obligation_settlement_service import SettlementProof
 from shared.schemas import APIResponse
@@ -34,6 +35,13 @@ obligations_router = APIRouter(prefix="/obligations", tags=["Finance - Obligatio
 # The combined views expose both sides, so they need both permissions.
 _REQUIRE_AR = Depends(require_permission("finance.ar:read"))
 _REQUIRE_AP = Depends(require_permission("finance.ap:read"))
+
+
+def _require_obligation_reset_admin(ctx: TenantContext) -> None:
+    """Reset is limited to the platform admin account, not every finance user."""
+    if is_platform_admin(ctx):
+        return
+    raise ForbiddenException("Only an admin can reset this data")
 
 # Proof-of-payment uploads are read fully into memory; keep them modest.
 _MAX_PROOF_BYTES = 15 * 1024 * 1024
@@ -124,11 +132,11 @@ def reset_payables(
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ) -> APIResponse[ObligationResetResult]:
-    # Wipe AR + AP together so Excel can be re-imported on either side.
-    result = ObligationsImportService(db).reset_all(ctx, company_id=company_id)
+    _require_obligation_reset_admin(ctx)
+    result = ObligationsImportService(db).reset_payables(ctx, company_id=company_id)
     db.commit()
     return APIResponse(
-        message="Accounts Receivable and Payable data reset",
+        message="Accounts Payable data reset",
         data=ObligationResetResult.model_validate(result),
     )
 
@@ -179,11 +187,11 @@ def reset_receivables(
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
 ) -> APIResponse[ObligationResetResult]:
-    # Wipe AR + AP together so Excel can be re-imported on either side.
-    result = ObligationsImportService(db).reset_all(ctx, company_id=company_id)
+    _require_obligation_reset_admin(ctx)
+    result = ObligationsImportService(db).reset_receivables(ctx, company_id=company_id)
     db.commit()
     return APIResponse(
-        message="Accounts Receivable and Payable data reset",
+        message="Accounts Receivable data reset",
         data=ObligationResetResult.model_validate(result),
     )
 

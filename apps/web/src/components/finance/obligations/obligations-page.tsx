@@ -42,6 +42,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAuthUser } from "@/hooks/use-auth-user";
+import { isErpAdmin } from "@/lib/module-access";
 import { formatApiError } from "@/services/api-client";
 import {
   listObligations,
@@ -681,6 +683,8 @@ function PartyFilterBar({
 
 export function ObligationsPage({ view }: { view: ObligationsView }) {
   const copy = VIEW_COPY[view];
+  const { user } = useAuthUser();
+  const canResetData = isErpAdmin(user?.userType);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -952,20 +956,22 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
                   <FileSpreadsheet className="size-3.5" aria-hidden />
                   Import Excel
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="cursor-pointer gap-1.5 text-destructive transition-colors duration-150 hover:text-destructive"
-                  onClick={() => {
-                    setResetError(null);
-                    setResetOpen(true);
-                  }}
-                  disabled={loading || resetBusy}
-                >
-                  <RotateCcw className="size-3.5" aria-hidden />
-                  Reset data
-                </Button>
+                {canResetData ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="cursor-pointer gap-1.5 text-destructive transition-colors duration-150 hover:text-destructive"
+                    onClick={() => {
+                      setResetError(null);
+                      setResetOpen(true);
+                    }}
+                    disabled={loading || resetBusy}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden />
+                    Reset data
+                  </Button>
+                ) : null}
               </>
             ) : null}
             <Button
@@ -1282,11 +1288,19 @@ export function ObligationsPage({ view }: { view: ObligationsView }) {
           onImported={() => void load()}
         />
       ) : null}
-      {view === "receivable" || view === "payable" ? (
+      {canResetData && (view === "receivable" || view === "payable") ? (
         <ConfirmDialog
           open={resetOpen}
-          title="Reset Accounts Receivable and Payable?"
-          description="This clears receivable rows and empties Accounts Payable (removes vendor-invoice overlays and payments). Procurement GRNs stay in SCM; Excel import can match them again. This cannot be undone."
+          title={
+            view === "receivable"
+              ? "Reset Accounts Receivable?"
+              : "Reset Accounts Payable?"
+          }
+          description={
+            view === "receivable"
+              ? "This clears only Accounts Receivable rows and their receipts. Accounts Payable stays as it is. This cannot be undone."
+              : "This clears only Accounts Payable payments and imported vendor invoices. Accounts Receivable stays as it is. Procurement GRNs stay in SCM. This cannot be undone."
+          }
           confirmLabel={resetBusy ? "Resetting…" : "Reset data"}
           tone="destructive"
           busy={resetBusy}
