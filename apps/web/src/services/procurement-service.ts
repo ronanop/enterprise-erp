@@ -1703,6 +1703,24 @@ export async function rejectScmFinalizeApproval(orderId: string): Promise<ProcOr
   return unwrapData(res);
 }
 
+export async function withdrawScmFinalizeApproval(orderId: string): Promise<ProcOrder> {
+  const res = await apiClient<ProcOrder>(
+    `${SCM_API}/orders/${orderId}/withdraw-finalize-approval`,
+    { method: "POST", body: {} },
+  );
+  invalidateProcurementListCache();
+  return unwrapData(res);
+}
+
+export async function reopenScmFinalizeApproval(orderId: string): Promise<ProcOrder> {
+  const res = await apiClient<ProcOrder>(
+    `${SCM_API}/orders/${orderId}/reopen-finalize-approval`,
+    { method: "POST", body: {} },
+  );
+  invalidateProcurementListCache();
+  return unwrapData(res);
+}
+
 export async function finalizeScmOrder(
   orderId: string,
   body?: { po_pdf_base64?: string | null; po_pdf_filename?: string | null },

@@ -1812,7 +1812,8 @@ class ScmHandoffService:
                 )
                 self._db.flush()
 
-            if not order.company_po_number or entity_changed:
+            # Keep the existing company PO number on re-edit / resend.
+            if not order.company_po_number:
                 order.company_po_number = peek_next_company_po_number(
                     self._db,
                     company_id=company_id,
@@ -1820,6 +1821,7 @@ class ScmHandoffService:
                     tenant_id=ctx.tenant_id,
                 )
                 self._db.flush()
+            _ = entity_changed
 
             self._crm.set_scm_on_hold(ctx, ovf_id, on_hold=False)
 
@@ -2458,9 +2460,10 @@ class ScmHandoffService:
                 raise InvalidDocumentState(
                     "Negotiated price was rejected. Re-negotiate before sending for approval."
                 )
+        resume_management = getattr(order, "scm_approval_stage", None) == "management"
         order.status = OrderStatus.SUBMITTED.value
         order.workflow_status = WorkflowStatus.IN_PROGRESS.value
-        order.scm_approval_stage = "accept_po"
+        order.scm_approval_stage = "management" if resume_management else "accept_po"
         order.updated_at = utcnow()
         order.updated_by = ctx.user_id
         order.version = int(getattr(order, "version", 0) or 0) + 1
@@ -2492,7 +2495,7 @@ class ScmHandoffService:
         self._notify_po_step_owners(
             ctx,
             order,
-            step_key="accept_po",
+            step_key="management_po" if resume_management else "accept_po",
             remarks=remarks,
             attachments=attachments,
         )
@@ -2568,6 +2571,85 @@ class ScmHandoffService:
             },
         )
         return order
+
+    def _return_submitted_po_to_draft(
+        self,
+        ctx: TenantContext,
+        order: ProcOrderHeader,
+        *,
+        operation: str,
+        keep_stage: bool,
+        workflow_status: str | None,
+    ) -> ProcOrderHeader:
+        """Cancel the pending approval request and keep the same company PO number."""
+        previous_stage = getattr(order, "scm_approval_stage", None) or "accept_po"
+        order.status = OrderStatus.DRAFT.value
+        order.workflow_status = workflow_status
+        order.scm_approval_stage = previous_stage if keep_stage else None
+        order.updated_at = utcnow()
+        order.updated_by = ctx.user_id
+        order.version = int(getattr(order, "version", 0) or 0) + 1
+        self._db.flush()
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="proc_order_header",
+            entity_id=order.id,
+            operation=operation,
+            performed_by=ctx.user_id,
+            new_value={
+                "status": order.status,
+                "workflow_status": order.workflow_status,
+                "scm_approval_stage": order.scm_approval_stage,
+                "company_po_number": order.company_po_number,
+            },
+        )
+        return order
+
+    def withdraw_finalize_approval(
+        self, ctx: TenantContext, order_id: UUID
+    ) -> ProcOrderHeader:
+        """Requester rolls back a pending SPO so they can edit and resend the same number."""
+        order = self._order_service.get_order(ctx, order_id)
+        if not self._is_scm_finalizable(order):
+            raise InvalidDocumentState(
+                "Only CRM OVF or inventory-initiated POs can withdraw finalize approval"
+            )
+        if order.status != OrderStatus.SUBMITTED.value:
+            raise InvalidDocumentState("Only a pending approval request can be rolled back")
+        requester_id = self._finalize_requester_user_id(order, approval_status="pending")
+        if ctx.user_id != requester_id and not self._approvers.can_decide_stage(
+            ctx, getattr(order, "scm_approval_stage", None) or "accept_po"
+        ):
+            raise ForbiddenException("Only the requester or an approver can roll back this request")
+        return self._return_submitted_po_to_draft(
+            ctx,
+            order,
+            operation="scm_withdraw_finalize_approval",
+            keep_stage=False,
+            workflow_status=WorkflowStatus.CANCELLED.value,
+        )
+
+    def reopen_finalize_approval(
+        self, ctx: TenantContext, order_id: UUID
+    ) -> ProcOrderHeader:
+        """Admin reopens a pending SPO from the PO list. Old request is cancelled; number stays."""
+        order = self._order_service.get_order(ctx, order_id)
+        if not self._is_scm_finalizable(order):
+            raise InvalidDocumentState(
+                "Only CRM OVF or inventory-initiated POs can be reopened for edit"
+            )
+        if order.status != OrderStatus.SUBMITTED.value:
+            raise InvalidDocumentState("Only a pending approval request can be reopened")
+        stage = getattr(order, "scm_approval_stage", None) or "accept_po"
+        self._ensure_can_decide_stage(ctx, stage)
+        # Keep Management stage so the re-edited PO is sent to Management as a new request.
+        return self._return_submitted_po_to_draft(
+            ctx,
+            order,
+            operation="scm_reopen_finalize_approval",
+            keep_stage=stage == "management",
+            workflow_status=WorkflowStatus.CANCELLED.value,
+        )
 
     def list_finalize_approvals(
         self, ctx: TenantContext, company_id: UUID | None = None

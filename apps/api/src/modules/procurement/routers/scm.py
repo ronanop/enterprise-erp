@@ -1266,6 +1266,40 @@ def reject_scm_finalize_approval(
     )
 
 
+@scm_router.post(
+    "/orders/{order_id}/withdraw-finalize-approval",
+    response_model=APIResponse[OrderResponse],
+)
+def withdraw_scm_finalize_approval(
+    order_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[OrderResponse]:
+    row = ScmHandoffService(db).withdraw_finalize_approval(ctx, order_id)
+    db.commit()
+    return APIResponse(
+        message="Approval request rolled back. The same PO number is kept.",
+        data=OrderResponse.model_validate(row),
+    )
+
+
+@scm_router.post(
+    "/orders/{order_id}/reopen-finalize-approval",
+    response_model=APIResponse[OrderResponse],
+)
+def reopen_scm_finalize_approval(
+    order_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:approve"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[OrderResponse]:
+    row = ScmHandoffService(db).reopen_finalize_approval(ctx, order_id)
+    db.commit()
+    return APIResponse(
+        message="PO reopened for edit. The previous approval request is cancelled.",
+        data=OrderResponse.model_validate(row),
+    )
+
+
 @scm_router.post("/orders/{order_id}/finalize", response_model=APIResponse[OrderResponse])
 def finalize_scm_order(
     order_id: UUID,

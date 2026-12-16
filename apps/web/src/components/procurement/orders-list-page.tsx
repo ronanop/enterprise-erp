@@ -19,9 +19,11 @@ import {
   ProcurementPage,
   procurementUi,
 } from "@/components/procurement/procurement-ui";
+import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useProcurementRole } from "@/hooks/use-procurement-role";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
@@ -32,6 +34,7 @@ import {
   invalidateProcurementListCache,
   peekProcurementInventoryFromCache,
   peekPurchaseOrdersFromCache,
+  reopenScmFinalizeApproval,
   type ProcurementInventoryRow,
   type ProcOrder,
 } from "@/services/procurement-service";
@@ -68,6 +71,16 @@ function isDraft(status: string): boolean {
 
 function isCancelled(status: string): boolean {
   return status.toLowerCase() === "cancelled";
+}
+
+function canAdminReopenSubmittedPo(row: ProcOrder): boolean {
+  if ((row.status || "").toLowerCase() !== "submitted") return false;
+  const kind = (row.order_kind || "product").toLowerCase();
+  if (kind === "internal_service" || kind === "vendor_service") return true;
+  const module = (row.source_module || "").toLowerCase();
+  const docType = (row.source_document_type || "").toLowerCase();
+  if (module === "crm") return true;
+  return module === "procurement" && docType === "inventory_initiated";
 }
 
 /** Units still in GRN stock, waiting on the Billing or delivery challan step. */
@@ -150,6 +163,7 @@ export function OrdersListPage() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { isAdmin } = useProcurementRole();
   const statusFilter = parseStatusFilter(searchParams.get("filter"));
   const bucketFilter = (() => {
     const raw = searchParams.get("bucket");
@@ -168,6 +182,8 @@ export function OrdersListPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reopenRow, setReopenRow] = useState<ProcOrder | null>(null);
+  const [reopenBusy, setReopenBusy] = useState(false);
 
   const setStatusFilter = useCallback(
     (next: StatusFilter) => {
@@ -330,6 +346,28 @@ export function OrdersListPage() {
     }
   }
 
+  async function onConfirmReopen() {
+    if (!reopenRow) return;
+    setReopenBusy(true);
+    setError(null);
+    try {
+      const updated = await reopenScmFinalizeApproval(reopenRow.id);
+      setReopenRow(null);
+      await load(true);
+      const editHref =
+        updated.source_module === "crm" &&
+        updated.source_document_id &&
+        (updated.order_kind || "product").toLowerCase() === "product"
+          ? `/procurement/scm/ovf/${updated.source_document_id}/po`
+          : `/procurement/orders/${updated.id}`;
+      router.push(editHref);
+    } catch (err) {
+      setError(formatApiError(err, "Failed to reopen this purchase order"));
+    } finally {
+      setReopenBusy(false);
+    }
+  }
+
   const filterChips: { key: StatusFilter; label: string }[] = [
     { key: "all", label: "All" },
     { key: "draft", label: "Draft" },
@@ -458,19 +496,20 @@ export function OrdersListPage() {
                 <th className="px-3 py-3.5 text-right font-bold">Amount</th>
                 <th className="px-3 py-3.5 text-right font-bold">GST amount</th>
                 <th className="px-3 py-3.5 text-right font-bold">Total amount</th>
+                {isAdmin ? <th className="px-3 py-3.5 font-bold">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={isAdmin ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
                     Loading purchase orders…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={isAdmin ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
                     No purchase orders match this filter.
                   </td>
                 </tr>
@@ -538,6 +577,26 @@ export function OrdersListPage() {
                     <td className="px-3 py-3.5 text-right tabular-nums font-medium">
                       {formatInr(totalAmount)}
                     </td>
+                    {isAdmin ? (
+                      <td className="px-3 py-3.5">
+                        {canAdminReopenSubmittedPo(row) ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="cursor-pointer"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setReopenRow(row);
+                            }}
+                          >
+                            Reopen
+                          </Button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
@@ -545,6 +604,24 @@ export function OrdersListPage() {
           </table>
         </div>
       </ProcurementListPanel>
+      <ConfirmDialog
+        open={Boolean(reopenRow)}
+        title="Reopen this purchase order?"
+        confirmLabel={reopenBusy ? "Reopening…" : "Reopen for edit"}
+        cancelLabel="Keep request"
+        busy={reopenBusy}
+        onConfirm={() => void onConfirmReopen()}
+        onCancel={() => {
+          if (!reopenBusy) setReopenRow(null);
+        }}
+      >
+        <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            The pending approval request is cancelled. You can edit the PO and send it again.
+            The company PO number stays the same.
+          </p>
+        </div>
+      </ConfirmDialog>
     </ProcurementPage>
   );
 }
