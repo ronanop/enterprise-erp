@@ -35,7 +35,9 @@ const ASSET_NON_IT_KEY = "assets-non-it";
 const ASSET_PARENT_KEY = "assets";
 
 export function moduleKeyForHref(href: string): string | null {
-  if (href === "/" || href === "/home" || href === "/my-jobs") return null;
+  if (href === "/" || href === "/home" || href === "/my-jobs" || href === "/tasks") {
+    return null;
+  }
   if (href === "/admin" || href.startsWith("/admin/")) return null;
   // External absolute URLs (e.g. Feedback Microsoft Form) are not module-gated.
   if (/^https?:\/\//i.test(href)) return null;
@@ -99,7 +101,9 @@ export function canAccessHref(
   userType?: string,
   adminModuleKeys: string[] = [],
 ): boolean {
-  if (href === "/" || href === "/home" || href === "/my-jobs") return true;
+  if (href === "/" || href === "/home" || href === "/my-jobs" || href === "/tasks") {
+    return true;
+  }
   if (href === "/admin" || href.startsWith("/admin/")) {
     return isErpAdmin(userType);
   }

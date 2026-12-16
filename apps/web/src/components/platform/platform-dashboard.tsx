@@ -33,6 +33,8 @@ import {
   Truck,
   Users,
   Wallet,
+  ClipboardList,
+  ListTodo,
   Mail,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -512,16 +514,51 @@ export function PlatformDashboard() {
             {displayName}
           </h1>
           <p className="mt-2 text-[15px] text-[#6e6e73]">
-            Your account is active, but no modules have been assigned yet.
+            Your account is active. Tasks are available for everyone — module dashboards appear once an admin assigns modules.
           </p>
         </header>
-        <div className="home-rise rounded-2xl border border-[#e8e8ed] bg-white px-6 py-10 text-center" style={{ animationDelay: "80ms" }}>
+        <div
+          className="home-rise grid gap-3 sm:grid-cols-2"
+          style={{ animationDelay: "60ms" }}
+        >
+          <Link
+            href="/tasks"
+            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[#e8e8ed] bg-white px-5 py-4 transition-colors duration-200 hover:bg-[#f5f5f7]"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-[#f5f5f7]">
+              <ClipboardList className="size-5 text-[#1d1d1f]" strokeWidth={1.75} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[#1d1d1f]">Tasks</span>
+              <span className="block text-xs text-[#6e6e73]">
+                Assign work to anyone — same as the mobile app
+              </span>
+            </span>
+            <ArrowUpRight className="size-4 shrink-0 text-[#86868b]" strokeWidth={1.75} aria-hidden />
+          </Link>
+          <Link
+            href="/my-jobs"
+            className="flex cursor-pointer items-center gap-3 rounded-2xl border border-[#e8e8ed] bg-white px-5 py-4 transition-colors duration-200 hover:bg-[#f5f5f7]"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-[#f5f5f7]">
+              <ListTodo className="size-5 text-[#1d1d1f]" strokeWidth={1.75} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[#1d1d1f]">My Jobs</span>
+              <span className="block text-xs text-[#6e6e73]">
+                Approvals and assigned work across modules
+              </span>
+            </span>
+            <ArrowUpRight className="size-4 shrink-0 text-[#86868b]" strokeWidth={1.75} aria-hidden />
+          </Link>
+        </div>
+        <div className="home-rise rounded-2xl border border-[#e8e8ed] bg-white px-6 py-8 text-center" style={{ animationDelay: "100ms" }}>
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-[#f5f5f7]">
             <Shield className="size-5 text-[#6e6e73]" strokeWidth={1.75} aria-hidden />
           </div>
           <h2 className="mt-4 text-lg font-semibold text-[#1d1d1f]">No modules assigned</h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-[#6e6e73]">
-            Contact your ERP administrator. Once assigned, modules appear in the sidebar and here.
+            Contact your ERP administrator for module access. Tasks stay available in the sidebar for every user.
           </p>
           <a
             href="mailto:techbank@cachedigitech.com"
@@ -551,6 +588,13 @@ export function PlatformDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/tasks"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#e8e8ed] bg-white px-4 text-sm font-medium text-[#1d1d1f] transition-colors duration-200 hover:bg-[#f5f5f7]"
+          >
+            <ClipboardList className="size-3.5" strokeWidth={1.75} aria-hidden />
+            Tasks
+          </Link>
           {data?.loadedAt ? (
             <span className="text-[11px] text-[#86868b]">
               Updated{" "}

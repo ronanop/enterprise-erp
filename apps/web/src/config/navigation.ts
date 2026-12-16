@@ -22,6 +22,7 @@ import {
   Users,
   Wallet,
   Briefcase,
+  ClipboardList,
   ListTodo,
   UserPlus,
   FolderKanban,
@@ -134,10 +135,11 @@ export const navigation: NavGroup[] = [
         inApp: true,
       },
       {
-        title: "Admin panel",
-        href: "/admin",
-        description: "Platform configuration and access control",
-        icon: Shield,
+        title: "Tasks",
+        href: "/tasks",
+        description:
+          "Company-wide workplace tasks — anyone can assign to anyone (same as mobile ESS)",
+        icon: ClipboardList,
         inApp: true,
       },
       {
@@ -145,6 +147,13 @@ export const navigation: NavGroup[] = [
         href: "/my-jobs",
         description: "Approvals and assigned work across your modules",
         icon: ListTodo,
+        inApp: true,
+      },
+      {
+        title: "Admin panel",
+        href: "/admin",
+        description: "Platform configuration and access control",
+        icon: Shield,
         inApp: true,
       },
     ],

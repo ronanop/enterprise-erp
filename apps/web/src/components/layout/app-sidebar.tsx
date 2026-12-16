@@ -50,6 +50,7 @@ export function AppSidebar() {
               item.href === "/" ||
               item.href === "/home" ||
               item.href === "/my-jobs" ||
+              item.href === "/tasks" ||
               item.href === FEEDBACK_FORM_URL,
           ),
         }))
@@ -110,7 +111,7 @@ export function AppSidebar() {
                 transition: `opacity ${LABEL_MS}ms ${EASE}`,
               }}
             >
-              No modules assigned. Contact your ERP administrator to get access.
+              No modules assigned yet. Tasks stay available above — contact your ERP administrator for module access.
             </div>
           ) : null}
 

@@ -34,7 +34,10 @@ export function ShellGlobalSearch({ className }: { className?: string }) {
         .flatMap((group) => group.items)
         .filter(
           (item) =>
-            item.href === "/" || item.href === "/home" || item.href === "/my-jobs",
+            item.href === "/" ||
+            item.href === "/home" ||
+            item.href === "/my-jobs" ||
+            item.href === "/tasks",
         );
       return homeModuleHits(limited);
     }
@@ -46,7 +49,14 @@ export function ShellGlobalSearch({ className }: { className?: string }) {
     );
     if (!hasModuleAssignments(moduleKeys, user?.userType, adminModuleKeys)) {
       return homeModuleHits(
-        groups.flatMap((g) => g.items).filter((item) => item.href === "/home" || item.href === "/my-jobs"),
+        groups
+          .flatMap((g) => g.items)
+          .filter(
+            (item) =>
+              item.href === "/home" ||
+              item.href === "/my-jobs" ||
+              item.href === "/tasks",
+          ),
       );
     }
     return homeModuleHits(groups.flatMap((g) => g.items));
