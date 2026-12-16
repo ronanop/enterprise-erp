@@ -2636,7 +2636,7 @@ export function prefetchCrmTab(href: string): void {
       prefetchQuiet(loadCrmOverview());
       return;
     case "/crm/my-jobs":
-      prefetchQuiet(listMyJobs());
+      prefetchQuiet(listMyJobs({ mine: true, status: "pending" }));
       return;
     case "/crm/companies":
       prefetchQuiet(listCompaniesPaged({ scope: "mine", page: 1, pageSize: 100 }));

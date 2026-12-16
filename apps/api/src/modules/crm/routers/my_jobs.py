@@ -68,24 +68,37 @@ def list_my_jobs(
     company_id: UUID | None = None,
     team_role: Annotated[str | None, Query(max_length=50)] = None,
     status: Annotated[str | None, Query(max_length=40)] = None,
-    mine: bool = False,
+    mine: bool = True,
     entity_type: Annotated[str | None, Query(max_length=50)] = None,
     entity_id: UUID | None = None,
 ):
     """List CRM My Jobs.
 
     Cross-module: any authenticated user can list *their own* assigned tasks
-    (``mine=true``). Tenant-wide / filtered browse still requires ``crm.my_jobs:read``.
+    (``mine=true``). Tenant-wide browse requires CRM/ERP admin (not merely a
+    CRM module member) — otherwise company-scoped browse returns empty for
+    assignees who have no sales-account grants.
     """
+    from modules.crm.service.crm_module_admin import CrmModuleAdminService
+
     privileged = _has_my_jobs_permission(db, ctx, "crm.my_jobs:read")
-    if not mine and not privileged:
+    is_crm_admin = CrmModuleAdminService(db).is_admin(ctx)
+    if mine:
+        my_tasks_only = True
+    elif is_crm_admin:
+        my_tasks_only = False
+    elif privileged:
+        # Module members asking for the full inbox get their personal queue
+        # instead of an empty company-scoped browse.
+        my_tasks_only = True
+    else:
         raise ForbiddenException("Missing permission: crm.my_jobs:read")
     rows = ApprovalTaskService(db).list(
         ctx,
         company_id=company_id,
         team_role=team_role,
         status=status,
-        my_tasks_only=True if not privileged else mine,
+        my_tasks_only=my_tasks_only,
         entity_type=entity_type,
         entity_id=entity_id,
     )

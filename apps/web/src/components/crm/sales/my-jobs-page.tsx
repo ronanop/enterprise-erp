@@ -373,10 +373,41 @@ export function MyJobsPage({
     setLoading(true);
     setError(null);
     try {
-      const tasks = await listMyJobs({
-        mine: mineOnly,
-        status: "pending",
-      });
+      // Always fetch the personal assignee inbox so Default task owners / CRM
+      // users never lose their own SOW/BOQ/approval jobs behind an empty or
+      // collapsed admin tenant inbox.
+      const minePromise = listMyJobs({ mine: true, status: "pending" }).catch(
+        () => [] as ApprovalTask[],
+      );
+      let tasks: ApprovalTask[];
+      if (mineOnly) {
+        tasks = await minePromise;
+      } else {
+        const adminTasks = await listMyJobs({
+          mine: false,
+          status: "pending",
+        }).catch(async (err) => {
+          if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
+            return minePromise;
+          }
+          throw err;
+        });
+        const mineTasks = await minePromise;
+        const byId = new Map<string, ApprovalTask>();
+        for (const row of [...adminTasks, ...mineTasks]) {
+          byId.set(row.id, row);
+        }
+        // Prefer rows assigned to the signed-in user when both copies exist.
+        const me = (user?.id || "").trim().toLowerCase();
+        if (me) {
+          for (const row of mineTasks) {
+            if ((row.assigned_user_id || "").trim().toLowerCase() === me) {
+              byId.set(row.id, row);
+            }
+          }
+        }
+        tasks = Array.from(byId.values());
+      }
 
       let visible = tasks;
       if (companyAccountId) {
@@ -414,7 +445,14 @@ export function MyJobsPage({
     } finally {
       setLoading(false);
     }
-  }, [mineOnly, companyAccountId, loadPoDocs, loadDocApprovalFiles, loadQuoteVendorQuotes]);
+  }, [
+    mineOnly,
+    companyAccountId,
+    loadPoDocs,
+    loadDocApprovalFiles,
+    loadQuoteVendorQuotes,
+    user?.id,
+  ]);
 
   useEffect(() => {
     if (!mineFilterReady) return;

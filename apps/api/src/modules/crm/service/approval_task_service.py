@@ -144,7 +144,13 @@ class ApprovalTaskService:
         rows = self._heal_stale_company_access_tasks(ctx, rows)
         rows = self._heal_lost_opportunity_tasks(ctx, rows)
         rows = self._heal_duplicate_assignee_tasks(ctx, rows)
-        return self._unique_open_tasks(rows, preferred_user_id=ctx.user_id)
+        collapsed = self._unique_open_tasks(rows, preferred_user_id=ctx.user_id)
+        # Personal inbox: never let admin-copy collapse hide the caller's own assignment.
+        if my_tasks_only and ctx.user_id is not None:
+            return self._ensure_own_assignments_visible(
+                collapsed, source=rows, user_id=ctx.user_id
+            )
+        return collapsed
 
     def _heal_lost_opportunity_tasks(
         self,
@@ -285,11 +291,12 @@ class ApprovalTaskService:
         then the newest row.
         """
 
-        def rank(row: CrmApprovalTask) -> tuple[int, int, datetime]:
+        def rank(row: CrmApprovalTask) -> tuple[int, int, float]:
             is_mine = 0 if preferred_user_id and row.assigned_user_id == preferred_user_id else 1
             is_admin_copy = 1 if (row.assigned_role or "") == "admin_copy" else 0
+            # Newer first when other ranks tie (negate timestamp).
             created = row.created_at or utcnow()
-            return (is_mine, is_admin_copy, created)
+            return (is_mine, is_admin_copy, -created.timestamp())
 
         best: dict[tuple[str, UUID, str, UUID | None], CrmApprovalTask] = {}
         for row in rows:
@@ -299,6 +306,33 @@ class ApprovalTaskService:
                 best[key] = row
         return sorted(
             best.values(),
+            key=lambda row: row.created_at or utcnow(),
+            reverse=True,
+        )
+
+    @staticmethod
+    def _ensure_own_assignments_visible(
+        collapsed: list[CrmApprovalTask],
+        *,
+        source: list[CrmApprovalTask],
+        user_id: UUID,
+    ) -> list[CrmApprovalTask]:
+        """Guarantee every pending task assigned to ``user_id`` remains in the inbox.
+
+        ``_unique_open_tasks`` collapses by entity+action so an admin-copy or a
+        sent-by-me tracker can otherwise replace the caller's actionable row.
+        """
+        by_id = {row.id: row for row in collapsed}
+        for row in source:
+            if row.status != "pending":
+                continue
+            if row.assigned_user_id != user_id:
+                continue
+            if (row.assigned_role or "") == "admin_copy":
+                continue
+            by_id[row.id] = row
+        return sorted(
+            by_id.values(),
             key=lambda row: row.created_at or utcnow(),
             reverse=True,
         )

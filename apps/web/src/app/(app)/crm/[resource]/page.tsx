@@ -9,7 +9,6 @@ import { LeadDirectoryListPage } from "@/components/crm/sales/lead-directory-lis
 import { LeadListPage } from "@/components/crm/sales/lead-list-page";
 import { MeetingsListPage } from "@/components/crm/sales/meetings-list-page";
 import { MyJobsPage } from "@/components/crm/sales/my-jobs-page";
-import { PlatformMyJobsPage } from "@/components/platform/platform-my-jobs-page";
 import { OpportunityListPage } from "@/components/crm/sales/opportunity-list-page";
 import { OvfListPage } from "@/components/crm/sales/ovf-list-page";
 import { ProductsListPage } from "@/components/crm/sales/products-list-page";
@@ -34,7 +33,9 @@ export default async function CrmResourcePage({ params }: PageProps) {
 
   switch (resourceKey) {
     case "my-jobs":
-      return <PlatformMyJobsPage />;
+      // CRM-native My Jobs (SOW/BOQ attach, PO approve, etc.). Platform
+      // cross-module inbox remains at /my-jobs.
+      return <MyJobsPage />;
     case "job-workspace":
       // Deep CRM workflows (freight, BOQ/SOW attach, supporting items).
       return <MyJobsPage />;

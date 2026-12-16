@@ -123,7 +123,16 @@ function briefField(brief: string, label: string): string {
 function assignedToMe(tasks: ApprovalTask[], currentUserId: string | null | undefined): ApprovalTask[] {
   const me = (currentUserId || "").trim().toLowerCase();
   if (!me) return tasks;
-  return tasks.filter((task) => (task.assigned_user_id || "").trim().toLowerCase() === me);
+  const mine = tasks.filter(
+    (task) => (task.assigned_user_id || "").trim().toLowerCase() === me,
+  );
+  // mine=true API already scopes to assignee (+ sent-by-me). If the client user
+  // id does not match assigned_user_id (stale session / id shape), do not wipe
+  // the inbox — keep assignee-scoped rows from the API.
+  if (mine.length === 0 && tasks.some((task) => Boolean(task.assigned_user_id))) {
+    return tasks.filter((task) => Boolean(task.assigned_user_id));
+  }
+  return mine;
 }
 
 /** OVF freight requests belong in Procurement My Jobs (SCM), not CRM. */
@@ -396,14 +405,27 @@ export async function loadPlatformMyJobs(input?: {
       {
         key: "crm",
         run: async () => {
-          const tasks = await listMyJobs({
-            mine: !crmAdminInbox,
-            status: "pending",
-          });
-          const visible = crmAdminInbox
-            ? tasks
-            : assignedToMe(tasks, currentUserId);
-          return crmRows(visible);
+          // Always load the assignee inbox first. Cross-module assignees (and
+          // CRM members without crm.my_jobs:read) can list mine=true; mine=false
+          // used to 403 and the platform page swallowed it → "No jobs assigned"
+          // even when email proved a task existed.
+          const mineTasks = await listMyJobs({ mine: true, status: "pending" });
+          const mineVisible = assignedToMe(mineTasks, currentUserId);
+
+          if (!crmAdminInbox) {
+            return crmRows(mineVisible);
+          }
+
+          try {
+            const allTasks = await listMyJobs({ mine: false, status: "pending" });
+            // Prefer tenant inbox when admin access works; fall back to mine.
+            if (allTasks.length > 0) return crmRows(allTasks);
+          } catch (err) {
+            if (!(err instanceof ApiClientError && (err.status === 401 || err.status === 403))) {
+              throw err;
+            }
+          }
+          return crmRows(mineVisible);
         },
       },
       {
