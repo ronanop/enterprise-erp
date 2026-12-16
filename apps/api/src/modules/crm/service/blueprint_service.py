@@ -284,6 +284,8 @@ class OpportunityBlueprintService:
         opp = self._reconcile_post_lead_docs(ctx, self.get(ctx, opportunity_id))
         is_sales_blueprint = opp.blueprint_state is not None
         current = opp.blueprint_state or "open"
+        opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
+        current = opp.blueprint_state or current
         overlay_transitions = self._blueprint_overlay_transitions(ctx)
         if not is_sales_blueprint:
             allowed: list[str] = []
@@ -347,6 +349,60 @@ class OpportunityBlueprintService:
             "is_sales_blueprint": is_sales_blueprint,
             "po_validation": self._po_validation(opp, current),
         }
+
+    def _pending_approval_labels(self, ctx: TenantContext, opportunity_id: UUID) -> list[str]:
+        from modules.crm.repository.approval_task_repository import ApprovalTaskRepository
+
+        rows = ApprovalTaskRepository(self._db).list_tasks(
+            ctx,
+            None,
+            status="pending",
+            entity_type="opportunity",
+            entity_id=opportunity_id,
+            tenant_wide=True,
+        )
+        labels: list[str] = []
+        seen: set[str] = set()
+        for row in rows:
+            if (row.assigned_role or "") == "admin_copy":
+                continue
+            title = (row.title or row.action or "approval").strip()
+            if title.endswith("(Admin)"):
+                continue
+            key = (row.action or title).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            labels.append(title)
+        return labels
+
+    def _heal_stale_opportunity_lock(
+        self,
+        ctx: TenantContext,
+        opp: CrmOpportunity,
+        *,
+        current: str,
+    ) -> CrmOpportunity:
+        """Clear leftover locks when no My Jobs approval is actually pending.
+
+        Quote accept / deal-won moves the opportunity to ``po_pending`` for
+        Customer PO, but a stale ``locked=True`` from earlier docs/quote steps
+        used to block Attach Customer PO with a raw RecordLocked error.
+        """
+        if not opp.locked:
+            return opp
+        pending = self._pending_approval_labels(ctx, opp.id)
+        if pending:
+            return opp
+        # Fulfilment stages after commercial win — unlock so PO/OVF can proceed.
+        if current in {"po_pending", "po_approval", "ovf_ready", "won"} or str(
+            opp.status or ""
+        ).lower() == "won":
+            row = self._repo.update(ctx, opp.id, locked=False)
+            return row or opp
+        # Any other stage with zero open My Jobs is a stuck lock — clear it.
+        row = self._repo.update(ctx, opp.id, locked=False)
+        return row or opp
 
     def _reconcile_post_lead_docs(
         self, ctx: TenantContext, opp: CrmOpportunity
@@ -519,11 +575,27 @@ class OpportunityBlueprintService:
         payload: dict[str, Any] | None = None,
     ) -> CrmOpportunity:
         payload = payload or {}
-        opp = self.get(ctx, opportunity_id)
+        opp = self._reconcile_post_lead_docs(ctx, self.get(ctx, opportunity_id))
         current = self._require_blueprint(opp)
+        opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
 
         if action != "lost" and action not in _UNLOCKING_ACTIONS:
-            sales_blueprint_engine.assert_not_locked(opp)
+            if opp.locked:
+                pending = self._pending_approval_labels(ctx, opp.id)
+                detail = (
+                    (" Pending: " + ", ".join(pending) + ".")
+                    if pending
+                    else " Clear the pending My Jobs approval first."
+                )
+                raise ConflictException(
+                    "This opportunity is locked pending approval."
+                    + detail
+                    + (
+                        " Finish those approvals in My Jobs, then retry Attach Customer PO."
+                        if action == "attach_po"
+                        else ""
+                    )
+                )
         if (
             action in _UNLOCKING_ACTIONS
             and not opp.locked

@@ -641,7 +641,11 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
 
       <BlueprintActions
         allowedActions={blueprintActions}
-        locked={blueprint.locked && oppTransitionActions.length === 0 && createOvfActions.length === 0}
+        locked={
+          (blueprint.locked || Boolean(oppBlueprint?.locked)) &&
+          oppTransitionActions.length === 0 &&
+          createOvfActions.length === 0
+        }
         entityType="quote"
         quoteId={quoteId}
         currentStageLabel={resolveSalesStageLabel({

@@ -1509,6 +1509,8 @@ class QuoteService:
             "deal_won_amount": won_amount,
             "forecast_amount": won_amount,
             "won_at": opp.won_at or utcnow(),
+            # Fulfilment (Customer PO → OVF) must not inherit a stale quote/docs lock.
+            "locked": False,
         }
         next_opp_state = from_opp_state
         if from_opp_state == "quote_in_progress":
