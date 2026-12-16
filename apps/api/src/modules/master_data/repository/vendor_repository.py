@@ -25,8 +25,11 @@ class VendorRepository(MasterScopedRepository):
         offset: int | None = None,
         limit: int | None = None,
     ) -> list[VendorEntity]:
+        # Vendor master is shared inside the tenant. The uploader's company
+        # or branch must not hide rows from other users.
+        _ = branch_scoped
         stmt = select(MasterVendor)
-        stmt = self.apply_master_filter(stmt, MasterVendor, ctx, branch_scoped=branch_scoped)
+        stmt = self.apply_tenant_filter(stmt, MasterVendor, ctx)
         if company_id:
             stmt = stmt.where(MasterVendor.company_id == company_id)
         if branch_id:

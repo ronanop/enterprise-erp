@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
+from modules.organization.repository.branch_repository import BranchRepository
+from modules.organization.repository.company_repository import CompanyRepository
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.domain.enums import MasterEntityType
 from modules.master_data.models.party import MasterVendor
@@ -23,6 +25,17 @@ class VendorService:
         self._duplicates = DuplicateCheckerService(db)
         self._scope = MasterScopeValidator(db)
 
+    def _ensure_company_in_tenant(self, ctx: TenantContext, company_id: UUID) -> None:
+        if CompanyRepository(self._repo.db).get_by_id(ctx, company_id) is None:
+            raise NotFoundException("Company not found")
+
+    def _ensure_branch_in_tenant(
+        self, ctx: TenantContext, branch_id: UUID, company_id: UUID
+    ) -> None:
+        branch = BranchRepository(self._repo.db).get_by_id(ctx, branch_id)
+        if branch is None or branch.company_id != company_id:
+            raise NotFoundException("Branch not found")
+
     def list_vendors(
         self,
         ctx: TenantContext,
@@ -33,10 +46,7 @@ class VendorService:
         offset: int | None = None,
         limit: int | None = None,
     ):
-        if company_id:
-            self._scope.validate_company_access(ctx, company_id)
-        if branch_id:
-            self._scope.validate_branch_access(ctx, branch_id)
+        # Shared list: do not reject a caller whose org scope omits this company.
         return self._repo.list_vendors(
             ctx,
             company_id=company_id,
@@ -50,8 +60,6 @@ class VendorService:
         vendor = self._repo.get_by_id(ctx, vendor_id)
         if vendor is None:
             raise NotFoundException("Vendor not found")
-        self._scope.validate_company_access(ctx, vendor.company_id)
-        self._scope.validate_branch_access(ctx, vendor.branch_id)
         return vendor
 
     def create_vendor(
@@ -69,8 +77,12 @@ class VendorService:
         payment_terms: str | None = None,
         address_json: dict | None = None,
     ):
-        resolved_company_id = self._scope.resolve_company_id(ctx, company_id)
-        self._scope.validate_branch_access(ctx, branch_id)
+        if company_id is None:
+            resolved_company_id = self._scope.resolve_company_id(ctx, None)
+        else:
+            resolved_company_id = company_id
+            self._ensure_company_in_tenant(ctx, resolved_company_id)
+        self._ensure_branch_in_tenant(ctx, branch_id, resolved_company_id)
 
         if vendor_code is None:
             vendor_code = self._codes.generate(
@@ -116,9 +128,10 @@ class VendorService:
         return [self.create_vendor(ctx, **vendor) for vendor in vendors]
 
     def update_vendor(self, ctx: TenantContext, vendor_id: UUID, **fields):
-        self.get_vendor(ctx, vendor_id)
+        current = self.get_vendor(ctx, vendor_id)
         if "branch_id" in fields and fields["branch_id"] is not None:
-            self._scope.validate_branch_access(ctx, fields["branch_id"])
+            company_id = fields.get("company_id") or current.company_id
+            self._ensure_branch_in_tenant(ctx, fields["branch_id"], company_id)
 
         updated = self._repo.update(ctx, vendor_id, **fields)
         if updated is None:
