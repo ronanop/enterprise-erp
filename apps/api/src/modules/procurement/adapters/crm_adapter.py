@@ -28,6 +28,9 @@ class ProcurementCrmAdapter:
     def get_handoff(self, ctx: TenantContext, ovf_id: UUID) -> dict[str, Any]:
         return self._ovfs.get_scm_handoff(ctx, ovf_id)
 
+    def list_queue_handoffs(self, ctx: TenantContext, ovfs: list[Any]) -> dict[UUID, dict[str, Any]]:
+        return self._ovfs.list_scm_queue_handoffs(ctx, ovfs)
+
     def get_commercial_totals(self, ctx: TenantContext, ovf_id: UUID) -> dict[str, float]:
         return self._ovfs.get_scm_commercial_totals(ctx, ovf_id)
 

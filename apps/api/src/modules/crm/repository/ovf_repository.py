@@ -160,6 +160,23 @@ class OvfLineRepository(CrmScopedRepository):
         stmt = self.apply_crm_filter(stmt, CrmOvfLine, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 
+    def list_for_ovf_ids(self, ctx: TenantContext, ovf_ids: list[UUID]):
+        """One query for SCM queue line totals (no per-OVF round trips)."""
+        if not ovf_ids:
+            return []
+        stmt = select(CrmOvfLine).where(
+            CrmOvfLine.ovf_id.in_(ovf_ids),
+            CrmOvfLine.is_deleted.is_(False),
+        ).order_by(
+            CrmOvfLine.ovf_id,
+            CrmOvfLine.side,
+            CrmOvfLine.line_no,
+            CrmOvfLine.created_at,
+            CrmOvfLine.id,
+        )
+        stmt = self.apply_crm_filter(stmt, CrmOvfLine, ctx, branch_scoped=True)
+        return list(self.db.scalars(stmt).all())
+
     def create(self, ctx: TenantContext, **fields) -> CrmOvfLine:
         row = CrmOvfLine(
             id=uuid4(),

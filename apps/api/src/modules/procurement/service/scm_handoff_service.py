@@ -564,14 +564,25 @@ class ScmHandoffService:
     def _vendor_rejected_order(order) -> bool:
         return (getattr(order, "fulfillment_stage", None) or "") == "vendor_rejected"
 
-    def _serialize_linked_pos(self, ctx: TenantContext, orders: list) -> list[dict]:
+    def _serialize_linked_pos(
+        self,
+        ctx: TenantContext,
+        orders: list,
+        *,
+        vendor_name_by_id: dict | None = None,
+    ) -> list[dict]:
         out: list[dict] = []
         for order in orders:
+            vendor_name = None
+            if vendor_name_by_id is not None:
+                vendor_name = vendor_name_by_id.get(order.vendor_id)
+            else:
+                vendor_name = self._vendor_display_name(ctx, order.vendor_id)
             out.append(
                 {
                     "id": order.id,
                     "vendor_id": order.vendor_id,
-                    "vendor_name": self._vendor_display_name(ctx, order.vendor_id),
+                    "vendor_name": vendor_name,
                     "document_number": order.document_number,
                     "company_po_number": order.company_po_number,
                     "status": order.status,
@@ -824,6 +835,39 @@ class ScmHandoffService:
         """Cheap OVF id list for sidebar / bell badges (no per-OVF handoff build)."""
         return [ovf.id for ovf in self._crm.list_shared_ovfs(ctx, company_id)]
 
+    def _active_orders_by_ovf(
+        self, ctx: TenantContext, ovf_ids: list
+    ) -> dict:
+        grouped: dict = defaultdict(list)
+        if not ovf_ids:
+            return grouped
+        ovf_id_set = set(ovf_ids)
+        rows = self._orders.list_by_source_ids(
+            ctx,
+            source_module=self.SOURCE_MODULE,
+            source_document_type=self.SOURCE_DOC_TYPE,
+            source_document_ids=list(ovf_ids),
+        )
+        for order in rows:
+            keys: set = set()
+            source_id = getattr(order, "source_document_id", None)
+            if source_id is not None:
+                keys.add(source_id)
+            for linked in getattr(order, "linked_ovf_ids", None) or []:
+                keys.add(linked)
+            for ovf_id in keys:
+                if ovf_id in ovf_id_set:
+                    grouped[ovf_id].append(order)
+        return grouped
+
+    @staticmethod
+    def _vendor_label(vendor) -> str | None:
+        return (
+            getattr(vendor, "vendor_name", None)
+            or getattr(vendor, "name", None)
+            or getattr(vendor, "display_name", None)
+        )
+
     def list_scm_queue(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
         # Pass optional company filter through - do not force session company, or CT
         # OVFs shared to SCM stay invisible while the user is parked on CDPL.
@@ -835,68 +879,52 @@ class ScmHandoffService:
         )
         if not vendor_pool:
             vendor_pool = self._master.list_vendors(ctx, company_id=None, branch_scoped=False)
+        vendor_name_by_id = {getattr(v, "id", None): self._vendor_label(v) for v in vendor_pool}
         items: list[dict] = []
         on_hand = (
             self._on_hand_qty_by_product(ctx, stock_company_id) if stock_company_id else {}
         )
-        alloc_map = self._allocations_by_ovf(ctx, [ovf.id for ovf in ovfs])
+        ovf_ids = [ovf.id for ovf in ovfs]
+        alloc_map = self._allocations_by_ovf(ctx, ovf_ids)
+        handoffs = self._crm.list_queue_handoffs(ctx, ovfs)
+        orders_by_ovf = self._active_orders_by_ovf(ctx, ovf_ids)
+
+        def _handoff_line_total(ln: dict) -> float:
+            if ln.get("line_total") is not None:
+                return float(ln["line_total"])
+            return float(ln.get("qty") or 0) * float(ln.get("unit_price") or 0)
+
         for ovf in ovfs:
-            existing_orders = self._active_orders_for_ovf(ctx, ovf.id)
+            existing_orders = [
+                order
+                for order in orders_by_ovf.get(ovf.id, [])
+                if order.status != OrderStatus.CANCELLED.value
+            ]
             existing = existing_orders[0] if existing_orders else None
-            vendor_total = 0.0
-            vendor_qty = 0.0
-            customer_total = 0.0
-            customer_total_with_tax = 0.0
-            margin_amount = 0.0
-            vendor_payment_days = 0
-            customer_payment_days = 0
-            vendor_name: str | None = None
-            oem_name: str | None = None
-            distributor_name: str | None = None
-            project_title: str | None = None
-            handoff: dict = {}
-            try:
-                handoff = self._crm.get_handoff(ctx, ovf.id)
-                oem_name = (handoff.get("oem_name") or "").strip() or None
-                distributor_name = (handoff.get("distributor_name") or "").strip() or None
-                project_title = (handoff.get("project_title") or "").strip() or None
-                vendor_lines = handoff.get("vendor_lines") or []
-                customer_lines = handoff.get("customer_lines") or []
-
-                def _handoff_line_total(ln: dict) -> float:
-                    if ln.get("line_total") is not None:
-                        return float(ln["line_total"])
-                    return float(ln.get("qty") or 0) * float(ln.get("unit_price") or 0)
-
-                vendor_total = sum(_handoff_line_total(ln) for ln in vendor_lines)
-                vendor_qty = sum(float(ln.get("qty") or 0) for ln in vendor_lines)
-                customer_total = sum(_handoff_line_total(ln) for ln in customer_lines)
-                customer_total_with_tax = sum(
-                    float(ln.get("total_with_gst") or 0) for ln in customer_lines
-                )
-                if customer_total_with_tax <= 0 and customer_total > 0:
-                    customer_total_with_tax = customer_total
-                margin_amount = scm_total_margin_amount(
-                    handoff,
-                    customer_total=customer_total,
-                    vendor_total=vendor_total,
-                )
-                vendor_payment_days = int(handoff.get("vendor_payment_days") or 0)
-                customer_payment_days = int(handoff.get("customer_payment_days") or 0)
-            except ConflictException:
-                continue
-            except Exception:
-                handoff = {}
+            handoff = handoffs.get(ovf.id) or {}
+            oem_name = (handoff.get("oem_name") or "").strip() or None
+            distributor_name = (handoff.get("distributor_name") or "").strip() or None
+            project_title = (handoff.get("project_title") or "").strip() or None
+            vendor_lines = handoff.get("vendor_lines") or []
+            customer_lines = handoff.get("customer_lines") or []
+            vendor_total = sum(_handoff_line_total(ln) for ln in vendor_lines)
+            vendor_qty = sum(float(ln.get("qty") or 0) for ln in vendor_lines)
+            customer_total = sum(_handoff_line_total(ln) for ln in customer_lines)
+            customer_total_with_tax = sum(
+                float(ln.get("total_with_gst") or 0) for ln in customer_lines
+            )
+            if customer_total_with_tax <= 0 and customer_total > 0:
+                customer_total_with_tax = customer_total
+            margin_amount = scm_total_margin_amount(
+                handoff,
+                customer_total=customer_total,
+                vendor_total=vendor_total,
+            )
+            vendor_payment_days = int(handoff.get("vendor_payment_days") or 0)
+            customer_payment_days = int(handoff.get("customer_payment_days") or 0)
+            vendor_name = None
             if existing is not None:
-                try:
-                    vendor = self._master.get_vendor(ctx, existing.vendor_id)
-                    vendor_name = (
-                        getattr(vendor, "vendor_name", None)
-                        or getattr(vendor, "name", None)
-                        or getattr(vendor, "display_name", None)
-                    )
-                except Exception:
-                    vendor_name = None
+                vendor_name = vendor_name_by_id.get(existing.vendor_id)
             if not vendor_name:
                 # Suggested vendor from CRM distributor (distributor ≡ vendor; OEM is brand only).
                 vendor_name = self._master.match_vendor_name_by_distributor(
@@ -911,12 +939,11 @@ class ScmHandoffService:
             scm_on_hold = bool(getattr(ovf, "scm_on_hold", False)) or is_cancelled
             stock = self._stock_snapshot(
                 on_hand=on_hand,
-                customer_lines=handoff.get("customer_lines") or [],
-                vendor_lines=handoff.get("vendor_lines") or [],
+                customer_lines=customer_lines,
+                vendor_lines=vendor_lines,
                 allocations=alloc_map.get(ovf.id, []),
             )
             remaining_demand = float(stock["remaining_demand_qty"] or 0)
-            vendor_lines = handoff.get("vendor_lines") or []
             required_po_qty = self._required_po_qty(vendor_lines)
             po_groups = self._ovf_po_groups(ctx, vendor_lines, existing_orders)
             open_distributors = self._open_distributor_names(po_groups)
@@ -1004,12 +1031,19 @@ class ScmHandoffService:
                     "can_create_po": can_create,
                     "open_distributor_names": open_distributors,
                     "po_groups": po_groups,
-                    "purchase_orders": self._serialize_linked_pos(ctx, existing_orders),
+                    "purchase_orders": self._serialize_linked_pos(
+                        ctx, existing_orders, vendor_name_by_id=vendor_name_by_id
+                    ),
                     "required_po_qty": required_po_qty,
                     "stock_fulfillment_status": stock["stock_fulfillment_status"],
                     "remaining_demand_qty": remaining_demand,
-                    "stock_availability": stock["stock_availability"],
-                    "item_plan": item_plan,
+                    # Keep list payload small; item plan / availability live on OVF preview.
+                    "stock_availability": [],
+                    "item_plan": {
+                        "lines": [],
+                        "delivery": item_plan.get("delivery") or "together",
+                        "delivery_note": item_plan.get("delivery_note") or "",
+                    },
                 }
             )
         def _queue_received_sort_key(row: dict) -> str:

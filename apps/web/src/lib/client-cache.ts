@@ -8,11 +8,14 @@ export function cachedFetch<T>(
   key: string,
   ttlMs: number,
   loader: () => Promise<T>,
+  options?: { force?: boolean },
 ): Promise<T> {
   const now = Date.now();
-  const hit = store.get(key);
-  if (hit && hit.expiresAt > now) {
-    return Promise.resolve(hit.value as T);
+  if (!options?.force) {
+    const hit = store.get(key);
+    if (hit && hit.expiresAt > now) {
+      return Promise.resolve(hit.value as T);
+    }
   }
 
   const pending = inflight.get(key);
