@@ -391,6 +391,11 @@ export function CompanyDetailPage({ companyAccountId }: { companyAccountId: stri
               <MeetingsDataTable
                 rows={meetings.slice(0, 5)}
                 hostName={employeeName}
+                partyName={(row) =>
+                  row.related_to === "oem"
+                    ? "OEM"
+                    : company.customer_name || "Customer"
+                }
                 emptyMessage='No meetings yet - use "Meeting" above to schedule one.'
               />
             </CrmListPanel>

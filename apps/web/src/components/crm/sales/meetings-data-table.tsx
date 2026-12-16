@@ -30,7 +30,8 @@ export type MeetingSortKey =
 type MeetingsDataTableProps = {
   rows: CrmMeeting[];
   hostName: (employeeId: string) => string;
-  partyName: (row: CrmMeeting) => string;
+  /** Optional — company overview can omit and fall back to related_to label. */
+  partyName?: (row: CrmMeeting) => string;
   emptyMessage?: string;
   loading?: boolean;
   sortable?: {
@@ -42,10 +43,14 @@ type MeetingsDataTableProps = {
 
 const COL_COUNT = 9;
 
+function defaultPartyName(row: CrmMeeting): string {
+  return meetingRelatedToLabel(row.related_to);
+}
+
 export function MeetingsDataTable({
   rows,
   hostName,
-  partyName,
+  partyName = defaultPartyName,
   emptyMessage = "No meetings yet",
   loading = false,
   sortable,
