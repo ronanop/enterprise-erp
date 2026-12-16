@@ -19,10 +19,7 @@ import { IconClose } from "@/components/icons";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
 import { colors, radii } from "@/theme/colors";
-import type {
-  EssDepartmentDirectoryItem,
-  EssEmployeeDirectoryItem,
-} from "@/types/api";
+import type { EssEmployeeDirectoryItem } from "@/types/api";
 
 type Props = {
   visible: boolean;
@@ -31,7 +28,7 @@ type Props = {
   onTransferred: () => void;
 };
 
-/** Search people or department and transfer a pending task assignment. */
+/** Search people and transfer a pending task assignment. */
 export function TaskTransferSheet({
   visible,
   taskId,
@@ -39,24 +36,17 @@ export function TaskTransferSheet({
   onTransferred,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<"users" | "department">("users");
   const [query, setQuery] = useState("");
   const [people, setPeople] = useState<EssEmployeeDirectoryItem[]>([]);
-  const [depts, setDepts] = useState<EssDepartmentDirectoryItem[]>([]);
   const [selectedPerson, setSelectedPerson] =
     useState<EssEmployeeDirectoryItem | null>(null);
-  const [selectedDept, setSelectedDept] =
-    useState<EssDepartmentDirectoryItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function reset() {
-    setMode("users");
     setQuery("");
     setPeople([]);
-    setDepts([]);
     setSelectedPerson(null);
-    setSelectedDept(null);
     setError(null);
     setBusy(false);
   }
@@ -70,41 +60,26 @@ export function TaskTransferSheet({
   useEffect(() => {
     if (!visible) return;
     const t = setTimeout(() => {
-      if (mode === "users") {
-        void essService
-          .searchEmployees(query, { limit: 30 })
-          .then((res) => setPeople(res.data ?? []))
-          .catch(() => setPeople([]));
-      } else {
-        void essService
-          .listDepartments(query)
-          .then((res) => setDepts(res.data ?? []))
-          .catch(() => setDepts([]));
-      }
+      void essService
+        .searchEmployees(query, { limit: 30 })
+        .then((res) => setPeople(res.data ?? []))
+        .catch(() => setPeople([]));
     }, 200);
     return () => clearTimeout(t);
-  }, [visible, mode, query]);
+  }, [visible, query]);
 
   async function submit() {
-    if (mode === "users" && !selectedPerson) {
+    if (!selectedPerson) {
       setError("Select a person.");
-      return;
-    }
-    if (mode === "department" && !selectedDept) {
-      setError("Select a department.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
       await essService.transferTask(taskId, {
-        assignment_mode: mode,
-        assignee_employee_ids:
-          mode === "users" && selectedPerson
-            ? [selectedPerson.employee_id]
-            : [],
-        department_id:
-          mode === "department" ? selectedDept!.department_id : null,
+        assignment_mode: "users",
+        assignee_employee_ids: [selectedPerson.employee_id],
+        department_id: null,
       });
       reset();
       onTransferred();
@@ -130,105 +105,46 @@ export function TaskTransferSheet({
         </View>
 
         <Text style={styles.hint}>
-          Hand this assignment to another person or a department manager. They
-          will get Accept / Reject / Transfer options.
+          Hand this assignment to another person. They will get Accept / Reject /
+          Transfer options.
         </Text>
-
-        <View style={styles.modeRow}>
-          <Pressable
-            onPress={() => {
-              setMode("users");
-              setSelectedDept(null);
-            }}
-            style={[styles.modeChip, mode === "users" && styles.modeOn]}
-          >
-            <Text style={styles.modeText}>Person</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setMode("department");
-              setSelectedPerson(null);
-            }}
-            style={[styles.modeChip, mode === "department" && styles.modeOn]}
-          >
-            <Text style={styles.modeText}>Department</Text>
-          </Pressable>
-        </View>
 
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder={
-            mode === "users" ? "Search people…" : "Search departments…"
-          }
+          placeholder="Search people…"
           placeholderTextColor={colors.outline}
           style={styles.input}
         />
 
-        {mode === "users" ? (
-          <FlatList
-            data={people}
-            keyExtractor={(item) => item.employee_id}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-            ListEmptyComponent={
-              <Text style={styles.empty}>No matching people</Text>
-            }
-            renderItem={({ item }) => {
-              const on = selectedPerson?.employee_id === item.employee_id;
-              return (
-                <Pressable
-                  onPress={() => setSelectedPerson(item)}
-                  style={[styles.row, on && styles.rowOn]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{item.name}</Text>
-                    <Text style={styles.rowSub}>
-                      {item.employee_code}
-                      {item.department_name
-                        ? ` · ${item.department_name}`
-                        : ""}
-                    </Text>
-                  </View>
-                  <Text style={styles.check}>{on ? "✓" : ""}</Text>
-                </Pressable>
-              );
-            }}
-          />
-        ) : (
-          <FlatList
-            data={depts}
-            keyExtractor={(item) => item.department_id}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
-            ListEmptyComponent={
-              <Text style={styles.empty}>No matching departments</Text>
-            }
-            renderItem={({ item }) => {
-              const on = selectedDept?.department_id === item.department_id;
-              return (
-                <Pressable
-                  onPress={() =>
-                    item.assignable ? setSelectedDept(item) : undefined
-                  }
-                  style={[
-                    styles.row,
-                    on && styles.rowOn,
-                    !item.assignable && styles.rowDisabled,
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{item.department_name}</Text>
-                    <Text style={styles.rowSub}>
-                      {item.assignable
-                        ? `Head: ${item.head_name || item.head_employee_code || "—"}`
-                        : "No head/manager — not assignable"}
-                    </Text>
-                  </View>
-                  <Text style={styles.check}>{on ? "✓" : ""}</Text>
-                </Pressable>
-              );
-            }}
-          />
-        )}
+        <FlatList
+          data={people}
+          keyExtractor={(item) => item.employee_id}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
+          ListEmptyComponent={
+            <Text style={styles.empty}>No matching people</Text>
+          }
+          renderItem={({ item }) => {
+            const on = selectedPerson?.employee_id === item.employee_id;
+            return (
+              <Pressable
+                onPress={() => setSelectedPerson(item)}
+                style={[styles.row, on && styles.rowOn]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{item.name}</Text>
+                  <Text style={styles.rowSub}>
+                    {item.employee_code}
+                    {item.department_name
+                      ? ` · ${item.department_name}`
+                      : ""}
+                  </Text>
+                </View>
+                <Text style={styles.check}>{on ? "✓" : ""}</Text>
+              </Pressable>
+            );
+          }}
+        />
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -258,15 +174,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     marginBottom: 10,
   },
-  modeRow: { flexDirection: "row", gap: 8, marginBottom: 10 },
-  modeChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: colors.surfaceContainer,
-  },
-  modeOn: { backgroundColor: colors.primary },
-  modeText: { color: colors.onSurface, fontWeight: "700", fontSize: 13 },
   input: {
     borderWidth: 1,
     borderColor: colors.outlineVariant,
@@ -290,7 +197,6 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
   },
   rowOn: { borderColor: colors.primary, backgroundColor: colors.surfaceLow },
-  rowDisabled: { opacity: 0.45 },
   rowTitle: { fontWeight: "700", color: colors.onSurface, fontSize: 14 },
   rowSub: { color: colors.onSurfaceVariant, fontSize: 12, marginTop: 2 },
   check: { color: colors.primary, fontWeight: "800", fontSize: 16, width: 20 },

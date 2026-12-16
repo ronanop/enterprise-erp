@@ -365,13 +365,6 @@ export function TaskDetail({ taskId, visible, onClose, onChanged }: Props) {
               </View>
             ) : null}
 
-            {task.can_reassign_within_department && status !== "assigned" ? (
-              <Text style={styles.hint}>
-                As department head you can still reassign within the team after
-                accepting, via Transfer when the task is pending accept.
-              </Text>
-            ) : null}
-
             {error ? <Text style={styles.error}>{error}</Text> : null}
           </ScrollView>
         ) : (

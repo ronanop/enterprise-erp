@@ -142,7 +142,7 @@ export default function TaskScreen() {
           ListEmptyComponent={
             <EmptyState
               title="No tasks yet"
-              description="Assign work to anyone in the company or to a department manager. Assignees accept, start work when ready, then submit proof for your review."
+              description="Assign work to anyone in the company. Assignees accept, start work when ready, then submit proof for your review."
               icon={<IconTask size={28} color={colors.primary} />}
             />
           }

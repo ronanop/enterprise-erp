@@ -163,9 +163,8 @@ export function WorkplaceTasksPage() {
                         No tasks yet
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Assign work to anyone in the company or to a department
-                        manager. Assignees accept, start work when ready, then
-                        submit proof for your review.
+                        Assign work to anyone in the company. Assignees accept,
+                        start work when ready, then submit proof for your review.
                       </p>
                     </div>
                   </td>

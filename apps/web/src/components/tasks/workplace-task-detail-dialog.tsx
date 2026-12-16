@@ -451,14 +451,6 @@ export function WorkplaceTaskDetailDialog({
                   </div>
                 ) : null}
 
-                {task.can_reassign_within_department &&
-                status !== "assigned" ? (
-                  <p className="text-xs text-muted-foreground">
-                    As department head you can still reassign within the team after
-                    accepting, via Transfer when the task is pending accept.
-                  </p>
-                ) : null}
-
                 {error ? (
                   <p className="text-sm text-destructive">{error}</p>
                 ) : null}
