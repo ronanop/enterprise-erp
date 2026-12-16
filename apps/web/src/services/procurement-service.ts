@@ -2667,7 +2667,40 @@ export function parseVendorAddressEntries(
     const primary = parseAddressEntry(addr, fallbackGst);
     if (primary) entries.push(primary);
   }
-  return entries;
+  const parentState = typeof addr.state === "string" ? addr.state : "";
+  return entries.map((entry) => applyResolvedVendorState(entry, parentState));
+}
+
+/** Address State is the saved place of supply. Codes like HR become Haryana. */
+function applyResolvedVendorState(
+  entry: VendorAddressEntry,
+  parentState = "",
+): VendorAddressEntry {
+  const state = normalizeIndianState(
+    entry.billing?.state ||
+      entry.shipping?.state ||
+      entry.sourceOfSupply ||
+      parentState,
+  );
+  if (!state) return entry;
+  const billing = emptyPostalAddress({
+    country: entry.billing?.country,
+    street: entry.billing?.street || entry.address,
+    city: entry.billing?.city,
+    state,
+    pincode: entry.billing?.pincode,
+  });
+  return {
+    ...entry,
+    sourceOfSupply: state,
+    billing,
+    shipping: entry.shipping
+      ? emptyPostalAddress({
+          ...entry.shipping,
+          state: normalizeIndianState(entry.shipping.state) || state,
+        })
+      : emptyPostalAddress(billing),
+  };
 }
 
 function parseVendorAddresses(value: unknown): string[] {
@@ -2688,7 +2721,8 @@ export function buildVendorAddressJson(
         ? emptyAddressEntry({ address: entry })
         : emptyAddressEntry(entry),
     )
-    .filter((entry) => entry.address || entry.gstNumber);
+    .filter((entry) => entry.address || entry.gstNumber)
+    .map((entry) => applyResolvedVendorState(entry));
   if (entries.length === 0) return null;
   const primary = entries[0];
   const billing =
@@ -2713,8 +2747,8 @@ export function buildVendorAddressJson(
     city: billing.city || "",
     country_code: billing.country === "India" || !billing.country ? "IN" : billing.country.slice(0, 3).toUpperCase(),
     postal_code: billing.pincode || null,
-    // Address State only — never copy Source of Supply into state (that let POs
-    // create while the vendor State field stayed empty).
+    // Address State is the saved place of supply (HR → Haryana). Legacy rows
+    // that only stored Source of supply are copied onto State when saving.
     state: billing.state || null,
     contact: {
       first_name: extras?.contactFirstName?.trim() || null,

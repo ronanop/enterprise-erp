@@ -13,7 +13,7 @@ import {
   type VendorDocument,
   type VendorPostalAddress,
 } from "@/services/procurement-service";
-import { INDIAN_STATE_NAMES } from "@/utils/indian-states";
+import { INDIAN_STATE_NAMES, normalizeIndianState } from "@/utils/indian-states";
 
 const VENDOR_DOC_TYPES = [
   "GST certificate",
@@ -122,12 +122,12 @@ export function vendorFormFromOption(row: {
             (base?.street || "").trim() ||
             (entry.address || "").trim() ||
             (row.addresses?.[index] || "").trim();
-          const legacySource = (entry.sourceOfSupply || "").trim();
+          const legacySource = normalizeIndianState(entry.sourceOfSupply);
           const vendorAddress = emptyPostalAddress({
             country: base?.country,
             street: streetFallback,
             city: base?.city,
-            state: base?.state || legacySource,
+            state: normalizeIndianState(base?.state) || legacySource,
             pincode: base?.pincode,
           });
           return emptyVendorFormAddressBlock({
@@ -165,11 +165,14 @@ export function buildVendorAddressEntriesFromForm(
   draft: VendorFormDraft,
 ): VendorAddressEntry[] {
   return draft.addresses.map((block) => {
-    const vendorAddress = emptyPostalAddress(block.billing);
+    const state = normalizeIndianState(block.billing.state);
+    const vendorAddress = emptyPostalAddress({ ...block.billing, state });
     return {
       address: composePostalAddress(vendorAddress),
       gstNumber: block.gstNumber.trim(),
-      sourceOfSupply: block.sourceOfSupply.trim(),
+      // Place of supply is the address State. Keep it on sourceOfSupply so
+      // older readers and GST still see the same saved value.
+      sourceOfSupply: state,
       destinationOfSupply: block.destinationOfSupply.trim(),
       billing: vendorAddress,
       // Vendors use one address for billing and shipping.
@@ -206,10 +209,6 @@ export function validateAddressBlock(
     return `${label}: vendor address requires country, street, city, state, and pincode.`;
   }
   if (!block.gstNumber.trim()) return `${label}: GST number is required.`;
-  if (!block.sourceOfSupply.trim()) return `${label}: source of supply is required.`;
-  if (!block.destinationOfSupply.trim()) {
-    return `${label}: destination of supply is required.`;
-  }
   return null;
 }
 
@@ -370,19 +369,13 @@ export function VendorAddressBlockFields({
         title={fieldLabel("Vendor address", markRequired)}
         value={block.billing}
         onChange={(vendorAddress) => {
-          const prevState = (block.billing.state || "").trim();
-          const nextState = (vendorAddress.state || "").trim();
-          const prevSource = (block.sourceOfSupply || "").trim();
-          // Address State drives vendor place-of-supply for CGST/SGST vs IGST.
-          const syncSource =
-            !prevSource ||
-            prevSource.toLowerCase() === prevState.toLowerCase() ||
-            Boolean(nextState && !prevSource);
+          const state = normalizeIndianState(vendorAddress.state);
+          const nextAddress = emptyPostalAddress({ ...vendorAddress, state });
           onChange({
             ...block,
-            billing: vendorAddress,
-            shipping: emptyPostalAddress(vendorAddress),
-            sourceOfSupply: syncSource ? nextState || block.sourceOfSupply : block.sourceOfSupply,
+            billing: nextAddress,
+            shipping: emptyPostalAddress(nextAddress),
+            sourceOfSupply: state,
           });
         }}
         disabled={disabled}
@@ -391,7 +384,7 @@ export function VendorAddressBlockFields({
 
       <div className="space-y-3 rounded-md border border-border bg-muted/20 p-3.5">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Tax & supply
+          GST
         </p>
         <FinanceField label={fieldLabel("GST number", markRequired)}>
           <Input
@@ -401,40 +394,6 @@ export function VendorAddressBlockFields({
             disabled={disabled}
           />
         </FinanceField>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <FinanceField label={fieldLabel("Source of supply", markRequired)}>
-            <FinanceSelect
-              value={block.sourceOfSupply}
-              onChange={(e) =>
-                onChange({ ...block, sourceOfSupply: e.target.value })
-              }
-              disabled={disabled}
-            >
-              <option value="">Select state…</option>
-              {INDIAN_STATES.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
-              ))}
-            </FinanceSelect>
-          </FinanceField>
-          <FinanceField label={fieldLabel("Destination of supply", markRequired)}>
-            <FinanceSelect
-              value={block.destinationOfSupply}
-              onChange={(e) =>
-                onChange({ ...block, destinationOfSupply: e.target.value })
-              }
-              disabled={disabled}
-            >
-              <option value="">Select state…</option>
-              {INDIAN_STATES.map((state) => (
-                <option key={state} value={state}>
-                  {state}
-                </option>
-              ))}
-            </FinanceSelect>
-          </FinanceField>
-        </div>
       </div>
     </div>
   );

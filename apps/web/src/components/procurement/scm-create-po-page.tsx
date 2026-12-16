@@ -1712,13 +1712,33 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       destinationOfSupply: form.destinationOfSupply.trim(),
     };
     const addressKey = currentEntry.address.toLowerCase();
+    const matched = vendor.addressEntries.find(
+      (entry) => entry.address.trim().toLowerCase() === addressKey,
+    );
+    const state =
+      normalizeIndianState(form.sourceOfSupply) ||
+      normalizeIndianState(matched?.billing?.state) ||
+      normalizeIndianState(matched?.sourceOfSupply);
+    const billing = emptyPostalAddress({
+      ...(matched?.billing || {}),
+      state,
+      street: matched?.billing?.street || currentEntry.address,
+    });
+    const savedEntry: VendorAddressEntry = {
+      ...currentEntry,
+      sourceOfSupply: state,
+      destinationOfSupply:
+        currentEntry.destinationOfSupply || matched?.destinationOfSupply || "",
+      billing,
+      shipping: emptyPostalAddress(billing),
+    };
     const others = vendor.addressEntries.filter(
       (entry) => entry.address.trim().toLowerCase() !== addressKey,
     );
     const updated = await updateVendorAddresses({
       vendor_id: vendorId,
       version: vendor.version,
-      addresses: [currentEntry, ...others],
+      addresses: [savedEntry, ...others],
     });
     setVendors((current) =>
       current
@@ -1729,7 +1749,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       ...current,
       vendorId: updated.id,
       vendorName: updated.label,
-      ...applyVendorAddressFields(currentEntry, currentEntry.gstNumber),
+        ...applyVendorAddressFields(savedEntry, savedEntry.gstNumber),
     }));
     return updated;
   }
@@ -3281,7 +3301,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       <ConfirmDialog
         open={vendorDialogOpen}
         title="Add vendor"
-        description="Enter contact and vendor details. Add one or more addresses (billing, shipping, GST, and supply per location)."
+        description="Enter contact and vendor details. State on the address is saved on the vendor and shown to every user."
         confirmLabel="Save vendor"
         busy={vendorDialogBusy}
         contentClassName="max-w-2xl max-h-[85vh] overflow-y-auto p-6"
