@@ -15,7 +15,6 @@ import { useClientAuth } from "@/hooks/use-client-auth";
 import { cn } from "@/lib/utils";
 import {
   asStatus,
-  invalidateProcurementListCache,
   listProcurementInventory,
   listVendorOptions,
   loadProcurementOverview,
@@ -83,8 +82,7 @@ export function ProcurementDashboard() {
   );
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
-    const hadInstant = !force && peekProcurementOverviewFromCache() !== null;
+    const hadInstant = peekProcurementOverviewFromCache() !== null;
     if (!hadInstant) {
       setLoading(true);
     } else {
@@ -93,7 +91,7 @@ export function ProcurementDashboard() {
     try {
       // Staged: paint the KPI cards from the overview first, then fill in the inventory
       // summary + vendor labels — each step reuses the cache and never blocks the first paint.
-      const overview = await loadProcurementOverview();
+      const overview = await loadProcurementOverview({ force });
       setData(overview);
       setLoading(false);
       const vendors = await listVendorOptions().catch(() => []);

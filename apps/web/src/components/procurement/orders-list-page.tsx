@@ -31,7 +31,6 @@ import {
   listProcurementInventory,
   listPurchaseOrders,
   listVendorOptions,
-  invalidateProcurementListCache,
   peekProcurementInventoryFromCache,
   peekPurchaseOrdersFromCache,
   reopenScmFinalizeApproval,
@@ -198,8 +197,7 @@ export function OrdersListPage() {
   );
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
-    const hadInstant = !force && peekPurchaseOrdersFromCache() !== null;
+    const hadInstant = peekPurchaseOrdersFromCache() !== null;
     if (!hadInstant) {
       setLoading(true);
     } else {
@@ -223,7 +221,7 @@ export function OrdersListPage() {
         /* DC / billing leftover stays blank if stock cannot be loaded */
       });
     try {
-      const orders = await listPurchaseOrders();
+      const orders = await listPurchaseOrders({ force });
       setRows(orders);
     } catch (err) {
       if (!hadInstant) {

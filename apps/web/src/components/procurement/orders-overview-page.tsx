@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
   formatInr,
-  invalidateProcurementListCache,
   listPurchaseOrders,
   listVendorOptions,
   peekPurchaseOrdersFromCache,
@@ -66,8 +65,7 @@ export function OrdersOverviewPage() {
   );
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
-    const hadInstant = !force && peekPurchaseOrdersFromCache() !== null;
+    const hadInstant = peekPurchaseOrdersFromCache() !== null;
     if (!hadInstant) setLoading(true);
     else setRefreshing(true);
     setError(null);
@@ -77,7 +75,7 @@ export function OrdersOverviewPage() {
       })
       .catch(() => setVendors({}));
     try {
-      const orders = await listPurchaseOrders();
+      const orders = await listPurchaseOrders({ force });
       setRows(orders);
     } catch (err) {
       if (!hadInstant) setRows([]);

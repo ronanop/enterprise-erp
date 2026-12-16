@@ -175,12 +175,14 @@ async function safeList(
   }
 }
 
+const INR_FORMAT = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
 export function formatInr(value: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(value);
+  return INR_FORMAT.format(value);
 }
 
 export function formatUsd(value: number): string {
@@ -228,8 +230,13 @@ export function peekProcurementOverviewFromCache(): ProcurementOverview | null {
   return peekCachedValue<ProcurementOverview>(PROCUREMENT_OVERVIEW_CACHE_KEY);
 }
 
-export async function loadProcurementOverview(): Promise<ProcurementOverview> {
-  return cachedFetch(PROCUREMENT_OVERVIEW_CACHE_KEY, PROCUREMENT_LIST_TTL_MS, async () => {
+export async function loadProcurementOverview(options?: {
+  force?: boolean;
+}): Promise<ProcurementOverview> {
+  return cachedFetch(
+    PROCUREMENT_OVERVIEW_CACHE_KEY,
+    PROCUREMENT_LIST_TTL_MS,
+    async () => {
     // Light, paged lists first (in parallel); the two heavy aggregations (SCM queue builds a
     // handoff per OVF, vendor-pos materialises every order) run one after another so they
     // don't saturate the API workers / DB pool together.
@@ -257,7 +264,9 @@ export async function loadProcurementOverview(): Promise<ProcurementOverview> {
       statusCodes,
       partial: errors.length > 0,
     };
-  });
+    },
+    { force: options?.force },
+  );
 }
 
 export { normalizeRows };
@@ -728,11 +737,16 @@ export function peekScmQueueFromCache(): ScmQueueItem[] | null {
   return peekCachedValue<ScmQueueItem[]>(PROCUREMENT_SCM_QUEUE_CACHE_KEY);
 }
 
-export async function listScmQueue(): Promise<ScmQueueItem[]> {
-  return cachedFetch(PROCUREMENT_SCM_QUEUE_CACHE_KEY, PROCUREMENT_LIST_TTL_MS, async () => {
-    const res = await apiClient<ScmQueueItem[]>(`${SCM_API}/queue`);
-    return unwrapData(res);
-  });
+export async function listScmQueue(options?: { force?: boolean }): Promise<ScmQueueItem[]> {
+  return cachedFetch(
+    PROCUREMENT_SCM_QUEUE_CACHE_KEY,
+    PROCUREMENT_LIST_TTL_MS,
+    async () => {
+      const res = await apiClient<ScmQueueItem[]>(`${SCM_API}/queue`);
+      return unwrapData(res);
+    },
+    { force: options?.force },
+  );
 }
 
 export type OvfTimelineListItem = {
@@ -1740,11 +1754,16 @@ export function peekVendorPosFromCache(): ScmVendorPo[] | null {
   return peekCachedValue<ScmVendorPo[]>(PROCUREMENT_VENDOR_POS_CACHE_KEY);
 }
 
-export async function listVendorPos(): Promise<ScmVendorPo[]> {
-  return cachedFetch(PROCUREMENT_VENDOR_POS_CACHE_KEY, PROCUREMENT_LIST_TTL_MS, async () => {
-    const res = await apiClient<ScmVendorPo[]>(`${SCM_API}/vendor-pos`);
-    return unwrapData(res);
-  });
+export async function listVendorPos(options?: { force?: boolean }): Promise<ScmVendorPo[]> {
+  return cachedFetch(
+    PROCUREMENT_VENDOR_POS_CACHE_KEY,
+    PROCUREMENT_LIST_TTL_MS,
+    async () => {
+      const res = await apiClient<ScmVendorPo[]>(`${SCM_API}/vendor-pos`);
+      return unwrapData(res);
+    },
+    { force: options?.force },
+  );
 }
 
 export type ProcurementInventoryRow = {
@@ -1820,7 +1839,9 @@ export async function createPoFromInventory(payload: {
   return unwrapData(res);
 }
 
-export async function listProcurementInventory(): Promise<ProcurementInventoryRow[]> {
+export async function listProcurementInventory(options?: {
+  force?: boolean;
+}): Promise<ProcurementInventoryRow[]> {
   const rows = await cachedFetch(
     PROCUREMENT_INVENTORY_CACHE_KEY,
     PROCUREMENT_LIST_TTL_MS,
@@ -1828,6 +1849,7 @@ export async function listProcurementInventory(): Promise<ProcurementInventoryRo
       const res = await apiClient<ProcurementInventoryRow[]>(`${SCM_API}/inventory`);
       return unwrapData(res);
     },
+    { force: options?.force },
   );
   // Do not keep an empty snapshot warm — stale [] hid real stock after API/scope fixes.
   if (rows.length === 0) {
@@ -2414,22 +2436,28 @@ async function fetchPurchaseOrders(options?: {
 
 export async function listPurchaseOrders(options?: {
   includeCommercial?: boolean;
+  force?: boolean;
 }): Promise<ProcOrder[]> {
   if (options?.includeCommercial) {
     return fetchPurchaseOrders({ includeCommercial: true });
   }
-  return cachedFetch(PROCUREMENT_ORDERS_CACHE_KEY, PROCUREMENT_LIST_TTL_MS, async () => {
-    try {
-      return await fetchPurchaseOrders();
-    } catch (err) {
-      // One short retry - API is often briefly unreachable right after Docker recreate.
-      if (err instanceof ApiClientError && err.status === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        return fetchPurchaseOrders();
+  return cachedFetch(
+    PROCUREMENT_ORDERS_CACHE_KEY,
+    PROCUREMENT_LIST_TTL_MS,
+    async () => {
+      try {
+        return await fetchPurchaseOrders();
+      } catch (err) {
+        // One short retry - API is often briefly unreachable right after Docker recreate.
+        if (err instanceof ApiClientError && err.status === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          return fetchPurchaseOrders();
+        }
+        throw err;
       }
-      throw err;
-    }
-  });
+    },
+    { force: options?.force },
+  );
 }
 
 export function peekPurchaseOrdersFromCache(): ProcOrder[] | null {

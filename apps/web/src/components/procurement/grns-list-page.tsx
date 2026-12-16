@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
   formatInr,
-  invalidateProcurementListCache,
   listVendorOptions,
   listVendorPos,
   peekVendorPosFromCache,
@@ -100,8 +99,7 @@ export function GrnsListPage() {
   } | null>(null);
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
-    const hadInstant = !force && peekVendorPosFromCache() !== null;
+    const hadInstant = peekVendorPosFromCache() !== null;
     if (!hadInstant) {
       setLoading(true);
     } else {
@@ -110,7 +108,7 @@ export function GrnsListPage() {
     setError(null);
     try {
       const [pos, vendorRows] = await Promise.all([
-        listVendorPos(),
+        listVendorPos({ force }),
         listVendorOptions().catch(() => [] as VendorOption[]),
       ]);
       setRows(grnReceiptRowsFromVendorPos(pos));

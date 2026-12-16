@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -27,9 +27,7 @@ import { cn } from "@/lib/utils";
 import { ApiClientError } from "@/services/api-client";
 import {
   formatInr,
-  listScmFinalizeApprovals,
   listScmQueue,
-  invalidateProcurementListCache,
   peekScmQueueFromCache,
   type ScmQueueItem,
 } from "@/services/procurement-service";
@@ -38,7 +36,6 @@ import { getUnseenScmOvfIds, markScmQueueSeen } from "@/utils/scm-queue-seen";
 import {
   deriveScmOvfQueueStatus,
   ovfEligibleForCombineCreatePo,
-  pendingFinalizeOrderIds,
   type ScmOvfQueueStatus,
 } from "@/utils/scm-queue-ovf-status";
 
@@ -192,9 +189,6 @@ export function ScmQueuePage() {
   const [error, setError] = useState<string | null>(null);
   const [newOvfIds, setNewOvfIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState(() => searchParams.get("q")?.trim() ?? "");
-  const [pendingApprovalOrderIds, setPendingApprovalOrderIds] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [selectedOvfIds, setSelectedOvfIds] = useState<Set<string>>(() => new Set());
   const queueOvfIdsRef = useRef<string[]>([]);
 
@@ -210,8 +204,7 @@ export function ScmQueuePage() {
   );
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
-    const hadInstant = !force && peekScmQueueFromCache() !== null;
+    const hadInstant = peekScmQueueFromCache() !== null;
     if (!hadInstant) {
       setLoading(true);
     } else {
@@ -219,7 +212,7 @@ export function ScmQueuePage() {
     }
     setError(null);
     try {
-      const queue = await listScmQueue();
+      const queue = await listScmQueue({ force });
       setRows(queue);
     } catch (err) {
       if (!hadInstant) {
@@ -237,23 +230,6 @@ export function ScmQueuePage() {
   }, [load]);
 
   useEffect(() => {
-    let cancelled = false;
-    void listScmFinalizeApprovals()
-      .then((rows) => {
-        if (cancelled) return;
-        setPendingApprovalOrderIds(
-          new Set(rows.filter((row) => row.status === "pending").map((row) => row.order_id)),
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setPendingApprovalOrderIds(new Set());
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rows]);
-
-  useEffect(() => {
     if (loading) return;
     const ids = rows.map((row) => row.ovf_id).filter(Boolean);
     queueOvfIdsRef.current = ids;
@@ -268,24 +244,30 @@ export function ScmQueuePage() {
     };
   }, []);
 
-  const enriched = useMemo(() => {
-    const pendingIds = pendingFinalizeOrderIds(
-      new Map([...pendingApprovalOrderIds].map((id) => [id, { status: "pending" as const }])),
-    );
-    return rows.map((row) => ({
-      ...row,
-      ovf_status: deriveScmOvfQueueStatus(row, pendingIds),
-    }));
-  }, [rows, pendingApprovalOrderIds]);
+  const pendingApprovalOrderIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const row of rows) {
+      for (const po of row.purchase_orders || []) {
+        if ((po.status || "").toLowerCase() === "submitted" && po.id) ids.add(po.id);
+      }
+    }
+    return ids;
+  }, [rows]);
+
+  const enriched = useMemo(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        ovf_status: deriveScmOvfQueueStatus(row, pendingApprovalOrderIds),
+      })),
+    [rows, pendingApprovalOrderIds],
+  );
 
   const kpis = useMemo(() => {
-    const open = enriched.filter((r) => r.ovf_status === "open").length;
-    const draft = enriched.filter((r) => r.ovf_status === "draft").length;
-    const partial = enriched.filter((r) => r.ovf_status === "partial").length;
-    const close = enriched.filter((r) => r.ovf_status === "close").length;
-    const hold = enriched.filter((r) => r.ovf_status === "hold").length;
-    return { open, draft, partial, close, hold, total: rows.length };
-  }, [enriched, rows]);
+    const counts = { open: 0, draft: 0, partial: 0, close: 0, hold: 0, total: rows.length };
+    for (const row of enriched) counts[row.ovf_status] += 1;
+    return counts;
+  }, [enriched, rows.length]);
 
   const filtered = useMemo(() => {
     let list = enriched;
@@ -337,14 +319,21 @@ export function ScmQueuePage() {
     });
   }, [enriched, pendingApprovalOrderIds]);
 
-  function toggleOvfSelection(ovfId: string, checked: boolean) {
+  const openOvf = useCallback(
+    (ovfId: string) => {
+      router.push(`/procurement/scm/ovf/${ovfId}`);
+    },
+    [router],
+  );
+
+  const toggleOvfSelection = useCallback((ovfId: string, checked: boolean) => {
     setSelectedOvfIds((current) => {
       const next = new Set(current);
       if (checked) next.add(ovfId);
       else next.delete(ovfId);
       return next;
     });
-  }
+  }, []);
 
   function startCombinedCreatePo() {
     const ids = selectedCombineRows.map((row) => row.ovf_id);
@@ -545,105 +534,16 @@ export function ScmQueuePage() {
                   </td>
                 </tr>
               ) : null}
-              {filtered.map((row) => {
-                const ovfStatus = row.ovf_status;
-                const canCombine = ovfEligibleForCombineCreatePo(
-                  row,
-                  pendingApprovalOrderIds,
-                );
-                const isSelected = selectedOvfIds.has(row.ovf_id);
-                return (
-                  <tr
-                    key={row.ovf_id}
-                    role="link"
-                    tabIndex={0}
-                    onClick={() => router.push(`/procurement/scm/ovf/${row.ovf_id}`)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        router.push(`/procurement/scm/ovf/${row.ovf_id}`);
-                      }
-                    }}
-                    className={cn(
-                      "cursor-pointer border-b border-border/70 transition-colors duration-150 hover:bg-muted/30",
-                      isSelected && "bg-sky-50/70",
-                    )}
-                  >
-                    <td
-                      className="px-3 py-2"
-                      onClick={(event) => event.stopPropagation()}
-                      onKeyDown={(event) => event.stopPropagation()}
-                    >
-                      <input
-                        type="checkbox"
-                        className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
-                        checked={isSelected}
-                        disabled={!canCombine}
-                        title={
-                          canCombine
-                            ? "Select to combine uncovered lines into one new PO"
-                            : "Only open or partial OVFs with remaining Create PO demand can be combined"
-                        }
-                        aria-label={`Select OVF ${row.ovf_no || row.customer_name || row.ovf_id}`}
-                        onChange={(event) =>
-                          toggleOvfSelection(row.ovf_id, event.target.checked)
-                        }
-                      />
-                    </td>
-                    <td className="px-3 py-2 font-medium tabular-nums">
-                      {(row.ovf_no || "").trim() || "-"}
-                    </td>
-                    <td className="px-3 py-2">{row.customer_name || "-"}</td>
-                    <td className="px-3 py-2">{row.owner_name || "-"}</td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {payTermsLabel(row.customer_payment_days)}
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">
-                      {payTermsLabel(row.vendor_payment_days)}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums text-muted-foreground">
-                      {formatReceivedDate(row.received_at)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {formatInr(row.customer_total || 0)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {formatInr(row.vendor_total || 0)}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        <OvfStatusBadge status={ovfStatus} />
-                        {row.stock_fulfillment_status === "complete" ? (
-                          <Badge
-                            variant="outline"
-                            className="border-emerald-300 bg-emerald-50 font-medium text-emerald-900"
-                          >
-                            Stock complete
-                          </Badge>
-                        ) : row.stock_fulfillment_status === "partial" ? (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-300 bg-amber-50 font-medium text-amber-900"
-                          >
-                            Partial stock
-                          </Badge>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
-                      <Link
-                        href={`/procurement/scm/ovf/${row.ovf_id}`}
-                        className={cn(
-                          buttonVariants({ size: "sm", variant: "outline" }),
-                          "cursor-pointer transition-colors duration-200",
-                        )}
-                      >
-                        View OVF
-                      </Link>
-                    </td>
-                  </tr>
-                );
-              })}
+              {filtered.map((row) => (
+                <ScmQueueTableRow
+                  key={row.ovf_id}
+                  row={row}
+                  pendingApprovalOrderIds={pendingApprovalOrderIds}
+                  isSelected={selectedOvfIds.has(row.ovf_id)}
+                  onToggleSelect={toggleOvfSelection}
+                  onOpenOvf={openOvf}
+                />
+              ))}
             </tbody>
           </table>
         </div>
@@ -651,3 +551,101 @@ export function ScmQueuePage() {
     </ProcurementPage>
   );
 }
+
+const ScmQueueTableRow = memo(function ScmQueueTableRow({
+  row,
+  pendingApprovalOrderIds,
+  isSelected,
+  onToggleSelect,
+  onOpenOvf,
+}: {
+  row: ScmQueueItem & { ovf_status: OvfStatus };
+  pendingApprovalOrderIds: ReadonlySet<string>;
+  isSelected: boolean;
+  onToggleSelect: (ovfId: string, checked: boolean) => void;
+  onOpenOvf: (ovfId: string) => void;
+}) {
+  const canCombine = ovfEligibleForCombineCreatePo(row, pendingApprovalOrderIds);
+  return (
+    <tr
+      role="link"
+      tabIndex={0}
+      onClick={() => onOpenOvf(row.ovf_id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpenOvf(row.ovf_id);
+        }
+      }}
+      className={cn(
+        "cursor-pointer border-b border-border/70 transition-colors duration-150 hover:bg-muted/30",
+        isSelected && "bg-sky-50/70",
+      )}
+    >
+      <td
+        className="px-3 py-2"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <input
+          type="checkbox"
+          className="size-3.5 cursor-pointer accent-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
+          checked={isSelected}
+          disabled={!canCombine}
+          title={
+            canCombine
+              ? "Select to combine uncovered lines into one new PO"
+              : "Only open or partial OVFs with remaining Create PO demand can be combined"
+          }
+          aria-label={`Select OVF ${row.ovf_no || row.customer_name || row.ovf_id}`}
+          onChange={(event) => onToggleSelect(row.ovf_id, event.target.checked)}
+        />
+      </td>
+      <td className="px-3 py-2 font-medium tabular-nums">{(row.ovf_no || "").trim() || "-"}</td>
+      <td className="px-3 py-2">{row.customer_name || "-"}</td>
+      <td className="px-3 py-2">{row.owner_name || "-"}</td>
+      <td className="px-3 py-2 text-muted-foreground">
+        {payTermsLabel(row.customer_payment_days)}
+      </td>
+      <td className="px-3 py-2 text-muted-foreground">
+        {payTermsLabel(row.vendor_payment_days)}
+      </td>
+      <td className="px-3 py-2 tabular-nums text-muted-foreground">
+        {formatReceivedDate(row.received_at)}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums">{formatInr(row.customer_total || 0)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{formatInr(row.vendor_total || 0)}</td>
+      <td className="px-3 py-2">
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <OvfStatusBadge status={row.ovf_status} />
+          {row.stock_fulfillment_status === "complete" ? (
+            <Badge
+              variant="outline"
+              className="border-emerald-300 bg-emerald-50 font-medium text-emerald-900"
+            >
+              Stock complete
+            </Badge>
+          ) : row.stock_fulfillment_status === "partial" ? (
+            <Badge
+              variant="outline"
+              className="border-amber-300 bg-amber-50 font-medium text-amber-900"
+            >
+              Partial stock
+            </Badge>
+          ) : null}
+        </span>
+      </td>
+      <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
+        <Link
+          href={`/procurement/scm/ovf/${row.ovf_id}`}
+          className={cn(
+            buttonVariants({ size: "sm", variant: "outline" }),
+            "cursor-pointer transition-colors duration-200",
+          )}
+        >
+          View OVF
+        </Link>
+      </td>
+    </tr>
+  );
+});

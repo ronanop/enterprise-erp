@@ -255,6 +255,81 @@ class OvfService:
         # Multiple assigned companies - repository applies IN (...); do not pin to session.
         return self._repo.list_shared_to_scm(ctx, None)
 
+    @staticmethod
+    def _queue_line_dto(ln: Any) -> dict[str, Any]:
+        qty = float(ln.qty or 0)
+        unit = float(ln.unit_price or 0)
+        total = float(ln.line_total) if ln.line_total is not None else qty * unit
+        gst_pct = float(getattr(ln, "gst_pct", 0) or 0)
+        gst_amount = total * gst_pct / 100.0 if gst_pct else 0.0
+        return {
+            "product_name": ln.product_name,
+            "qty": qty,
+            "unit_price": unit,
+            "line_total": total,
+            "gst_pct": gst_pct,
+            "gst_amount": round(gst_amount, 4),
+            "total_with_gst": round(total + gst_amount, 4),
+            "distributor_name": getattr(ln, "distributor_name", None),
+            "fulfillment_source": getattr(ln, "fulfillment_source", None),
+        }
+
+    def list_scm_queue_handoffs(self, ctx: TenantContext, ovfs: Sequence[Any]) -> dict[UUID, dict[str, Any]]:
+        """Lightweight handoffs for the SCM queue: lines + lead labels, no quote rebuild."""
+        if not ovfs:
+            return {}
+        ovf_ids = [ovf.id for ovf in ovfs]
+        lines_by_ovf: dict[UUID, list[Any]] = {}
+        for ln in self._lines.list_for_ovf_ids(ctx, ovf_ids):
+            lines_by_ovf.setdefault(ln.ovf_id, []).append(ln)
+
+        opp_ids = [ovf.opportunity_id for ovf in ovfs if getattr(ovf, "opportunity_id", None)]
+        opportunities = (
+            self._opportunities.list_opportunities(ctx, None, opportunity_ids=opp_ids)
+            if opp_ids
+            else []
+        )
+        opp_by_id = {row.id: row for row in opportunities}
+        lead_ids = [row.lead_id for row in opportunities if row.lead_id]
+        leads = self._leads.list_by_ids(ctx, None, lead_ids) if lead_ids else []
+        lead_by_id = {row.id: row for row in leads}
+
+        out: dict[UUID, dict[str, Any]] = {}
+        for ovf in ovfs:
+            rows = lines_by_ovf.get(ovf.id) or []
+            customer_dtos = [
+                self._queue_line_dto(ln) for ln in rows if ln.side == "customer_po"
+            ]
+            vendor_dtos = [self._queue_line_dto(ln) for ln in rows if ln.side == "vendor"]
+            oem_name = None
+            distributor_name = None
+            project_title = None
+            opp = opp_by_id.get(ovf.opportunity_id)
+            if opp is not None:
+                project_title = (opp.project_title or "").strip() or None
+                lead = lead_by_id.get(opp.lead_id) if opp.lead_id else None
+                if lead is not None:
+                    oem_name = (lead.oem_name or "").strip() or None
+                    distributor_name = (lead.distributor_name or "").strip() or None
+                    project_title = _first(project_title, lead.project_title)
+            if not distributor_name:
+                distributor_name = _aggregate_distributor_names(vendor_dtos)
+            out[ovf.id] = {
+                "ovf_id": ovf.id,
+                "oem_name": oem_name,
+                "distributor_name": distributor_name,
+                "project_title": project_title,
+                "vendor_lines": vendor_dtos,
+                "customer_lines": customer_dtos,
+                "vendor_payment_days": int(ovf.vendor_payment_days or 0),
+                "customer_payment_days": int(ovf.customer_payment_days or 0),
+                "freight": float(ovf.freight or 0),
+                "additional_charges": float(ovf.additional_charges or 0),
+                "finance_cost_pct": float(ovf.finance_cost_pct or 0),
+                "scm_on_hold": bool(getattr(ovf, "scm_on_hold", False)),
+            }
+        return out
+
     def list_display_meta_by_ids(
         self, ctx: TenantContext, ovf_ids: Sequence[UUID]
     ) -> dict[UUID, dict[str, str | date | int | None]]:

@@ -72,6 +72,35 @@ class OrderRepository(ProcScopedRepository):
         )
         return list(self.db.scalars(stmt).all())
 
+    def list_by_source_ids(
+        self,
+        ctx: TenantContext,
+        *,
+        source_module: str,
+        source_document_type: str,
+        source_document_ids: list[UUID],
+    ) -> list[ProcOrderHeader]:
+        if not source_document_ids:
+            return []
+        from sqlalchemy import or_
+
+        stmt = (
+            select(ProcOrderHeader)
+            .options(selectinload(ProcOrderHeader.lines))
+            .where(
+                ProcOrderHeader.tenant_id == ctx.tenant_id,
+                ProcOrderHeader.is_deleted.is_(False),
+                ProcOrderHeader.source_module == source_module,
+                ProcOrderHeader.source_document_type == source_document_type,
+                or_(
+                    ProcOrderHeader.source_document_id.in_(source_document_ids),
+                    ProcOrderHeader.linked_ovf_ids.overlap(source_document_ids),
+                ),
+            )
+            .order_by(ProcOrderHeader.created_at.desc())
+        )
+        return list(self.db.scalars(stmt).all())
+
     def find_by_source(
         self,
         ctx: TenantContext,

@@ -29,14 +29,11 @@ import { ScrollXWithTopBar } from "@/components/shared/scroll-x-with-top-bar";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { invalidateClientCache } from "@/lib/client-cache";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
 import {
-  PROCUREMENT_INVENTORY_CACHE_KEY,
   formatInr,
   importProcurementInventory,
-  invalidateProcurementListCache,
   listProcurementInventory,
   listPurchaseOrders,
   listVendorOptions,
@@ -102,7 +99,6 @@ export function ProcurementInventoryListPage({
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const load = useCallback(async (force = false) => {
-    if (force) invalidateProcurementListCache();
     const hadInstantData = peekProcurementInventoryFromCache() !== null;
     if (!hadInstantData) {
       setLoading(true);
@@ -111,15 +107,8 @@ export function ProcurementInventoryListPage({
     }
     setError(null);
     try {
-      const inventory = await listProcurementInventory();
+      const inventory = await listProcurementInventory({ force });
       setRows(inventory);
-      if (hadInstantData && !force) {
-        // Stale-while-revalidate: cached rows are on screen; refresh just the stock list.
-        invalidateClientCache(PROCUREMENT_INVENTORY_CACHE_KEY);
-        void listProcurementInventory()
-          .then((fresh) => setRows(fresh))
-          .catch(() => undefined);
-      }
     } catch (err) {
       if (!hadInstantData) {
         setRows([]);
