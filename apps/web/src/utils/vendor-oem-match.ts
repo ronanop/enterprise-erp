@@ -93,7 +93,7 @@ export function vendorAddressForState(
     return [billing.street, billing.city, billing.state, billing.pincode, billing.country]
       .map((part) => (part || "").trim())
       .filter(Boolean)
-      .join(", ");
+      .join("\n");
   }
   return (matched.entry.address || vendor?.address || "").trim();
 }

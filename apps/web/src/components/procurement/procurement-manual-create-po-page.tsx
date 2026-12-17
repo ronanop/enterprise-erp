@@ -35,6 +35,7 @@ import {
   type ProcurementInventoryRow,
   type VendorOption,
 } from "@/services/procurement-service";
+import { normalizeIndianState } from "@/utils/indian-states";
 import {
   COMPANY_PO_LOCATIONS,
   companyPoLocationByEntityCode,
@@ -229,6 +230,7 @@ export function ProcurementManualCreatePoPage() {
   const [orgScope, setOrgScope] = useState<{ company_id: string; branch_id: string } | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfPreviewDataUrl, setPdfPreviewDataUrl] = useState<string | null>(null);
+  const [draftDialogOpen, setDraftDialogOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -571,7 +573,7 @@ export function ProcurementManualCreatePoPage() {
     }
     return buildPoTaxesFromBuckets({
       buckets,
-      sourceOfSupply: vendorSupplyState,
+      sourceOfSupply: normalizeIndianState(vendorSupplyState),
       destinationOfSupply: companyLocation.gstState,
     });
   }, [
@@ -683,17 +685,23 @@ export function ProcurementManualCreatePoPage() {
           company_po_number: nextPo || "DRAFT-PO",
           payment_terms: paymentTerms,
           entity_code: companyLocation.entityCode,
+          source_module: "procurement",
+          source_document_type: "inventory_initiated",
+          source_of_supply: normalizeIndianState(vendorSupplyState) || null,
+          freight_amount: freight,
+          freight_tax_rate: freightTaxable ? 18 : 0,
           lines: previewLines,
         },
         {
           name: selectedVendor.label,
           address: vendorBillingAddressText || selectedVendorEntry?.address || "",
+          gstin: vendorGstNumber,
         },
         {
           taxPct,
           billingAddress,
           shippingAddress,
-          sourceOfSupply: vendorSupplyState,
+          sourceOfSupply: normalizeIndianState(vendorSupplyState),
           destinationOfSupply: companyLocation.gstState,
           taxes: taxBreakdown,
           freightChargesInr: freight,
@@ -722,7 +730,7 @@ export function ProcurementManualCreatePoPage() {
     }
   }
 
-  async function onCreatePo() {
+  async function onCreatePo(mode: "draft" | "finalize") {
     if (!vendorId) {
       setError("Select a vendor.");
       return;
@@ -821,12 +829,14 @@ export function ProcurementManualCreatePoPage() {
         stock_unit_ids: stockUnitIds,
         import_line_ids: importLineIds,
         existing_order_id: orderIdParam || null,
+        freight_amount: freight,
+        freight_tax_rate: freightTaxable ? 18 : 0,
+        source_of_supply: normalizeIndianState(vendorSupplyState) || null,
       });
-      if (orderIdParam) {
+      if (mode === "draft") {
         router.replace(`/procurement/orders/${order.id}`);
         return;
       }
-      // Manual / list Create PO always drafts then queues admin finalize approval.
       const poPdf = await buildScmPoPrintPdfAttachment(order.id);
       await requestScmFinalizeApproval(order.id, {
         po_pdf_base64: poPdf?.base64 ?? null,
@@ -997,9 +1007,9 @@ export function ProcurementManualCreatePoPage() {
                 <FinanceTextarea
                   value={vendorBillingAddressText}
                   readOnly
-                  rows={5}
+                  rows={Math.min(12, Math.max(5, vendorBillingAddressText.split(/\n/).length + 1))}
                   placeholder="No address on file for this state"
-                  className="min-h-[7rem] cursor-default resize-none overflow-y-auto bg-muted/30 font-medium text-foreground"
+                  className="min-h-[7rem] cursor-default resize-none overflow-hidden whitespace-pre-wrap bg-muted/30 font-medium text-foreground"
                 />
               </FinanceField>
             </div>
@@ -1350,22 +1360,33 @@ export function ProcurementManualCreatePoPage() {
         </Button>
         <Button
           type="button"
+          variant="outline"
+          className="cursor-pointer border-slate-300 bg-white text-slate-800 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-900"
+          disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
+          onClick={() => {
+            setError(null);
+            setDraftDialogOpen(true);
+          }}
+          title={
+            vendorStateMissing
+              ? "Fill State on the vendor master before saving a draft PO"
+              : "Save as draft with the same company PO number. It is not sent for approval."
+          }
+        >
+          {busy ? "Saving draft…" : "Draft PO"}
+        </Button>
+        <Button
+          type="button"
           className="cursor-pointer transition-colors duration-200"
           disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
-          onClick={() => void onCreatePo()}
+          onClick={() => void onCreatePo("finalize")}
           title={
             vendorStateMissing
               ? "Fill State on the vendor master before creating the PO"
               : undefined
           }
         >
-          {busy
-            ? orderIdParam
-              ? "Saving…"
-              : "Creating PO…"
-            : orderIdParam
-              ? "Save changes"
-              : "Create purchase order"}
+          {busy ? "Sending…" : "Send for admin approval"}
         </Button>
       </div>
 
@@ -1419,6 +1440,29 @@ export function ProcurementManualCreatePoPage() {
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={draftDialogOpen}
+        title="Save PO as draft?"
+        confirmLabel={busy ? "Saving…" : "Save draft"}
+        cancelLabel="Cancel"
+        busy={busy}
+        overlayClassName="z-[220]"
+        onConfirm={() => {
+          setDraftDialogOpen(false);
+          void onCreatePo("draft");
+        }}
+        onCancel={() => {
+          if (!busy) setDraftDialogOpen(false);
+        }}
+      >
+        <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            The purchase order is saved as a draft with the company PO number shown on this page.
+            It is not sent for approval. You can edit it later and send it when ready.
+          </p>
+        </div>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={customShippingOpen}

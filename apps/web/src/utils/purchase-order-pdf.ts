@@ -12,7 +12,7 @@ import {
   formatCompanyShippingAddress,
   stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
-import { normalizeIndianState } from "@/utils/indian-states";
+import { normalizeIndianState, stateFromGstin } from "@/utils/indian-states";
 import { loadCacheLogo } from "@/utils/load-cache-logo";
 import { pdfImageFormat } from "@/utils/pdf-letterhead";
 import {
@@ -291,6 +291,7 @@ export function purchaseOrderPdfInputFromOrder(
     approved_by_name?: string | null;
     order_ref_cache?: string | null;
     source_module?: string | null;
+    source_document_type?: string | null;
     entity_code?: string | null;
     source_of_supply?: string | null;
     freight_amount?: number | null;
@@ -362,15 +363,21 @@ export function purchaseOrderPdfInputFromOrder(
   const freightCharges = options?.freightChargesInr ?? freightFromOrder;
   // SCM (OVF) POs store each line's GST %, so honour it exactly (including 0 = untaxed)
   // and tax freight at its own rate. Other POs keep the single default rate.
-  const exactRates = (order.source_module || "").toLowerCase() === "crm";
-  // Place of supply: vendor state saved on the PO vs the issuing entity's GST state.
-  const supplySource = (options?.sourceOfSupply ?? order.source_of_supply ?? "").trim();
-  const supplyDestination = (
+  const sourceType = (order.source_document_type || "").toLowerCase();
+  const exactRates =
+    (order.source_module || "").toLowerCase() === "crm" ||
+    sourceType === "inventory_initiated";
+  // Place of supply: vendor state on the form/PO vs the issuing entity's GST state.
+  const supplySource = normalizeIndianState(
+    options?.sourceOfSupply ??
+      order.source_of_supply ??
+      stateFromGstin(vendor.gstin),
+  );
+  const supplyDestination = normalizeIndianState(
     options?.destinationOfSupply ??
-    companyPoLocationByEntityCode(
-      resolveCompanyEntity(order.entity_code, (order.company_po_number || "").trim()).entityCode,
-    ).gstState
-  ).trim();
+      location.gstState ??
+      stateFromGstin(location.gstin),
+  );
   const taxes =
     options?.taxes && options.taxes.length > 0
       ? options.taxes
@@ -605,35 +612,48 @@ export async function downloadPurchaseOrderPdf(
 
   // ========== 3. Supplier | Meta ==========
   const leftW = W * 0.7;
+  const rightW = W - leftW;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
-  const supplierAddressRows = (
+  const supplierAddressRows =
     payload.supplier.address.trim() && payload.supplier.address.trim() !== "-"
       ? breakAddressLines(payload.supplier.address).flatMap((row) => wrap(doc, row, leftW - 5))
-      : ["-"]
-  ).slice(0, 6);
-  // Fit the box to the address (right-hand meta stack needs ~30mm) so no big blank gap.
-  const metaH = Math.max(32, 11 + supplierAddressRows.length * 3.8 + 8);
-  const rightW = W - leftW;
+      : ["-"];
+  const gstinRows = wrap(doc, dash(payload.customerGstin), leftW - 22);
+  const addrLineH = 3.8;
+  const gstinLineH = 4.2;
+  const supplierContentH =
+    11 + supplierAddressRows.length * addrLineH + 3.2 + gstinRows.length * gstinLineH + 4;
+  const metaH = Math.max(32, supplierContentH);
   strokeRect(doc, L, y, leftW, metaH);
   strokeRect(doc, L + leftW, y, rightW, metaH);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
+  const supplierName = dash(payload.supplier.name);
   doc.text("Supplier:", L + 2.5, y + 6);
-  doc.text(dash(payload.supplier.name), L + 22, y + 6);
+  const supplierNameRows = wrap(doc, supplierName, leftW - 24);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text(supplierNameRows[0] || "-", L + 22, y + 6);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   let sy = y + 11;
   for (const row of supplierAddressRows) {
     doc.text(row, L + 2.5, sy);
-    sy += 3.8;
+    sy += addrLineH;
   }
+  sy += 2.4;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  doc.text("GSTIN:", L + 2.5, y + metaH - 4);
+  doc.text("GSTIN:", L + 2.5, sy);
   doc.setFont("helvetica", "normal");
-  doc.text(dash(payload.customerGstin), L + 18, y + metaH - 4);
+  let gstinX = L + 18;
+  for (const row of gstinRows) {
+    doc.text(row, gstinX, sy);
+    sy += gstinLineH;
+    gstinX = L + 2.5;
+  }
 
   // Right meta: stacked "Label: value" (no row/column grid)
   const meta: Array<[string, string]> = [
@@ -675,7 +695,6 @@ export async function downloadPurchaseOrderPdf(
 
   // ========== 4. Billing | Shipping | Currency | Payment ==========
   // Billing+Shipping = 70%, Currency+Payment = 30%
-  const quadH = 32;
   const quadWidths = [W * 0.35, W * 0.35, W * 0.15, W * 0.15];
   const quads: Array<[string, string]> = [
     ["Billing Address:", payload.billingAddress],
@@ -683,8 +702,10 @@ export async function downloadPurchaseOrderPdf(
     ["Currency:", payload.currency],
     ["Payment Terms:", payload.paymentTerms],
   ];
+  const quadRowSets = quads.map(([, value], i) => wrap(doc, value, quadWidths[i] - 4));
+  const quadH = Math.max(32, 10 + Math.max(...quadRowSets.map((rows) => rows.length)) * 3.5 + 3);
   let qx = L;
-  quads.forEach(([title, value], i) => {
+  quads.forEach(([title], i) => {
     const qW = quadWidths[i];
     strokeRect(doc, qx, y, qW, quadH);
     doc.setFont("helvetica", "bold");
@@ -693,7 +714,7 @@ export async function downloadPurchaseOrderPdf(
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     let qy = y + 10;
-    for (const row of wrap(doc, value, qW - 4).slice(0, 5)) {
+    for (const row of quadRowSets[i]) {
       doc.text(row, qx + 2, qy);
       qy += 3.5;
     }
@@ -715,16 +736,6 @@ export async function downloadPurchaseOrderPdf(
   };
   const widths = [col.sno, col.part, col.desc, col.qty, col.unit, col.total];
   const headerH = 7;
-  fillStrokeRect(doc, L, y, W, headerH, HEADER_GRAY);
-  {
-    let x = L;
-    for (let i = 0; i < widths.length - 1; i += 1) {
-      x += widths[i];
-      vLine(doc, x, y, y + headerH);
-    }
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
   const headers: Array<[string, number, "left" | "center" | "right"]> = [
     ["S. NO", col.sno, "center"],
     ["Product", col.part, "left"],
@@ -733,23 +744,44 @@ export async function downloadPurchaseOrderPdf(
     ["Unit Price", col.unit, "right"],
     ["Amount", col.total, "right"],
   ];
-  {
-    let x = L;
-    for (const [label, w, align] of headers) {
-      const tx = align === "center" ? x + w / 2 : align === "right" ? x + w - 1.5 : x + 1.5;
-      doc.text(label, tx, y + 4.8, { align });
-      x += w;
+  const drawItemsHeader = () => {
+    fillStrokeRect(doc, L, y, W, headerH, HEADER_GRAY);
+    {
+      let x = L;
+      for (let i = 0; i < widths.length - 1; i += 1) {
+        x += widths[i];
+        vLine(doc, x, y, y + headerH);
+      }
     }
-  }
-  y += headerH;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    {
+      let x = L;
+      for (const [label, w, align] of headers) {
+        const tx = align === "center" ? x + w / 2 : align === "right" ? x + w - 1.5 : x + 1.5;
+        doc.text(label, tx, y + 4.8, { align });
+        x += w;
+      }
+    }
+    y += headerH;
+  };
 
-  // ========== 6. Line items ==========
-  const footerNeed = 78; // totals + amount words + signatory
-  const maxItemY = B - footerNeed;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  drawItemsHeader();
 
-  for (const row of lineRows) {
+  // ========== 6. Line items (extra pages — never drop or squeeze rows) ==========
+  const itemBottom = B - 8;
+  const startItemsContinuationPage = () => {
+    doc.addPage();
+    y = T;
+    strokeRect(doc, L, y, W, titleH);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.text("PURCHASE ORDER (continued)", pageW / 2, y + 6.2, { align: "center" });
+    y += titleH;
+    drawItemsHeader();
+  };
+
+  const drawLineRow = (row: (typeof lineRows)[number]) => {
     const partLines = wrap(doc, row.partNo || "-", col.part - 3);
     const descLines = wrap(
       doc,
@@ -757,8 +789,9 @@ export async function downloadPurchaseOrderPdf(
       col.desc - 3,
     );
     const h = Math.max(8, Math.max(partLines.length, descLines.length) * 3.5 + 3);
-    if (y + h > maxItemY) break;
-
+    if (y + h > itemBottom) {
+      startItemsContinuationPage();
+    }
     strokeRect(doc, L, y, W, h);
     {
       let x = L;
@@ -767,7 +800,8 @@ export async function downloadPurchaseOrderPdf(
         vLine(doc, x, y, y + h);
       }
     }
-
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
     doc.text(String(row.sNo), L + col.sno / 2, y + 4.8, { align: "center" });
     let py = y + 4.5;
     for (const pl of partLines) {
@@ -780,15 +814,21 @@ export async function downloadPurchaseOrderPdf(
       dy += 3.5;
     }
     const numX = L + col.sno + col.part + col.desc;
-    const money = row.isUsd ? formatUsdPdf : formatInrPdf;
+    const rowMoney = row.isUsd ? formatUsdPdf : formatInrPdf;
     doc.text(formatInrPdf(row.qty), numX + col.qty - 1.5, y + 4.8, { align: "right" });
-    doc.text(money(row.unitPriceInr), numX + col.qty + col.unit - 1.5, y + 4.8, {
+    doc.text(rowMoney(row.unitPriceInr), numX + col.qty + col.unit - 1.5, y + 4.8, {
       align: "right",
     });
-    doc.text(money(row.lineTotal), numX + col.qty + col.unit + col.total - 1.5, y + 4.8, {
+    doc.text(rowMoney(row.lineTotal), numX + col.qty + col.unit + col.total - 1.5, y + 4.8, {
       align: "right",
     });
     y += h;
+  };
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  for (const row of lineRows) {
+    drawLineRow(row);
   }
 
   if (lineRows.length === 0) {
@@ -824,6 +864,16 @@ export async function downloadPurchaseOrderPdf(
   const totalsW = W * 0.42;
   const wordsW = W - totalsW;
   const totalsX = L + wordsW;
+  const signMin = 28;
+  if (y + totalsH + signMin > B) {
+    doc.addPage();
+    y = T;
+    strokeRect(doc, L, y, W, titleH);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.text("PURCHASE ORDER (continued)", pageW / 2, y + 6.2, { align: "center" });
+    y += titleH;
+  }
 
   strokeRect(doc, L, y, wordsW, totalsH);
   strokeRect(doc, totalsX, y, totalsW, totalsH);

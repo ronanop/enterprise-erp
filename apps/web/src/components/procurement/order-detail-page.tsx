@@ -537,7 +537,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         updated.source_document_id &&
         (updated.order_kind || "product").toLowerCase() === "product"
           ? `/procurement/scm/ovf/${updated.source_document_id}/po?orderId=${updated.id}`
-          : `/procurement/orders/${updated.id}`;
+          : updated.source_document_type === "inventory_initiated"
+            ? `/procurement/orders/create?orderId=${updated.id}`
+            : `/procurement/orders/${updated.id}`;
       router.replace(editHref);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to reopen this purchase order");
@@ -971,9 +973,14 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       isIssuedPoAwaitingVendorSend(order) &&
       (isAdmin || canDecideManagement),
   );
+  const canReopenCancelled = Boolean(
+    order &&
+      orderStatus === "cancelled" &&
+      (isAdmin || canDecideManagement),
+  );
   const canReopenPending = Boolean(
     order &&
-      ((pendingApproval && isAdmin) || canReopenBeforeVendorSend),
+      ((pendingApproval && isAdmin) || canReopenBeforeVendorSend || canReopenCancelled),
   );
   const lineCount = order?.lines?.length ?? 0;
   const orderLines = useMemo(() => {
@@ -1953,7 +1960,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       >
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            {canReopenBeforeVendorSend
+            {canReopenCancelled
+              ? "This cancelled PO returns to draft for edit. The company PO number stays the same. After you resubmit, it goes to admin (Accept PO) and then Management again."
+              : canReopenBeforeVendorSend
               ? "This PO is issued but not yet sent to the vendor. Reopening returns it to draft for edit. After you resubmit, it goes to admin (Accept PO) and then Management again. The company PO number does not change. After Send PO to vendor, reopen is not allowed."
               : "The pending approval request is cancelled. Edit the PO, then resubmit — it goes to admin (Accept PO) and then Management again. The company PO number does not change."}
           </p>

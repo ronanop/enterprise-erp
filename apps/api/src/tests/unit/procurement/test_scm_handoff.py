@@ -386,6 +386,24 @@ def test_reopen_issued_unsent_po_keeps_number_and_resumes_management():
     assert result.company_po_number == "PO/CDT/042"
 
 
+def test_reopen_cancelled_po_keeps_company_po_number():
+    order = _pending_scm_order(
+        status=OrderStatus.CANCELLED.value,
+        workflow_status=WorkflowStatus.CANCELLED.value,
+        scm_approval_stage=None,
+        fulfillment_stage=None,
+        po_sent_to_vendor_at=None,
+        vendor_response_status="pending",
+    )
+    svc = _draft_return_service(order)
+    svc._approvers = SimpleNamespace(can_decide_stage=lambda *_a, **_k: True)
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    result = svc.reopen_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.DRAFT.value
+    assert result.company_po_number == "PO/CDT/042"
+    assert result.scm_approval_stage is None
+
+
 def test_reopen_issued_po_blocked_after_send_to_vendor():
     order = _pending_scm_order(
         status=OrderStatus.SENT.value,

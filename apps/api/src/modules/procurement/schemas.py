@@ -761,6 +761,10 @@ class ScmCreateInventoryPoRequest(BaseModel):
     import_line_ids: list[UUID] = Field(default_factory=list)
     # Re-edit a rolled-back / rejected draft. Keeps the same company PO number.
     existing_order_id: UUID | None = None
+    freight_amount: float = Field(default=0, ge=0)
+    freight_tax_rate: float = Field(default=0, ge=0, le=100)
+    # Vendor GST state vs entity state drives IGST vs CGST+SGST on the PO PDF.
+    source_of_supply: str | None = Field(default=None, max_length=100)
 
 
 class ScmUpdateOvfChargesRequest(BaseModel):

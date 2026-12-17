@@ -84,7 +84,8 @@ function canReopenScmPo(row: ProcOrder): boolean {
     module === "crm" ||
     (module === "procurement" && docType === "inventory_initiated");
   if (!scmKind) return false;
-  if ((row.status || "").toLowerCase() === "submitted") return true;
+  const status = (row.status || "").toLowerCase();
+  if (status === "submitted" || status === "cancelled") return true;
   return isIssuedPoAwaitingVendorSend(row);
 }
 
@@ -365,7 +366,9 @@ export function OrdersListPage() {
         updated.source_document_id &&
         (updated.order_kind || "product").toLowerCase() === "product"
           ? `/procurement/scm/ovf/${updated.source_document_id}/po?orderId=${updated.id}`
-          : `/procurement/orders/${updated.id}`;
+          : updated.source_document_type === "inventory_initiated"
+            ? `/procurement/orders/create?orderId=${updated.id}`
+            : `/procurement/orders/${updated.id}`;
       router.push(editHref);
     } catch (err) {
       setError(formatApiError(err, "Failed to reopen this purchase order"));
@@ -623,9 +626,9 @@ export function OrdersListPage() {
       >
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            The PO returns to draft for edit. After you resubmit, it goes to admin (Accept PO)
-            and then Management again. If it was issued but not sent to the vendor, reopen is
-            allowed only until Send PO to vendor. The company PO number stays the same.
+            The PO returns to draft for edit with the same company PO number. After you resubmit,
+            it goes to admin (Accept PO) and then Management again. Cancelled POs can be reopened
+            the same way. Issued POs can be reopened only until Send PO to vendor.
           </p>
         </div>
       </ConfirmDialog>

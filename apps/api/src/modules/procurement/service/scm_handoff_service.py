@@ -1471,6 +1471,9 @@ class ScmHandoffService:
         stock_unit_ids: list[UUID] | None = None,
         import_line_ids: list[UUID] | None = None,
         existing_order_id: UUID | None = None,
+        freight_amount: float = 0,
+        freight_tax_rate: float = 0,
+        source_of_supply: str | None = None,
     ) -> ProcOrderHeader:
         """Draft PO with the next company PO number for the entity (e.g. PO/CDT/007)."""
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -1511,6 +1514,9 @@ class ScmHandoffService:
                 entity_code=code,
                 approved_by_name=approver,
                 order_ref_cache=order_ref,
+                freight_amount=max(0.0, float(freight_amount or 0)),
+                freight_tax_rate=max(0.0, float(freight_tax_rate or 0)),
+                source_of_supply=(source_of_supply or "").strip() or None,
             )
             if updated is None:
                 raise ConflictException("Failed to update draft purchase order")
@@ -1618,6 +1624,11 @@ class ScmHandoffService:
             if not line_payloads:
                 raise ConflictException("Select at least one stock line with quantity > 0")
             self._order_service.add_lines(ctx, order.id, line_payloads)
+
+        order.freight_amount = max(0.0, float(freight_amount or 0))
+        order.freight_tax_rate = max(0.0, float(freight_tax_rate or 0))
+        order.source_of_supply = (source_of_supply or "").strip() or None
+        self._db.flush()
 
         consumed_units = self._consume_inventory_stock_units(
             ctx,
@@ -2790,7 +2801,7 @@ class ScmHandoffService:
     def reopen_finalize_approval(
         self, ctx: TenantContext, order_id: UUID
     ) -> ProcOrderHeader:
-        """Admin/Management reopen: pending approval, or issued PO not yet sent to vendor."""
+        """Admin/Management reopen: pending, cancelled, or issued PO not yet sent to vendor."""
         order = self._order_service.get_order(ctx, order_id)
         if not self._is_scm_finalizable(order):
             raise InvalidDocumentState(
@@ -2798,22 +2809,23 @@ class ScmHandoffService:
             )
         pending = order.status == OrderStatus.SUBMITTED.value
         issued_unsent = self._is_issued_unsent_po(order)
-        if not pending and not issued_unsent:
+        cancelled = order.status == OrderStatus.CANCELLED.value
+        if not pending and not issued_unsent and not cancelled:
             if getattr(order, "po_sent_to_vendor_at", None) is not None:
                 raise InvalidDocumentState(
                     "This PO was already sent to the vendor and cannot be reopened"
                 )
             raise InvalidDocumentState(
-                "Only a pending approval request or an issued PO not yet sent to the vendor can be reopened"
+                "Only a pending approval request, a cancelled PO, or an issued PO not yet sent to the vendor can be reopened"
             )
         if pending:
             stage = getattr(order, "scm_approval_stage", None) or "accept_po"
             self._ensure_can_decide_stage(ctx, stage)
         else:
-            # Issued but not sent: only module admin or Management may reopen.
+            # Cancelled or issued-unsent: only module admin or Management may reopen.
             if not self._approvers.can_decide_stage(ctx, "management"):
                 raise ForbiddenException(
-                    "Only admin or Management can reopen this purchase order before it is sent to the vendor"
+                    "Only admin or Management can reopen this purchase order"
                 )
         # Always restart Accept PO → Management after the PO is re-edited.
         return self._return_submitted_po_to_draft(
