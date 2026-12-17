@@ -4,6 +4,7 @@ import { useRouter, type Href } from "expo-router";
 import { AppHeader } from "@/components/AppHeader";
 import {
   IconBookOpen,
+  IconBriefcase,
   IconCalendar,
   IconCalendarRange,
   IconChart,
@@ -70,6 +71,7 @@ const SECTIONS: ServiceSection[] = [
     tintBorder: "rgba(61,74,99,0.18)",
     iconColor: colors.secondary,
     items: [
+      { label: "My Jobs", href: "/my-jobs" as Href, Icon: IconBriefcase },
       { label: "Meeting rooms", href: "/rooms", Icon: IconDoor },
       { label: "Policies", href: "/compliance", Icon: IconShield },
       { label: "Announcements", href: "/announcements", Icon: IconMegaphone },
@@ -106,7 +108,7 @@ export default function HubScreen() {
           {firstName ? `Hi ${firstName}` : "Services"}
         </Text>
         <Text style={styles.introHint}>
-          Leave, pay, and workplace tools — tap to open.
+          Leave, pay, My Jobs, and workplace tools — tap to open.
         </Text>
       </View>
 

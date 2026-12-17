@@ -8,7 +8,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DemoModeBanner } from "@/components/DemoModeBanner";
 import { colors } from "@/theme/colors";
@@ -33,6 +33,8 @@ type Props = {
   tabClearance?: boolean;
   /** Soft fade/slide-in on mount. Disable on tab roots to avoid switch jitter. */
   animateEntrance?: boolean;
+  /** Pull-to-refresh for scroll screens. */
+  refreshControl?: ReactElement;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
 };
@@ -60,6 +62,7 @@ export function Screen({
   overlay,
   tabClearance,
   animateEntrance = true,
+  refreshControl,
   style,
   contentStyle,
 }: Props) {
@@ -116,6 +119,7 @@ export function Screen({
         bounces
         alwaysBounceVertical
         scrollEventThrottle={16}
+        refreshControl={refreshControl}
       >
         {children}
       </ScrollView>

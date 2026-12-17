@@ -55,6 +55,8 @@ export type EssMe = {
   date_of_joining: string;
   status: string;
   display_name: string;
+  /** Foundation SecUser id — matches CRM My Jobs assigned_user_id. */
+  user_id?: string | null;
   company_name?: string | null;
   department_name?: string | null;
   manager_name?: string | null;

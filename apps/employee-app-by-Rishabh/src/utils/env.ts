@@ -26,6 +26,10 @@ export const env = {
   healthUrl: ESS_API_HEALTH,
   appName: process.env.EXPO_PUBLIC_APP_NAME ?? "iConnect+",
   useMock: false,
+  /** ERP web shell — project forms / complex CRM jobs open here. */
+  erpWebUrl: (
+    process.env.EXPO_PUBLIC_ERP_WEB_URL ?? "https://erp.iconnectplus.in"
+  ).replace(/\/$/, ""),
   privacyPolicyUrl:
     process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL ??
     "https://iconnectplus.in/legal/privacy",

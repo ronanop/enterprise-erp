@@ -6,6 +6,9 @@ export function resolveEssNotificationHref(
 ): string {
   const href = n.href?.trim();
   if (href) {
+    if (href.startsWith("/my-jobs") || href.startsWith("/crm/my-jobs")) {
+      return href.startsWith("/my-jobs/") ? href : "/my-jobs";
+    }
     if (href.startsWith("/approvals")) return "/approvals";
     if (href.startsWith("/leave")) return "/(tabs)/leave";
     if (href.startsWith("/payslip")) return "/(tabs)/payslips";
@@ -23,6 +26,16 @@ export function resolveEssNotificationHref(
   }
 
   const kind = (n.kind || "").toLowerCase();
+  if (
+    kind.includes("my_jobs") ||
+    kind.includes("my-jobs") ||
+    kind.startsWith("crm.") ||
+    kind.includes("approval_task") ||
+    kind.includes("scm_") ||
+    kind.includes("freight")
+  ) {
+    return "/my-jobs";
+  }
   if (kind.includes("task") || kind.includes("workplace")) return "/(tabs)/task";
   if (kind.includes("approv") || kind === "manager") return "/approvals";
   if (kind.includes("leave") || kind === "compoff" || kind === "on_duty") {

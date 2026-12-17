@@ -5,6 +5,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { QuickAction, quickToneColor } from "@/components/QuickAction";
 import {
+  IconBriefcase,
   IconCalendar,
   IconClock,
   IconFingerprint,
@@ -25,6 +26,11 @@ import {
 } from "@/lib/ess-snapshot-cache";
 import { ApiClientError } from "@/services/api-client";
 import { essService } from "@/services/ess-service";
+import {
+  loadErpSessionHints,
+  loadPlatformMyJobs,
+  totalPlatformMyJobCount,
+} from "@/services/my-jobs";
 import type { EssAttendance } from "@/types/api";
 import { colors } from "@/theme/colors";
 import { RADIUS_CARD, RADIUS_FULL, text } from "@/theme/tokens";
@@ -46,6 +52,7 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [timer, setTimer] = useState("00:00:00");
   const [unread, setUnread] = useState(0);
+  const [myJobsCount, setMyJobsCount] = useState(0);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -60,13 +67,22 @@ export default function HomeScreen() {
 
   const load = useCallback(async () => {
     try {
-      const [attRes, unreadRes] = await Promise.all([
+      const [attRes, unreadRes, jobsSections] = await Promise.all([
         essService.attendance(),
         essService.notificationUnreadCount(),
+        (async () => {
+          const hints = await loadErpSessionHints(me?.user_id ?? null);
+          return loadPlatformMyJobs({
+            currentUserId: hints.userId,
+            isErpAdmin: hints.isErpAdmin,
+            adminModuleKeys: hints.adminModuleKeys,
+          });
+        })().catch(() => []),
       ]);
       const attendance = attRes.data ?? [];
       applyAttendance(attendance);
       setUnread(unreadRes.data?.unread_count ?? 0);
+      setMyJobsCount(totalPlatformMyJobCount(jobsSections));
       setError(null);
       const employeeId = me?.employee_id;
       if (employeeId) {
@@ -81,7 +97,7 @@ export default function HomeScreen() {
         err instanceof ApiClientError ? err.message : "Failed to load home",
       );
     }
-  }, [applyAttendance, me?.employee_id]);
+  }, [applyAttendance, me?.employee_id, me?.user_id]);
 
   const [homeFocused, setHomeFocused] = useState(false);
 
@@ -187,6 +203,29 @@ export default function HomeScreen() {
             <Text style={[text.muted, styles.mono]}>{timeLine}</Text>
           </View>
         </View>
+
+        <Pressable onPress={() => router.push("/my-jobs" as never)}>
+          <Card style={styles.approvalCard}>
+            <View style={styles.myJobsIcon}>
+              <IconBriefcase size={18} color={colors.primary} />
+            </View>
+            <View style={styles.approvalCopy}>
+              <Text style={styles.approvalTitle}>My Jobs</Text>
+              <Text style={text.muted}>
+                CRM, procurement, projects, and HR
+              </Text>
+            </View>
+            {myJobsCount > 0 ? (
+              <View style={styles.pendingPill}>
+                <Text style={styles.pendingText}>
+                  {myJobsCount > 99 ? "99+" : myJobsCount}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.openLink}>Open</Text>
+            )}
+          </Card>
+        </Pressable>
 
         {me?.can_approve_team_leave || me?.is_manager ? (
           <Pressable onPress={() => router.push("/approvals")}>
@@ -473,6 +512,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+  },
+  myJobsIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.primaryMuted,
+    alignItems: "center",
+    justifyContent: "center",
   },
   approvalCopy: { flex: 1, gap: 2 },
   approvalTitle: { fontSize: 15, fontWeight: "600", color: colors.onSurface },

@@ -108,6 +108,7 @@ function RootNavigator() {
           <Stack.Screen name="force-change-password" options={{ animation: "fade" }} />
           <Stack.Screen name="face-verify" options={{ animation: "fade" }} />
           <Stack.Screen name="approvals" />
+          <Stack.Screen name="my-jobs" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="announcements" />
           <Stack.Screen name="performance" />

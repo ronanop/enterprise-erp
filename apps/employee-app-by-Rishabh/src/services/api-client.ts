@@ -21,6 +21,9 @@ const UPLOAD_PATH_MARKERS = [
   "/ess/tasks",
   "/photo",
   "/upload",
+  "/crm/my-jobs",
+  "/decide",
+  "/procurement/scm",
 ];
 
 function timeoutForPath(path: string): number {

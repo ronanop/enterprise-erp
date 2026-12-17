@@ -273,6 +273,7 @@ class EssService:
             date_of_joining=emp.date_of_joining,
             status=emp.status,
             display_name=f"{emp.first_name} {emp.last_name}".strip(),
+            user_id=ctx.user_id or emp.user_id,
             company_name=company_name,
             department_name=department_name,
             manager_name=manager_name,

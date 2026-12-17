@@ -105,6 +105,7 @@ export const mockMe: EssMe = {
   date_of_joining: "2023-04-10",
   status: "active",
   display_name: "Riya Sharma",
+  user_id: "user-demo-001",
   company_name: "Demo Company Pvt Ltd",
   ess_role: "manager",
   is_manager: true,

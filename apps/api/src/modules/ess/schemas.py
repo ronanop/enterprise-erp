@@ -26,6 +26,8 @@ class EssMeResponse(BaseModel):
     date_of_joining: date
     status: str
     display_name: str
+    # Foundation SecUser id — required for CRM My Jobs assignee matching.
+    user_id: UUID | None = None
     company_name: str | None = None
     department_name: str | None = None
     manager_name: str | None = None
