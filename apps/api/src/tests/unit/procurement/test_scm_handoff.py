@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from core.exceptions import ConflictException
+from core.exceptions import ConflictException, ForbiddenException
 from modules.foundation.domain.enums import WorkflowStatus
 from modules.procurement.domain.enums import OrderStatus
 from modules.procurement.domain.exceptions import InvalidDocumentState
@@ -296,7 +296,7 @@ def test_reopen_accept_stage_clears_stage_and_keeps_po_number():
     assert result.company_po_number == "PO/CDT/042"
 
 
-def test_reopen_after_accept_resumes_management_with_same_po_number():
+def test_reopen_after_accept_restarts_full_approval_cycle():
     order = _pending_scm_order(scm_approval_stage="management")
     svc = _draft_return_service(order)
     svc._ensure_can_decide_stage = lambda *_a, **_k: None
@@ -304,5 +304,75 @@ def test_reopen_after_accept_resumes_management_with_same_po_number():
     result = svc.reopen_finalize_approval(ctx, order.id)
     assert result.status == OrderStatus.DRAFT.value
     assert result.workflow_status == WorkflowStatus.CANCELLED.value
-    assert result.scm_approval_stage == "management"
+    assert result.scm_approval_stage is None
     assert result.company_po_number == "PO/CDT/042"
+
+
+def test_reopen_issued_unsent_po_keeps_number_and_resumes_management():
+    order = _pending_scm_order(
+        status=OrderStatus.SENT.value,
+        workflow_status=WorkflowStatus.APPROVED.value,
+        scm_approval_stage=None,
+        fulfillment_stage="awaiting_vendor_send",
+        po_sent_to_vendor_at=None,
+        vendor_response_status="pending",
+    )
+    svc = _draft_return_service(order)
+    svc._approvers = SimpleNamespace(can_decide_stage=lambda *_a, **_k: True)
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    result = svc.reopen_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.DRAFT.value
+    assert result.workflow_status == WorkflowStatus.CANCELLED.value
+    assert result.scm_approval_stage is None
+    assert result.fulfillment_stage is None
+    assert result.vendor_response_status == "pending"
+    assert result.po_sent_to_vendor_at is None
+    assert result.company_po_number == "PO/CDT/042"
+
+
+def test_reopen_issued_po_blocked_after_send_to_vendor():
+    order = _pending_scm_order(
+        status=OrderStatus.SENT.value,
+        workflow_status=WorkflowStatus.APPROVED.value,
+        scm_approval_stage=None,
+        fulfillment_stage="awaiting_vendor_response",
+        po_sent_to_vendor_at=date.today(),
+    )
+    svc = _draft_return_service(order)
+    svc._approvers = SimpleNamespace(can_decide_stage=lambda *_a, **_k: True)
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    with pytest.raises(InvalidDocumentState, match="already sent to the vendor"):
+        svc.reopen_finalize_approval(ctx, order.id)
+
+
+def test_request_finalize_after_reopen_starts_at_accept_po():
+    order = _pending_scm_order(
+        status=OrderStatus.DRAFT.value,
+        workflow_status=WorkflowStatus.CANCELLED.value,
+        scm_approval_stage="management",
+        lines=[SimpleNamespace(is_deleted=False)],
+    )
+    svc = _draft_return_service(order)
+    svc._is_ovf_sourced = lambda *_a, **_k: False
+    svc._store_po_print_pdf = lambda *_a, **_k: None
+    svc._po_print_email_attachments = lambda *_a, **_k: []
+    svc._notify_po_step_owners = lambda *_a, **_k: None
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    result = svc.request_finalize_approval(ctx, order.id)
+    assert result.status == OrderStatus.SUBMITTED.value
+    assert result.scm_approval_stage == "accept_po"
+
+
+def test_reopen_issued_unsent_po_requires_admin_or_management():
+    order = _pending_scm_order(
+        status=OrderStatus.SENT.value,
+        workflow_status=WorkflowStatus.APPROVED.value,
+        scm_approval_stage=None,
+        fulfillment_stage="awaiting_vendor_send",
+        po_sent_to_vendor_at=None,
+    )
+    svc = _draft_return_service(order)
+    svc._approvers = SimpleNamespace(can_decide_stage=lambda *_a, **_k: False)
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    with pytest.raises(ForbiddenException, match="Only admin or Management"):
+        svc.reopen_finalize_approval(ctx, order.id)

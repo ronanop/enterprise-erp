@@ -16,6 +16,8 @@ type ConfirmDialogProps = {
   confirmDisabled?: boolean;
   /** Extra classes for the dialog panel (e.g. wider forms: max-w-2xl). */
   contentClassName?: string;
+  /** Extra classes for the full-screen overlay (e.g. z-[220] over nested panels). */
+  overlayClassName?: string;
   onConfirm: () => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -31,6 +33,7 @@ export function ConfirmDialog({
   busy,
   confirmDisabled,
   contentClassName,
+  overlayClassName,
   onConfirm,
   onCancel,
   children,
@@ -41,7 +44,10 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+      className={cn(
+        "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200",
+        overlayClassName,
+      )}
       role="presentation"
       onClick={onCancel}
     >

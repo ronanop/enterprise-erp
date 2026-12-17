@@ -167,21 +167,27 @@ function applyVendorAddressFields(
 }
 
 function formatPostalAddressLines(address: VendorPostalAddress): string[] {
-  return [address.street, address.city, address.state, address.pincode, address.country]
+  const lines = [address.street, address.city, address.state, address.country]
     .map((part) => (part || "").trim())
     .filter(Boolean);
+  const pincode = (address.pincode || "").trim();
+  if (pincode) lines.push(pincode);
+  return lines;
 }
 
 function vendorAddressPreviewLines(entry: VendorAddressEntry | null | undefined): string[] {
   if (!entry) return [];
   const billing = entry.billing;
-  if (billing && (billing.street || billing.city || billing.pincode)) {
+  const pincode = (billing?.pincode || "").trim();
+  if (billing && (billing.street || billing.city || pincode)) {
     const lines = formatPostalAddressLines(billing);
     if (lines.length > 0) return lines;
   }
   const composed = entry.address.trim();
   if (!composed) return [];
-  return composed.split(/,\s*/).map((part) => part.trim()).filter(Boolean);
+  const lines = composed.split(/,\s*/).map((part) => part.trim()).filter(Boolean);
+  if (pincode && lines[lines.length - 1] !== pincode) lines.push(pincode);
+  return lines;
 }
 
 function vendorAddressOptionLabel(entry: VendorAddressEntry): string {

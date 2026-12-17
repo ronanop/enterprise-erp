@@ -27,7 +27,7 @@ export function ReverseGrnConfirmDialog({
     <ConfirmDialog
       open={batch != null}
       title={`Reverse GRN ${batch?.grn_number ?? ""}`}
-      description="This subtracts the GRN quantities from the purchase order, adjusts inventory, and reopens a completed PO if needed. This cannot be undone."
+      description="Use this when a GRN was posted by mistake. It deducts the stock that GRN added, rolls the PO receipt qty back, and lets you record GRN again on this dispatch wave. This cannot be undone."
       confirmLabel="Reverse GRN"
       tone="destructive"
       busy={reversing}

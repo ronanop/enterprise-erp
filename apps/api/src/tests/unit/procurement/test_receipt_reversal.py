@@ -178,6 +178,7 @@ def test_reverse_receipt_batch_rolls_back_qty_and_reopens_po():
         current_receipt_batch_id=batch_id,
         current_receipt_batch_at=datetime.now(timezone.utc),
         current_grn_number="PO-1/001",
+        fulfillment_stage="grn_in_stock",
         updated_by=None,
         updated_at=None,
     )
@@ -226,6 +227,7 @@ def test_reverse_receipt_batch_rolls_back_qty_and_reopens_po():
     assert batch.reversal_reason == "Wrong GRN posted"
     assert payload["reversed"] is True
     assert payload["reversal_reason"] == "Wrong GRN posted"
+    assert order.fulfillment_stage == "vendor_dispatch_recorded"
 
 
 def test_reverse_receipt_batch_partial_leaves_remaining_receipt():

@@ -2593,7 +2593,7 @@ export function emptyPostalAddress(
 
 export function composePostalAddress(addr?: VendorPostalAddress | null): string {
   if (!addr) return "";
-  return [addr.street, addr.city, addr.state, addr.pincode, addr.country]
+  return [addr.street, addr.city, addr.state, addr.country, addr.pincode]
     .map((part) => (part || "").trim())
     .filter(Boolean)
     .join(", ");
@@ -2630,7 +2630,7 @@ function formatAddressJson(value: unknown): string {
   if (typeof addr.line1 === "string" && addr.line1.trim() && !addr.city) {
     return addr.line1.trim();
   }
-  const structured = [addr.line1, addr.city, addr.state, addr.postal_code, addr.country_code]
+  const structured = [addr.line1, addr.city, addr.state, addr.country_code, addr.postal_code]
     .map((part) => (typeof part === "string" ? part.trim() : ""))
     .filter(Boolean)
     .join(", ");
