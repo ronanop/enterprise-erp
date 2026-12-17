@@ -1,10 +1,11 @@
 [Unit]
-Description=Periodically heal ESS Cloudflare tunnel after Coolify redeploys
+Description=Periodically heal ESS Cloudflare tunnel after Coolify redeploys / reboot
 
 [Timer]
-OnBootSec=45s
-OnUnitActiveSec=60s
-AccuracySec=15s
+OnBootSec=20s
+# Aggressive: multiple Coolify deploys/day must self-heal within seconds
+OnUnitActiveSec=15s
+AccuracySec=5s
 Persistent=true
 Unit=heal-ess-tunnel.service
 

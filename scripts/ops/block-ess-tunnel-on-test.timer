@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically block ESS tunnel connector on test-app
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=2min
+AccuracySec=30s
+Persistent=true
+Unit=block-ess-tunnel-on-test.service
+
+[Install]
+WantedBy=timers.target

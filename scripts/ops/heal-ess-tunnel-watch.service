@@ -1,13 +1,14 @@
 [Unit]
 Description=Watch Docker events and heal ESS Cloudflare tunnel after container starts
-After=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
 Requires=docker.service
 
 [Service]
 Type=simple
-ExecStart=/bin/bash -c 'docker events --filter type=container --filter event=start --filter event=die --format "{{.Actor.Attributes.name}}" | while read -r name; do case "$name" in api-ol4dqgpzjehkaalrxewcpmcd*|employee-app-ol4dqgpzjehkaalrxewcpmcd*|cloudflared-ess-api) sleep 8; /opt/heal-ess-tunnel.sh || true ;; esac; done'
+ExecStart=/opt/heal-ess-tunnel-watch.sh
 Restart=always
-RestartSec=5
+RestartSec=3
 Nice=10
 
 [Install]

@@ -1,6 +1,7 @@
 # Coolify stack (docker-compose.coolify.yml) — app VM only
 # --------------------------------------------------------
-# In-compose: Redis, RabbitMQ, API, Celery, Web, ESS PWA (Expo web export)
+# In-compose: Redis, RabbitMQ, API, Celery, Web, ESS PWA (Expo web export),
+#   optional Cloudflare ESS tunnel (profile ess-public-tunnel — prod only).
 # Employee ESS native: apps/employee-app-by-Rishabh (iOS App Store / Android when approved).
 # Android bridge until Play approval: same app exported as PWA → employee-app:3001.
 # No Postgres / MinIO here — those run on separate Coolify resources/VMs (Path B)
@@ -90,6 +91,9 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-["https://iconnectplus.in","https://www.iconnectplus.in","https://ess.iconnectplus.in","http://localhost:3000","http://127.0.0.1:3000"]}
       CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-https://([a-z0-9-]+\.)?iconnectplus\.in|https?://(localhost|127\.0\.0\.1)(:\d+)?}
       FRONTEND_URL: ${FRONTEND_URL:-https://iconnectplus.in}
+      # Outbound email deep links only — never use sslip/LAN FRONTEND_URL here.
+      EMAIL_FRONTEND_URL: ${EMAIL_FRONTEND_URL:-https://erp.iconnectplus.in}
+      EMAIL_PUBLIC_WEB_URL: ${EMAIL_PUBLIC_WEB_URL:-https://erp.iconnectplus.in}
       ORG_EMAIL_DOMAIN: ${ORG_EMAIL_DOMAIN:-cachedigitech.com}
       # Web Push VAPID — regenerate for public prod (apps/api/scripts/generate_vapid_keys.py)
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-BEfQDcHGGiHQVstj_nA4hXNk8GHwDN7oj-U-OJuI8YglXuQ9VNP1KBh4jPtrsR2sJUXmImPczmAg3_j_aU3z_Xg}
@@ -165,6 +169,9 @@ services:
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       RUN_MIGRATIONS: "false"
+      FRONTEND_URL: ${FRONTEND_URL:-https://iconnectplus.in}
+      EMAIL_FRONTEND_URL: ${EMAIL_FRONTEND_URL:-https://erp.iconnectplus.in}
+      EMAIL_PUBLIC_WEB_URL: ${EMAIL_PUBLIC_WEB_URL:-https://erp.iconnectplus.in}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-BEfQDcHGGiHQVstj_nA4hXNk8GHwDN7oj-U-OJuI8YglXuQ9VNP1KBh4jPtrsR2sJUXmImPczmAg3_j_aU3z_Xg}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-f6OxMayfU7jHDStAValJr7qVubXFeCeP4kFNXEoucHY}
@@ -212,6 +219,9 @@ services:
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       RUN_MIGRATIONS: "false"
+      FRONTEND_URL: ${FRONTEND_URL:-https://iconnectplus.in}
+      EMAIL_FRONTEND_URL: ${EMAIL_FRONTEND_URL:-https://erp.iconnectplus.in}
+      EMAIL_PUBLIC_WEB_URL: ${EMAIL_PUBLIC_WEB_URL:-https://erp.iconnectplus.in}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-in-production}
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
       REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
@@ -270,6 +280,33 @@ services:
     networks:
       - default
       - coolify
+
+  # Public ESS tunnel (ess.iconnectplus.in / ess-api.iconnectplus.in).
+  # MUST live in this compose on `default` only — never `coolify` (DNS clash).
+  # Outside-compose connectors die after Coolify redeploy (stale network → CF 1033).
+  # Enable on prod Coolify only:
+  #   COMPOSE_PROFILES=ess-public-tunnel
+  #   CLOUDFLARE_TUNNEL_TOKEN=<Zero Trust tunnel token>
+  # Do NOT set the profile/token on test-app (second connector breaks prod).
+  cloudflared-ess:
+    profiles: ["ess-public-tunnel"]
+    image: cloudflare/cloudflared:2025.2.0
+    restart: unless-stopped
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+      - --token
+      - ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN required when profile ess-public-tunnel is enabled}
+    depends_on:
+      api:
+        condition: service_started
+      employee-app:
+        condition: service_started
+    labels:
+      com.iconnectplus.ess-tunnel: "1"
+    networks:
+      - default
 
 networks:
   coolify:
