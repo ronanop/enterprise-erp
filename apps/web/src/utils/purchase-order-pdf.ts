@@ -7,6 +7,9 @@ import {
 } from "@/config/company-entities";
 import {
   companyPoLocationByEntityCode,
+  defaultShippingIdForLocation,
+  formatCompanyBillingAddress,
+  formatCompanyShippingAddress,
   stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
 import { normalizeIndianState } from "@/utils/indian-states";
@@ -340,10 +343,21 @@ export function purchaseOrderPdfInputFromOrder(
       );
   const taxPct = options?.taxPct ?? 18;
   const companyPo = (order.company_po_number || "").trim();
+  const entity = resolveCompanyEntity(order.entity_code, companyPo);
+  const location = companyPoLocationByEntityCode(entity.entityCode);
+  const entityBilling = stripGstPanFromAddress(formatCompanyBillingAddress(location));
+  const entityShipping = stripGstPanFromAddress(
+    location.lockShippingToEntity
+      ? formatCompanyBillingAddress(location)
+      : formatCompanyShippingAddress(
+          location.addressHeader,
+          defaultShippingIdForLocation(location),
+        ),
+  );
   const billing =
-    (options?.billingAddress || "").trim() || KAILASH_BILLING;
+    (options?.billingAddress || "").trim() || entityBilling || KAILASH_BILLING;
   const shipping =
-    (options?.shippingAddress || "").trim() || KAILASH_BILLING;
+    (options?.shippingAddress || "").trim() || entityShipping || entityBilling || KAILASH_BILLING;
   const freightFromOrder = allUsd ? 0 : Math.max(0, Number(order.freight_amount) || 0);
   const freightCharges = options?.freightChargesInr ?? freightFromOrder;
   // SCM (OVF) POs store each line's GST %, so honour it exactly (including 0 = untaxed)
@@ -387,12 +401,10 @@ export function purchaseOrderPdfInputFromOrder(
             });
   // Match Create PO preview: company block follows the PO's entity (CDT / CT / CMT),
   // not a hard-coded Delhi letterhead. Display name never includes "- Mumbai".
-  const entity = resolveCompanyEntity(order.entity_code, companyPo);
   const gstState = entityGstState(order.entity_code, companyPo);
   const gstBlock = formatEntityGstBlock(entity, gstState);
   const gstinMatch = gstBlock.match(/GSTIN\/UIN:\s*([A-Z0-9]+)/i);
   const phoneMatch = gstBlock.match(/Tel:\s*(.+)/i);
-  const location = companyPoLocationByEntityCode(entity.entityCode);
   const addressLines =
     location.addressLines.length > 0
       ? [...location.addressLines]

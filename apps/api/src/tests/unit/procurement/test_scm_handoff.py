@@ -100,6 +100,62 @@ def test_finalize_allows_inventory_initiated(monkeypatch):
     assert result.status == OrderStatus.SENT.value
 
 
+def test_create_po_reuses_draft_keeps_company_po_number():
+    ovf_id = uuid4()
+    vendor_id = uuid4()
+    other_vendor_id = uuid4()
+    existing = SimpleNamespace(
+        id=uuid4(),
+        document_number="PO-000080",
+        vendor_id=vendor_id,
+        status=OrderStatus.DRAFT.value,
+        entity_code="CMT",
+        company_po_number="CDT PO/26-27/080M",
+        document_date=date.today(),
+        baseline_amount=10,
+        negotiation_status="not_required",
+        negotiated_savings_amount=0,
+        negotiation_decided_at=None,
+        negotiation_decided_by=None,
+        negotiation_decided_by_name=None,
+    )
+    svc = ScmHandoffService.__new__(ScmHandoffService)
+    svc._crm = SimpleNamespace(
+        get_handoff=lambda *_a, **_k: {
+            "ovf_id": ovf_id,
+            "vendor_lines": [{"product_name": "X", "qty": 1, "unit_price": 10, "line_total": 10}],
+            "company_id": uuid4(),
+            "branch_id": uuid4(),
+            "vendor_payment_days": 0,
+        },
+        set_scm_on_hold=lambda *_a, **_k: None,
+    )
+    svc._assert_ovf_allows_product_po = lambda *_a, **_k: None
+    svc._master = SimpleNamespace(get_vendor=lambda *_a, **_k: SimpleNamespace())
+    svc._assert_vendor_has_supply_state = lambda *_a, **_k: None
+    svc._scope = SimpleNamespace(
+        validate_company_access=lambda *_a, **_k: None,
+        validate_branch_access=lambda *_a, **_k: None,
+    )
+    repo = _FakeOrdersRepo()
+    repo.by_source = existing
+    svc._orders = repo
+    svc._order_service = SimpleNamespace(get_order=lambda *_a, **_k: existing)
+    svc._db = SimpleNamespace(flush=lambda: None)
+    svc._audit = SimpleNamespace(log_entity_change=lambda **_k: None)
+    svc._ovf_vendor_baseline_amount = lambda *_a, **_k: 10
+    result = svc.create_po_from_ovf(
+        SimpleNamespace(user_id=uuid4(), tenant_id=uuid4()),
+        ovf_id=ovf_id,
+        vendor_id=other_vendor_id,
+        document_date=date.today(),
+        entity_code="CMT",
+        existing_order_id=existing.id,
+    )
+    assert result.id == existing.id
+    assert result.company_po_number == "CDT PO/26-27/080M"
+
+
 def test_create_po_blocks_duplicate(monkeypatch):
     ovf_id = uuid4()
     vendor_id = uuid4()

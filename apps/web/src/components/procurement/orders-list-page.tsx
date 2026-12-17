@@ -364,7 +364,7 @@ export function OrdersListPage() {
         updated.source_module === "crm" &&
         updated.source_document_id &&
         (updated.order_kind || "product").toLowerCase() === "product"
-          ? `/procurement/scm/ovf/${updated.source_document_id}/po`
+          ? `/procurement/scm/ovf/${updated.source_document_id}/po?orderId=${updated.id}`
           : `/procurement/orders/${updated.id}`;
       router.push(editHref);
     } catch (err) {

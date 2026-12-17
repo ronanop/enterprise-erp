@@ -728,6 +728,8 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     lines: list[ScmCreatePoFromOvfLineRequest] | None = None
     # Partial qty / remainder PO from item plan: always create a new draft (do not reuse).
     force_new: bool = False
+    # Re-edit this existing draft (reopen). Keeps the same company PO number.
+    existing_order_id: UUID | None = None
     # Freight charge shown on the PO PDF (0 tax rate = freight not taxed).
     freight_amount: float = Field(default=0, ge=0)
     freight_tax_rate: float = Field(default=0, ge=0, le=100)
@@ -757,6 +759,8 @@ class ScmCreateInventoryPoRequest(BaseModel):
     # Soft-delete these on-hand units when creating the PO (inventory deduction).
     stock_unit_ids: list[UUID] = Field(default_factory=list)
     import_line_ids: list[UUID] = Field(default_factory=list)
+    # Re-edit a rolled-back / rejected draft. Keeps the same company PO number.
+    existing_order_id: UUID | None = None
 
 
 class ScmUpdateOvfChargesRequest(BaseModel):

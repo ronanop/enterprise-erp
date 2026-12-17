@@ -536,7 +536,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         updated.source_module === "crm" &&
         updated.source_document_id &&
         (updated.order_kind || "product").toLowerCase() === "product"
-          ? `/procurement/scm/ovf/${updated.source_document_id}/po`
+          ? `/procurement/scm/ovf/${updated.source_document_id}/po?orderId=${updated.id}`
           : `/procurement/orders/${updated.id}`;
       router.replace(editHref);
     } catch (err) {
@@ -948,10 +948,14 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     isInternalServicePo ||
     isVendorServicePo;
   const editPoHref =
-    order?.source_module === "crm" &&
-      order.source_document_id &&
-      !isOpportunityServicePo
-      ? `/procurement/scm/ovf/${order.source_document_id}/po`
+    order && orderStatus === "draft"
+      ? order.source_module === "crm" &&
+        order.source_document_id &&
+        !isOpportunityServicePo
+        ? `/procurement/scm/ovf/${order.source_document_id}/po?orderId=${order.id}`
+        : order.source_document_type === "inventory_initiated"
+          ? `/procurement/orders/create?orderId=${order.id}`
+          : null
       : null;
   const ovfViewHref =
     order?.source_module === "crm" &&
@@ -1343,12 +1347,15 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
               </Link>
             </>
           ) : null}
-          {!isAdmin && approvalRejected && editPoHref ? (
+          {editPoHref && (approvalRejected || approvalRolledBack) ? (
             <>
               {" "}
               <Link
                 href={editPoHref}
-                className="cursor-pointer font-semibold underline underline-offset-2 transition-colors duration-200 hover:text-red-800"
+                className={cn(
+                  "cursor-pointer font-semibold underline underline-offset-2 transition-colors duration-200",
+                  approvalRejected ? "hover:text-red-800" : "hover:text-amber-800",
+                )}
               >
                 Edit PO
               </Link>

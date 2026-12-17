@@ -26,6 +26,7 @@ import { ApiClientError, formatApiError } from "@/services/api-client";
 import {
   createPoFromInventory,
   createVendorOption,
+  getPurchaseOrder,
   listProcurementInventory,
   listVendorOptions,
   peekNextCompanyPoNumber,
@@ -177,6 +178,7 @@ export function ProcurementManualCreatePoPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromInventory = searchParams.get("from") === "inventory";
+  const orderIdParam = (searchParams.get("orderId") || "").trim();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,12 +242,37 @@ export function ProcurementManualCreatePoPage() {
       setVendors(vendorRows);
       setOrgScope(scope);
       setStockRows(inventory.filter(isGrnNonBilledStockRow));
+      if (orderIdParam) {
+        const order = await getPurchaseOrder(orderIdParam);
+        if ((order.status || "").toLowerCase() !== "draft") {
+          throw new Error("Only a draft purchase order can be re-edited.");
+        }
+        setVendorId(order.vendor_id || "");
+        setEntityCode((order.entity_code || "CDT").trim().toUpperCase() || "CDT");
+        setDocumentDate(
+          (order.document_date || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+        );
+        setPaymentTerms(order.payment_terms || "Net 30 days");
+        setNextPo((order.company_po_number || order.document_number || "").trim());
+        const mapped = (order.lines || [])
+          .filter((ln) => Number(ln.quantity) > 0)
+          .map((ln) => ({
+            id: ln.id,
+            productName: (ln.product_name || "").trim(),
+            description: (ln.description || "").trim(),
+            hsnSac: "",
+            quantity: Number(ln.quantity) || 0,
+            unitCost: Number(ln.unit_cost) || 0,
+            taxPercentage: String(Math.round(Number(ln.tax_rate) || 18)),
+          }));
+        setPoLines(mapped.length > 0 ? mapped : [newLine()]);
+      }
     } catch (err) {
       setError(formatApiError(err, "Failed to load vendors"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [orderIdParam]);
 
   useEffect(() => {
     void load();
@@ -424,6 +451,11 @@ export function ProcurementManualCreatePoPage() {
   }, [shippingMenuOpen]);
 
   useEffect(() => {
+    if (orderIdParam) {
+      setPeekBusy(false);
+      setPeekError(null);
+      return;
+    }
     let cancelled = false;
     setPeekBusy(true);
     setPeekError(null);
@@ -447,7 +479,7 @@ export function ProcurementManualCreatePoPage() {
     return () => {
       cancelled = true;
     };
-  }, [entityCode]);
+  }, [entityCode, orderIdParam]);
 
   function onShippingAddressChange(shippingId: string) {
     const custom = poShippingExtras.find((row) => row.id === shippingId);
@@ -788,7 +820,12 @@ export function ProcurementManualCreatePoPage() {
         lines,
         stock_unit_ids: stockUnitIds,
         import_line_ids: importLineIds,
+        existing_order_id: orderIdParam || null,
       });
+      if (orderIdParam) {
+        router.replace(`/procurement/orders/${order.id}`);
+        return;
+      }
       // Manual / list Create PO always drafts then queues admin finalize approval.
       const poPdf = await buildScmPoPrintPdfAttachment(order.id);
       await requestScmFinalizeApproval(order.id, {
@@ -810,7 +847,7 @@ export function ProcurementManualCreatePoPage() {
       <PageHeader
         backHref={backHref}
         backLabel={backLabel}
-        title="Create purchase order"
+        title={orderIdParam ? "Edit purchase order" : "Create purchase order"}
         titleClassName="text-2xl font-semibold tracking-tight sm:text-3xl"
       />
 
@@ -1322,7 +1359,13 @@ export function ProcurementManualCreatePoPage() {
               : undefined
           }
         >
-          {busy ? "Creating PO…" : "Create purchase order"}
+          {busy
+            ? orderIdParam
+              ? "Saving…"
+              : "Creating PO…"
+            : orderIdParam
+              ? "Save changes"
+              : "Create purchase order"}
         </Button>
       </div>
 
