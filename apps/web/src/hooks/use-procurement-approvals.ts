@@ -90,8 +90,10 @@ async function withOvfCommercialDocuments(
   return Promise.all(
     rows.map(async (row) => {
       const ovfId = String(row.ovfId || "").trim();
-      if (ovfId) {
-        // Same PDF as View OVF → Download PDF (persists when requester/approver can upload).
+      const isPending = row.status === "pending";
+      // Generate/persist OVF PDF only while the request is still open.
+      // Accepted/rejected rows must still list the same files the approver already saw.
+      if (ovfId && isPending) {
         await ensureScmOvfPdfAttached(ovfId).catch(() => null);
       }
 
@@ -124,7 +126,6 @@ async function withOvfCommercialDocuments(
           fileName: doc.fileName,
         }),
       );
-      // Always surface Download PDF for OVF-sourced approval requests.
       if (ovfId && !collectedHasOvfPdf) {
         documents.unshift(generatedOvfPdfDocument(ovfId, row.ovfNo));
       }
@@ -229,11 +230,11 @@ export function useProcurementApprovals(options?: { withDocuments?: boolean }) {
       if (!withDocuments) {
         setRows(merged);
       } else {
-        // Attach OVF commercial pack (BOQ / SOW / quotes / etc.) for approval review.
-        // Only pending rows need it; decided rows must not trigger PDF work on every load.
-        const pendingRows = merged.filter((row) => row.status === "pending");
+        // Attach OVF + PO files for pending, accepted, and rejected finalize rows.
+        // PDF generation stays pending-only inside withOvfCommercialDocuments.
+        const finalizeRows = merged.filter((row) => row.kind === "finalize");
         const enriched = new Map(
-          (await withOvfCommercialDocuments(pendingRows)).map((row) => [row.id, row] as const),
+          (await withOvfCommercialDocuments(finalizeRows)).map((row) => [row.id, row] as const),
         );
         setRows(merged.map((row) => enriched.get(row.id) ?? row));
       }

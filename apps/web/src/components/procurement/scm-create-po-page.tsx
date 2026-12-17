@@ -12,6 +12,7 @@ import {
   Eye,
   Landmark,
   Package,
+  Copy,
   Plus,
   RefreshCw,
   Search,
@@ -701,6 +702,48 @@ function emptyLine(taxPct = "18"): PoLineRow {
   };
 }
 
+function poLineRowsFromDraftOrder(
+  order: {
+    lines?: Array<{
+      id?: string;
+      line_number?: number;
+      product_code?: string | null;
+      product_name?: string | null;
+      description?: string | null;
+      quantity?: number;
+      unit_cost?: number;
+      rate_currency?: string | null;
+      tax_rate?: number | null;
+      hsn_code?: string | null;
+      status?: string | null;
+    }>;
+  },
+  defaultTax: string,
+): PoLineRow[] {
+  const rows = [...(order.lines || [])]
+    .filter((ln) => (ln.status || "").toLowerCase() !== "cancelled")
+    .sort((a, b) => (a.line_number || 0) - (b.line_number || 0));
+  return rows.map((ln) => {
+    const usd = (ln.rate_currency || "INR").toUpperCase() === "USD";
+    const code = (ln.product_code || "").trim();
+    const placeholder = !code || code.toUpperCase() === "SCM-PURCHASED";
+    return {
+      id: ln.id || crypto.randomUUID(),
+      itemDetails: (ln.product_name || "").trim() || code || "",
+      description: (ln.description || "").trim(),
+      partNumber: placeholder ? "" : code,
+      hsnCode: (ln.hsn_code || "").trim(),
+      poType: "Goods" as const,
+      qty: String(ln.quantity ?? 0),
+      rate: String(ln.unit_cost ?? 0),
+      rateCurrency: usd ? ("USD" as const) : ("INR" as const),
+      taxPct: usd ? "0" : normalizeTaxOption(ln.tax_rate, defaultTax),
+      usdInrRate: "",
+      inrRateSnapshot: "",
+    };
+  });
+}
+
 function autoResizeTextarea(el: HTMLTextAreaElement | null, minHeight = 32) {
   if (!el) return;
   el.style.height = "auto";
@@ -1092,17 +1135,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         fromItemPlan || remainderFromStock || combining
           ? null
           : resolveCreatePoDraftTarget(ovf, selectedDistributor, orderIdParam);
-      if (
-        orderIdParam &&
-        !fromItemPlan &&
-        !remainderFromStock &&
-        !combining &&
-        (sessionDraftTarget?.id !== orderIdParam ||
-          !(sessionDraftTarget?.companyPoNumber || "").trim())
-      ) {
+      let draftOrder: Awaited<ReturnType<typeof getPurchaseOrder>> | null = null;
+      const draftFetchId = sessionDraftTarget?.id || orderIdParam || "";
+      if (draftFetchId && !fromItemPlan && !remainderFromStock && !combining) {
         try {
-          const pinned = await getPurchaseOrder(orderIdParam, { includeCommercial: false });
+          const pinned = await getPurchaseOrder(draftFetchId, { includeCommercial: false });
           if ((pinned.status || "").toLowerCase() === "draft") {
+            draftOrder = pinned;
             sessionDraftTarget = {
               id: pinned.id,
               companyPoNumber:
@@ -1238,12 +1277,20 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           foreignAmount:
             current.foreignAmount !== "0"
               ? current.foreignAmount
-              : formatOvfAmountField(ovf.freight),
+              : draftOrder && Number(draftOrder.freight_amount) > 0
+                ? String(draftOrder.freight_amount)
+                : formatOvfAmountField(ovf.freight),
           totalTaxable: current.totalTaxable ?? true,
-          freightTaxable: current.freightTaxable ?? true,
+          freightTaxable:
+            current.freightTaxable ??
+            (draftOrder ? Number(draftOrder.freight_tax_rate) > 0 : true),
         };
       });
       setLines((current) => {
+        const fromDraft = draftOrder
+          ? poLineRowsFromDraftOrder(draftOrder, defaultTax)
+          : [];
+        if (fromDraft.length > 0) return fromDraft;
         if (current.length > 0) return current;
         const vendorLines = seedVendorLines;
         const mapped = vendorLines
@@ -1983,6 +2030,18 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
 
   function addLine() {
     setLines((current) => [...current, emptyLine(form.taxPercentage || "18")]);
+  }
+
+  function duplicateLine(lineId: string) {
+    setLines((current) => {
+      const index = current.findIndex((row) => row.id === lineId);
+      if (index < 0) return current;
+      const source = current[index];
+      const copy: PoLineRow = { ...source, id: crypto.randomUUID() };
+      const next = [...current];
+      next.splice(index + 1, 0, copy);
+      return next;
+    });
   }
 
   async function submit(mode: "draft" | "finalize") {
@@ -3119,16 +3178,28 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                         </div>
                       </td>
                       <td className="px-2 py-2">
-                        <button
-                          type="button"
-                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-200 hover:bg-muted/60 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
-                          disabled={disabled}
-                          aria-label={`Remove line ${index + 1}`}
-                          title="Remove line"
-                          onClick={() => removeLine(row.id)}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </button>
+                        <div className="flex items-center justify-end gap-0.5">
+                          <button
+                            type="button"
+                            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-200 hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={disabled}
+                            aria-label={`Duplicate line ${index + 1}`}
+                            title="Duplicate line"
+                            onClick={() => duplicateLine(row.id)}
+                          >
+                            <Copy className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-200 hover:bg-muted/60 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+                            disabled={disabled}
+                            aria-label={`Remove line ${index + 1}`}
+                            title="Remove line"
+                            onClick={() => removeLine(row.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
