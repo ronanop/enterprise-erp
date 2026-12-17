@@ -92,6 +92,30 @@ function payTermsLabel(days: number | null | undefined): string {
   return `Net ${value} days`;
 }
 
+function scmQueuePoLabel(row: ScmQueueItem): string {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  const add = (value?: string | null) => {
+    const label = String(value ?? "").trim();
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    labels.push(label);
+  };
+  add(row.company_po_number);
+  add(row.purchase_order_number);
+  for (const po of row.purchase_orders || []) {
+    add(po.company_po_number);
+    add(po.document_number);
+  }
+  for (const group of row.po_groups || []) {
+    add(group.company_po_number);
+    add(group.document_number);
+  }
+  return labels.length > 0 ? labels.join(", ") : "-";
+}
+
 function scmQueueRowMatchesSearch(
   row: ScmQueueItem & { ovf_status?: OvfStatus },
   rawQuery: string,
@@ -495,7 +519,7 @@ export function ScmQueuePage() {
                 <th className="w-10 px-3 py-2 font-bold">
                   <span className="sr-only">Select</span>
                 </th>
-                <th className="px-3 py-2 font-bold">OVF number</th>
+                <th className="px-3 py-2 font-bold">PO number</th>
                 <th className="px-3 py-2 font-bold">Customer name</th>
                 <th className="px-3 py-2 font-bold">OVF owner</th>
                 <th className="px-3 py-2 font-bold">Customer pay terms</th>
@@ -601,7 +625,7 @@ const ScmQueueTableRow = memo(function ScmQueueTableRow({
           onChange={(event) => onToggleSelect(row.ovf_id, event.target.checked)}
         />
       </td>
-      <td className="px-3 py-2 font-medium tabular-nums">{(row.ovf_no || "").trim() || "-"}</td>
+      <td className="px-3 py-2 font-medium tabular-nums">{scmQueuePoLabel(row)}</td>
       <td className="px-3 py-2">{row.customer_name || "-"}</td>
       <td className="px-3 py-2">{row.owner_name || "-"}</td>
       <td className="px-3 py-2 text-muted-foreground">

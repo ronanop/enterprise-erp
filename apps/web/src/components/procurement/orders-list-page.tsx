@@ -23,6 +23,7 @@ import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useProcurementApprovalAccess } from "@/hooks/use-procurement-approval-access";
 import { useProcurementRole } from "@/hooks/use-procurement-role";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
@@ -45,6 +46,7 @@ import { grnStatusMatchesSearch } from "@/utils/grn-status-display";
 import { textTokenMatch } from "@/utils/procurement-search";
 import { deriveGrnStatus, filterOrdersByPoBucket, parsePoOverviewBucket, countPoBuckets, poOverviewBucketForOrder } from "@/utils/procurement-po-buckets";
 import {
+  isIssuedPoAwaitingVendorSend,
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
@@ -72,14 +74,18 @@ function isCancelled(status: string): boolean {
   return status.toLowerCase() === "cancelled";
 }
 
-function canAdminReopenSubmittedPo(row: ProcOrder): boolean {
-  if ((row.status || "").toLowerCase() !== "submitted") return false;
+function canReopenScmPo(row: ProcOrder): boolean {
   const kind = (row.order_kind || "product").toLowerCase();
-  if (kind === "internal_service" || kind === "vendor_service") return true;
   const module = (row.source_module || "").toLowerCase();
   const docType = (row.source_document_type || "").toLowerCase();
-  if (module === "crm") return true;
-  return module === "procurement" && docType === "inventory_initiated";
+  const scmKind =
+    kind === "internal_service" ||
+    kind === "vendor_service" ||
+    module === "crm" ||
+    (module === "procurement" && docType === "inventory_initiated");
+  if (!scmKind) return false;
+  if ((row.status || "").toLowerCase() === "submitted") return true;
+  return isIssuedPoAwaitingVendorSend(row);
 }
 
 /** Units still in GRN stock, waiting on the Billing or delivery challan step. */
@@ -163,6 +169,8 @@ export function OrdersListPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
+  const { canDecideManagement } = useProcurementApprovalAccess();
+  const canReopenActor = isAdmin || canDecideManagement;
   const statusFilter = parseStatusFilter(searchParams.get("filter"));
   const bucketFilter = (() => {
     const raw = searchParams.get("bucket");
@@ -494,20 +502,20 @@ export function OrdersListPage() {
                 <th className="px-3 py-3.5 text-right font-bold">Amount</th>
                 <th className="px-3 py-3.5 text-right font-bold">GST amount</th>
                 <th className="px-3 py-3.5 text-right font-bold">Total amount</th>
-                {isAdmin ? <th className="px-3 py-3.5 font-bold">Actions</th> : null}
+                {canReopenActor ? <th className="px-3 py-3.5 font-bold">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={canReopenActor ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
                     Loading purchase orders…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={canReopenActor ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
                     No purchase orders match this filter.
                   </td>
                 </tr>
@@ -575,9 +583,9 @@ export function OrdersListPage() {
                     <td className="px-3 py-3.5 text-right tabular-nums font-medium">
                       {formatInr(totalAmount)}
                     </td>
-                    {isAdmin ? (
+                    {canReopenActor ? (
                       <td className="px-3 py-3.5">
-                        {canAdminReopenSubmittedPo(row) ? (
+                        {canReopenScmPo(row) ? (
                           <Button
                             type="button"
                             size="sm"
@@ -606,7 +614,7 @@ export function OrdersListPage() {
         open={Boolean(reopenRow)}
         title="Reopen this purchase order?"
         confirmLabel={reopenBusy ? "Reopening…" : "Reopen for edit"}
-        cancelLabel="Keep request"
+        cancelLabel="Cancel"
         busy={reopenBusy}
         onConfirm={() => void onConfirmReopen()}
         onCancel={() => {
@@ -615,8 +623,9 @@ export function OrdersListPage() {
       >
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            The pending approval request is cancelled. You can edit the PO and send it again.
-            The company PO number stays the same.
+            The PO returns to draft for edit. After you resubmit, it goes to admin (Accept PO)
+            and then Management again. If it was issued but not sent to the vendor, reopen is
+            allowed only until Send PO to vendor. The company PO number stays the same.
           </p>
         </div>
       </ConfirmDialog>

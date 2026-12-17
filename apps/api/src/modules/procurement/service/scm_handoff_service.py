@@ -2494,7 +2494,16 @@ class ScmHandoffService:
                 raise InvalidDocumentState(
                     "Negotiated price was rejected. Re-negotiate before sending for approval."
                 )
-        resume_management = getattr(order, "scm_approval_stage", None) == "management"
+        # Reopen / roll back sets workflow cancelled and must restart Accept PO → Management.
+        previous_workflow = (getattr(order, "workflow_status", None) or "").strip().lower()
+        restart_cycle = previous_workflow in {
+            WorkflowStatus.CANCELLED.value,
+            WorkflowStatus.REJECTED.value,
+        }
+        resume_management = (
+            not restart_cycle
+            and getattr(order, "scm_approval_stage", None) == "management"
+        )
         order.status = OrderStatus.SUBMITTED.value
         order.workflow_status = WorkflowStatus.IN_PROGRESS.value
         order.scm_approval_stage = "management" if resume_management else "accept_po"
@@ -2620,6 +2629,11 @@ class ScmHandoffService:
         order.status = OrderStatus.DRAFT.value
         order.workflow_status = workflow_status
         order.scm_approval_stage = previous_stage if keep_stage else None
+        order.fulfillment_stage = None
+        order.vendor_response_status = "pending"
+        order.po_sent_to_vendor_at = None
+        order.vendor_responded_at = None
+        order.vendor_response_remark = None
         order.updated_at = utcnow()
         order.updated_by = ctx.user_id
         order.version = int(getattr(order, "version", 0) or 0) + 1
@@ -2635,6 +2649,7 @@ class ScmHandoffService:
                 "workflow_status": order.workflow_status,
                 "scm_approval_stage": order.scm_approval_stage,
                 "company_po_number": order.company_po_number,
+                "fulfillment_stage": order.fulfillment_stage,
             },
         )
         return order
@@ -2663,25 +2678,49 @@ class ScmHandoffService:
             workflow_status=WorkflowStatus.CANCELLED.value,
         )
 
+    def _is_issued_unsent_po(self, order: ProcOrderHeader) -> bool:
+        """Issued PO that has not yet been marked sent to the vendor."""
+        if order.status != OrderStatus.SENT.value:
+            return False
+        if getattr(order, "po_sent_to_vendor_at", None) is not None:
+            return False
+        stage = (getattr(order, "fulfillment_stage", None) or "").strip().lower()
+        return stage in {"", "awaiting_vendor_send"}
+
     def reopen_finalize_approval(
         self, ctx: TenantContext, order_id: UUID
     ) -> ProcOrderHeader:
-        """Admin reopens a pending SPO from the PO list. Old request is cancelled; number stays."""
+        """Admin/Management reopen: pending approval, or issued PO not yet sent to vendor."""
         order = self._order_service.get_order(ctx, order_id)
         if not self._is_scm_finalizable(order):
             raise InvalidDocumentState(
                 "Only CRM OVF or inventory-initiated POs can be reopened for edit"
             )
-        if order.status != OrderStatus.SUBMITTED.value:
-            raise InvalidDocumentState("Only a pending approval request can be reopened")
-        stage = getattr(order, "scm_approval_stage", None) or "accept_po"
-        self._ensure_can_decide_stage(ctx, stage)
-        # Keep Management stage so the re-edited PO is sent to Management as a new request.
+        pending = order.status == OrderStatus.SUBMITTED.value
+        issued_unsent = self._is_issued_unsent_po(order)
+        if not pending and not issued_unsent:
+            if getattr(order, "po_sent_to_vendor_at", None) is not None:
+                raise InvalidDocumentState(
+                    "This PO was already sent to the vendor and cannot be reopened"
+                )
+            raise InvalidDocumentState(
+                "Only a pending approval request or an issued PO not yet sent to the vendor can be reopened"
+            )
+        if pending:
+            stage = getattr(order, "scm_approval_stage", None) or "accept_po"
+            self._ensure_can_decide_stage(ctx, stage)
+        else:
+            # Issued but not sent: only module admin or Management may reopen.
+            if not self._approvers.can_decide_stage(ctx, "management"):
+                raise ForbiddenException(
+                    "Only admin or Management can reopen this purchase order before it is sent to the vendor"
+                )
+        # Always restart Accept PO → Management after the PO is re-edited.
         return self._return_submitted_po_to_draft(
             ctx,
             order,
             operation="scm_reopen_finalize_approval",
-            keep_stage=stage == "management",
+            keep_stage=False,
             workflow_status=WorkflowStatus.CANCELLED.value,
         )
 
@@ -4100,6 +4139,7 @@ class ScmHandoffService:
         batch.updated_at = now
 
         self._apply_inventory_reversal(ctx, order=order, batch=batch, reason=reason_text, now=now)
+        self._rewind_fulfillment_after_grn_reversal(order)
         self._db.flush()
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
@@ -4125,6 +4165,28 @@ class ScmHandoffService:
             **self._vendor_invoice_batch_fields(batch),
             **self._batch_reversal_fields(batch),
         }
+
+    def _rewind_fulfillment_after_grn_reversal(self, order: ProcOrderHeader) -> None:
+        """After reversing a GRN, drop fulfillment so the wave can be received again."""
+        stage = (getattr(order, "fulfillment_stage", None) or "").strip().lower()
+        rewindable = {
+            "grn_in_stock",
+            "customer_delivery_ready",
+            "customer_dispatched",
+            "delivered",
+            "vendor_dispatch_recorded",
+        }
+        if stage not in rewindable:
+            return
+        remaining = Decimal("0")
+        for ln in order.lines or []:
+            if getattr(ln, "is_deleted", False):
+                continue
+            remaining += Decimal(str(ln.quantity_received or 0))
+        if remaining <= Decimal("0.0001"):
+            order.fulfillment_stage = "vendor_dispatch_recorded"
+        else:
+            order.fulfillment_stage = "grn_in_stock"
 
     def _latest_active_receipt_batch(
         self, order_id: UUID, *, exclude_id: UUID

@@ -571,17 +571,24 @@ export async function downloadPurchaseOrderPdf(
   doc.text(payload.company.name, companyRightX, y + 7, { align: "right" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
+  let phoneFromAddress = "";
   let ay = y + 12;
   for (const line of payload.company.addressLines) {
+    const telMatch = line.match(/^\s*Tel:\s*(.+)\s*$/i);
+    if (telMatch) {
+      phoneFromAddress = telMatch[1].trim();
+      continue;
+    }
     for (const row of wrap(doc, line, companyMaxW)) {
       doc.text(row, companyRightX, ay, { align: "right" });
       ay += 3.8;
     }
   }
-  ay += 2.2;
-  doc.text(`Tel: ${dash(payload.company.phone)}`, companyRightX, Math.min(ay, y + headH - 6), {
-    align: "right",
-  });
+  const phone = (payload.company.phone || phoneFromAddress).trim();
+  if (phone) {
+    const telY = Math.min(ay + 1.6, y + headH - 3.5);
+    doc.text(`Tel: ${dash(phone)}`, companyRightX, telY, { align: "right" });
+  }
   y += headH;
 
   // ========== 3. Supplier | Meta ==========

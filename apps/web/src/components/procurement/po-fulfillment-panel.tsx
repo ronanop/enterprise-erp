@@ -15,11 +15,13 @@ import {
   Send,
   Truck,
   TriangleAlert,
+  Undo2,
   Upload,
   XCircle,
 } from "lucide-react";
 
 import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
+import { ReverseGrnConfirmDialog } from "@/components/procurement/reverse-grn-confirm-dialog";
 import {
   ShipInventoryLinePicker,
   type InventoryLineSelection,
@@ -45,6 +47,7 @@ import {
   listProcurementInventory,
   listVendorOptions,
   recordScmVendorResponse,
+  reverseReceiptBatch,
   sendScmCustomerOrderProcessed,
   sendScmPoToVendor,
   shareScmCustomerDispatch,
@@ -254,6 +257,10 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
   const [inventorySelection, setInventorySelection] = useState<InventoryLineSelection>({});
   const [shipBusy, setShipBusy] = useState(false);
   const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
+  const [reverseBatch, setReverseBatch] = useState<ScmReceiptBatch | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversing, setReversing] = useState(false);
+  const [reverseError, setReverseError] = useState<string | null>(null);
 
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [contactName, setContactName] = useState("");
@@ -664,6 +671,30 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       );
     } finally {
       setGrnBusyId(null);
+    }
+  }
+
+  async function confirmReverseGrn() {
+    if (!reverseBatch?.id || !reverseReason.trim()) return;
+    setReversing(true);
+    setReverseError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      await reverseReceiptBatch(reverseBatch.id, reverseReason.trim());
+      setReverseBatch(null);
+      setReverseReason("");
+      setNotice(
+        `GRN ${reverseBatch.grn_number} reversed. Stock from that GRN has been deducted. You can record GRN again.`,
+      );
+      await load();
+      onSaved();
+    } catch (err) {
+      setReverseError(
+        err instanceof ApiClientError ? err.message : "Failed to reverse GRN",
+      );
+    } finally {
+      setReversing(false);
     }
   }
 
@@ -1577,41 +1608,58 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                       : ""}
                                   </p>
                                 </div>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={grnPdfBusyKey === busyKey}
-                                  className="h-8 cursor-pointer transition-colors duration-200"
-                                  onClick={() => {
-                                    setGrnPdfBusyKey(busyKey);
-                                    setError(null);
-                                    void downloadBatchGrnPdf(batch, {
-                                      poNumber:
-                                        order.company_po_number?.trim() ||
-                                        order.document_number,
-                                      documentDate:
-                                        batch.receipt_at ||
-                                        order.document_date ||
-                                        new Date().toISOString(),
-                                      vendorName: vendorLabel || state?.vendor_name || undefined,
-                                      vendorAddressLines: [],
-                                    })
-                                      .catch((err) =>
-                                        setError(
-                                          err instanceof Error
-                                            ? err.message
-                                            : "Failed to download GRN PDF",
-                                        ),
-                                      )
-                                      .finally(() => setGrnPdfBusyKey(null));
-                                  }}
-                                >
-                                  <FileDown className="mr-1.5 size-3.5" aria-hidden />
-                                  {grnPdfBusyKey === busyKey
-                                    ? "Preparing…"
-                                    : "Download GRN PDF"}
-                                </Button>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={grnPdfBusyKey === busyKey || reversing}
+                                    className="h-8 cursor-pointer transition-colors duration-200"
+                                    onClick={() => {
+                                      setGrnPdfBusyKey(busyKey);
+                                      setError(null);
+                                      void downloadBatchGrnPdf(batch, {
+                                        poNumber:
+                                          order.company_po_number?.trim() ||
+                                          order.document_number,
+                                        documentDate:
+                                          batch.receipt_at ||
+                                          order.document_date ||
+                                          new Date().toISOString(),
+                                        vendorName: vendorLabel || state?.vendor_name || undefined,
+                                        vendorAddressLines: [],
+                                      })
+                                        .catch((err) =>
+                                          setError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Failed to download GRN PDF",
+                                          ),
+                                        )
+                                        .finally(() => setGrnPdfBusyKey(null));
+                                    }}
+                                  >
+                                    <FileDown className="mr-1.5 size-3.5" aria-hidden />
+                                    {grnPdfBusyKey === busyKey
+                                      ? "Preparing…"
+                                      : "Download GRN PDF"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!batch.id || reversing || busy}
+                                    className="h-8 cursor-pointer border-destructive/30 text-destructive transition-colors duration-200 hover:bg-destructive/10"
+                                    onClick={() => {
+                                      setReverseError(null);
+                                      setReverseReason("");
+                                      setReverseBatch(batch);
+                                    }}
+                                  >
+                                    <Undo2 className="mr-1.5 size-3.5" aria-hidden />
+                                    Reverse GRN
+                                  </Button>
+                                </div>
                               </li>
                             );
                           })}
@@ -1811,6 +1859,20 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
           setInvoiceAssigneesOpen(false);
           void runBillingOrDc(ids);
         }}
+      />
+      <ReverseGrnConfirmDialog
+        batch={reverseBatch}
+        reason={reverseReason}
+        reversing={reversing}
+        error={reverseError}
+        onReasonChange={setReverseReason}
+        onCancel={() => {
+          if (reversing) return;
+          setReverseBatch(null);
+          setReverseReason("");
+          setReverseError(null);
+        }}
+        onConfirm={() => void confirmReverseGrn()}
       />
     </section>
   );

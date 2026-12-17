@@ -43,6 +43,14 @@ export function resolvePoLifecycleStatus(order: PoLifecycleInput): PoLifecycleSt
   return "Open";
 }
 
+export function isIssuedPoAwaitingVendorSend(order: PoLifecycleInput): boolean {
+  const status = (order.status || "").trim().toLowerCase();
+  if (status !== "sent" && status !== "ordered" && status !== "approved") return false;
+  if (order.po_sent_to_vendor_at) return false;
+  const stage = (order.fulfillment_stage || "").trim().toLowerCase();
+  return stage === "" || stage === "awaiting_vendor_send";
+}
+
 export function poLifecycleBadgeClass(label: PoLifecycleStatus): string {
   switch (label) {
     case "Draft":

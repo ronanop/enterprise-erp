@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useProcurementApprovalAccess } from "@/hooks/use-procurement-approval-access";
 import { useProcurementRole } from "@/hooks/use-procurement-role";
 import {
   listUnreadPoApprovalDecisionNotifications,
@@ -53,6 +54,7 @@ import {
   type ScmVendorDispatch,
 } from "@/services/procurement-service";
 import {
+  isIssuedPoAwaitingVendorSend,
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
@@ -301,6 +303,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
+  const { canDecideManagement } = useProcurementApprovalAccess();
   const [order, setOrder] = useState<ProcOrder | null>(null);
   const [ovfLineDescriptions, setOvfLineDescriptions] = useState<Map<string, string>>(
     () => new Map(),
@@ -959,7 +962,15 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const canEditDraftPo = Boolean(order && orderStatus === "draft" && editPoHref);
   const canCancelDraftPo = Boolean(order && orderStatus === "draft");
   const canWithdrawPending = Boolean(order && pendingApproval && !isAdmin);
-  const canReopenPending = Boolean(order && pendingApproval && isAdmin);
+  const canReopenBeforeVendorSend = Boolean(
+    order &&
+      isIssuedPoAwaitingVendorSend(order) &&
+      (isAdmin || canDecideManagement),
+  );
+  const canReopenPending = Boolean(
+    order &&
+      ((pendingApproval && isAdmin) || canReopenBeforeVendorSend),
+  );
   const lineCount = order?.lines?.length ?? 0;
   const orderLines = useMemo(() => {
     const rows = [...(order?.lines || [])];
@@ -1926,7 +1937,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         open={reopenDialogOpen}
         title="Reopen this purchase order?"
         confirmLabel="Reopen for edit"
-        cancelLabel="Keep request"
+        cancelLabel="Cancel"
         busy={rollbackBusy}
         onConfirm={() => void onReopenApproval()}
         onCancel={() => {
@@ -1935,9 +1946,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       >
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>
-            The pending approval request is cancelled. Edit the PO, then resubmit — if it
-            had already been accepted, the new request goes to Management. The company PO
-            number does not change.
+            {canReopenBeforeVendorSend
+              ? "This PO is issued but not yet sent to the vendor. Reopening returns it to draft for edit. After you resubmit, it goes to admin (Accept PO) and then Management again. The company PO number does not change. After Send PO to vendor, reopen is not allowed."
+              : "The pending approval request is cancelled. Edit the PO, then resubmit — it goes to admin (Accept PO) and then Management again. The company PO number does not change."}
           </p>
         </div>
       </ConfirmDialog>
