@@ -428,8 +428,7 @@ export function ProcurementManualCreatePoPage() {
     );
     return [...presets, ...extras];
   }, [companyLocation, poShippingExtras]);
-  const showShippingDropdown =
-    !companyLocation.lockShippingToEntity || poShippingExtras.length > 0;
+  const showShippingDropdown = true;
 
   useEffect(() => {
     const location = companyPoLocationByEntityCode(entityCode);
@@ -804,10 +803,15 @@ export function ProcurementManualCreatePoPage() {
           else if (row.import_line_id) importLineIds.push(row.import_line_id);
         }
         if (consume.length === 0 && available.length === 0) continue;
+        const stockUnitCost = Math.max(0, line.unitCost);
+        if (stockUnitCost <= 0) {
+          setError(`Line '${product}' needs a rate greater than 0.`);
+          return;
+        }
         lines.push({
           product_name: productName,
           quantity: consume.length > 0 ? consume.length : qty,
-          unit_cost: Math.max(0, line.unitCost),
+          unit_cost: stockUnitCost,
           tax_rate: taxRate,
         });
         continue;
@@ -815,10 +819,15 @@ export function ProcurementManualCreatePoPage() {
 
       const quantity = Math.max(0, line.quantity);
       if (quantity <= 0) continue;
+      const unitCost = Math.max(0, line.unitCost);
+      if (unitCost <= 0) {
+        setError(`Line '${product}' needs a rate greater than 0.`);
+        return;
+      }
       lines.push({
         product_name: productName,
         quantity,
-        unit_cost: Math.max(0, line.unitCost),
+        unit_cost: unitCost,
         tax_rate: taxRate,
       });
     }
@@ -1049,22 +1058,6 @@ export function ProcurementManualCreatePoPage() {
               ))}
             </FinanceSelect>
           </FinanceField>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <FinanceField label="GST number">
-              <Input
-                value={companyLocation.gstin}
-                readOnly
-                className="h-8 cursor-default bg-muted/30 font-mono"
-              />
-            </FinanceField>
-            <FinanceField label="PAN number">
-              <Input
-                value={companyLocation.pan}
-                readOnly
-                className="h-8 cursor-default bg-muted/30 font-mono"
-              />
-            </FinanceField>
-          </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6">
           <FinanceField label="Billing address">

@@ -702,6 +702,8 @@ export type ProcOrder = {
   current_receipt_batch_at?: string | null;
   current_grn_number?: string | null;
   grn_sequence?: number;
+  /** When the PO record was created (ISO datetime). */
+  created_at?: string | null;
   version: number;
   lines: Array<{
     id: string;

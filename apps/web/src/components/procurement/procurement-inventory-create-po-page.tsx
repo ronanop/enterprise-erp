@@ -174,7 +174,7 @@ export function ProcurementInventoryCreatePoPage() {
     () => companyPoLocationByEntityCode(entityCode),
     [entityCode],
   );
-  const showShippingDropdown = !companyLocation.lockShippingToEntity;
+  const showShippingDropdown = true;
   const shippingSelectOptions = useMemo(
     () => shippingOptionsForLocation(companyLocation),
     [companyLocation],

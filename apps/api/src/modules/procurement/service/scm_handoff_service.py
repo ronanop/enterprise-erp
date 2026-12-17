@@ -1538,6 +1538,10 @@ class ScmHandoffService:
                     if qty <= 0:
                         continue
                     unit_cost = float(raw.get("unit_cost") or 0)
+                    if unit_cost <= 0:
+                        raise ConflictException(
+                            f"Line '{product_name or 'item'}' needs a rate greater than 0."
+                        )
                     tax_rate = float(raw.get("tax_rate") or 0)
                     product = product_map[(product_name or "").strip().lower() or "scm line item"]
                     line_payloads.append(
@@ -1607,6 +1611,10 @@ class ScmHandoffService:
                 if qty <= 0:
                     continue
                 unit_cost = float(raw.get("unit_cost") or 0)
+                if unit_cost <= 0:
+                    raise ConflictException(
+                        f"Line '{product_name or 'item'}' needs a rate greater than 0."
+                    )
                 tax_rate = float(raw.get("tax_rate") or 0)
                 product = product_map[(product_name or "").strip().lower() or "scm line item"]
                 line_payloads.append(

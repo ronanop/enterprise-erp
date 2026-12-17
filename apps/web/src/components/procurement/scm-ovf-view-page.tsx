@@ -37,7 +37,7 @@ import {
   scmHoldDayCountDisplay,
   scmHoldSinceDisplay,
 } from "@/utils/scm-ovf-hold";
-import { downloadScmOvfPdf } from "@/utils/scm-ovf-pdf";
+import { crmOvfVendorDisplayName, downloadScmOvfPdf } from "@/utils/scm-ovf-pdf";
 import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -853,6 +853,10 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
     [preview?.open_distributor_names],
   );
   const ovfOnHold = Boolean(preview?.scm_on_hold);
+  const crmVendorLabel = useMemo(
+    () => (preview ? crmOvfVendorDisplayName(preview) : "-"),
+    [preview],
+  );
   const linkedPos = useMemo(() => {
     if (!preview?.purchase_orders?.length) {
       if (!preview?.purchase_order_id) return [];
@@ -1133,26 +1137,7 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
               </dl>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DetailItem label="Vendor name">
-                  {textOrDash(
-                    (() => {
-                      const linked = (preview.vendor_name || "").trim();
-                      if (linked) return linked;
-                      const distributor = (preview.distributor_name || "").trim();
-                      if (distributor) return distributor;
-                      const fromLines = [
-                        ...new Set(
-                          (preview.vendor_lines || [])
-                            .map((ln) => (ln.distributor_name || "").trim())
-                            .filter(Boolean),
-                        ),
-                      ];
-                      if (fromLines.length > 0) return fromLines.join(", ");
-                      const open = (preview.open_distributor_names || [])
-                        .map((name) => String(name || "").trim())
-                        .filter(Boolean);
-                      return open.length > 0 ? open.join(", ") : null;
-                    })(),
-                  )}
+                  {textOrDash(crmVendorLabel)}
                 </DetailItem>
                 <DetailItem label="Project title">
                   {textOrDash(preview.project_title)}
@@ -1356,7 +1341,14 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
             </div>
           </SectionCard>
 
-          <SectionCard title="Vendor purchase" icon={Package}>
+          <SectionCard
+            title={
+              crmVendorLabel !== "-"
+                ? `Vendor purchase — ${crmVendorLabel}`
+                : "Vendor purchase"
+            }
+            icon={Package}
+          >
             <VendorPurchaseTable
               rows={preview.vendor_lines || []}
               customerRows={preview.customer_lines || []}

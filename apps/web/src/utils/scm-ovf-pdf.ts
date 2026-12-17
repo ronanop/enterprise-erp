@@ -67,9 +67,8 @@ function pct(value: number): string {
   return `${(Number(value) || 0).toFixed(2)}%`;
 }
 
-function vendorLabelFromPreview(preview: ScmOvfPreview): string {
-  const linked = (preview.vendor_name || "").trim();
-  if (linked) return linked;
+/** CRM OVF distributor / vendor — never the procurement PO vendor. */
+export function crmOvfVendorDisplayName(preview: ScmOvfPreview): string {
   const distributor = (preview.distributor_name || "").trim();
   if (distributor) return distributor;
   const fromLines = [
@@ -84,6 +83,10 @@ function vendorLabelFromPreview(preview: ScmOvfPreview): string {
     .map((name) => String(name || "").trim())
     .filter(Boolean);
   return open.length > 0 ? open.join(", ") : "-";
+}
+
+function vendorLabelFromPreview(preview: ScmOvfPreview): string {
+  return crmOvfVendorDisplayName(preview);
 }
 
 function vendorPurchaseSectionTitle(preview: ScmOvfPreview): string {

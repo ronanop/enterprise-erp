@@ -81,21 +81,92 @@ export function findVendorAddressEntryByState(
   return { entry: vendor.addressEntries[index], index };
 }
 
+function tidyAddressSpacing(text: string): string {
+  return text
+    .replace(/(\d)([A-Za-z])/g, "$1 $2")
+    .replace(/,+/g, ",")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function collapseDuplicateAddressSegments(text: string): string {
+  const parts = tidyAddressSpacing(text)
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of parts) {
+    const key = part.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(part);
+  }
+  return out.join(", ");
+}
+
+function stripTrailingAddressParts(street: string, parts: string[]): string {
+  let value = street;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const part of parts) {
+      const token = (part || "").trim();
+      if (!token) continue;
+      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(?:^|,)\\s*${escaped}\\s*$`, "i");
+      if (re.test(value)) {
+        value = value.replace(re, "").replace(/[,\s]+$/g, "").trim();
+        changed = true;
+      }
+    }
+  }
+  return value;
+}
+
+/** Street + city / state / pincode / country, without repeating those fields. */
+export function formatVendorPdfAddress(
+  billing?: {
+    street?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    country?: string | null;
+  } | null,
+  fallback = "",
+): string {
+  const city = (billing?.city || "").trim();
+  const state = (billing?.state || "").trim();
+  const pincode = (billing?.pincode || "").trim();
+  const country = (billing?.country || "").trim();
+  let street = collapseDuplicateAddressSegments(
+    (billing?.street || fallback || "").trim(),
+  );
+  street = stripTrailingAddressParts(street, [city, state, pincode, country]);
+  const lines: string[] = [];
+  if (street) lines.push(street);
+  const cityStatePin = [city, state, pincode].filter(Boolean).join(", ");
+  if (cityStatePin) lines.push(cityStatePin);
+  if (country) lines.push(country);
+  return lines.join("\n");
+}
+
 /** Display address for a vendor + selected state. */
 export function vendorAddressForState(
   vendor: VendorOption | null | undefined,
   state: string | null | undefined,
 ): string {
   const matched = findVendorAddressEntryByState(vendor, state);
-  if (!matched) return (vendor?.address || "").trim();
+  if (!matched) {
+    return formatVendorPdfAddress(null, vendor?.address || "");
+  }
   const billing = matched.entry.billing;
   if (billing && (billing.street || billing.city || billing.pincode)) {
-    return [billing.street, billing.city, billing.state, billing.pincode, billing.country]
-      .map((part) => (part || "").trim())
-      .filter(Boolean)
-      .join("\n");
+    return formatVendorPdfAddress(billing);
   }
-  return (matched.entry.address || vendor?.address || "").trim();
+  return formatVendorPdfAddress(null, matched.entry.address || vendor?.address || "");
 }
 
 /** Split CRM multi-select party names (comma / semicolon). */
