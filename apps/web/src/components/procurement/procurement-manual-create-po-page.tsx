@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Eye, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Eye, Plus, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { DocumentPreviewContent } from "@/components/hr/shared/document-preview-content";
@@ -602,6 +602,22 @@ export function ProcurementManualCreatePoPage() {
     setPoLines((current) => {
       if (current.length <= 1) return current;
       return current.filter((line) => line.id !== id);
+    });
+  }
+
+  function duplicatePoLine(id: string) {
+    setPoLines((current) => {
+      const index = current.findIndex((line) => line.id === id);
+      if (index < 0) return current;
+      const source = current[index];
+      const copy: PoLineDraft = {
+        ...source,
+        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        fromStock: false,
+      };
+      const next = [...current];
+      next.splice(index + 1, 0, copy);
+      return next;
     });
   }
 
@@ -1261,17 +1277,32 @@ export function ProcurementManualCreatePoPage() {
                     {(line.quantity * line.unitCost).toFixed(2)}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
-                      disabled={busy || line.fromStock || poLines.length <= 1}
-                      aria-label="Remove line"
-                      onClick={() => removePoLine(line.id)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    <div className="flex justify-end gap-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-foreground"
+                        disabled={busy}
+                        aria-label="Duplicate line"
+                        title="Duplicate line"
+                        onClick={() => duplicatePoLine(line.id)}
+                      >
+                        <Copy className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
+                        disabled={busy || line.fromStock || poLines.length <= 1}
+                        aria-label="Remove line"
+                        title="Remove line"
+                        onClick={() => removePoLine(line.id)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

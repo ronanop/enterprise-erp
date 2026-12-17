@@ -261,7 +261,7 @@ export function VendorSearchSelect({
               style={{
                 top: coords.top,
                 left: coords.left,
-                width: Math.max(coords.width, 300),
+                width: Math.max(coords.width, 360),
               }}
             >
               <div className="relative border-b border-border/60 p-2">
@@ -304,7 +304,14 @@ export function VendorSearchSelect({
                             title="State not defined — fill State on the vendor master, then you can create a PO for this distributor."
                             className="flex w-full flex-col items-stretch rounded-md px-2.5 py-1.5 text-left text-xs text-muted-foreground opacity-90"
                           >
-                            <span className="min-w-0 truncate font-medium">{row.label}</span>
+                            <span className="flex min-w-0 items-baseline justify-between gap-2">
+                              <span className="min-w-0 truncate font-medium">{row.label}</span>
+                              {row.states.length > 0 ? (
+                                <span className="shrink-0 text-[10px] text-muted-foreground">
+                                  {row.states.join(", ")}
+                                </span>
+                              ) : null}
+                            </span>
                             <span className="mt-0.5 text-[10px] leading-snug text-amber-800">
                               State not defined —{" "}
                               <Link
@@ -329,7 +336,11 @@ export function VendorSearchSelect({
                           type="button"
                           role="option"
                           aria-selected={selected}
-                          title={row.label}
+                          title={
+                            row.states.length > 0
+                              ? `${row.label} — ${row.states.join(", ")}`
+                              : row.label
+                          }
                           className={cn(
                             "flex w-full flex-col items-stretch rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
                             selected
@@ -338,7 +349,14 @@ export function VendorSearchSelect({
                           )}
                           onClick={() => selectOption(row)}
                         >
-                          <span className="min-w-0 truncate font-medium">{row.label}</span>
+                          <span className="flex min-w-0 items-baseline justify-between gap-2">
+                            <span className="min-w-0 truncate font-medium">{row.label}</span>
+                            {row.states.length > 0 ? (
+                              <span className="max-w-[46%] shrink-0 truncate text-[10px] font-normal text-muted-foreground">
+                                {row.states.join(", ")}
+                              </span>
+                            ) : null}
+                          </span>
                         </button>
                       </li>
                     );
