@@ -12,11 +12,12 @@ legacy CRM lead & opportunity flows:
                  ovf_ready -> won
     QUOTE:       draft -> internal_approval -> approved_internal ->
                  sent_to_customer -> negotiation | follow_up | accepted | lost
-    OVF:         draft -> approval -> approved -> shared_scm (CRM terminal; deal_won kept for legacy rows)
+    OVF:         draft -> approval -> approved -> shared_scm
+                 shared_scm -> rejected_scm (SCM commercial reject; CRM clones)
 
 Deal won is set when the customer accepts the quote; PO/OVF continue as
-fulfilment. Lost is available until quote acceptance (not after). OVF has no
-lost state.
+fulfilment. Lost is available until quote acceptance (not after). After SCM
+reject the original OVF stays immutable; Sales clones a new draft.
 
 This module is intentionally free of DB/session concerns: it operates on
 plain (entity_type, state, action) values so it can be unit tested in
@@ -193,8 +194,10 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
         "draft": {"send_for_approval": "approval"},
         "approval": {"approve": "approved", "reject": "draft"},
         "approved": {"share_to_scm": "shared_scm"},
-        # Shared to SCM is the last CRM step — no further blueprint transitions.
-        "shared_scm": {},
+        # CRM terminal after share. SCM may reject commercially; CRM then clones
+        # a new draft rather than editing this row.
+        "shared_scm": {"scm_reject": "rejected_scm"},
+        "rejected_scm": {},
         "deal_won": {},
     },
 }
@@ -203,7 +206,7 @@ TERMINAL_STATES: dict[str, set[str]] = {
     LEAD: {"converted", "lost"},
     OPPORTUNITY: {"won", "lost"},
     QUOTE: {"accepted", "lost"},
-    OVF: {"shared_scm", "deal_won"},
+    OVF: {"shared_scm", "deal_won", "rejected_scm"},
 }
 
 

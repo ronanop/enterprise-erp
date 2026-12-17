@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>iConnect Plus — CRM Sales Blueprint Flowchart</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --ink: #0f172a;
+      --muted: #475569;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --teal: #0f766e;
+      --lost: #b91c1c;
+      --won: #15803d;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 24px;
+      background: rgba(255, 255, 255, 0.92);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button, .scale-label {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 160ms ease, border-color 160ms ease;
+    }
+
+    button:hover {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+    }
+
+    button.primary {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #fff;
+    }
+
+    button.primary:hover { filter: brightness(1.05); }
+
+    .scale-label {
+      cursor: default;
+      min-width: 72px;
+      text-align: center;
+      background: #f1f5f9;
+    }
+
+    main {
+      padding: 20px 24px 48px;
+      max-width: 100%;
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+    }
+
+    .swatch.won { background: #dcfce7; border-color: #15803d; }
+    .swatch.lost { background: #fee2e2; border-color: #b91c1c; }
+    .swatch.decision { background: #fef9c3; border-color: #a16207; }
+    .swatch.terminal { background: #e2e8f0; border-color: #64748b; }
+    .swatch.path { background: #ccfbf1; border-color: #0f766e; }
+
+    .canvas-wrap {
+      overflow: auto;
+      background:
+        linear-gradient(90deg, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+        linear-gradient(rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+      background-size: 24px 24px;
+      background-color: #fff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+      min-height: 70vh;
+    }
+
+    #diagram-scale {
+      transform-origin: top left;
+      padding: 32px 40px 48px;
+      width: max-content;
+      min-width: 100%;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    .mermaid svg {
+      max-width: none !important;
+      height: auto !important;
+    }
+
+    .notes {
+      margin-top: 20px;
+      padding: 16px 18px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .notes strong { color: var(--ink); }
+
+    .notes ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+    }
+
+    @media print {
+      header { position: static; box-shadow: none; }
+      .actions { display: none; }
+      .canvas-wrap {
+        border: none;
+        box-shadow: none;
+        overflow: visible;
+      }
+      #diagram-scale {
+        transform: none !important;
+        padding: 0;
+      }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>iConnect Plus — CRM Sales Blueprint</h1>
+      <p>Lead → Opportunity → Quote → Customer PO → OVF → SCM · Hardware + Cloud paths</p>
+    </div>
+    <div class="actions">
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <span class="scale-label" id="zoom-label">125%</span>
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-reset">Reset</button>
+      <button type="button" class="primary" id="print-btn">Print / Save PDF</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="legend">
+      <div class="legend-item"><span class="swatch path"></span> Active process step</div>
+      <div class="legend-item"><span class="swatch decision"></span> Decision / approval gate</div>
+      <div class="legend-item"><span class="swatch won"></span> Won / commercial success</div>
+      <div class="legend-item"><span class="swatch lost"></span> Lost / rejected path</div>
+      <div class="legend-item"><span class="swatch terminal"></span> CRM terminal / fulfilment</div>
+    </div>
+
+    <div class="canvas-wrap" id="canvas">
+      <div id="diagram-scale">
+        <pre class="mermaid">
+flowchart TB
+  Start([Lead Create]) --> LeadOpen[Lead Open]
+
+  LeadOpen -->|Convert Yes| Converted[Converted to Opportunity]
+  LeadOpen -->|Lost No| LeadLost([Lead Lost])
+
+  Converted --> OppOpen[Opportunity Open]
+
+  OppOpen -->|Hardware / Services| AttachDocs[Attach BOQ / SOW<br/>or request attachment]
+  OppOpen -->|Cloud path| CloudDocs[Cloud: Attach Contract]
+  OppOpen -->|Lost| OppLostEarly([Opportunity Lost])
+
+  CloudDocs --> CloudDisc{Send Cloud<br/>Discount Approval?}
+  CloudDisc -->|Yes| CloudAppr[Cloud Discount Approval]
+  CloudDisc -->|More docs| CloudDocs
+  CloudAppr -->|Approve Yes| CloudOnboard[Cloud Onboarding]
+  CloudAppr -->|Reject No| CloudDocs
+  CloudOnboard -->|Onboarding Done| CloudWon([Deal Won · Cloud])
+  CloudDocs -->|Lost| OppLostEarly
+  CloudAppr -->|Lost| OppLostEarly
+  CloudOnboard -->|Lost| OppLostEarly
+
+  AttachDocs --> BoqPending[BOQ / SOW Pending]
+  AttachDocs -->|Ask teammate BOQ| BoqAttPend[BOQ Attachment Pending]
+  AttachDocs -->|Ask teammate SOW| SowAttPend[SOW Attachment Pending]
+
+  BoqAttPend -->|Provide Yes| BoqPending
+  BoqAttPend -->|Reject No| BoqPending
+  SowAttPend -->|Provide Yes| BoqPending
+  SowAttPend -->|Reject No| BoqPending
+
+  BoqPending -->|Send BOQ Approval| BoqAppr{BOQ Approval}
+  BoqPending -->|Send SOW Approval| SowAppr{SOW Approval}
+  BoqPending -->|Deal Reg when ready| OemPending[Attach Vendor Quotation]
+  BoqPending -->|Lost| OppLostMid([Opportunity Lost])
+
+  BoqAppr -->|Approve Yes| DealReg[Deal Registration]
+  BoqAppr -->|Reject No| BoqPending
+  SowAppr -->|Approve Yes| DealReg
+  SowAppr -->|Reject No| BoqPending
+
+  DealReg -->|Continue| OemPending
+  DealReg -->|Lost| OppLostMid
+
+  OemPending -->|Attach Vendor Quote Yes| QuoteReady[Vendor Quotation Attached]
+  OemPending -->|Lost| OppLostMid
+
+  QuoteReady -->|Create Quote| QuoteInProg[Quote In Progress]
+  QuoteReady -->|Lost| OppLostMid
+
+  QuoteInProg --> QDraft[Quote Draft]
+  QDraft -->|Send for Approval| QIntAppr{Quote Internal Approval}
+  QDraft -->|Lost| QLost([Quote / Deal Lost])
+
+  QIntAppr -->|Approve Yes| QApproved[Quote Approved Internal]
+  QIntAppr -->|Reject No| QDraft
+  QIntAppr -->|Lost| QLost
+
+  QApproved -->|Send to Customer| QSent[Quote Sent to Customer]
+  QApproved -->|Negotiate / next version| QDraft
+  QApproved -->|Lost| QLost
+
+  QSent -->|Accept Yes · commercial Deal Won| QAccepted([Quote Accepted · Deal Won])
+  QSent -->|Negotiate · Quote Vn| QDraft
+  QSent -->|Lost No| QLost
+
+  QAccepted --> PoPending[PO Pending · Fulfilment]
+  QuoteInProg -->|quote_accepted sync| PoPending
+
+  PoPending -->|Attach Customer PO| PoAppr{PO Approval Chain<br/>Finance → Legal → Management}
+
+  PoAppr -->|Finance / Legal Approve| PoAppr
+  PoAppr -->|Any Reject No| PoPending
+  PoAppr -->|Management Approve Yes| OvfReady[OVF Ready]
+
+  OvfReady -->|Create OVF| OvfDraft[OVF Draft]
+  OvfReady -->|deal_won legacy| OppWon([Opportunity Won])
+
+  OvfDraft -->|Send for Approval| OvfAppr{OVF Approval}
+  OvfAppr -->|Approve Yes| OvfApproved[OVF Approved]
+  OvfAppr -->|Reject No| OvfDraft
+  OvfApproved -->|Share to SCM| OvfShared([OVF Shared to SCM<br/>CRM terminal])
+  OvfShared -->|SCM Reject| OvfRejected[OVF Rejected by SCM]
+  OvfRejected -->|CRM Clone| OvfDraft
+
+  QLost --> OppLostLate([Opportunity Lost])
+  OppLostEarly --> EndLost([End · Lost])
+  OppLostMid --> EndLost
+  OppLostLate --> EndLost
+  LeadLost --> EndLost
+  CloudWon --> EndWon([End · Won])
+  OppWon --> EndWon
+  OvfShared --> EndFulfil([End · CRM done<br/>SCM fulfilment continues])
+
+  classDef terminal fill:#e2e8f0,stroke:#64748b,color:#0f172a,stroke-width:1.5px
+  classDef lost fill:#fee2e2,stroke:#b91c1c,color:#7f1d1d,stroke-width:1.5px
+  classDef won fill:#dcfce7,stroke:#15803d,color:#14532d,stroke-width:1.5px
+  classDef decision fill:#fef9c3,stroke:#a16207,color:#713f12,stroke-width:1.5px
+  classDef step fill:#ccfbf1,stroke:#0f766e,color:#134e4a,stroke-width:1.5px
+
+  class LeadOpen,Converted,OppOpen,AttachDocs,BoqPending,BoqAttPend,SowAttPend,DealReg,OemPending,QuoteReady,QuoteInProg,QDraft,QApproved,QSent,PoPending,OvfReady,OvfDraft,OvfApproved,CloudDocs,CloudAppr,CloudOnboard step
+  class LeadLost,OppLostEarly,OppLostMid,OppLostLate,QLost,EndLost lost
+  class CloudWon,OppWon,EndWon,QAccepted won
+  class OvfShared,EndFulfil terminal
+  class CloudDisc,BoqAppr,SowAppr,QIntAppr,OvfAppr,PoAppr decision
+        </pre>
+      </div>
+    </div>
+
+    <div class="notes">
+      <strong>Source of truth:</strong> <code>apps/api/src/modules/crm/service/engines/sales_blueprint_engine.py</code>
+      <ul>
+        <li><strong>Commercial Deal Won</strong> = customer accepts the quote; PO / OVF continue as fulfilment.</li>
+        <li><strong>Lost</strong> is not offered after quote acceptance.</li>
+        <li><strong>OVF Shared to SCM</strong> is the last CRM share step. SCM may <strong>Reject OVF</strong>; CRM clones a new draft (original stays immutable history).</li>
+        <li><strong>Cloud</strong> is a separate branch: contract → discount approval → onboarding → won.</li>
+        <li>Use <strong>Zoom +</strong> for on-screen high resolution; use <strong>Print / Save PDF</strong> for a crisp export.</li>
+      </ul>
+    </div>
+
+    <div class="notes" style="margin-top:14px">
+      <strong>Zoho Deal Process New vs this flowchart (imported data)</strong>
+      <p style="margin:8px 0 0">
+        Zoho kept <em>one Deal</em> and all stages on that record. iConnect splits the same journey across
+        <strong>Lead → Opportunity → Quote → OVF</strong>. Zoho’s terminal <strong>Deal Won</strong> is
+        <em>after OVF Approved</em>; here commercial win is <strong>Quote Accepted</strong>, and CRM ends at
+        <strong>Share to SCM</strong>.
+      </p>
+      <ul>
+        <li><strong>Why imports feel broken:</strong> classic import mapped Zoho “Stage” into legacy
+          <code>current_stage</code> (qualification / closed won…), not this blueprint machine — and late deals
+          often lack Quote/OVF child rows the UI needs for the next action.</li>
+        <li><strong>How to continue a Zoho deal here:</strong> repair once into the matching band, then only use iConnect actions:
+          <ul>
+            <li>Pre-quote (BOQ…OEM) → land Opp at <code>boq_pending</code>…<code>quote_ready</code> → Create Quote</li>
+            <li>In-quote → Opp <code>quote_in_progress</code> + Quote stage → Approve / Send / Accept</li>
+            <li>Quote Accepted / PO → Quote <code>accepted</code> + Opp <code>po_*</code> → PO chain → OVF</li>
+            <li>Zoho Deal Won → Quote accepted + OVF approved (or <code>shared_scm</code> for closed history)</li>
+          </ul>
+        </li>
+        <li>Full stage matrix, symptoms, and policy options:
+          <a href="./zoho-vs-iconnect-blueprint-gap-report.html">Zoho vs iConnect gap report</a>
+          (sections 4, 8–10).</li>
+      </ul>
+    </div>
+  </main>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "base",
+      securityLevel: "loose",
+      flowchart: {
+        htmlLabels: true,
+        curve: "basis",
+        padding: 18,
+        nodeSpacing: 36,
+        rankSpacing: 48,
+        useMaxWidth: false,
+      },
+      themeVariables: {
+        fontFamily: "Segoe UI, system-ui, sans-serif",
+        fontSize: "15px",
+        primaryColor: "#ccfbf1",
+        primaryTextColor: "#134e4a",
+        primaryBorderColor: "#0f766e",
+        lineColor: "#334155",
+        secondaryColor: "#f8fafc",
+        tertiaryColor: "#ffffff",
+        edgeLabelBackground: "#ffffff",
+      },
+    });
+
+    const scaleEl = document.getElementById("diagram-scale");
+    const labelEl = document.getElementById("zoom-label");
+    let scale = 1.25;
+
+    function applyScale() {
+      scaleEl.style.transform = `scale(${scale})`;
+      labelEl.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    document.getElementById("zoom-in").addEventListener("click", () => {
+      scale = Math.min(2.5, Math.round((scale + 0.125) * 1000) / 1000);
+      applyScale();
+    });
+    document.getElementById("zoom-out").addEventListener("click", () => {
+      scale = Math.max(0.5, Math.round((scale - 0.125) * 1000) / 1000);
+      applyScale();
+    });
+    document.getElementById("zoom-reset").addEventListener("click", () => {
+      scale = 1.25;
+      applyScale();
+    });
+    document.getElementById("print-btn").addEventListener("click", () => window.print());
+
+    applyScale();
+  </script>
+</body>
+</html>

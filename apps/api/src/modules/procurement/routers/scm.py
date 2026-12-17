@@ -64,6 +64,7 @@ from modules.procurement.schemas import (
     ScmNegotiationSubmitRequest,
     ScmNextCompanyPoResponse,
     ScmOvfHoldRequest,
+    ScmOvfRejectRequest,
     ScmOvfPreviewResponse,
     ScmInventoryItemCodeCatalogResponse,
     ScmProcurementInventoryRowResponse,
@@ -416,6 +417,22 @@ def release_scm_ovf_hold(
     db.commit()
     return APIResponse(
         message="OVF removed from SCM hold",
+        data=ScmOvfPreviewResponse.model_validate(row),
+    )
+
+
+@scm_router.post("/ovf/{ovf_id}/reject", response_model=APIResponse[ScmOvfPreviewResponse])
+def reject_scm_ovf(
+    ovf_id: UUID,
+    body: ScmOvfRejectRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmOvfPreviewResponse]:
+    """Reject a shared OVF commercially. CRM clones + resubmits; original stays history."""
+    row = ScmHandoffService(db).reject_ovf(ctx, ovf_id, reason=body.reason)
+    db.commit()
+    return APIResponse(
+        message="OVF rejected by SCM — CRM can clone and resubmit with updated pricing",
         data=ScmOvfPreviewResponse.model_validate(row),
     )
 

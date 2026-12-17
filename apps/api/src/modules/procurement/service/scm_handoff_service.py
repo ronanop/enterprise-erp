@@ -1143,6 +1143,11 @@ class ScmHandoffService:
         self._crm.set_scm_on_hold(ctx, ovf_id, on_hold=False)
         return self.get_ovf_preview(ctx, ovf_id)
 
+    def reject_ovf(self, ctx: TenantContext, ovf_id: UUID, *, reason: str) -> dict:
+        """Commercial reject — CRM keeps the OVF immutable and clones a new draft."""
+        self._crm.reject_by_scm(ctx, ovf_id, reason=reason)
+        return self.get_ovf_preview(ctx, ovf_id)
+
     def update_ovf_charges(
         self,
         ctx: TenantContext,
@@ -1281,11 +1286,16 @@ class ScmHandoffService:
             for ln in (handoff["item_plan"].get("lines") or [])
         )
         has_remaining_po_qty = required_po_qty > ordered_po_qty + 1e-9
+        rejected = str(handoff.get("blueprint_state") or "").strip().lower() == "rejected_scm"
         handoff["can_create_po"] = (
-            bool(open_distributors)
-            or (existing is not None and existing.status == OrderStatus.DRAFT.value)
-            or has_plan_actions
-            or has_remaining_po_qty
+            False
+            if rejected
+            else (
+                bool(open_distributors)
+                or (existing is not None and existing.status == OrderStatus.DRAFT.value)
+                or has_plan_actions
+                or has_remaining_po_qty
+            )
         )
         return handoff
 

@@ -33,6 +33,7 @@ import {
   createOpportunity,
   createQuote,
   getOpportunity,
+  cloneOvf,
   getOvf,
   getQuote,
   getSalesLead,
@@ -372,8 +373,8 @@ export async function buildQuotePrintPdfAttachment(quote: Quote, lines: QuoteLin
   });
 }
 
-export async function cloneOvfRecord() {
-  throw new ApiClientError("Only one OVF is allowed per opportunity; cloning is not supported.", 409);
+export async function cloneOvfRecord(ovfId: string) {
+  return cloneOvf(ovfId);
 }
 
 export async function printOvfPreview(input: OvfExportInput) {

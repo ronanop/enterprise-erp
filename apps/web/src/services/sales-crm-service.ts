@@ -1553,6 +1553,10 @@ export type Ovf = {
   blueprint_state: string;
   locked: boolean;
   shared_to_scm: boolean;
+  scm_rejected_at?: string | null;
+  scm_rejected_by?: string | null;
+  scm_reject_reason?: string | null;
+  cloned_from_ovf_id?: string | null;
   deal_won: boolean;
   deal_won_amount: number | null;
   vendor_payment_days: number;
@@ -1875,6 +1879,12 @@ export async function sendOvfForApproval(
 
 export async function shareOvfToScm(id: string): Promise<Ovf> {
   return unwrap(await apiClient<Ovf>(`${CRM_OVF_API}/${id}/share-to-scm`, { method: "POST", body: {} }));
+}
+
+export async function cloneOvf(id: string): Promise<Ovf> {
+  return unwrap(
+    await apiClient<Ovf>(`${CRM_OVF_API}/${id}/clone`, { method: "POST", body: {} }),
+  );
 }
 
 export async function markOvfDealWon(id: string, dealWonAmount: number): Promise<Ovf> {

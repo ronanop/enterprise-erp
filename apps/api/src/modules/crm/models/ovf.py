@@ -34,7 +34,8 @@ class CrmOvf(Base, *CrmTransactionMixin):
             name="ck_crm_ovf_approval_status",
         ),
         CheckConstraint(
-            "blueprint_state IN ('draft','approval','approved','shared_scm','deal_won')",
+            "blueprint_state IN ("
+            "'draft','approval','approved','shared_scm','deal_won','rejected_scm')",
             name="ck_crm_ovf_blueprint_state",
         ),
         CheckConstraint(
@@ -101,6 +102,16 @@ class CrmOvf(Base, *CrmTransactionMixin):
     custom_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     shared_to_scm: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     shared_to_scm_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # SCM commercial reject: original OVF stays immutable; CRM clones a new draft.
+    scm_rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scm_rejected_by: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    scm_reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cloned_from_ovf_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("crm.crm_ovf.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     scm_on_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     scm_on_hold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scm_hold_blocked: Mapped[bool] = mapped_column(

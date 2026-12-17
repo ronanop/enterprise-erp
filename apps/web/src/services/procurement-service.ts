@@ -560,6 +560,8 @@ export type ScmOvfPreview = {
   scm_charge_request_freight?: number | null;
   scm_charge_request_finance_pct?: number | null;
   scm_charge_requested_at?: string | null;
+  scm_reject_reason?: string | null;
+  scm_rejected_at?: string | null;
   purchase_order_status?: string | null;
   stock_fulfillment_status?: "none" | "partial" | "complete" | string;
   remaining_demand_qty?: number;
@@ -868,6 +870,16 @@ export async function releaseScmOvfHold(ovfId: string): Promise<ScmOvfPreview> {
   const res = await apiClient<ScmOvfPreview>(`${SCM_API}/ovf/${ovfId}/release-hold`, {
     method: "POST",
     body: {},
+  });
+  invalidateProcurementListCache();
+  invalidateScmOvfPreviewCache(ovfId);
+  return unwrapData(res);
+}
+
+export async function rejectScmOvf(ovfId: string, reason: string): Promise<ScmOvfPreview> {
+  const res = await apiClient<ScmOvfPreview>(`${SCM_API}/ovf/${ovfId}/reject`, {
+    method: "POST",
+    body: { reason: reason.trim() },
   });
   invalidateProcurementListCache();
   invalidateScmOvfPreviewCache(ovfId);

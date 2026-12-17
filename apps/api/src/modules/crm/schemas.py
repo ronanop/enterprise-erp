@@ -1840,6 +1840,10 @@ class OvfResponse(OrmModel):
     locked: bool
     shared_to_scm: bool
     shared_to_scm_at: datetime | None = None
+    scm_rejected_at: datetime | None = None
+    scm_rejected_by: UUID | None = None
+    scm_reject_reason: str | None = None
+    cloned_from_ovf_id: UUID | None = None
     deal_won: bool
     deal_won_amount: Decimal | None
     vendor_payment_days: int

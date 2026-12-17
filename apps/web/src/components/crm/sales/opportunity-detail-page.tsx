@@ -220,10 +220,11 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
         // Prefer the split-source (parent) so create always starts there; fall back
         // to the sole accepted quote when the deal was never split.
         const target = splitSource ?? childSources[0] ?? null;
-        if (!target || ovfs.length > 0 || childSources.length === 0) {
+        const activeOvfs = ovfs.filter((o) => o.blueprint_state !== "rejected_scm");
+        if (!target || activeOvfs.length > 0 || childSources.length === 0) {
           throw new ApiClientError(
-            ovfs.length > 0
-              ? "An OVF already exists for this opportunity. Open that OVF to continue."
+            activeOvfs.length > 0
+              ? "An active OVF already exists for this opportunity. Open that OVF to continue."
               : "No accepted quote is available for OVF. Accept the quote (or its splits) first.",
             409,
           );
@@ -232,8 +233,8 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
         return;
       }
       const quoteFollowOn = quote ? (QUOTE_STAGE_ACTIONS[quote.quote_stage] ?? []) : [];
-      const ovf = ovfs[0];
-      if (ovf && OVF_FOLLOW_ON.has(action)) {
+      const ovf = ovfs.find((o) => o.blueprint_state !== "rejected_scm") ?? ovfs[0];
+      if (ovf && ovf.blueprint_state !== "rejected_scm" && OVF_FOLLOW_ON.has(action)) {
         if (action === "send_for_approval") {
           const assignedUserId =
             typeof payload.assigned_user_id === "string" ? payload.assigned_user_id : undefined;
@@ -365,7 +366,8 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
 
   const acceptedQuote = quotes.find((q) => q.quote_stage === "accepted");
   const activeQuote = acceptedQuote ?? quotes[0];
-  const opportunityOvf = ovfs[0] ?? null;
+  const activeOvfs = ovfs.filter((o) => o.blueprint_state !== "rejected_scm");
+  const opportunityOvf = activeOvfs[0] ?? ovfs[0] ?? null;
   const parentsWithChildren = new Set(
     quotes.map((q) => q.parent_quote_id).filter((id): id is string => Boolean(id)),
   );
@@ -375,7 +377,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   /** Button lives on the split source; if never split, on the sole accepted quote. */
   const ovfAnchorQuote =
     quotes.find((q) => parentsWithChildren.has(q.id)) ?? quotesForOvf[0] ?? null;
-  const existingOvf = opportunityOvf;
+  const existingOvf = activeOvfs[0] ?? null;
   const canCreateQuote =
     blueprint.allowed_actions.includes("create_quote") &&
     !blueprint.locked &&
@@ -384,7 +386,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
     blueprint.allowed_actions.includes("create_ovf") &&
     !blueprint.locked &&
     quotesForOvf.length > 0 &&
-    ovfs.length === 0 &&
+    activeOvfs.length === 0 &&
     blueprint.state === "ovf_ready";
   const createOvfActions = canCreateOvf ? ["create_ovf"] : [];
   const activeQuoteRevision = Math.max(1, Number(activeQuote?.quote_revision) || 1);

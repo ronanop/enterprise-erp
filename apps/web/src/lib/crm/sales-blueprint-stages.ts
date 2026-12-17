@@ -49,6 +49,8 @@ function resolveOvfStageLabel(blueprintState: string, ovf: Ovf): string {
       return ovf.locked ? "OVF Sent for Approval" : "OVF Sent for Approval";
     case "approved":
       return "OVF Approved";
+    case "rejected_scm":
+      return "Rejected by SCM";
     case "shared_scm":
       return "OVF Shared to SCM";
     default:

@@ -547,6 +547,12 @@ class ScmOvfHoldRequest(BaseModel):
     remark: str = Field(..., min_length=1, max_length=2000)
 
 
+class ScmOvfRejectRequest(BaseModel):
+    """Commercial reject of a shared OVF (CRM then clones; original stays immutable)."""
+
+    reason: str = Field(..., min_length=1, max_length=4000)
+
+
 class ScmHoldApprovalResponse(BaseModel):
     id: UUID
     ovf_id: UUID
@@ -692,6 +698,8 @@ class ScmOvfPreviewResponse(BaseModel):
     scm_charge_request_freight: float | None = None
     scm_charge_request_finance_pct: float | None = None
     scm_charge_requested_at: datetime | None = None
+    scm_reject_reason: str | None = None
+    scm_rejected_at: datetime | None = None
     purchase_order_status: str | None = None
     stock_fulfillment_status: str = "none"
     remaining_demand_qty: float = 0

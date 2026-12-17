@@ -433,6 +433,18 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
         </div>
       ) : null}
 
+      {blueprint.state === "rejected_scm" ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-950">
+          <p className="font-medium">Rejected by SCM — this OVF is locked history.</p>
+          {ovf.scm_reject_reason ? (
+            <p className="mt-1 text-amber-900/90">Reason: {ovf.scm_reject_reason}</p>
+          ) : null}
+          <p className="mt-1 text-amber-900/80">
+            Use Clone to create a new draft, update vendor pricing, and send for approval again.
+          </p>
+        </div>
+      ) : null}
+
       <PageHeader
         title={formatCrmCode(ovf.ovf_no)}
         actions={
@@ -446,7 +458,11 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
               entityLabel="OVF"
               entityName={formatCrmCode(ovf.ovf_no)}
               shareTitle={formatCrmCode(ovf.ovf_no)}
-              onClone={() => cloneOvfRecord()}
+              cloneDisabled={blueprint.state !== "rejected_scm"}
+              onClone={async () => {
+                const cloned = await cloneOvfRecord(ovf.id);
+                router.push(`/crm/ovf/${cloned.id}/edit`);
+              }}
               onPrintPreview={onPrintPreview}
               onExport={onExport}
               onDelete={() => deleteOvf(ovf.id)}
@@ -481,7 +497,7 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
 
       <BlueprintActions
         allowedActions={
-          ovf.shared_to_scm || ovf.deal_won
+          ovf.shared_to_scm || ovf.deal_won || blueprint.state === "rejected_scm"
             ? []
             : blueprint.allowed_actions.filter((action) => action !== "deal_won")
         }
