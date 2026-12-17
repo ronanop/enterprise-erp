@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ChevronDown, Search } from "lucide-react";
@@ -21,6 +21,7 @@ type MenuCoords = {
   top: number;
   left: number;
   width: number;
+  maxHeight: number;
 };
 
 type VendorPickRow = {
@@ -141,21 +142,26 @@ export function VendorSearchSelect({
     return !vendorByKey.has(key);
   }, [value, vendorByKey]);
 
-  const missingFromMaster = useMemo(() => {
-    const key = value.trim().toLowerCase();
-    if (!key || isInStockDistributor(value)) return false;
-    return !vendorByKey.has(key);
-  }, [value, vendorByKey]);
-
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    setCoords({
-      top: rect.bottom + 4,
-      left: rect.left,
-      width: Math.max(rect.width, 280),
-    });
+    const menu = menuRef.current;
+    const estimated = menu?.offsetHeight || 320;
+    const gap = 4;
+    const pad = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - pad;
+    const spaceAbove = rect.top - pad;
+    const placeAbove = spaceBelow < estimated && spaceAbove > spaceBelow;
+    const available = Math.max(140, placeAbove ? spaceAbove - gap : spaceBelow - gap);
+    const width = Math.min(Math.max(rect.width, 280), window.innerWidth - pad * 2);
+    let left = rect.left;
+    left = Math.min(Math.max(pad, left), window.innerWidth - width - pad);
+    const height = Math.min(estimated, available);
+    const top = placeAbove
+      ? Math.max(pad, rect.top - gap - height)
+      : rect.bottom + gap;
+    setCoords({ top, left, width, maxHeight: available });
   }, []);
 
   useEffect(() => {
@@ -181,17 +187,12 @@ export function VendorSearchSelect({
     closePicker();
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
-    const onLayout = () => updatePosition();
-    window.addEventListener("resize", onLayout);
-    window.addEventListener("scroll", onLayout, true);
-    return () => {
-      window.removeEventListener("resize", onLayout);
-      window.removeEventListener("scroll", onLayout, true);
-    };
-  }, [open, updatePosition]);
+    const id = requestAnimationFrame(() => updatePosition());
+    return () => cancelAnimationFrame(id);
+  }, [open, updatePosition, filtered.length, search]);
 
   useEffect(() => {
     if (!open) return;
@@ -208,12 +209,16 @@ export function VendorSearchSelect({
       document.addEventListener("mousedown", onDocumentMouseDown);
       window.addEventListener("keydown", onKey);
     }, 0);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("mousedown", onDocumentMouseDown);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   const triggerText = value.trim() || placeholder;
 
@@ -262,6 +267,7 @@ export function VendorSearchSelect({
                 top: coords.top,
                 left: coords.left,
                 width: Math.max(coords.width, 360),
+                maxHeight: coords.maxHeight,
               }}
             >
               <div className="relative border-b border-border/60 p-2">
@@ -278,7 +284,10 @@ export function VendorSearchSelect({
                   aria-label="Search vendors"
                 />
               </div>
-              <ul className="max-h-64 overflow-y-auto p-1">
+              <ul
+                className="overflow-y-auto p-1"
+                style={{ maxHeight: Math.max(96, coords.maxHeight - 52) }}
+              >
                 {filtered.length === 0 ? (
                   <li className="px-2.5 py-3 text-center text-xs text-muted-foreground">
                     No vendors match your search.

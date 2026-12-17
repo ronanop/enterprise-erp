@@ -1198,6 +1198,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             toDateInputValue(ovf.delivery_period),
           paymentTerms:
             current.paymentTerms ||
+            (draftOrder?.payment_terms || "").trim() ||
             (ovf.vendor_payment_days > 0 ? `Net ${ovf.vendor_payment_days} days` : "Net 30 days"),
           ovfNumber: ovf.ovf_no || "",
           quoteNumber: current.quoteNumber || ovf.quote_name || "",
@@ -2821,9 +2822,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
               <PoField label="Payment terms">
                 <Input
                   value={form.paymentTerms ?? ""}
-                  readOnly
-                  className="h-8 cursor-default bg-muted/30 font-medium text-foreground"
-                  placeholder="—"
+                  onChange={(e) => setField("paymentTerms", e.target.value)}
+                  disabled={disabled}
+                  className="h-8 cursor-text transition-colors duration-200"
+                  placeholder="e.g. Net 30 days"
                   aria-label="Payment terms"
                 />
               </PoField>
