@@ -2328,6 +2328,11 @@ class ApprovalTaskResponse(OrmModel):
     escalated_at: datetime | None = None
     escalation_level: int = 0
     created_at: datetime | None = None
+    # Enriched for My Jobs UI (not ORM columns).
+    requested_by_name: str | None = None
+    entity_label: str | None = None
+    purpose: str | None = None
+    action_label: str | None = None
 
 
 class ApprovalTaskRespondRequest(BaseModel):

@@ -1967,6 +1967,13 @@ export type ApprovalTask = {
   escalated_at?: string | null;
   escalation_level?: number;
   created_at?: string | null;
+  /** Display name of the user who raised the job. */
+  requested_by_name?: string | null;
+  /** Human label for the linked lead / quote / opportunity / OVF. */
+  entity_label?: string | null;
+  /** Short “what this job is for” line (action + entity). */
+  purpose?: string | null;
+  action_label?: string | null;
 };
 
 export async function listMyJobs(params?: {
@@ -2570,7 +2577,7 @@ export async function listEmployeeOptions(): Promise<Option[]> {
   }));
 }
 
-/** CRM module-assigned users with linked employee records (for owner/assignee pickers). */
+/** All active tenant users with linked employee records (for owner/assignee/PreSales pickers). */
 export async function listCrmMemberOptions(): Promise<Option[]> {
   const res = await resourceService.list("/crm/members");
   const rows = asArray(res.data as Record<string, unknown>[] | Record<string, unknown> | null);

@@ -91,8 +91,13 @@ export function resolveDealTimelineStatusLabel(options: {
   lost?: boolean;
   timelineEvents?: OpportunityTimelineEvent[] | null;
 }): string {
-  if (options.lost) return "Deal Lost";
+  if (options.lost) return "Lost Deal";
   const events = options.timelineEvents ?? [];
+  // Prefer the latest timeline Current State title (exact badge text).
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const title = (events[i]?.title || "").trim();
+    if (title) return title;
+  }
   const latest = events.length > 0 ? events[events.length - 1] : null;
   if (latest?.to_state?.trim() && ["lead", "opportunity", "quote", "ovf"].includes(latest.entity_type)) {
     return resolveSalesStageLabel({
@@ -100,7 +105,6 @@ export function resolveDealTimelineStatusLabel(options: {
       blueprintState: latest.to_state,
     });
   }
-  if (latest?.title?.trim()) return latest.title.trim();
   return getDealStageLabel(options.stage);
 }
 

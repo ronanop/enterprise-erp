@@ -37,7 +37,8 @@ export function SalesStageBadge({
     <Badge
       variant="outline"
       className={cn(
-        "rounded-full px-3 py-0.5 text-xs font-semibold capitalize transition-colors duration-200",
+        // normal-case: keep exact timeline titles (BOQ, SOW, OVF, etc.)
+        "rounded-full px-3 py-0.5 text-xs font-semibold normal-case transition-colors duration-200",
         salesStageBadgeClassName(tone),
         className,
       )}

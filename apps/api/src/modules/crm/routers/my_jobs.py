@@ -93,7 +93,8 @@ def list_my_jobs(
         my_tasks_only = True
     else:
         raise ForbiddenException("Missing permission: crm.my_jobs:read")
-    rows = ApprovalTaskService(db).list(
+    svc = ApprovalTaskService(db)
+    rows = svc.list(
         ctx,
         company_id=company_id,
         team_role=team_role,
@@ -102,7 +103,7 @@ def list_my_jobs(
         entity_type=entity_type,
         entity_id=entity_id,
     )
-    return APIResponse(message="OK", data=paginate(rows, pagination))
+    return APIResponse(message="OK", data=paginate(svc.serialize_tasks(rows), pagination))
 
 
 @my_jobs_router.get("/{task_id}", response_model=APIResponse[ApprovalTaskResponse])
@@ -112,7 +113,8 @@ def get_my_job(
     db: Annotated[Session, Depends(get_db)],
 ):
     """Assignees can open their task without a CRM module assignment."""
-    return APIResponse(message="OK", data=ApprovalTaskService(db).get(ctx, task_id))
+    svc = ApprovalTaskService(db)
+    return APIResponse(message="OK", data=svc.serialize_task(svc.get(ctx, task_id)))
 
 
 @my_jobs_router.post("/{task_id}/respond", response_model=APIResponse[ApprovalTaskResponse])
@@ -123,8 +125,9 @@ def respond_my_job(
     db: Annotated[Session, Depends(get_db)],
 ):
     """BOQ/SOW: confirm within 1 hour whether the document can be submitted."""
-    row = ApprovalTaskService(db).respond(ctx, task_id, can_submit=body.can_submit, reason=body.reason)
-    return APIResponse(message="Response recorded", data=row)
+    svc = ApprovalTaskService(db)
+    row = svc.respond(ctx, task_id, can_submit=body.can_submit, reason=body.reason)
+    return APIResponse(message="Response recorded", data=svc.serialize_task(row))
 
 
 @my_jobs_router.post("/{task_id}/decide", response_model=APIResponse[ApprovalTaskResponse])
@@ -135,7 +138,8 @@ def decide_my_job(
     db: Annotated[Session, Depends(get_db)],
 ):
     """Decide an assigned job. Service enforces assignee / admin rules."""
-    row = ApprovalTaskService(db).decide(
+    svc = ApprovalTaskService(db)
+    row = svc.decide(
         ctx,
         task_id,
         decision=body.decision,
@@ -152,4 +156,4 @@ def decide_my_job(
         file_path=body.file_path,
         files=body.files,
     )
-    return APIResponse(message="OK", data=row)
+    return APIResponse(message="OK", data=svc.serialize_task(row))

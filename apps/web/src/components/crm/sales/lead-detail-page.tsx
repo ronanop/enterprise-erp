@@ -158,7 +158,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
         label="This lead"
         reason={
           !leadPresalesCallReady(lead)
-            ? "waiting for PreSales call alignment (Yes + contact person) before BOQ / SOW can be attached."
+            ? "waiting for PreSales alignment (select a contact person) before BOQ / SOW can be attached."
             : (lead.requires_boq && !lead.boq_attached) || (lead.requires_sow && !lead.sow_attached)
               ? `waiting for ${[
                 lead.requires_boq && !lead.boq_attached ? "BOQ" : null,
