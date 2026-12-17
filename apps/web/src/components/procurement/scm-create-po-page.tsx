@@ -83,6 +83,7 @@ import { normalizeIndianState } from "@/utils/indian-states";
 import { ovfEligibleForCombineCreatePo } from "@/utils/scm-queue-ovf-status";
 import {
   findVendorAddressEntryByState,
+  formatVendorPdfAddress,
   matchVendorByDistributor,
   vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
@@ -179,7 +180,7 @@ function applyVendorAddressFields(
   destinationOfSupply: string;
 } {
   return {
-    vendorAddress: entry?.address || "",
+    vendorAddress: formatVendorPdfAddress(entry?.billing, entry?.address || ""),
     vendorGstNumber: entry?.gstNumber || fallbackGst || "",
     // Place of supply for GST = address State only (never Source of Supply).
     sourceOfSupply: normalizeIndianState(
@@ -190,12 +191,10 @@ function applyVendorAddressFields(
 }
 
 function formatPostalAddressLines(address: VendorPostalAddress): string[] {
-  const lines = [address.street, address.city, address.state, address.country]
-    .map((part) => (part || "").trim())
+  return formatVendorPdfAddress(address)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
     .filter(Boolean);
-  const pincode = (address.pincode || "").trim();
-  if (pincode) lines.push(pincode);
-  return lines;
 }
 
 function vendorAddressPreviewLines(entry: VendorAddressEntry | null | undefined): string[] {
@@ -330,7 +329,7 @@ const COMPANY_LOCATIONS = [
     gstin: "27AAACC4248H1ZS",
     pan: "AAACC4248H",
     addressLines: MUMBAI_ADDRESS_LINES,
-    lockShippingToEntity: true,
+    lockShippingToEntity: false,
   },
 ] as const;
 
@@ -392,6 +391,13 @@ const DEFAULT_SHIPPING_ADDRESS = formatShippingAddress(
   DEFAULT_COMPANY_LOCATION.addressHeader,
   DEFAULT_SHIPPING_OPTION.id,
 );
+
+function defaultShippingOptionId(
+  location: (typeof COMPANY_LOCATIONS)[number],
+): string {
+  return location.entityCode === "CMT" ? "mumbai-eastern-court" : DEFAULT_SHIPPING_OPTION.id;
+}
+
 const CUSTOM_SHIPPING_ID_PREFIX = "custom-po-";
 
 type CustomShippingDraft = {
@@ -505,6 +511,7 @@ type PoFormState = {
   shippingAddress: string;
   purchaseDate: string;
   deliveryDate: string;
+  vendorEdd: string;
   paymentTerms: string;
   ovfNumber: string;
   quoteNumber: string;
@@ -591,20 +598,6 @@ function formatRateValue(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
 
-function inrRateToUsd(inrRate: number, usdInrRate: number): number {
-  if (!Number.isFinite(inrRate) || inrRate <= 0 || !Number.isFinite(usdInrRate) || usdInrRate <= 0) {
-    return 0;
-  }
-  return inrRate / usdInrRate;
-}
-
-function usdRateToInr(usdRate: number, usdInrRate: number): number {
-  if (!Number.isFinite(usdRate) || usdRate <= 0 || !Number.isFinite(usdInrRate) || usdInrRate <= 0) {
-    return 0;
-  }
-  return usdRate * usdInrRate;
-}
-
 function isUsdLine(row: PoLineRow): boolean {
   return row.rateCurrency === "USD";
 }
@@ -664,6 +657,7 @@ function emptyForm(): PoFormState {
     shippingAddress: DEFAULT_SHIPPING_ADDRESS,
     purchaseDate: todayIso(),
     deliveryDate: "",
+    vendorEdd: "",
     paymentTerms: "",
     ovfNumber: "",
     quoteNumber: "",
@@ -844,9 +838,6 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     id: string;
     companyPoNumber: string | null;
   } | null>(null);
-  const [usdConvertLineId, setUsdConvertLineId] = useState<string | null>(null);
-  const [usdConvertRateDraft, setUsdConvertRateDraft] = useState("");
-  const [usdConvertError, setUsdConvertError] = useState<string | null>(null);
   const actionErrorRef = useRef<HTMLDivElement>(null);
 
   const activeDistributorName = useMemo(
@@ -1013,70 +1004,16 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           if (currency === "USD") {
             return { ...row, rateCurrency: "USD", taxPct: "0" };
           }
-          const snapshot = row.inrRateSnapshot.trim();
-          const exchange = toNumber(row.usdInrRate || form.usdInrRate);
-          const converted =
-            row.rateCurrency === "USD" && exchange > 0
-              ? usdRateToInr(toNumber(row.rate), exchange)
-              : toNumber(row.rate);
-          const restored =
-            snapshot || (converted > 0 ? formatRateValue(converted) : row.rate);
           return {
             ...row,
             rateCurrency: "INR",
             taxPct: normalizeTaxOption(form.taxPercentage || "18"),
-            rate: restored,
-            inrRateSnapshot: "",
           };
         }),
       );
     },
-    [form.taxPercentage, form.usdInrRate],
+    [form.taxPercentage],
   );
-
-  function openUsdConvertDialog(lineId: string) {
-    const line = lines.find((row) => row.id === lineId);
-    setUsdConvertLineId(lineId);
-    setUsdConvertRateDraft(line?.usdInrRate || form.usdInrRate || "");
-    setUsdConvertError(null);
-  }
-
-  function closeUsdConvertDialog() {
-    setUsdConvertLineId(null);
-    setUsdConvertRateDraft("");
-    setUsdConvertError(null);
-  }
-
-  function confirmUsdConvert() {
-    const targetId = usdConvertLineId;
-    if (!targetId) return;
-    const exchange = toNumber(usdConvertRateDraft);
-    if (!Number.isFinite(exchange) || exchange <= 0) {
-      setUsdConvertError("Enter how many INR equal 1 USD (e.g. 83.5).");
-      return;
-    }
-    const exchangeText = formatRateValue(exchange);
-    const fx = toNumber(exchangeText);
-    setField("usdInrRate", exchangeText);
-    setLines((current) => {
-      const target = current.find((row) => row.id === targetId);
-      if (!target) return current;
-      const inrRate = toNumber(target.rate);
-      const usdRate = inrRateToUsd(inrRate, fx);
-      return current.map((row) => {
-        if (row.id !== targetId) return row;
-        return {
-          ...row,
-          rateCurrency: "USD" as const,
-          taxPct: "0",
-          usdInrRate: exchangeText,
-          inrRateSnapshot: target.rate,
-          rate: inrRate > 0 ? formatRateValue(usdRate) : row.rate,
-        };
-      });
-    });
-    closeUsdConvertDialog();
-  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1239,6 +1176,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           ? seededLines[0]
           : defaultTax;
         const distributorHint = selectedDistributor;
+        const shipId =
+          current.companyLocationId === selectedLocation.id && current.shippingAddressId
+            ? current.shippingAddressId
+            : defaultShippingOptionId(selectedLocation);
         return {
           // Auto-select when distributor matches a vendor; otherwise leave blank for SCM.
           vendorId: keepVendor ? current.vendorId : matched?.id || "",
@@ -1246,19 +1187,24 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           ...addressFields,
           destinationOfSupply: selectedLocation.gstState,
           companyLocationId: selectedLocation.id,
-          shippingAddressId: current.shippingAddressId || DEFAULT_SHIPPING_OPTION.id,
+          shippingAddressId: shipId,
           companyAddress: current.companyAddress || formatEntityAddress(selectedLocation),
           billingAddress: formatEntityAddress(selectedLocation),
           shippingAddress: formatShippingAddress(
             selectedLocation.addressHeader,
-            current.shippingAddressId || DEFAULT_SHIPPING_OPTION.id,
+            shipId,
           ),
           purchaseDate: current.purchaseDate || todayIso(),
           deliveryDate:
             current.deliveryDate ||
+            toDateInputValue(draftOrder?.customer_promised_delivery_date) ||
             toDateInputValue(ovf.delivery_period),
+          vendorEdd:
+            current.vendorEdd ||
+            toDateInputValue(draftOrder?.expected_delivery_date),
           paymentTerms:
             current.paymentTerms ||
+            (draftOrder?.payment_terms || "").trim() ||
             (ovf.vendor_payment_days > 0 ? `Net ${ovf.vendor_payment_days} days` : "Net 30 days"),
           ovfNumber: ovf.ovf_no || "",
           quoteNumber: current.quoteNumber || ovf.quote_name || "",
@@ -1913,9 +1859,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   function onCompanyLocationChange(locationId: string) {
     const location = companyLocationById(locationId);
     const billingAddress = formatEntityAddress(location);
-    const shippingOptionId = location.lockShippingToEntity
-      ? "mumbai-eastern-court"
-      : DEFAULT_SHIPPING_OPTION.id;
+    const shippingOptionId = defaultShippingOptionId(location);
     const shippingAddress = formatShippingAddress(
       location.addressHeader,
       shippingOptionId,
@@ -2000,26 +1944,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
 
   const shippingSelectOptions = useMemo(() => {
     const location = companyLocationById(form.companyLocationId);
-    const presets = location.lockShippingToEntity
-      ? [
-        {
-          id: "mumbai-eastern-court",
-          address: formatEntityAddress(location),
-        },
-      ]
-      : SHIPPING_ADDRESS_OPTIONS.map((option) => ({
-        id: option.id,
-        address: formatShippingAddress(location.addressHeader, option.id),
-      }));
+    const presets = SHIPPING_ADDRESS_OPTIONS.map((option) => ({
+      id: option.id,
+      address: formatShippingAddress(location.addressHeader, option.id),
+    }));
     const extras = poShippingExtras.filter(
       (extra) => !presets.some((preset) => preset.address === extra.address),
     );
     return [...presets, ...extras];
   }, [form.companyLocationId, poShippingExtras]);
 
-  const showShippingDropdown =
-    !companyLocationById(form.companyLocationId).lockShippingToEntity ||
-    poShippingExtras.length > 0;
+  const showShippingDropdown = true;
 
   function removeLine(lineId: string) {
     setLines((current) => {
@@ -2072,6 +2007,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       return;
     }
     const vendorId = resolveVendorId();
+    if (!form.vendorEdd) {
+      setError("Vendor EDD is required.");
+      requestAnimationFrame(() => {
+        actionErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
     if (!form.companyLocationId) {
       setError("Select entity name");
       requestAnimationFrame(() => {
@@ -2138,7 +2080,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         vendor_id: vendorId,
         document_date: form.purchaseDate || undefined,
         payment_terms: form.paymentTerms || null,
-        expected_delivery_date: form.deliveryDate || null,
+        expected_delivery_date: form.vendorEdd || null,
+        customer_promised_delivery_date: form.deliveryDate || null,
         entity_code: location.entityCode,
         order_ref_cache: form.orderRefCache?.trim() || null,
         currency_code: poLines.length > 0 && poLines.every((ln) => ln.rate_currency === "USD")
@@ -2241,6 +2184,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         setError("Add at least one line item to preview the PO PDF.");
         return;
       }
+      if (!form.vendorEdd) {
+        setError("Vendor EDD is required before previewing the PO PDF.");
+        return;
+      }
       const location =
         COMPANY_LOCATIONS.find((row) => row.id === form.companyLocationId) ||
         COMPANY_LOCATIONS[0];
@@ -2302,6 +2249,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           form.companyPoNumber?.trim() ||
           formatCompanyPoNumber(location.entityCode, "PREVIEW"),
         date: form.purchaseDate || todayIso(),
+        vendorEdd: form.vendorEdd || undefined,
         billingAddress: billing,
         shippingAddress: shipping,
         currency:
@@ -2893,9 +2841,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
               <PoField label="Payment terms">
                 <Input
                   value={form.paymentTerms ?? ""}
-                  readOnly
-                  className="h-8 cursor-default bg-muted/30 font-medium text-foreground"
-                  placeholder="—"
+                  onChange={(e) => setField("paymentTerms", e.target.value)}
+                  disabled={disabled}
+                  className="h-8 cursor-text transition-colors duration-200"
+                  placeholder="e.g. Net 30 days"
                   aria-label="Payment terms"
                 />
               </PoField>
@@ -2935,6 +2884,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                   onChange={(e) => setField("deliveryDate", e.target.value)}
                   disabled={disabled}
                   className="h-8"
+                />
+              </PoField>
+              <PoField label="Vendor EDD *">
+                <Input
+                  type="date"
+                  required
+                  value={form.vendorEdd ?? ""}
+                  onChange={(e) => setField("vendorEdd", e.target.value)}
+                  disabled={disabled}
+                  className="h-8 cursor-pointer transition-colors duration-200"
+                  aria-label="Vendor expected delivery date"
                 />
               </PoField>
             </div>
@@ -3086,18 +3046,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                             value={row.rateCurrency}
                             onChange={(e) => {
                               const next = e.target.value === "USD" ? "USD" : "INR";
-                              if (next === "USD" && !isUsdLine(row)) {
-                                openUsdConvertDialog(row.id);
-                                return;
-                              }
-                              if (next === "INR" && isUsdLine(row)) {
-                                setLineRateCurrency(row.id, "INR");
-                              }
+                              if (next === row.rateCurrency) return;
+                              setLineRateCurrency(row.id, next);
                             }}
                             disabled={disabled}
                             className="h-8 w-[58px] shrink-0 cursor-pointer border-0 border-r border-input bg-muted px-1 text-[11px] font-medium text-foreground outline-none transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50"
                             aria-label={`Rate currency for line ${index + 1}`}
-                            title="INR rolls into GST and total. USD asks for INR per $1, converts the unit rate, and has no GST."
+                            title="INR uses GST. USD keeps the same figure and GST is 0."
                           >
                             <option value="INR">INR</option>
                             <option value="USD">USD</option>
@@ -3475,6 +3430,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                   dataUrl={pdfPreviewDataUrl}
                   mimeType="application/pdf"
                   viewOnly
+                  nativePdf
                   frameClassName="max-h-[70vh]"
                 />
               </div>
@@ -3641,50 +3597,6 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         </div>
       </ConfirmDialog>
 
-      {usdConvertLineId != null
-        ? createPortal(
-          <ConfirmDialog
-            open
-            title="USD rate"
-            confirmLabel="Use USD rate"
-            cancelLabel="Cancel"
-            contentClassName="max-w-md p-6"
-            overlayClassName="z-[90]"
-            onConfirm={confirmUsdConvert}
-            onCancel={closeUsdConvertDialog}
-          >
-            <div className="mt-4 space-y-3">
-              {usdConvertError ? (
-                <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
-                  {usdConvertError}
-                </p>
-              ) : null}
-              <PoField label="1 USD equals (INR) *">
-                <Input
-                  type="number"
-                  min={0}
-                  step="any"
-                  inputMode="decimal"
-                  value={usdConvertRateDraft}
-                  onChange={(e) => {
-                    setUsdConvertRateDraft(e.target.value);
-                    setUsdConvertError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      confirmUsdConvert();
-                    }
-                  }}
-                  className={cn("h-9 tabular-nums", NO_SPINNER)}
-                  autoFocus
-                />
-              </PoField>
-            </div>
-          </ConfirmDialog>,
-          document.body,
-        )
-        : null}
     </div>
   );
 }

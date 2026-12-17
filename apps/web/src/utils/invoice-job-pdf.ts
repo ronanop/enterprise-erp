@@ -9,17 +9,15 @@ import {
   type GrnReceiptPdfContext,
 } from "@/utils/grn-batch-pdf-download";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
+import { vendorAddressForState } from "@/utils/vendor-oem-match";
 
 function vendorAddressLines(vendor?: VendorOption): string[] {
-  const entry = vendor?.addressEntries?.[0];
-  const raw = entry?.address || vendor?.address || "";
-  if (raw.includes("\n")) {
-    return raw
-      .split(/\r?\n/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-  return raw.trim() ? [raw.trim()] : [];
+  const raw = vendorAddressForState(vendor, vendor?.addressEntries?.[0]?.billing?.state);
+  if (!raw.trim()) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function resolveVendor(

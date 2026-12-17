@@ -56,6 +56,7 @@ import {
 import {
   isIssuedPoAwaitingVendorSend,
   poLifecycleBadgeClass,
+  poNeedsDraftWatermark,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
 import { deriveGrnStatus } from "@/utils/procurement-po-buckets";
@@ -73,6 +74,7 @@ import {
   type DeliveryChallanRecord,
 } from "@/utils/delivery-challan-storage";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
+import { vendorAddressForState } from "@/utils/vendor-oem-match";
 import {
   getDeliveryStatus,
   shipmentStatusBadgeVariant,
@@ -442,7 +444,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           const matched = vendors.find((v) => v.id === row.vendor_id);
           setVendorName(matched?.label || row.vendor_id);
           const entry = matched?.addressEntries?.[0];
-          setVendorAddress(entry?.address || matched?.address || "");
+          setVendorAddress(
+            vendorAddressForState(matched, row.source_of_supply) ||
+              matched?.address ||
+              "",
+          );
           setVendorGst(entry?.gstNumber || matched?.taxNumber || "");
         })
         .catch(() => {
@@ -570,12 +576,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     setPdfBusy(true);
     setError(null);
     try {
-      const draft = (order.status || "").toLowerCase() === "draft";
       await downloadOrderPdf(
         order,
         { name: vendorName, address: vendorAddress, gstin: vendorGst },
         undefined,
-        { watermark: draft },
+        { watermark: poNeedsDraftWatermark(order) },
       );
     } catch (err) {
       const message =
@@ -1208,7 +1213,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                 onClick={() => void onDownloadPdf()}
               >
                 <FileDown className="mr-1.5 size-3.5" />
-                {pdfBusy ? "Preparing…" : "Download PO PDF"}
+                {pdfBusy
+                  ? "Preparing…"
+                  : poNeedsDraftWatermark(order)
+                    ? "Download Draft PO PDF"
+                    : "Download PO PDF"}
               </Button>
             ) : null}
             {canEditDraftPo && !showGrnWorkspace ? (
@@ -1823,8 +1832,16 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                                       variant="outline"
                                       className="h-8 w-8 cursor-pointer border-border p-0 text-[#0369A1] transition-colors duration-200 hover:bg-sky-50 hover:text-[#0369A1]"
                                       disabled={pdfBusy || lineCount === 0}
-                                      title="Download PO PDF"
-                                      aria-label="Download PO PDF"
+                                      title={
+                                        poNeedsDraftWatermark(order)
+                                          ? "Download Draft PO PDF with watermark"
+                                          : "Download PO PDF"
+                                      }
+                                      aria-label={
+                                        poNeedsDraftWatermark(order)
+                                          ? "Download Draft PO PDF"
+                                          : "Download PO PDF"
+                                      }
                                       onClick={() => void onDownloadPdf()}
                                     >
                                       <FileDown className="size-4 stroke-[2]" />

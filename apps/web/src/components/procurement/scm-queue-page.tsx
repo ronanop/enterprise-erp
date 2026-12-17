@@ -92,12 +92,17 @@ function payTermsLabel(days: number | null | undefined): string {
   return `Net ${value} days`;
 }
 
+/** Internal ERP sequence (`PO-2026-000005`). Never show this as the company PO. */
+function isTemporaryPoDocumentNumber(value: string): boolean {
+  return /^PO-\d{4}-\d+$/i.test(value.trim());
+}
+
 function scmQueuePoLabel(row: ScmQueueItem): string {
   const seen = new Set<string>();
   const labels: string[] = [];
   const add = (value?: string | null) => {
     const label = String(value ?? "").trim();
-    if (!label) return;
+    if (!label || isTemporaryPoDocumentNumber(label)) return;
     const key = label.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);

@@ -13,6 +13,7 @@ import {
   stripGstPanFromAddress,
 } from "@/utils/company-po-locations";
 import { normalizeIndianState, stateFromGstin } from "@/utils/indian-states";
+import { formatVendorPdfAddress } from "@/utils/vendor-oem-match";
 import { loadCacheLogo } from "@/utils/load-cache-logo";
 import { pdfImageFormat } from "@/utils/pdf-letterhead";
 import {
@@ -39,6 +40,8 @@ export type PurchaseOrderPdfInput = {
   orderRef?: string;
   poNumber: string;
   date: string;
+  /** Vendor expected delivery date printed under Date. */
+  vendorEdd?: string;
   billingAddress: string;
   shippingAddress: string;
   currency: "INR" | "USD";
@@ -117,18 +120,17 @@ function computeTotals(input: PurchaseOrderPdfInput) {
 }
 
 /**
- * Break a long one-line address into short lines: at most 3 words per line, and a line
- * ends early at a comma once it has 2 words ("23/5,DELHI MATHURA ROAD," / "BALLABHGARH,
- * Haryana," / "121004, India"). Existing line breaks are kept.
+ * Break a long one-line address into short lines: at most 4 words per line.
+ * Existing line breaks (city / state / pincode / country) are kept.
  */
-export function breakAddressLines(address: string, maxWords = 3): string[] {
+export function breakAddressLines(address: string, maxWords = 4): string[] {
   const out: string[] = [];
   for (const rawLine of (address || "").split(/\r?\n/)) {
     const words = rawLine.trim().split(/\s+/).filter(Boolean);
     let current: string[] = [];
     for (const word of words) {
       current.push(word);
-      if (current.length >= maxWords || (current.length >= 2 && word.endsWith(","))) {
+      if (current.length >= maxWords) {
         out.push(current.join(" "));
         current = [];
       }
@@ -153,20 +155,36 @@ function applyPreviewWatermark(doc: jsPDF) {
   const pageCount = doc.getNumberOfPages();
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  const soft = new GState({ opacity: 0.14 });
-  const solid = new GState({ opacity: 1 });
-
+  let gstateOk = true;
+  try {
+    const soft = new GState({ opacity: 0.38 });
+    const solid = new GState({ opacity: 1 });
+    for (let page = 1; page <= pageCount; page += 1) {
+      doc.setPage(page);
+      doc.setGState(soft);
+      doc.setTextColor(185, 28, 28);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(58);
+      doc.text("DRAFT PO", pageW / 2, pageH / 2, {
+        align: "center",
+        angle: 32,
+      });
+      doc.setGState(solid);
+      doc.setTextColor(0, 0, 0);
+    }
+  } catch {
+    gstateOk = false;
+  }
+  if (gstateOk) return;
   for (let page = 1; page <= pageCount; page += 1) {
     doc.setPage(page);
-    doc.setGState(soft);
-    doc.setTextColor(185, 28, 28);
+    doc.setTextColor(248, 113, 113);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(54);
+    doc.setFontSize(58);
     doc.text("DRAFT PO", pageW / 2, pageH / 2, {
       align: "center",
       angle: 32,
     });
-    doc.setGState(solid);
     doc.setTextColor(0, 0, 0);
   }
 }
@@ -286,6 +304,7 @@ export function purchaseOrderPdfInputFromOrder(
   order: {
     document_number: string;
     document_date: string;
+    expected_delivery_date?: string | null;
     company_po_number?: string | null;
     payment_terms?: string | null;
     approved_by_name?: string | null;
@@ -433,6 +452,7 @@ export function purchaseOrderPdfInputFromOrder(
     orderRef: (order.order_ref_cache || "").trim() || undefined,
     poNumber: companyPo || order.document_number || "PO",
     date: order.document_date || new Date().toISOString().slice(0, 10),
+    vendorEdd: (order.expected_delivery_date || "").trim() || undefined,
     billingAddress: billing,
     shippingAddress: shipping,
     currency: allUsd ? "USD" : "INR",
@@ -617,14 +637,16 @@ export async function downloadPurchaseOrderPdf(
   doc.setFontSize(8.5);
   const supplierAddressRows =
     payload.supplier.address.trim() && payload.supplier.address.trim() !== "-"
-      ? breakAddressLines(payload.supplier.address).flatMap((row) => wrap(doc, row, leftW - 5))
+      ? breakAddressLines(formatVendorPdfAddress(null, payload.supplier.address)).flatMap(
+          (row) => wrap(doc, row, leftW - 5),
+        )
       : ["-"];
   const gstinRows = wrap(doc, dash(payload.customerGstin), leftW - 22);
   const addrLineH = 3.8;
   const gstinLineH = 4.2;
   const supplierContentH =
     11 + supplierAddressRows.length * addrLineH + 3.2 + gstinRows.length * gstinLineH + 4;
-  const metaH = Math.max(32, supplierContentH);
+  const metaH = Math.max(40, supplierContentH);
   strokeRect(doc, L, y, leftW, metaH);
   strokeRect(doc, L + leftW, y, rightW, metaH);
 
@@ -662,6 +684,7 @@ export async function downloadPurchaseOrderPdf(
     ["Service Tax No.:", dash(payload.company.serviceTaxNo)],
     ["CACHE Order No.:", dash(payload.poNumber)],
     ["Date:", formatPoDateSlash(payload.date)],
+    ["EDD:", payload.vendorEdd ? formatPoDateSlash(payload.vendorEdd) : "-"],
   ];
   const metaX = L + leftW + 2.5;
   const metaMaxW = rightW - 5;

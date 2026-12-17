@@ -19,7 +19,14 @@ class OrderRepository(ProcScopedRepository):
         stmt = select(ProcOrderHeader).where(ProcOrderHeader.is_deleted.is_(False))
         stmt = self.apply_optional_company_filter(stmt, ProcOrderHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcOrderHeader, ctx, branch_scoped=True)
-        return list(self.db.scalars(stmt.order_by(ProcOrderHeader.document_date.desc())).all())
+        return list(
+            self.db.scalars(
+                stmt.order_by(
+                    ProcOrderHeader.created_at.desc(),
+                    ProcOrderHeader.id.desc(),
+                )
+            ).all()
+        )
 
     def list_orders_with_lines(
         self,
@@ -36,7 +43,10 @@ class OrderRepository(ProcScopedRepository):
         )
         stmt = self.apply_optional_company_filter(stmt, ProcOrderHeader, company_id)
         stmt = self.apply_proc_filter(stmt, ProcOrderHeader, ctx, branch_scoped=True)
-        stmt = stmt.order_by(ProcOrderHeader.document_date.desc(), ProcOrderHeader.id)
+        stmt = stmt.order_by(
+            ProcOrderHeader.created_at.desc(),
+            ProcOrderHeader.id.desc(),
+        )
         # DB-level paging: only the requested page (and its lines) is loaded/serialised.
         if offset is not None:
             stmt = stmt.offset(offset)

@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { ScmOvfBookFromStockDialog } from "@/components/procurement/scm-ovf-book-from-stock-dialog";
 import { VendorSearchSelect } from "@/components/procurement/vendor-search-select";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { formatApiError } from "@/services/api-client";
@@ -440,7 +441,7 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     .filter((name): name is string => Boolean(name));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-28">
       <PageHeader
         title={preview ? `Item plan · ${preview.ovf_no}` : "Item plan"}
         backHref={`/procurement/scm/ovf/${ovfId}`}
@@ -709,43 +710,26 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                               <span className="text-xs text-muted-foreground">—</span>
                             ) : (
                               <div className="flex min-w-[8.5rem] max-w-[14rem] flex-col gap-0.5">
-                                <select
+                                <SearchableSelect
                                   value={selectedState}
+                                  onChange={(next) => persistDistributorState(row, next)}
+                                  options={stateOptions.map((state) => ({
+                                    value: state,
+                                    label: state,
+                                  }))}
+                                  searchable={stateOptions.length > 8}
+                                  allowCustomValue={false}
                                   disabled={!canChangeState || savingRowId === row.id}
-                                  aria-label={`Distributor state for ${row.product_name}`}
-                                  title={
+                                  placeholder={
                                     vendorMissingFromMaster
-                                      ? "First add this vendor in the vendor database, then fill State."
-                                      : matchedVendor && stateOptions.length === 0
-                                        ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
-                                        : undefined
-                                  }
-                                  className={cn(
-                                    "h-8 w-full cursor-pointer rounded-md border bg-background px-2 text-xs outline-none transition-colors duration-200 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60",
-                                    vendorMissingFromMaster ||
-                                      (matchedVendor && stateOptions.length === 0)
-                                      ? "border-amber-300 text-amber-950"
-                                      : "border-input",
-                                  )}
-                                  onChange={(event) => {
-                                    persistDistributorState(row, event.target.value);
-                                  }}
-                                >
-                                  <option value="">
-                                    {vendorMissingFromMaster
                                       ? "Add vendor first"
                                       : matchedVendor
                                         ? stateOptions.length > 0
                                           ? "Select state…"
                                           : "State not defined"
-                                        : "Select vendor first"}
-                                  </option>
-                                  {stateOptions.map((state) => (
-                                    <option key={state} value={state}>
-                                      {state}
-                                    </option>
-                                  ))}
-                                </select>
+                                        : "Select vendor first"
+                                  }
+                                />
                                 {matchedVendor && stateOptions.length === 0 ? (
                                   <span className="text-[10px] leading-snug text-amber-800">
                                     Fill State on vendor master, then Create PO for this

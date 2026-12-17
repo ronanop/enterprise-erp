@@ -75,6 +75,10 @@ def conflict_from_integrity(exc: IntegrityError) -> ConflictException:
     detail = str(orig) if orig is not None else str(exc)
     lowered = detail.lower()
     if "CheckViolation" in name or "check constraint" in lowered:
+        if "ck_proc_ol_unit_cost" in lowered:
+            return ConflictException("Each PO line needs a rate greater than 0.")
+        if "ck_proc_ol_qty" in lowered:
+            return ConflictException("Each PO line needs a quantity greater than 0.")
         return ConflictException(
             "This status or value is not allowed for this record.",
         )

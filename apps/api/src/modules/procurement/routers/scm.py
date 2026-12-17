@@ -560,7 +560,32 @@ def create_po_from_ovf(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[OrderResponse]:
-    row = ScmHandoffService(db).create_po_from_ovf(ctx, ovf_id=ovf_id, **body.model_dump())
+    row = ScmHandoffService(db).create_po_from_ovf(
+        ctx,
+        ovf_id=ovf_id,
+        vendor_id=body.vendor_id,
+        document_date=body.document_date,
+        currency_code=body.currency_code,
+        payment_terms=body.payment_terms,
+        expected_delivery_date=body.expected_delivery_date,
+        customer_promised_delivery_date=body.customer_promised_delivery_date,
+        entity_code=body.entity_code,
+        order_ref_cache=body.order_ref_cache,
+        finalize=body.finalize,
+        hold=body.hold,
+        lines=(
+            [line.model_dump() for line in body.lines]
+            if body.lines is not None
+            else None
+        ),
+        distributor_name=body.distributor_name,
+        force_new=body.force_new,
+        existing_order_id=body.existing_order_id,
+        freight_amount=body.freight_amount,
+        freight_tax_rate=body.freight_tax_rate,
+        source_of_supply=body.source_of_supply,
+        additional_ovf_ids=list(body.additional_ovf_ids or []),
+    )
     db.commit()
     return APIResponse(
         message="Vendor purchase order created from OVF",
@@ -1358,8 +1383,6 @@ def list_procurement_inventory(
     company_id: UUID | None = None,
 ) -> APIResponse[list[ScmProcurementInventoryRowResponse]]:
     rows = ScmHandoffService(db).list_procurement_inventory(ctx, company_id)
-    # Persist wave-GRN repairs and any ITM-### catalog allocations from the read path.
-    db.commit()
     return APIResponse(
         message="Procurement inventory retrieved",
         data=[ScmProcurementInventoryRowResponse.model_validate(r) for r in rows],

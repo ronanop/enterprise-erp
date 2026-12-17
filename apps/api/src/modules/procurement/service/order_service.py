@@ -202,6 +202,7 @@ class OrderService:
         contract_id: UUID | None = None,
         payment_terms: str | None = None,
         expected_delivery_date=None,
+        customer_promised_delivery_date=None,
         source_module: str | None = None,
         source_document_type: str | None = None,
         source_document_id: UUID | None = None,
@@ -235,6 +236,7 @@ class OrderService:
             contract_id=contract_id,
             payment_terms=payment_terms,
             expected_delivery_date=expected_delivery_date,
+            customer_promised_delivery_date=customer_promised_delivery_date,
             currency_code=currency_code,
             exchange_rate=exchange_rate,
             status=OrderStatus.DRAFT.value,
@@ -293,23 +295,9 @@ class OrderService:
         _ = list(order.lines or [])
         created = []
         for fields in line_fields:
-            payload = dict(fields)
-            currency = str(payload.get("rate_currency") or "INR").strip().upper() or "INR"
-            payload["rate_currency"] = "USD" if currency == "USD" else "INR"
-            if payload["rate_currency"] == "USD":
-                payload["tax_rate"] = 0
+            payload = self._normalize_draft_line_payload(fields)
             line = self._repo.add_line(ctx, order, flush=False, **payload)
-            tax_rate = Decimal("0") if payload["rate_currency"] == "USD" else Decimal(
-                str(getattr(line, "tax_rate", 0) or 0)
-            )
-            totals = LineTotals.compute(
-                quantity=Decimal(str(line.quantity)),
-                unit_cost=Decimal(str(line.unit_cost)),
-                discount_amount=Decimal(str(getattr(line, "discount_amount", 0) or 0)),
-                tax_rate=tax_rate,
-            )
-            line.tax_amount = float(totals.tax_amount)
-            line.line_total = float(totals.line_total)
+            self._apply_line_totals(line)
             created.append(line)
         self._db.flush()
         self._refresh_totals(order)
@@ -319,23 +307,77 @@ class OrderService:
     def replace_draft_lines(
         self, ctx: TenantContext, order_id: UUID, line_fields: list[dict]
     ):
-        """Soft-delete existing draft lines and insert the replacement set."""
+        """Keep the same PO and overlay lines. Do not insert line_number 1 again.
+
+        ``uk_proc_ol_header_line`` is unique on (order_header_id, line_number) even
+        for soft-deleted rows, so delete-then-insert of line 1 fails Draft PO save.
+        """
         order = self.get_order(ctx, order_id)
         if order.status != OrderStatus.DRAFT.value:
             raise InvalidDocumentState("Lines can only be replaced on draft orders")
+        payloads = [self._normalize_draft_line_payload(fields) for fields in line_fields]
+        all_lines = list(order.lines or [])
+        active = [
+            line for line in all_lines if not getattr(line, "is_deleted", False)
+        ]
+        active.sort(key=lambda line: int(getattr(line, "line_number", 0) or 0))
         now = utcnow()
-        for line in list(order.lines or []):
-            if getattr(line, "is_deleted", False):
+        kept = []
+        max_line = max(
+            (int(getattr(line, "line_number", 0) or 0) for line in all_lines),
+            default=0,
+        )
+        for idx, payload in enumerate(payloads):
+            if idx < len(active):
+                line = active[idx]
+                for key, value in payload.items():
+                    if key == "line_number":
+                        continue
+                    if hasattr(line, key):
+                        setattr(line, key, value)
+                line.updated_at = now
+                line.updated_by = ctx.user_id
+                self._apply_line_totals(line)
+                kept.append(line)
                 continue
+            max_line += 1
+            insert_payload = dict(payload)
+            insert_payload["line_number"] = max_line
+            line = self._repo.add_line(ctx, order, flush=False, **insert_payload)
+            self._apply_line_totals(line)
+            kept.append(line)
+        for line in active[len(payloads) :]:
             line.is_deleted = True
             line.deleted_at = now
             line.deleted_by = ctx.user_id
         self._db.flush()
-        if not line_fields:
-            self._refresh_totals(order)
-            self._db.flush()
-            return [], order
-        return self.add_lines(ctx, order_id, line_fields)
+        self._refresh_totals(order)
+        self._db.flush()
+        return kept, order
+
+    @staticmethod
+    def _normalize_draft_line_payload(fields: dict) -> dict:
+        payload = dict(fields)
+        currency = str(payload.get("rate_currency") or "INR").strip().upper() or "INR"
+        payload["rate_currency"] = "USD" if currency == "USD" else "INR"
+        if payload["rate_currency"] == "USD":
+            payload["tax_rate"] = 0
+        return payload
+
+    @staticmethod
+    def _apply_line_totals(line) -> None:
+        currency = str(getattr(line, "rate_currency", None) or "INR").strip().upper()
+        tax_rate = Decimal("0") if currency == "USD" else Decimal(
+            str(getattr(line, "tax_rate", 0) or 0)
+        )
+        totals = LineTotals.compute(
+            quantity=Decimal(str(line.quantity)),
+            unit_cost=Decimal(str(line.unit_cost)),
+            discount_amount=Decimal(str(getattr(line, "discount_amount", 0) or 0)),
+            tax_rate=tax_rate,
+        )
+        line.tax_amount = float(totals.tax_amount)
+        line.line_total = float(totals.line_total)
 
     def _refresh_totals(self, order: ProcOrderHeader) -> None:
         active = [ln for ln in order.lines if not getattr(ln, "is_deleted", False)]

@@ -141,9 +141,14 @@ export function filterNavigationGroups(
     })
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) =>
-        canAccessHref(item.href, moduleKeys, userType, adminModuleKeys),
-      ),
+      items: group.items
+        .filter((item) => canAccessHref(item.href, moduleKeys, userType, adminModuleKeys))
+        .map((item) => ({
+          ...item,
+          children: item.children?.filter((child) =>
+            canAccessHref(child.href, moduleKeys, userType, adminModuleKeys),
+          ),
+        })),
     }))
     .filter((group) => group.items.length > 0);
 }

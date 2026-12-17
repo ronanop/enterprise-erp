@@ -3,6 +3,7 @@ import {
   listVendorOptions,
   type VendorOption,
 } from "@/services/procurement-service";
+import { poNeedsDraftWatermark } from "@/utils/procurement-po-lifecycle-status";
 import { buildOrderPdfBase64 } from "@/utils/purchase-order-pdf";
 
 function resolveVendor(
@@ -34,11 +35,8 @@ export async function buildScmPoPrintPdfAttachment(
       listVendorOptions().catch(() => [] as VendorOption[]),
     ]);
     const vendor = resolveVendor(vendors, order.vendor_id);
-    // Default: DRAFT watermark only while still a draft. Issued / vendor mail
-    // callers must pass watermark: false so leftover draft prints are not reused.
-    const watermark =
-      options?.watermark ??
-      (order.status || "").toLowerCase() === "draft";
+    // Default: DRAFT watermark until admin + management have issued the PO.
+    const watermark = options?.watermark ?? poNeedsDraftWatermark(order);
     return await buildOrderPdfBase64(order, vendor, { watermark });
   } catch {
     return null;

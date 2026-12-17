@@ -43,6 +43,24 @@ export function resolvePoLifecycleStatus(order: PoLifecycleInput): PoLifecycleSt
   return "Open";
 }
 
+const ISSUED_PO_STATUSES = new Set([
+  "sent",
+  "ordered",
+  "partially_received",
+  "received",
+  "closed",
+]);
+
+/** DRAFT PO watermark until management has issued the PO to the vendor. */
+export function poNeedsDraftWatermark(order: PoLifecycleInput): boolean {
+  const status = (order.status || "").trim().toLowerCase();
+  const stage = (order.scm_approval_stage || "").trim().toLowerCase();
+  if (status === "cancelled" || status === "canceled") return false;
+  if (stage === "accept_po" || stage === "management") return true;
+  if (ISSUED_PO_STATUSES.has(status)) return false;
+  return true;
+}
+
 export function isIssuedPoAwaitingVendorSend(order: PoLifecycleInput): boolean {
   const status = (order.status || "").trim().toLowerCase();
   if (status !== "sent" && status !== "ordered" && status !== "approved") return false;

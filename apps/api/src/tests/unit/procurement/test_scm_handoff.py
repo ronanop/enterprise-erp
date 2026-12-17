@@ -450,3 +450,66 @@ def test_reopen_issued_unsent_po_requires_admin_or_management():
     ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
     with pytest.raises(ForbiddenException, match="Only admin or Management"):
         svc.reopen_finalize_approval(ctx, order.id)
+
+
+def test_replace_draft_lines_updates_same_po_line_numbers():
+    from modules.procurement.service.order_service import OrderService
+
+    existing = SimpleNamespace(
+        is_deleted=False,
+        line_number=1,
+        product_name="Old name",
+        quantity=1,
+        unit_cost=10,
+        discount_amount=0,
+        tax_rate=18,
+        tax_amount=1.8,
+        line_total=11.8,
+        rate_currency="INR",
+        updated_at=None,
+        updated_by=None,
+    )
+    order = SimpleNamespace(
+        id=uuid4(),
+        status=OrderStatus.DRAFT.value,
+        lines=[existing],
+        currency_code="INR",
+        subtotal_amount=10,
+        discount_amount=0,
+        tax_amount=1.8,
+        total_amount=11.8,
+    )
+    inserted = []
+    svc = OrderService.__new__(OrderService)
+    svc.get_order = lambda *_a, **_k: order
+    svc._repo = SimpleNamespace(
+        add_line=lambda *_a, **fields: inserted.append(fields) or SimpleNamespace(
+            **fields,
+            is_deleted=False,
+            discount_amount=0,
+            tax_amount=0,
+            line_total=0,
+        )
+    )
+    svc._db = SimpleNamespace(flush=lambda: None)
+    ctx = SimpleNamespace(user_id=uuid4(), tenant_id=uuid4())
+    kept, result = svc.replace_draft_lines(
+        ctx,
+        order.id,
+        [
+            {
+                "line_number": 1,
+                "product_name": "USB-RJ45 Network Adapter",
+                "quantity": 5,
+                "unit_cost": 100,
+                "tax_rate": 18,
+            }
+        ],
+    )
+    assert result is order
+    assert inserted == []
+    assert kept == [existing]
+    assert existing.line_number == 1
+    assert existing.product_name == "USB-RJ45 Network Adapter"
+    assert existing.quantity == 5
+    assert existing.is_deleted is False

@@ -379,6 +379,7 @@ class OrderResponse(BaseModel):
     current_receipt_batch_at: datetime | None = None
     current_grn_number: str | None = None
     grn_sequence: int = 0
+    created_at: datetime | None = None
     version: int
     lines: list[OrderLineResponse] = Field(default_factory=list)
 
@@ -725,6 +726,7 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     currency_code: str = "INR"
     payment_terms: str | None = None
     expected_delivery_date: date | None = None
+    customer_promised_delivery_date: date | None = None
     entity_code: str
     order_ref_cache: str | None = Field(default=None, max_length=100)
     finalize: bool = False

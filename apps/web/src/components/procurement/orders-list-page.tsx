@@ -66,6 +66,13 @@ function parseStatusFilter(value: string | null): StatusFilter {
   return "all";
 }
 
+function poCreatedMs(row: ProcOrder): number {
+  const created = Date.parse(String(row.created_at || ""));
+  if (Number.isFinite(created) && created > 0) return created;
+  const dated = Date.parse(String(row.document_date || ""));
+  return Number.isFinite(dated) && dated > 0 ? dated : 0;
+}
+
 function isDraft(status: string): boolean {
   return status.toLowerCase() === "draft";
 }
@@ -313,16 +320,10 @@ export function OrdersListPage() {
       );
     }
 
-    // Latest company PO number at top (numeric-aware, e.g. PO/CDT/012 before PO/CDT/003).
+    // Newest created PO first (do not sort by company PO text across mixed series).
     return [...list].sort((a, b) => {
-      const poA = (a.company_po_number || a.document_number || "").trim();
-      const poB = (b.company_po_number || b.document_number || "").trim();
-      if (poA !== poB) {
-        return poB.localeCompare(poA, undefined, { numeric: true, sensitivity: "base" });
-      }
-      const dateA = (a.document_date || "").slice(0, 10);
-      const dateB = (b.document_date || "").slice(0, 10);
-      if (dateA !== dateB) return dateB.localeCompare(dateA);
+      const created = poCreatedMs(b) - poCreatedMs(a);
+      if (created !== 0) return created;
       return String(b.id).localeCompare(String(a.id));
     });
   }, [enriched, statusFilter, bucketFilter, query, vendors, dcBillingLeft]);

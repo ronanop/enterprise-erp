@@ -246,10 +246,12 @@ export function ModuleSidebar({
                             type="button"
                             aria-label={expanded ? `Collapse ${item.title}` : `Expand ${item.title}`}
                             aria-expanded={expanded}
-                            className="absolute right-1 flex size-7 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-                            onClick={() =>
-                              setOpenMenus((prev) => ({ ...prev, [item.href]: !expanded }))
-                            }
+                            className="absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setOpenMenus((prev) => ({ ...prev, [item.href]: !expanded }));
+                            }}
                           >
                             <ChevronDown
                               className={cn(

@@ -1486,6 +1486,8 @@ class ScmHandoffService:
         source_of_supply: str | None = None,
     ) -> ProcOrderHeader:
         """Draft PO with the next company PO number for the entity (e.g. PO/CDT/007)."""
+        if expected_delivery_date is None:
+            raise ConflictException("EDD is required.")
         cid = self._scope.resolve_company_id(ctx, company_id)
         branch_id = ctx.branch_id
         if branch_id is None and cid is not None:
@@ -1548,6 +1550,10 @@ class ScmHandoffService:
                     if qty <= 0:
                         continue
                     unit_cost = float(raw.get("unit_cost") or 0)
+                    if unit_cost <= 0:
+                        raise ConflictException(
+                            f"Line '{product_name or 'item'}' needs a rate greater than 0."
+                        )
                     tax_rate = float(raw.get("tax_rate") or 0)
                     product = product_map[(product_name or "").strip().lower() or "scm line item"]
                     line_payloads.append(
@@ -1617,6 +1623,10 @@ class ScmHandoffService:
                 if qty <= 0:
                     continue
                 unit_cost = float(raw.get("unit_cost") or 0)
+                if unit_cost <= 0:
+                    raise ConflictException(
+                        f"Line '{product_name or 'item'}' needs a rate greater than 0."
+                    )
                 tax_rate = float(raw.get("tax_rate") or 0)
                 product = product_map[(product_name or "").strip().lower() or "scm line item"]
                 line_payloads.append(
@@ -1809,6 +1819,7 @@ class ScmHandoffService:
         currency_code: str = "INR",
         payment_terms: str | None = None,
         expected_delivery_date: date | None = None,
+        customer_promised_delivery_date: date | None = None,
         entity_code: str,
         order_ref_cache: str | None = None,
         finalize: bool = False,
@@ -1822,6 +1833,8 @@ class ScmHandoffService:
         source_of_supply: str | None = None,
         additional_ovf_ids: list[UUID] | None = None,
     ) -> ProcOrderHeader:
+        if expected_delivery_date is None:
+            raise ConflictException("Vendor EDD is required.")
         if finalize and hold:
             raise ConflictException("Cannot finalize and hold a purchase order at the same time")
         if finalize:
@@ -1926,6 +1939,7 @@ class ScmHandoffService:
                 document_date=document_date or existing.document_date,
                 payment_terms=terms,
                 expected_delivery_date=expected_delivery_date,
+                customer_promised_delivery_date=customer_promised_delivery_date,
                 entity_code=code,
                 order_ref_cache=order_ref,
                 freight_amount=max(0.0, float(freight_amount or 0)),
@@ -2054,6 +2068,7 @@ class ScmHandoffService:
             company_id=company_id,
             payment_terms=terms,
             expected_delivery_date=expected_delivery_date,
+            customer_promised_delivery_date=customer_promised_delivery_date,
             source_module=self.SOURCE_MODULE,
             source_document_type=self.SOURCE_DOC_TYPE,
             source_document_id=ovf_id,
@@ -5100,8 +5115,8 @@ class ScmHandoffService:
         self, ctx: TenantContext, company_id: UUID | None = None
     ) -> list[dict]:
         """One row per stock unit on hand (ledger) plus optional Excel import lines."""
-        # Heal wave GRNs that were posted as 100% billed (no inventory rows).
-        self.repair_wave_grn_batches_into_stock(ctx, company_id)
+        # Read-only: wave-GRN repair and ITM backfill used to run on this GET
+        # (~70s) and pin the API worker so Create PO save never reached the API.
         cid = self._scope.resolve_list_company_id(ctx, company_id)
         order_cache: dict[UUID, ProcOrderHeader] = {}
         result: list[dict] = []
@@ -5368,6 +5383,18 @@ class ScmHandoffService:
             if cid is not None:
                 import_q = import_q.filter(ProcInventoryImportLine.company_id == cid)
             imports = import_q.order_by(ProcInventoryImportLine.created_at.desc()).all()
+            missing_import_order_ids = [
+                row.order_header_id
+                for row in imports
+                if row.order_header_id and row.order_header_id not in order_cache
+            ]
+            if missing_import_order_ids:
+                order_cache.update(
+                    self._inventory_order_headers(
+                        ctx, cid, list(set(missing_import_order_ids))
+                    )
+                )
+            import_ovf_meta = self._inventory_ovf_meta_for_orders(ctx, order_cache)
             vendor_name_cache: dict[UUID, str | None] = {}
             for row in imports:
                 vendor_id = None
@@ -5375,15 +5402,6 @@ class ScmHandoffService:
                 po_label = (row.company_po_number or "").strip() or "Without PO"
                 if row.order_header_id:
                     linked_order = order_cache.get(row.order_header_id)
-                    if linked_order is None:
-                        extra = self._inventory_order_headers(
-                            ctx,
-                            cid,
-                            [row.order_header_id],
-                        )
-                        linked_order = extra.get(row.order_header_id)
-                        if linked_order is not None:
-                            order_cache[row.order_header_id] = linked_order
                     if linked_order:
                         vendor_id = linked_order.vendor_id
                         po_label = (
@@ -5393,13 +5411,6 @@ class ScmHandoffService:
                     datetime.combine(row.received_on, datetime.min.time(), tzinfo=timezone.utc)
                     if row.received_on
                     else row.created_at
-                )
-                # Lazy ovf meta for imports linked to a PO (usually empty).
-                import_ovf_meta = (
-                    self._inventory_ovf_meta_for_orders(
-                        ctx,
-                        {linked_order.id: linked_order} if linked_order is not None else {},
-                    )
                 )
                 commercial = self._inventory_row_commercial_fields(
                     ctx,
@@ -5480,11 +5491,10 @@ class ScmHandoffService:
                     }
                 )
 
-        # Ensure ITM-### codes for every unique product (backfills old stock on read).
+        # Map existing ITM codes only — do not allocate/backfill on list GET.
         if result and cid is not None:
-            code_map = InventoryItemCodeService(self._db).ensure_codes(
-                ctx,
-                [str(row.get("product_name") or "") for row in result],
+            code_map = InventoryItemCodeService(self._db).map_for_company(
+                tenant_id=ctx.tenant_id,
                 company_id=cid,
             )
             for row in result:
@@ -5492,7 +5502,6 @@ class ScmHandoffService:
                 code = (row.get("item_code") or "").strip() or code_map.get(key)
                 if code:
                     row["item_code"] = code
-            self._db.flush()
 
         def _item_code_sort_key(row: dict) -> tuple[int, int, str]:
             code = str(row.get("item_code") or "").strip()
