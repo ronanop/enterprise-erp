@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { erpModules, type ErpModule } from "@/config/modules";
+import { WORKSPACE_SIDEBARS } from "@/config/workspace-sidebars";
 
 /** Office Microsoft Form — opens outside the ERP shell. */
 export const FEEDBACK_FORM_URL =
@@ -40,8 +41,10 @@ export type NavItem = {
   href: string;
   description?: string;
   icon?: LucideIcon;
-  /** Keep navigation in the current tab inside the ERP shell. Operations modules open in a new tab. */
+  /** Keep navigation in the current tab inside the ERP shell. */
   inApp?: boolean;
+  /** Nested workspace links shown as an expandable group. */
+  children?: NavItem[];
 };
 
 export type NavGroup = {
@@ -85,8 +88,26 @@ const groupTitles: Record<ErpModule["group"], string> = {
   operations: "Operations",
 };
 
-/** Foundation, organization, and master data stay in the ERP shell; operations open in a new tab. */
-const IN_APP_NAV_GROUPS = new Set<ErpModule["group"]>(["foundation", "organization", "master-data"]);
+/** Every ERP module opens in this tab. Only the external Feedback form uses a new tab. */
+const IN_APP_NAV_GROUPS = new Set<ErpModule["group"]>([
+  "foundation",
+  "organization",
+  "master-data",
+  "operations",
+]);
+
+function workspaceChildrenForHref(href: string): NavItem[] {
+  const config = WORKSPACE_SIDEBARS.find((row) => row.root === href);
+  if (!config) return [];
+  return config.items
+    .filter((item) => item.href !== href)
+    .map((item) => ({
+      title: item.title,
+      href: item.href,
+      icon: item.icon,
+      inApp: true,
+    }));
+}
 
 /**
  * Modules kept in the registry but omitted from the ERP shell sidebar (and home Departments table).
@@ -167,6 +188,7 @@ export const navigation: NavGroup[] = [
         description: m.description,
         icon: moduleIconMap[m.icon],
         inApp: IN_APP_NAV_GROUPS.has(group),
+        children: workspaceChildrenForHref(m.href),
       }));
     // Operations sidebar: alphabetical by label (Analytics, Asset Management, …).
     const items =

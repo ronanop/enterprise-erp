@@ -718,6 +718,7 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     currency_code: str = "INR"
     payment_terms: str | None = None
     expected_delivery_date: date | None = None
+    customer_promised_delivery_date: date | None = None
     entity_code: str
     order_ref_cache: str | None = Field(default=None, max_length=100)
     finalize: bool = False

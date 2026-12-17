@@ -511,6 +511,7 @@ type PoFormState = {
   shippingAddress: string;
   purchaseDate: string;
   deliveryDate: string;
+  vendorEdd: string;
   paymentTerms: string;
   ovfNumber: string;
   quoteNumber: string;
@@ -656,6 +657,7 @@ function emptyForm(): PoFormState {
     shippingAddress: DEFAULT_SHIPPING_ADDRESS,
     purchaseDate: todayIso(),
     deliveryDate: "",
+    vendorEdd: "",
     paymentTerms: "",
     ovfNumber: "",
     quoteNumber: "",
@@ -1195,7 +1197,11 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           purchaseDate: current.purchaseDate || todayIso(),
           deliveryDate:
             current.deliveryDate ||
+            toDateInputValue(draftOrder?.customer_promised_delivery_date) ||
             toDateInputValue(ovf.delivery_period),
+          vendorEdd:
+            current.vendorEdd ||
+            toDateInputValue(draftOrder?.expected_delivery_date),
           paymentTerms:
             current.paymentTerms ||
             (draftOrder?.payment_terms || "").trim() ||
@@ -2001,6 +2007,13 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       return;
     }
     const vendorId = resolveVendorId();
+    if (!form.vendorEdd) {
+      setError("Vendor EDD is required.");
+      requestAnimationFrame(() => {
+        actionErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
     if (!form.companyLocationId) {
       setError("Select entity name");
       requestAnimationFrame(() => {
@@ -2067,7 +2080,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         vendor_id: vendorId,
         document_date: form.purchaseDate || undefined,
         payment_terms: form.paymentTerms || null,
-        expected_delivery_date: form.deliveryDate || null,
+        expected_delivery_date: form.vendorEdd || null,
+        customer_promised_delivery_date: form.deliveryDate || null,
         entity_code: location.entityCode,
         order_ref_cache: form.orderRefCache?.trim() || null,
         currency_code: poLines.length > 0 && poLines.every((ln) => ln.rate_currency === "USD")
@@ -2170,6 +2184,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         setError("Add at least one line item to preview the PO PDF.");
         return;
       }
+      if (!form.vendorEdd) {
+        setError("Vendor EDD is required before previewing the PO PDF.");
+        return;
+      }
       const location =
         COMPANY_LOCATIONS.find((row) => row.id === form.companyLocationId) ||
         COMPANY_LOCATIONS[0];
@@ -2231,6 +2249,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
           form.companyPoNumber?.trim() ||
           formatCompanyPoNumber(location.entityCode, "PREVIEW"),
         date: form.purchaseDate || todayIso(),
+        vendorEdd: form.vendorEdd || undefined,
         billingAddress: billing,
         shippingAddress: shipping,
         currency:
@@ -2867,6 +2886,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                   className="h-8"
                 />
               </PoField>
+              <PoField label="Vendor EDD *">
+                <Input
+                  type="date"
+                  required
+                  value={form.vendorEdd ?? ""}
+                  onChange={(e) => setField("vendorEdd", e.target.value)}
+                  disabled={disabled}
+                  className="h-8 cursor-pointer transition-colors duration-200"
+                  aria-label="Vendor expected delivery date"
+                />
+              </PoField>
             </div>
           </PoSection>
 
@@ -3400,6 +3430,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                   dataUrl={pdfPreviewDataUrl}
                   mimeType="application/pdf"
                   viewOnly
+                  nativePdf
                   frameClassName="max-h-[70vh]"
                 />
               </div>

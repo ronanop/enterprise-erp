@@ -131,6 +131,7 @@ export function ProcurementInventoryCreatePoPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentTerms, setPaymentTerms] = useState("Net 30 days");
+  const [vendorEdd, setVendorEdd] = useState("");
   const [approvedByName, setApprovedByName] = useState("");
   const [nextPo, setNextPo] = useState("");
   const [peekBusy, setPeekBusy] = useState(false);
@@ -387,6 +388,10 @@ export function ProcurementInventoryCreatePoPage() {
       setError("Select a vendor.");
       return;
     }
+    if (!vendorEdd) {
+      setError("EDD is required.");
+      return;
+    }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
       supplyStateOnForm: vendorSupplyState,
     });
@@ -442,6 +447,7 @@ export function ProcurementInventoryCreatePoPage() {
         entity_code: entityCode,
         document_date: documentDate,
         payment_terms: paymentTerms,
+        expected_delivery_date: vendorEdd || null,
         approved_by_name: approvedByName,
         lines,
         stock_unit_ids: stockUnitIds,
@@ -595,6 +601,18 @@ export function ProcurementInventoryCreatePoPage() {
               value={paymentTerms}
               disabled={busy}
               onChange={(e) => setPaymentTerms(e.target.value)}
+            />
+          </FinanceField>
+
+          <FinanceField label="EDD *">
+            <Input
+              type="date"
+              required
+              className="h-8 cursor-pointer transition-colors duration-200"
+              value={vendorEdd}
+              disabled={busy}
+              onChange={(e) => setVendorEdd(e.target.value)}
+              aria-label="Expected delivery date"
             />
           </FinanceField>
 

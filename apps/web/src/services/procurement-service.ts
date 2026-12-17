@@ -916,6 +916,7 @@ export async function createPoFromOvf(
     currency_code?: string;
     payment_terms?: string | null;
     expected_delivery_date?: string | null;
+    customer_promised_delivery_date?: string | null;
     entity_code: string;
     order_ref_cache?: string | null;
     finalize?: boolean;
@@ -1810,6 +1811,7 @@ export async function createPoFromInventory(payload: {
   entity_code: string;
   document_date?: string;
   payment_terms?: string | null;
+  expected_delivery_date?: string | null;
   approved_by_name?: string | null;
   lines?: Array<{
     product_name: string;
@@ -1836,6 +1838,7 @@ export async function createPoFromInventory(payload: {
       entity_code: payload.entity_code,
       document_date: payload.document_date || null,
       payment_terms: payload.payment_terms ?? null,
+      expected_delivery_date: payload.expected_delivery_date || null,
       approved_by_name: payload.approved_by_name?.trim() || null,
       lines: payload.lines ?? [],
       stock_unit_ids: payload.stock_unit_ids ?? [],

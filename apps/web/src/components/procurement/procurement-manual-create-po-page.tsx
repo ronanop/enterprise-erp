@@ -216,6 +216,7 @@ export function ProcurementManualCreatePoPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentTerms, setPaymentTerms] = useState("Net 30 days");
+  const [vendorEdd, setVendorEdd] = useState("");
   const [nextPo, setNextPo] = useState("");
   const [peekBusy, setPeekBusy] = useState(false);
   const [peekError, setPeekError] = useState<string | null>(null);
@@ -239,7 +240,9 @@ export function ProcurementManualCreatePoPage() {
       const [vendorRows, scope, inventory] = await Promise.all([
         listVendorOptions(),
         resolveVendorOrgScope().catch(() => null),
-        listProcurementInventory().catch(() => [] as ProcurementInventoryRow[]),
+        fromInventory
+          ? listProcurementInventory().catch(() => [] as ProcurementInventoryRow[])
+          : Promise.resolve([] as ProcurementInventoryRow[]),
       ]);
       setVendors(vendorRows);
       setOrgScope(scope);
@@ -255,6 +258,7 @@ export function ProcurementManualCreatePoPage() {
           (order.document_date || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
         );
         setPaymentTerms(order.payment_terms || "Net 30 days");
+        setVendorEdd((order.expected_delivery_date || "").slice(0, 10));
         setNextPo((order.company_po_number || order.document_number || "").trim());
         const mapped = (order.lines || [])
           .filter((ln) => Number(ln.quantity) > 0)
@@ -274,7 +278,7 @@ export function ProcurementManualCreatePoPage() {
     } finally {
       setLoading(false);
     }
-  }, [orderIdParam]);
+  }, [fromInventory, orderIdParam]);
 
   useEffect(() => {
     void load();
@@ -685,6 +689,10 @@ export function ProcurementManualCreatePoPage() {
       setError("Select a vendor before previewing the PO PDF.");
       return;
     }
+    if (!vendorEdd) {
+      setError("Enter EDD before previewing the PO PDF.");
+      return;
+    }
 
     const taxPct =
       previewLines.reduce((sum, line) => sum + (Number(line.tax_rate) || 0), 0) /
@@ -697,6 +705,7 @@ export function ProcurementManualCreatePoPage() {
         {
           document_number: nextPo || "DRAFT-PO",
           document_date: documentDate,
+          expected_delivery_date: vendorEdd || null,
           company_po_number: nextPo || "DRAFT-PO",
           payment_terms: paymentTerms,
           entity_code: companyLocation.entityCode,
@@ -748,6 +757,10 @@ export function ProcurementManualCreatePoPage() {
   async function onCreatePo(mode: "draft" | "finalize") {
     if (!vendorId) {
       setError("Select a vendor.");
+      return;
+    }
+    if (!vendorEdd) {
+      setError("EDD is required.");
       return;
     }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
@@ -849,6 +862,7 @@ export function ProcurementManualCreatePoPage() {
         entity_code: entityCode,
         document_date: documentDate,
         payment_terms: paymentTerms,
+        expected_delivery_date: vendorEdd || null,
         approved_by_name: null,
         lines,
         stock_unit_ids: stockUnitIds,
@@ -919,6 +933,18 @@ export function ProcurementManualCreatePoPage() {
               value={paymentTerms}
               disabled={busy}
               onChange={(e) => setPaymentTerms(e.target.value)}
+            />
+          </FinanceField>
+
+          <FinanceField label="EDD *">
+            <Input
+              type="date"
+              required
+              className="h-8 cursor-pointer transition-colors duration-200"
+              value={vendorEdd}
+              disabled={busy}
+              onChange={(e) => setVendorEdd(e.target.value)}
+              aria-label="Expected delivery date"
             />
           </FinanceField>
         </div>
@@ -1606,6 +1632,7 @@ export function ProcurementManualCreatePoPage() {
                   dataUrl={pdfPreviewDataUrl}
                   mimeType="application/pdf"
                   viewOnly
+                  nativePdf
                   frameClassName="max-h-[70vh]"
                 />
               </div>

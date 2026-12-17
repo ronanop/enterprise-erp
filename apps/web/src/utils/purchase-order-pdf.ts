@@ -40,6 +40,8 @@ export type PurchaseOrderPdfInput = {
   orderRef?: string;
   poNumber: string;
   date: string;
+  /** Vendor expected delivery date printed under Date. */
+  vendorEdd?: string;
   billingAddress: string;
   shippingAddress: string;
   currency: "INR" | "USD";
@@ -302,6 +304,7 @@ export function purchaseOrderPdfInputFromOrder(
   order: {
     document_number: string;
     document_date: string;
+    expected_delivery_date?: string | null;
     company_po_number?: string | null;
     payment_terms?: string | null;
     approved_by_name?: string | null;
@@ -449,6 +452,7 @@ export function purchaseOrderPdfInputFromOrder(
     orderRef: (order.order_ref_cache || "").trim() || undefined,
     poNumber: companyPo || order.document_number || "PO",
     date: order.document_date || new Date().toISOString().slice(0, 10),
+    vendorEdd: (order.expected_delivery_date || "").trim() || undefined,
     billingAddress: billing,
     shippingAddress: shipping,
     currency: allUsd ? "USD" : "INR",
@@ -642,7 +646,7 @@ export async function downloadPurchaseOrderPdf(
   const gstinLineH = 4.2;
   const supplierContentH =
     11 + supplierAddressRows.length * addrLineH + 3.2 + gstinRows.length * gstinLineH + 4;
-  const metaH = Math.max(32, supplierContentH);
+  const metaH = Math.max(40, supplierContentH);
   strokeRect(doc, L, y, leftW, metaH);
   strokeRect(doc, L + leftW, y, rightW, metaH);
 
@@ -680,6 +684,7 @@ export async function downloadPurchaseOrderPdf(
     ["Service Tax No.:", dash(payload.company.serviceTaxNo)],
     ["CACHE Order No.:", dash(payload.poNumber)],
     ["Date:", formatPoDateSlash(payload.date)],
+    ["EDD:", payload.vendorEdd ? formatPoDateSlash(payload.vendorEdd) : "-"],
   ];
   const metaX = L + leftW + 2.5;
   const metaMaxW = rightW - 5;
