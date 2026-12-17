@@ -920,6 +920,7 @@ export async function createPoFromOvf(
     hold?: boolean;
     distributor_name?: string | null;
     force_new?: boolean;
+    existing_order_id?: string | null;
     freight_amount?: number;
     freight_tax_rate?: number;
     source_of_supply?: string | null;
@@ -1816,6 +1817,10 @@ export async function createPoFromInventory(payload: {
   }>;
   stock_unit_ids?: string[];
   import_line_ids?: string[];
+  existing_order_id?: string | null;
+  freight_amount?: number;
+  freight_tax_rate?: number;
+  source_of_supply?: string | null;
 }): Promise<ProcOrder> {
   const { ensureSessionBranch } = await import("@/lib/ensure-session-branch");
   const scope = await ensureSessionBranch();
@@ -1833,6 +1838,10 @@ export async function createPoFromInventory(payload: {
       lines: payload.lines ?? [],
       stock_unit_ids: payload.stock_unit_ids ?? [],
       import_line_ids: payload.import_line_ids ?? [],
+      existing_order_id: payload.existing_order_id ?? null,
+      freight_amount: payload.freight_amount ?? 0,
+      freight_tax_rate: payload.freight_tax_rate ?? 0,
+      source_of_supply: payload.source_of_supply ?? null,
     },
   });
   invalidateProcurementListCache();

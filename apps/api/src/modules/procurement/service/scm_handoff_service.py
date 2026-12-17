@@ -1470,6 +1470,10 @@ class ScmHandoffService:
         order_ref_cache: str | None = None,
         stock_unit_ids: list[UUID] | None = None,
         import_line_ids: list[UUID] | None = None,
+        existing_order_id: UUID | None = None,
+        freight_amount: float = 0,
+        freight_tax_rate: float = 0,
+        source_of_supply: str | None = None,
     ) -> ProcOrderHeader:
         """Draft PO with the next company PO number for the entity (e.g. PO/CDT/007)."""
         cid = self._scope.resolve_company_id(ctx, company_id)
@@ -1489,6 +1493,83 @@ class ScmHandoffService:
         self._assert_vendor_has_supply_state(vendor)
         approver = (approved_by_name or "").strip() or None
         order_ref = (order_ref_cache or "").strip() or None
+        if existing_order_id is not None:
+            existing = self._order_service.get_order(ctx, existing_order_id)
+            if existing is None:
+                raise NotFoundException("Purchase order not found")
+            if existing.status != OrderStatus.DRAFT.value:
+                raise ConflictException(
+                    "Only a draft purchase order can be re-edited. Roll back or reopen it first."
+                )
+            source_type = (getattr(existing, "source_document_type", None) or "").strip().lower()
+            if source_type != "inventory_initiated":
+                raise ConflictException("This purchase order cannot be re-edited from Create PO")
+            updated = self._orders.update_order(
+                ctx,
+                existing.id,
+                vendor_id=vendor_id,
+                document_date=document_date or existing.document_date,
+                payment_terms=payment_terms,
+                expected_delivery_date=expected_delivery_date,
+                entity_code=code,
+                approved_by_name=approver,
+                order_ref_cache=order_ref,
+                freight_amount=max(0.0, float(freight_amount or 0)),
+                freight_tax_rate=max(0.0, float(freight_tax_rate or 0)),
+                source_of_supply=(source_of_supply or "").strip() or None,
+            )
+            if updated is None:
+                raise ConflictException("Failed to update draft purchase order")
+            order = updated
+            line_rows = list(lines or [])
+            if line_rows:
+                uom_id = self._master.resolve_default_uom_id(ctx, cid)
+                product_map = self._master.resolve_products_by_names(
+                    ctx,
+                    company_id=cid,
+                    branch_id=order.branch_id,
+                    product_names=[str(row.get("product_name") or "") for row in line_rows],
+                    uom_id=uom_id,
+                )
+                line_payloads: list[dict] = []
+                for idx, raw in enumerate(line_rows, start=1):
+                    product_name = str(raw.get("product_name") or "").strip()
+                    qty = float(raw.get("quantity") or 0)
+                    if qty <= 0:
+                        continue
+                    unit_cost = float(raw.get("unit_cost") or 0)
+                    tax_rate = float(raw.get("tax_rate") or 0)
+                    product = product_map[(product_name or "").strip().lower() or "scm line item"]
+                    line_payloads.append(
+                        {
+                            "line_number": idx,
+                            "product_id": product.id,
+                            "product_code": scm_line_product_code(product),
+                            "product_name": product_name[:255],
+                            "quantity": qty,
+                            "uom_id": getattr(product, "uom_id", None) or uom_id,
+                            "unit_cost": unit_cost,
+                            "tax_rate": tax_rate,
+                        }
+                    )
+                if not line_payloads:
+                    raise ConflictException("Select at least one stock line with quantity > 0")
+                self._order_service.replace_draft_lines(ctx, order.id, line_payloads)
+            self._audit.log_entity_change(
+                tenant_id=ctx.tenant_id,
+                entity_name="proc_order_header",
+                entity_id=order.id,
+                operation="update_draft_from_inventory",
+                performed_by=ctx.user_id,
+                new_value={
+                    "company_po_number": order.company_po_number,
+                    "entity_code": code,
+                    "vendor_id": str(vendor_id),
+                    "line_count": len(line_rows),
+                },
+            )
+            return self._order_service.get_order(ctx, order.id)
+
         company_po_number = peek_next_company_po_number(
             self._db, company_id=cid, entity_code=code, tenant_id=ctx.tenant_id
         )
@@ -1543,6 +1624,11 @@ class ScmHandoffService:
             if not line_payloads:
                 raise ConflictException("Select at least one stock line with quantity > 0")
             self._order_service.add_lines(ctx, order.id, line_payloads)
+
+        order.freight_amount = max(0.0, float(freight_amount or 0))
+        order.freight_tax_rate = max(0.0, float(freight_tax_rate or 0))
+        order.source_of_supply = (source_of_supply or "").strip() or None
+        self._db.flush()
 
         consumed_units = self._consume_inventory_stock_units(
             ctx,
@@ -1720,6 +1806,7 @@ class ScmHandoffService:
         lines: list[dict] | None = None,
         distributor_name: str | None = None,
         force_new: bool = False,
+        existing_order_id: UUID | None = None,
         freight_amount: float = 0,
         freight_tax_rate: float = 0,
         source_of_supply: str | None = None,
@@ -1739,18 +1826,42 @@ class ScmHandoffService:
             source_document_type=self.SOURCE_DOC_TYPE,
             source_document_id=ovf_id,
         )
-        # Reuse only an open draft for this vendor. Issued/finalized POs do not block
-        # another draft. force_new skips reuse (partial qty / remainder from item plan).
+        # Reuse an open draft so reopen/re-edit keeps the same company PO number.
+        # Issued/finalized POs do not block another draft. force_new skips reuse
+        # (partial qty / remainder from item plan).
         existing = None
         if not force_new:
-            existing = next(
-                (
-                    row
-                    for row in linked
-                    if row.vendor_id == vendor_id and row.status == OrderStatus.DRAFT.value
-                ),
-                None,
-            )
+            if existing_order_id is not None:
+                existing = next(
+                    (row for row in linked if row.id == existing_order_id),
+                    None,
+                )
+                if existing is None:
+                    existing = self._order_service.get_order(ctx, existing_order_id)
+                if existing is None or existing.status != OrderStatus.DRAFT.value:
+                    raise ConflictException(
+                        "This purchase order is not an editable draft. Reopen it first; "
+                        "the company PO number stays the same."
+                    )
+            if existing is None:
+                existing = next(
+                    (
+                        row
+                        for row in linked
+                        if row.vendor_id == vendor_id
+                        and row.status == OrderStatus.DRAFT.value
+                    ),
+                    None,
+                )
+            if existing is None:
+                existing = next(
+                    (
+                        row
+                        for row in linked
+                        if row.status == OrderStatus.DRAFT.value
+                    ),
+                    None,
+                )
         order_ref = (order_ref_cache or "").strip() or None
         extra_ovf_ids = [
             oid
@@ -2690,7 +2801,7 @@ class ScmHandoffService:
     def reopen_finalize_approval(
         self, ctx: TenantContext, order_id: UUID
     ) -> ProcOrderHeader:
-        """Admin/Management reopen: pending approval, or issued PO not yet sent to vendor."""
+        """Admin/Management reopen: pending, cancelled, or issued PO not yet sent to vendor."""
         order = self._order_service.get_order(ctx, order_id)
         if not self._is_scm_finalizable(order):
             raise InvalidDocumentState(
@@ -2698,22 +2809,23 @@ class ScmHandoffService:
             )
         pending = order.status == OrderStatus.SUBMITTED.value
         issued_unsent = self._is_issued_unsent_po(order)
-        if not pending and not issued_unsent:
+        cancelled = order.status == OrderStatus.CANCELLED.value
+        if not pending and not issued_unsent and not cancelled:
             if getattr(order, "po_sent_to_vendor_at", None) is not None:
                 raise InvalidDocumentState(
                     "This PO was already sent to the vendor and cannot be reopened"
                 )
             raise InvalidDocumentState(
-                "Only a pending approval request or an issued PO not yet sent to the vendor can be reopened"
+                "Only a pending approval request, a cancelled PO, or an issued PO not yet sent to the vendor can be reopened"
             )
         if pending:
             stage = getattr(order, "scm_approval_stage", None) or "accept_po"
             self._ensure_can_decide_stage(ctx, stage)
         else:
-            # Issued but not sent: only module admin or Management may reopen.
+            # Cancelled or issued-unsent: only module admin or Management may reopen.
             if not self._approvers.can_decide_stage(ctx, "management"):
                 raise ForbiddenException(
-                    "Only admin or Management can reopen this purchase order before it is sent to the vendor"
+                    "Only admin or Management can reopen this purchase order"
                 )
         # Always restart Accept PO → Management after the PO is re-edited.
         return self._return_submitted_po_to_draft(

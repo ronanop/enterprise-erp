@@ -446,6 +446,7 @@ export function ProcurementInventoryCreatePoPage() {
         lines,
         stock_unit_ids: stockUnitIds,
         import_line_ids: importLineIds,
+        source_of_supply: vendorSupplyState || null,
       });
       router.push(`/procurement/orders/${order.id}`);
     } catch (err) {

@@ -107,21 +107,43 @@ import {
 function resolveCreatePoDraftTarget(
   ovf: ScmOvfPreview,
   distributorName: string | null | undefined,
+  orderId?: string | null,
 ): { id: string; companyPoNumber: string | null; status: string | null } | null {
+  const wanted = (orderId || "").trim();
+  if (wanted) {
+    const fromList = (ovf.purchase_orders || []).find((row) => String(row.id) === wanted);
+    if (fromList?.id) {
+      return {
+        id: String(fromList.id),
+        companyPoNumber:
+          (fromList.company_po_number || "").trim() ||
+          (fromList.document_number || "").trim() ||
+          null,
+        status: fromList.status || "draft",
+      };
+    }
+    if (ovf.purchase_order_id && String(ovf.purchase_order_id) === wanted) {
+      return {
+        id: wanted,
+        companyPoNumber: (ovf.company_po_number || "").trim() || null,
+        status: ovf.purchase_order_status || "draft",
+      };
+    }
+  }
   const distributor = (distributorName || "").trim();
   if (distributor) {
     const linked = resolvePoForDistributor(ovf, distributor);
-    if (!linked?.id) return null;
-    if ((linked.status || "").toLowerCase() !== "draft") return null;
-    const fromList = (ovf.purchase_orders || []).find((row) => String(row.id) === String(linked.id));
-    return {
-      id: String(linked.id),
-      companyPoNumber:
-        (fromList?.company_po_number || "").trim() ||
-        (linked.label || "").trim() ||
-        null,
-      status: linked.status || "draft",
-    };
+    if (linked?.id && (linked.status || "").toLowerCase() === "draft") {
+      const fromList = (ovf.purchase_orders || []).find((row) => String(row.id) === String(linked.id));
+      return {
+        id: String(linked.id),
+        companyPoNumber:
+          (fromList?.company_po_number || "").trim() ||
+          (linked.label || "").trim() ||
+          null,
+        status: linked.status || "draft",
+      };
+    }
   }
   const draft = (ovf.purchase_orders || []).find(
     (row) => (row.status || "").toLowerCase() === "draft",
@@ -723,6 +745,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
   const remainderFromStock = searchParams.get("from") === "stock-remainder";
+  const orderIdParam = (searchParams.get("orderId") || "").trim();
   const distributorParam = searchParams.get("distributor");
   const distributorStateParam = normalizeIndianState(searchParams.get("state"));
   const combineOvfIds = useMemo(() => {
@@ -740,6 +763,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const shippingMenuRef = useRef<HTMLDivElement>(null);
   const vendorAddressMenuRef = useRef<HTMLDivElement>(null);
   const ovfPdfAttachKeyRef = useRef<string | null>(null);
+  const keepCompanyPoNumberRef = useRef<string | null>(null);
   const [preview, setPreview] = useState<ScmOvfPreview | null>(null);
   const [vendors, setVendors] = useState<VendorOption[]>([]);
   const [form, setForm] = useState<PoFormState>(emptyForm);
@@ -773,6 +797,10 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const [pdfPreviewDataUrl, setPdfPreviewDataUrl] = useState<string | null>(null);
   const [scmDocuments, setScmDocuments] = useState<PendingScmCommercialDocument[]>([]);
   const [ovfDocsRefreshKey, setOvfDocsRefreshKey] = useState(0);
+  const [editingDraftOrder, setEditingDraftOrder] = useState<{
+    id: string;
+    companyPoNumber: string | null;
+  } | null>(null);
   const [usdConvertLineId, setUsdConvertLineId] = useState<string | null>(null);
   const [usdConvertRateDraft, setUsdConvertRateDraft] = useState("");
   const [usdConvertError, setUsdConvertError] = useState<string | null>(null);
@@ -1059,6 +1087,45 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         remainderFromStock,
         ovfId,
       );
+      const fromItemPlan = peekOvfPendingItemPlanPoRows(ovfId).length > 0;
+      let sessionDraftTarget =
+        fromItemPlan || remainderFromStock || combining
+          ? null
+          : resolveCreatePoDraftTarget(ovf, selectedDistributor, orderIdParam);
+      if (
+        orderIdParam &&
+        !fromItemPlan &&
+        !remainderFromStock &&
+        !combining &&
+        (sessionDraftTarget?.id !== orderIdParam ||
+          !(sessionDraftTarget?.companyPoNumber || "").trim())
+      ) {
+        try {
+          const pinned = await getPurchaseOrder(orderIdParam, { includeCommercial: false });
+          if ((pinned.status || "").toLowerCase() === "draft") {
+            sessionDraftTarget = {
+              id: pinned.id,
+              companyPoNumber:
+                (pinned.company_po_number || "").trim() ||
+                (pinned.document_number || "").trim() ||
+                null,
+              status: pinned.status,
+            };
+          }
+        } catch {
+          // Keep the list-derived draft when GET fails.
+        }
+      }
+      keepCompanyPoNumberRef.current =
+        sessionDraftTarget?.companyPoNumber?.trim() || null;
+      setEditingDraftOrder(
+        sessionDraftTarget?.id
+          ? {
+              id: sessionDraftTarget.id,
+              companyPoNumber: sessionDraftTarget.companyPoNumber,
+            }
+          : null,
+      );
       const defaultTax = normalizeTaxOption(ovf.tax_percentage, "18");
       const location =
         COMPANY_LOCATIONS.find((loc) => loc.id === "kailash-colony") ?? COMPANY_LOCATIONS[0];
@@ -1110,19 +1177,12 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
               vendorGstNumber: "",
               sourceOfSupply: "",
             };
-        const pendingItemPlanRows = peekOvfPendingItemPlanPoRows(ovfId);
-        const fromItemPlan = pendingItemPlanRows.length > 0;
-        // Item-plan / remainder Create PO always starts a new series (never reuse
-        // the prior draft for leftover qty or a different distributor state).
-        const draftTarget =
-          fromItemPlan || remainderFromStock
-            ? null
-            : resolveCreatePoDraftTarget(ovf, selectedDistributor);
+        const draftTarget = sessionDraftTarget;
         const entityFromDraftPo = companyLocationFromPoNumber(draftTarget?.companyPoNumber);
         const selectedLocation = companyLocationById(
-          current.companyLocationId ||
           entityFromDraftPo?.id ||
           companyLocationFromPoNumber(ovf.company_po_number)?.id ||
+          current.companyLocationId ||
           location.id,
         );
         const seededLines =
@@ -1163,9 +1223,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             (ovf.vendor_payment_days > 0 ? `Net ${ovf.vendor_payment_days} days` : "Net 30 days"),
           ovfNumber: ovf.ovf_no || "",
           quoteNumber: current.quoteNumber || ovf.quote_name || "",
-          companyPoNumber: draftTarget
-            ? current.companyPoNumber || draftTarget.companyPoNumber || ""
-            : current.companyPoNumber || "",
+          companyPoNumber: draftTarget?.companyPoNumber || current.companyPoNumber || "",
           customerPoNumber: current.customerPoNumber || ovf.po_number || "",
           customerPoDate:
             current.customerPoDate || toDateInputValue(ovf.po_date),
@@ -1235,13 +1293,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         return mapped.length > 0 ? mapped : [emptyLine(defaultTax)];
       });
 
-      const pendingItemPlanRows = peekOvfPendingItemPlanPoRows(ovfId);
-      const fromItemPlan = pendingItemPlanRows.length > 0;
-      // Item-plan / remainder / combine Create PO always starts a new series.
-      const draftTarget =
-        fromItemPlan || remainderFromStock || combining
-          ? null
-          : resolveCreatePoDraftTarget(ovf, selectedDistributor);
+      const draftTarget = sessionDraftTarget;
       if (draftTarget) {
         setBanner(
           `Editing draft ${draftTarget.companyPoNumber || ovf.purchase_order_number || "PO"}.`,
@@ -1274,12 +1326,12 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         setBanner(null);
       }
 
-      // New PO under the same OVF always takes the next company PO series (+1).
-      // Only reuse a number when editing that distributor's existing draft.
-      if (draftTarget?.companyPoNumber) {
+      // New PO under the same OVF takes the next series (+1). Reopen/re-edit keeps
+      // the existing company PO number and must not be overwritten by a late peek.
+      if (keepCompanyPoNumberRef.current) {
         setForm((current) => ({
           ...current,
-          companyPoNumber: draftTarget.companyPoNumber || current.companyPoNumber,
+          companyPoNumber: keepCompanyPoNumberRef.current || current.companyPoNumber,
         }));
       } else {
         const peekEntity =
@@ -1288,20 +1340,29 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         void peekNextCompanyPoNumber(peekEntity, ovf.company_id)
           .then((next) => {
             setForm((current) => {
-              // Keep peeked number when intentionally starting a new series
-              // (item-plan / remainder). Only bail if still editing a draft.
-              if (draftTarget?.companyPoNumber) {
-                return current;
+              if (keepCompanyPoNumberRef.current) {
+                return {
+                  ...current,
+                  companyPoNumber: keepCompanyPoNumberRef.current,
+                };
               }
               const currentEntity = companyLocationById(current.companyLocationId).entityCode;
               const peekedEntity = entityCodeFromCompanyPoNumber(next.company_po_number) ?? "";
               if (peekedEntity && peekedEntity !== currentEntity) {
                 void peekNextCompanyPoNumber(currentEntity, ovf.company_id)
                   .then((aligned) => {
-                    setForm((inner) => ({
-                      ...inner,
-                      companyPoNumber: aligned.company_po_number,
-                    }));
+                    setForm((inner) => {
+                      if (keepCompanyPoNumberRef.current) {
+                        return {
+                          ...inner,
+                          companyPoNumber: keepCompanyPoNumberRef.current,
+                        };
+                      }
+                      return {
+                        ...inner,
+                        companyPoNumber: aligned.company_po_number,
+                      };
+                    });
                   })
                   .catch(() => undefined);
                 return current;
@@ -1325,6 +1386,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       }
     } catch (err) {
       setPreview(null);
+      setEditingDraftOrder(null);
+      keepCompanyPoNumberRef.current = null;
       setError(
         err instanceof ApiClientError || err instanceof Error
           ? err.message
@@ -1333,7 +1396,14 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [ovfId, remainderFromStock, distributorParam, distributorStateParam, combineOvfIds]);
+  }, [
+    ovfId,
+    remainderFromStock,
+    distributorParam,
+    distributorStateParam,
+    combineOvfIds,
+    orderIdParam,
+  ]);
 
   useEffect(() => {
     void load();
@@ -1728,6 +1798,15 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     const matched = vendor.addressEntries.find(
       (entry) => entry.address.trim().toLowerCase() === addressKey,
     );
+    const sameGst =
+      (matched?.gstNumber || "").trim().toLowerCase() ===
+      currentEntry.gstNumber.toLowerCase();
+    const sameState =
+      normalizeIndianState(matched?.sourceOfSupply || matched?.billing?.state || "") ===
+      normalizeIndianState(form.sourceOfSupply);
+    if (matched && sameGst && sameState) {
+      return vendor;
+    }
     const state =
       normalizeIndianState(form.sourceOfSupply) ||
       normalizeIndianState(matched?.billing?.state) ||
@@ -1804,6 +1883,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       destinationOfSupply: location.gstState,
     }));
     setShippingMenuOpen(false);
+    // Reopen/re-edit keeps the original company PO number even if entity changes.
+    if (keepCompanyPoNumberRef.current) return;
     void refreshCompanyPoNumber(locationId, preview?.company_id);
   }
 
@@ -1905,7 +1986,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   }
 
   async function submit(mode: "draft" | "finalize") {
-    if (!preview?.can_create_po) {
+    const reuseDraftId =
+      editingDraftOrder?.id ||
+      createPoDraftTarget?.id ||
+      (preview?.purchase_orders || []).find(
+        (row) => (row.status || "").toLowerCase() === "draft",
+      )?.id ||
+      ((preview?.purchase_order_status || "").toLowerCase() === "draft"
+        ? preview?.purchase_order_id
+        : null) ||
+      null;
+    if (!preview?.can_create_po && !reuseDraftId) {
       setError(
         preview?.purchase_order_id
           ? "A purchase order already exists for this OVF."
@@ -2001,9 +2092,11 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         // Item-plan Create PO and stock-remainder always get a new PO number
         // (leftover qty must not reuse / merge into the prior draft).
         force_new:
-          remainderFromStock ||
-          combineOvfIds.length > 0 ||
-          peekOvfPendingItemPlanPoRows(ovfId).length > 0,
+          !reuseDraftId &&
+          (remainderFromStock ||
+            combineOvfIds.length > 0 ||
+            peekOvfPendingItemPlanPoRows(ovfId).length > 0),
+        existing_order_id: reuseDraftId,
         freight_amount: allLinesUsd ? 0 : freightAmount,
         freight_tax_rate:
           allLinesUsd || !form.freightTaxable ? 0 : toNumber(form.taxPercentage),
@@ -2184,16 +2277,17 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     }
   }
 
-  const disabled = !preview?.can_create_po || busy;
   const createPoDraftTarget = useMemo(() => {
     if (!preview) return null;
     const pendingItemPlan =
       typeof window !== "undefined" && peekOvfPendingItemPlanPoRows(ovfId).length > 0;
     // Item-plan and remainder flows always mint a new PO (no draft reuse).
     if (pendingItemPlan || remainderFromStock) return null;
-    return resolveCreatePoDraftTarget(preview, activeDistributorName);
-  }, [preview, activeDistributorName, remainderFromStock, ovfId]);
-  const editingDraft = Boolean(createPoDraftTarget);
+    return resolveCreatePoDraftTarget(preview, activeDistributorName, orderIdParam);
+  }, [preview, activeDistributorName, remainderFromStock, ovfId, orderIdParam]);
+  const editingDraft = Boolean(editingDraftOrder || createPoDraftTarget);
+  const canSavePo = Boolean(preview?.can_create_po || editingDraft);
+  const disabled = !canSavePo || busy;
   const blockedForInStockApproval = Boolean(
     preview &&
     !editingDraft &&
@@ -3236,7 +3330,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             onDraftDocumentsChange={setScmDocuments}
           />
 
-          {preview.can_create_po ? (
+          {canSavePo ? (
             <div className="space-y-2">
               <div ref={actionErrorRef}>
                 {error ? (

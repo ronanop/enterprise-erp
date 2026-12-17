@@ -1504,6 +1504,10 @@ def create_po_from_inventory(
         order_ref_cache=body.order_ref_cache,
         stock_unit_ids=list(body.stock_unit_ids or []),
         import_line_ids=list(body.import_line_ids or []),
+        existing_order_id=body.existing_order_id,
+        freight_amount=body.freight_amount,
+        freight_tax_rate=body.freight_tax_rate,
+        source_of_supply=body.source_of_supply,
     )
     db.commit()
     return APIResponse(
