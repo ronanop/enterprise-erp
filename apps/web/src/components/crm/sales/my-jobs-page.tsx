@@ -37,6 +37,7 @@ import {
   listQuotes,
   listSalesLeads,
   myJobEntityHref,
+  openLocalFilePreview,
   type ApprovalTask,
   type Attachment,
 } from "@/services/sales-crm-service";
@@ -630,13 +631,11 @@ export function MyJobsPage({
     }
   }
 
-  function openLocalAttachment(file: File, index: number) {
+  async function openLocalAttachment(file: File, index: number) {
     const key = `${file.name}-${index}`;
     setOpeningLocalKey(key);
     try {
-      const url = URL.createObjectURL(file);
-      window.open(url, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      await openLocalFilePreview(file);
     } catch {
       window.alert(`Could not open ${file.name}.`);
     } finally {
@@ -1566,7 +1565,7 @@ export function MyJobsPage({
                         variant="ghost"
                         className="h-7 cursor-pointer px-2"
                         disabled={openingLocalKey === key}
-                        onClick={() => openLocalAttachment(file, index)}
+                        onClick={() => void openLocalAttachment(file, index)}
                       >
                         <Eye className="size-3.5" />
                         View

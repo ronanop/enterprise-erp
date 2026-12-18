@@ -29,7 +29,7 @@ export function AttachmentDocumentCell({
   async function onView() {
     setMenuOpen(false);
     try {
-      await openAttachmentInNewTab(row.attachmentId!);
+      await openAttachmentInNewTab(row.attachmentId!, { fileName: row.name });
     } catch {
       window.alert("Could not open this attachment.");
     }

@@ -150,3 +150,13 @@ export function triggerDataUrlDownload(dataUrl: string, fileName: string): void 
   a.rel = "noopener";
   a.click();
 }
+
+/** Convert a Blob to a data URL for DocumentPreviewContent. */
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read file"));
+    reader.readAsDataURL(blob);
+  });
+}

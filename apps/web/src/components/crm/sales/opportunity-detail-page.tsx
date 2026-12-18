@@ -915,7 +915,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                     onClick={() => void onOpenReviewAttachment()}
                   >
                     <Eye className="size-3.5" />
-                    Open in new tab
+                    Open
                   </Button>
                   <Button
                     type="button"

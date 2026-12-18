@@ -2233,20 +2233,39 @@ export async function fetchAttachmentContentBase64(
   };
 }
 
-/** Open an attachment: external links/cloud URLs open directly; uploads stream via API. */
-export async function openAttachmentInNewTab(attachment: Attachment | string): Promise<void> {
+/** Open an attachment in the in-app preview dialog (download stays a separate action). */
+export async function openAttachmentInNewTab(
+  attachment: Attachment | string,
+  options?: { fileName?: string },
+): Promise<void> {
+  const { requestAttachmentPreview } = await import("@/lib/crm/attachment-preview");
+
   if (typeof attachment !== "string") {
+    const handled = requestAttachmentPreview({
+      fileName: options?.fileName || attachment.file_name || "document",
+      attachmentId: attachment.id,
+      attachment,
+    });
+    if (handled) return;
+
     const source = attachment.source ?? "upload";
     const path = attachment.file_path?.trim() ?? "";
     if (source !== "upload" || /^https?:\/\//i.test(path)) {
       window.open(path, "_blank", "noopener,noreferrer");
       return;
     }
+  } else {
+    const handled = requestAttachmentPreview({
+      fileName: options?.fileName || "document",
+      attachmentId: attachment,
+    });
+    if (handled) return;
   }
 
   const attachmentId = typeof attachment === "string" ? attachment : attachment.id;
   const knownName =
-    typeof attachment === "string" ? "download" : attachment.file_name || "download";
+    options?.fileName ||
+    (typeof attachment === "string" ? "download" : attachment.file_name || "download");
   const token = getAccessToken();
   const response = await fetch(`${env.apiUrl}${CRM_ATTACHMENTS_API}/${attachmentId}/content`, {
     headers: {
@@ -2260,13 +2279,28 @@ export async function openAttachmentInNewTab(attachment: Attachment | string): P
     throw new Error(`Failed to open attachment (${response.status})`);
   }
   const blob = await response.blob();
-  if (!isInlineSafeAttachment(knownName, blob.type)) {
-    triggerBlobDownload(blob, knownName);
+  // Fallback when preview host is not mounted: still prefer inline open over silent download.
+  if (isInlineSafeAttachment(knownName, blob.type)) {
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return;
   }
-  const url = URL.createObjectURL(blob);
-  // Do not fall back to same-tab navigation: with `noopener`, `window.open` often
-  // returns `null` even when the new tab opened successfully.
+  // Last resort — keep download available but do not auto-trigger for unsafe types
+  // without a preview shell (host should normally handle this).
+  triggerBlobDownload(blob, knownName);
+}
+
+/** Preview a local File (e.g. Outlook export before upload) in the attachment dialog. */
+export async function openLocalFilePreview(file: File): Promise<void> {
+  const { requestAttachmentPreview } = await import("@/lib/crm/attachment-preview");
+  const handled = requestAttachmentPreview({
+    fileName: file.name || "document",
+    mimeType: file.type || undefined,
+    blob: file,
+  });
+  if (handled) return;
+  const url = URL.createObjectURL(file);
   window.open(url, "_blank", "noopener,noreferrer");
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

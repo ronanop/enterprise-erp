@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import {
   formatInrPrecise,
   openAttachmentInNewTab,
+  openLocalFilePreview,
   type OvfLine,
   type OvfLineFormInput,
   type QuoteLine,
@@ -770,8 +771,9 @@ export function validateChargeAttachments(
   _customerRows: CustomerChargeRow[],
   _vendorRows: VendorChargeRow[],
 ): string | null {
-  // Customer PO / vendor quote files are carried from the opportunity / quote
-  // (view-only on the OVF form). Distributor Name is optional.
+  // Customer PO stays opportunity-sourced (view-only). Vendor quotation files
+  // can be refreshed on the draft OVF form when market prices change.
+  // Distributor Name is optional.
   return null;
 }
 
@@ -926,7 +928,7 @@ function ChargesMultiFileUpload({
     setOpeningKey(key);
     try {
       if (item.attachmentId) {
-        await openAttachmentInNewTab(item.attachmentId);
+        await openAttachmentInNewTab(item.attachmentId, { fileName: item.fileName });
         return;
       }
       const remote = (item.sourceFilePath ?? "").trim();
@@ -935,9 +937,7 @@ function ChargesMultiFileUpload({
         return;
       }
       if (item.file) {
-        const url = URL.createObjectURL(item.file);
-        window.open(url, "_blank", "noopener,noreferrer");
-        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        await openLocalFilePreview(item.file);
       }
     } catch {
       window.alert(`Could not open ${item.fileName || "file"}.`);
@@ -1488,8 +1488,12 @@ export function OvfOrderLinesSection({
                       <ChargesMultiFileUpload
                         files={row.quoteFiles}
                         disabled={disabled}
-                        allowUpload={false}
-                        addLabel="Choose files"
+                        allowUpload={!disabled}
+                        outlookOnly
+                        addLabel="Attach vendor quotation"
+                        onFilesChange={(files) =>
+                          updateVendorRow(row.key, { quoteFiles: files })
+                        }
                       />
                     </td>
                   </tr>

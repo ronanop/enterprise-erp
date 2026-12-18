@@ -1481,7 +1481,6 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         }
         additionalChargeRows={additionalChargeRows}
         customerPoOptions={customerPoOptions}
-        readOnlyLines
         disabled={saving}
       />
 

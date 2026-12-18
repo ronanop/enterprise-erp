@@ -223,7 +223,9 @@ export function DocumentRegistryListPage({
                           type="button"
                           className="cursor-pointer text-left text-primary transition-opacity duration-200 hover:underline hover:opacity-80"
                           onClick={() => {
-                            void openAttachmentInNewTab(row.attachmentId!).catch(() => {
+                            void openAttachmentInNewTab(row.attachmentId!, {
+                              fileName: row.name,
+                            }).catch(() => {
                               window.alert("Could not open this attachment.");
                             });
                           }}
