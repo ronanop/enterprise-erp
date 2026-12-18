@@ -225,6 +225,20 @@
   }
 }
 
+/* Indeterminate bar above HR report tables while data loads. */
+@keyframes report-load-bar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.report-load-bar {
+  animation: report-load-bar 1.15s ease-in-out infinite;
+}
+
 /* Respect OS reduced-motion everywhere: pulses, spinners, and transitions settle instantly. */
 @media (prefers-reduced-motion: reduce) {
   html {

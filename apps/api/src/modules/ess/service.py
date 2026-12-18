@@ -78,6 +78,12 @@ from modules.organization.models.branch import OrgBranch
 from modules.organization.models.hierarchy import OrgLocation
 from modules.payroll.service.payslip_service import PayslipService
 
+def _ess_qty(value: Decimal | float | int) -> str:
+    """Show 8.00 as 8, keep fractions like 0.5."""
+    num = float(value)
+    return str(int(num)) if num == int(num) else f"{num:g}"
+
+
 def _business_now() -> datetime:
     """Current time in the configured business timezone (aware)."""
     try:
@@ -1429,7 +1435,9 @@ class EssService:
                     display_name=_name(member),
                     title="Comp Off request",
                     detail=(
-                        f"{row.earned_date} · {row.extra_hours}h → {row.requested_days} day(s)"
+                        f"Worked {_ess_qty(row.extra_hours)} overtime hours on "
+                        f"{row.earned_date.strftime('%d %b %Y')}"
+                        f" — earns {_ess_qty(row.requested_days)} Comp Off day(s)"
                     ),
                     status=row.status,
                     occurred_at=created,

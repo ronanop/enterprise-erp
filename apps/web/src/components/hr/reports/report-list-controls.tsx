@@ -9,6 +9,29 @@ import {
   type PayrollWorkforceCategory,
 } from "@/services/payroll-management-service";
 
+/** Thin indeterminate bar above report tables while data loads. */
+export function ReportLoadingBar({
+  label = "Loading report…",
+  className,
+}: {
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn("space-y-1", className)}
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div className="relative h-1 overflow-hidden rounded-full bg-muted">
+        <div className="report-load-bar absolute inset-y-0 w-1/3 rounded-full bg-primary" />
+      </div>
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
 export type ReportWorkforceFilter = "all" | PayrollWorkforceCategory;
 
 export const REPORT_PAGE_SIZE = 10;

@@ -6,6 +6,7 @@ import { FileSpreadsheet, Loader2, RefreshCw } from "lucide-react";
 import { HrAuthBanner, HrEmptyState, HrStatusBadge } from "@/components/hr/hr-primitives";
 import {
   employeeMatchesWorkforceFilter,
+  ReportLoadingBar,
   ReportWorkforceToggle,
   useReportPaging,
   type ReportWorkforceFilter,
@@ -76,6 +77,10 @@ function statusBucket(status: string): "approved" | "rejected" | "pending" | "ot
   if (s === "draft" || s === "submitted" || s === "pending") return "pending";
   return "other";
 }
+
+const thClass =
+  "border border-border bg-muted/50 px-3 py-2 text-left align-bottom font-medium";
+const tdClass = "border border-border px-3 py-2 align-middle";
 
 async function listQueue(path: string): Promise<QueueRow[]> {
   try {
@@ -329,16 +334,15 @@ export function CycleCutReportPage() {
               Employee: r.employeeName,
               Department: r.department,
               Workforce: employeeMatchesWorkforceFilter(r.tags, "client") ? "Client" : "Office",
-              "Opening leave bal": r.openingLeaveBal,
-              "Leave applied": r.leaveApplied,
-              "Leave applied days": r.leaveAppliedDays,
-              "Leave pending": r.leavePending,
-              "Regularization applied": r.regularizationApplied,
-              "Regularization pending": r.regularizationPending,
+              "Leave — Applied": r.leaveApplied,
+              "Leave — Applied days": r.leaveAppliedDays,
+              "Leave — Pending": r.leavePending,
+              "Leave — Pending days": r.leavePendingDays,
+              "Regularization — Applied": r.regularizationApplied,
+              "Regularization — Pending": r.regularizationPending,
               Present: r.present,
               "Half day": r.half,
               OD: r.od,
-              Leave: r.leaveDays,
               Absent: r.absent,
             }))
           : filtered.map((r) => ({
@@ -446,105 +450,147 @@ export function CycleCutReportPage() {
         </span>
       </div>
 
-      {loading ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Building cycle cut…
-        </p>
-      ) : !filtered.length ? (
+      {loading ? <ReportLoadingBar label="Loading cycle cut…" /> : null}
+      {!loading && !filtered.length ? (
         <HrEmptyState
           title="No employees for this filter"
           description="Try All / Office / Client, or pick another pay cycle."
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
-              <thead className="border-b bg-muted/40 text-[11px] uppercase text-muted-foreground">
+            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+              <thead className="bg-muted/50 text-[11px] uppercase text-muted-foreground">
                 {mode === "snapshot_21" ? (
-                  <tr>
-                    <th className="px-3 py-2 font-medium">Code</th>
-                    <th className="px-3 py-2 font-medium">Employee</th>
-                    <th className="px-3 py-2 font-medium">Dept</th>
-                    <th className="px-3 py-2 font-medium text-right">Opening leave</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave applied</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave pending</th>
-                    <th className="px-3 py-2 font-medium text-right">Reg. applied</th>
-                    <th className="px-3 py-2 font-medium text-right">Reg. pending</th>
-                    <th className="px-3 py-2 font-medium text-right">Present</th>
-                    <th className="px-3 py-2 font-medium text-right">OD</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave</th>
-                    <th className="px-3 py-2 font-medium text-right">Absent</th>
-                  </tr>
+                  <>
+                    <tr>
+                      <th rowSpan={2} className={thClass}>
+                        Code
+                      </th>
+                      <th rowSpan={2} className={thClass}>
+                        Employee
+                      </th>
+                      <th rowSpan={2} className={thClass}>
+                        Dept
+                      </th>
+                      <th colSpan={2} className={`${thClass} text-center`}>
+                        Leave
+                      </th>
+                      <th colSpan={2} className={`${thClass} text-center`}>
+                        Regularization
+                      </th>
+                      <th rowSpan={2} className={`${thClass} text-right`}>
+                        Present
+                      </th>
+                      <th rowSpan={2} className={`${thClass} text-right`}>
+                        OD
+                      </th>
+                      <th rowSpan={2} className={`${thClass} text-right`}>
+                        Absent
+                      </th>
+                    </tr>
+                    <tr>
+                      <th className={`${thClass} text-right normal-case tracking-normal`}>Applied</th>
+                      <th className={`${thClass} text-right normal-case tracking-normal`}>Pending</th>
+                      <th className={`${thClass} text-right normal-case tracking-normal`}>Applied</th>
+                      <th className={`${thClass} text-right normal-case tracking-normal`}>Pending</th>
+                    </tr>
+                  </>
                 ) : (
                   <tr>
-                    <th className="px-3 py-2 font-medium">Code</th>
-                    <th className="px-3 py-2 font-medium">Employee</th>
-                    <th className="px-3 py-2 font-medium">Dept</th>
-                    <th className="px-3 py-2 font-medium text-right">Present</th>
-                    <th className="px-3 py-2 font-medium text-right">Payable</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave OK</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave rejected</th>
-                    <th className="px-3 py-2 font-medium text-right">Leave pending</th>
-                    <th className="px-3 py-2 font-medium text-right">Reg. OK</th>
-                    <th className="px-3 py-2 font-medium text-right">Reg. pending</th>
-                    <th className="px-3 py-2 font-medium text-right">OD</th>
-                    <th className="px-3 py-2 font-medium text-right">Absent</th>
-                    <th className="px-3 py-2 font-medium text-right">Closing leave</th>
+                    <th className={thClass}>Code</th>
+                    <th className={thClass}>Employee</th>
+                    <th className={thClass}>Dept</th>
+                    <th className={`${thClass} text-right`}>Present</th>
+                    <th className={`${thClass} text-right`}>Payable</th>
+                    <th className={`${thClass} text-right`}>Leave OK</th>
+                    <th className={`${thClass} text-right`}>Leave rejected</th>
+                    <th className={`${thClass} text-right`}>Leave pending</th>
+                    <th className={`${thClass} text-right`}>Reg. OK</th>
+                    <th className={`${thClass} text-right`}>Reg. pending</th>
+                    <th className={`${thClass} text-right`}>OD</th>
+                    <th className={`${thClass} text-right`}>Absent</th>
+                    <th className={`${thClass} text-right`}>Closing leave</th>
                   </tr>
                 )}
               </thead>
               <tbody>
-                {pageRows.map((r) =>
-                  mode === "snapshot_21" ? (
-                    <tr key={r.employeeId} className="border-b border-border/40">
-                      <td className="px-3 py-2 font-medium">{r.employeeCode}</td>
-                      <td className="px-3 py-2">{r.employeeName}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{r.department}</td>
-                      <td className="px-3 py-2 text-right">{r.openingLeaveBal}</td>
-                      <td className="px-3 py-2 text-right">
-                        {r.leaveApplied}
-                        <span className="text-muted-foreground"> / {r.leaveAppliedDays}d</span>
-                      </td>
-                      <td className="px-3 py-2 text-right">{r.leavePending}</td>
-                      <td className="px-3 py-2 text-right">{r.regularizationApplied}</td>
-                      <td className="px-3 py-2 text-right">{r.regularizationPending}</td>
-                      <td className="px-3 py-2 text-right">{r.present}</td>
-                      <td className="px-3 py-2 text-right">{r.od}</td>
-                      <td className="px-3 py-2 text-right">{r.leaveDays}</td>
-                      <td className="px-3 py-2 text-right">{r.absent}</td>
-                    </tr>
-                  ) : (
-                    <tr key={r.employeeId} className="border-b border-border/40">
-                      <td className="px-3 py-2 font-medium">{r.employeeCode}</td>
-                      <td className="px-3 py-2">{r.employeeName}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{r.department}</td>
-                      <td className="px-3 py-2 text-right">{r.present}</td>
-                      <td className="px-3 py-2 text-right">{r.payableLike}</td>
-                      <td className="px-3 py-2 text-right">
-                        {r.leaveApproved}
-                        <span className="text-muted-foreground"> / {r.leaveApprovedDays}d</span>
-                      </td>
-                      <td className="px-3 py-2 text-right">{r.leaveRejected}</td>
-                      <td className="px-3 py-2 text-right">{r.leavePending}</td>
-                      <td className="px-3 py-2 text-right">{r.regularizationApproved}</td>
-                      <td className="px-3 py-2 text-right">{r.regularizationPending}</td>
-                      <td className="px-3 py-2 text-right">{r.od}</td>
-                      <td className="px-3 py-2 text-right">{r.absent}</td>
-                      <td className="px-3 py-2 text-right">{r.closingLeaveBal}</td>
-                    </tr>
-                  ),
-                )}
+                {loading
+                  ? Array.from({ length: 10 }, (_, i) => (
+                      <tr key={`loading-${i}`} className="bg-card">
+                        {Array.from(
+                          { length: mode === "snapshot_21" ? 10 : 13 },
+                          (_, j) => (
+                            <td key={j} className={`${tdClass} h-10`} />
+                          ),
+                        )}
+                      </tr>
+                    ))
+                  : pageRows.map((r) =>
+                      mode === "snapshot_21" ? (
+                        <tr key={r.employeeId} className="bg-card hover:bg-muted/20">
+                          <td className={`${tdClass} font-medium`}>{r.employeeCode}</td>
+                          <td className={tdClass}>{r.employeeName}</td>
+                          <td className={`${tdClass} text-muted-foreground`}>{r.department}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.leaveApplied}
+                            {r.leaveAppliedDays > 0 ? (
+                              <span className="text-muted-foreground"> · {r.leaveAppliedDays}d</span>
+                            ) : null}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.leavePending}
+                            {r.leavePendingDays > 0 ? (
+                              <span className="text-muted-foreground"> · {r.leavePendingDays}d</span>
+                            ) : null}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.regularizationApplied}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.regularizationPending}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.present}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.od}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.absent}</td>
+                        </tr>
+                      ) : (
+                        <tr key={r.employeeId} className="bg-card hover:bg-muted/20">
+                          <td className={`${tdClass} font-medium`}>{r.employeeCode}</td>
+                          <td className={tdClass}>{r.employeeName}</td>
+                          <td className={`${tdClass} text-muted-foreground`}>{r.department}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.present}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.payableLike}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.leaveApproved}
+                            <span className="text-muted-foreground"> / {r.leaveApprovedDays}d</span>
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.leaveRejected}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.leavePending}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.regularizationApproved}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>
+                            {r.regularizationPending}
+                          </td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.od}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.absent}</td>
+                          <td className={`${tdClass} text-right tabular-nums`}>{r.closingLeaveBal}</td>
+                        </tr>
+                      ),
+                    )}
               </tbody>
             </table>
           </div>
-          {Pagination}
+          {!loading ? Pagination : null}
         </div>
       )}
-      <p className="text-[11px] text-muted-foreground">
-        Screen shows 10 rows per page. Excel export always includes the full Office/Client filter
-        result ({filtered.length} row{filtered.length === 1 ? "" : "s"}).
-      </p>
+      {!loading ? (
+        <p className="text-[11px] text-muted-foreground">
+          Screen shows 10 rows per page. Excel export always includes the full Office/Client filter
+          result ({filtered.length} row{filtered.length === 1 ? "" : "s"}).
+        </p>
+      ) : null}
     </div>
   );
 }

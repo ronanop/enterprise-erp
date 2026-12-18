@@ -18,6 +18,23 @@ from modules.hr.service.on_duty_ot_service import OnDutyRequestService, OtAllotm
 from modules.hr.service.wfh_service import WfhRequestService
 
 
+def _fmt_qty(value: object) -> str:
+    """Show 8.00 as 8, keep fractions like 0.5."""
+    try:
+        num = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return str(value)
+    if num == int(num):
+        return str(int(num))
+    return f"{num:g}"
+
+
+def _fmt_day(value: object) -> str:
+    if hasattr(value, "strftime"):
+        return value.strftime("%d %b %Y")  # type: ignore[union-attr]
+    return str(value)
+
+
 def _emp_name(master: HrMasterDataAdapter, ctx: TenantContext, employee_id: UUID) -> str:
     try:
         emp = master.get_employee(ctx, employee_id)
@@ -161,9 +178,10 @@ class HrEssInboxService:
                     document_number=None,
                     occurred_at=occurred,
                     detail=(
-                        f"Earned {row.earned_date} · {row.extra_hours}h OT → "
-                        f"{row.requested_days} day(s)"
-                        + (f" · {reason}" if reason else "")
+                        f"Worked {_fmt_qty(row.extra_hours)} overtime hours on "
+                        f"{_fmt_day(row.earned_date)} — earns "
+                        f"{_fmt_qty(row.requested_days)} Comp Off day(s)"
+                        + (f". Note: {reason}" if reason else "")
                     ),
                     pending=pending,
                     available_actions=_compoff_actions(st),

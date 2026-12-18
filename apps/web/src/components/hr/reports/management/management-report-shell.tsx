@@ -5,6 +5,7 @@ import { FileSpreadsheet, FileText, Loader2, RefreshCw } from "lucide-react";
 
 import { HrAuthBanner, HrEmptyState, HrKpiGrid } from "@/components/hr/hr-primitives";
 import {
+  ReportLoadingBar,
   ReportWorkforceToggle,
   type ReportWorkforceFilter,
 } from "@/components/hr/reports/report-list-controls";
@@ -144,9 +145,8 @@ export function ManagementReportShell({
         <HrKpiGrid items={topKpis} />
       ) : null}
 
-      {loading && empty === undefined ? (
-        <p className="text-sm text-muted-foreground">Loading report…</p>
-      ) : empty ? (
+      {loading ? <ReportLoadingBar /> : null}
+      {empty ? (
         <HrEmptyState title={empty.title} description={empty.description} />
       ) : (
         table

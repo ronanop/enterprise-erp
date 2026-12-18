@@ -6,6 +6,7 @@ import { FileSpreadsheet, FileText, Loader2, Search } from "lucide-react";
 import { HrEmptyState, HrStatusBadge } from "@/components/hr/hr-primitives";
 import {
   employeeMatchesWorkforceFilter,
+  ReportLoadingBar,
   ReportWorkforceToggle,
   useReportPaging,
   type ReportWorkforceFilter,
@@ -330,12 +331,8 @@ export function AttendanceTimesheetPanel({ directory }: Props) {
         </p>
       ) : null}
 
-      {loading && !matrix ? (
-        <div className="flex items-center gap-2 rounded-xl border border-border/70 px-4 py-10 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Building timesheet…
-        </div>
-      ) : !filtered.length ? (
+      {loading ? <ReportLoadingBar label="Loading timesheet…" className="shrink-0" /> : null}
+      {!loading && !filtered.length ? (
         <HrEmptyState
           title="No employees for this filter"
           description="Try All / Office / Client, or another period."
