@@ -79,34 +79,49 @@ class InputValidationMiddleware(BaseHTTPMiddleware):
                 status_code=413,
             )
 
-        if "application/json" in content_type:
-            body = await request.body()
-            if body:
-                try:
-                    payload = json.loads(body)
-                except json.JSONDecodeError:
-                    # Let FastAPI/Pydantic return the normal 422 for bad JSON.
-                    return await _replay(request, body, call_next)
-                try:
-                    validate_json_entries(
-                        payload,
-                        max_string_length=int(
-                            getattr(settings, "api_max_entry_string_length", 20_000) or 20_000
-                        ),
-                    )
-                except UnsafeInputError as exc:
-                    return _error(str(exc))
-            return await _replay(request, body, call_next)
+        try:
+            if "application/json" in content_type:
+                body = await request.body()
+                if body:
+                    try:
+                        payload = json.loads(body)
+                    except json.JSONDecodeError:
+                        # Let FastAPI/Pydantic return the normal 422 for bad JSON.
+                        return await _replay(request, body, call_next)
+                    try:
+                        validate_json_entries(
+                            payload,
+                            max_string_length=int(
+                                getattr(settings, "api_max_entry_string_length", 20_000)
+                                or 20_000
+                            ),
+                        )
+                    except UnsafeInputError as exc:
+                        return _error(str(exc))
+                return await _replay(request, body, call_next)
 
-        if "multipart/form-data" in content_type:
-            body = await request.body()
-            if body:
-                try:
-                    for name in extract_multipart_filenames(body):
-                        assert_safe_filename(name, required=True)
-                except UnsafeInputError as exc:
-                    return _error(str(exc))
-            return await _replay(request, body, call_next)
+            if "multipart/form-data" in content_type:
+                body = await request.body()
+                if body:
+                    try:
+                        for name in extract_multipart_filenames(body):
+                            assert_safe_filename(name, required=True)
+                    except UnsafeInputError as exc:
+                        return _error(str(exc))
+                return await _replay(request, body, call_next)
+        except Exception as exc:
+            # Proxy/client abort mid-upload (Next ~30s rewrite, browser cancel).
+            # ExceptionGroup / ClientDisconnect must not become a raw 500 HTML page.
+            name = type(exc).__name__
+            if name in {"ClientDisconnect", "ExceptionGroup", "BaseExceptionGroup"} or "ClientDisconnect" in repr(
+                exc
+            ):
+                logger.warning("client disconnected while reading body on %s %s", method, path)
+                return _error(
+                    "Upload was interrupted (timed out or cancelled). Try a smaller file or retry.",
+                    status_code=408,
+                )
+            raise
 
         return await call_next(request)
 

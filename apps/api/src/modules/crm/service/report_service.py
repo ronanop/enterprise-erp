@@ -29,7 +29,6 @@ from modules.crm.service.quote_service import QuoteService
 from modules.crm.service import report_catalog
 from modules.crm.service.selling_entity_service import SellingEntityService
 from modules.foundation.domain.value_objects import TenantContext
-from modules.foundation.repository.user_repository import UserRepository
 from modules.master_data.repository.employee_repository import EmployeeRepository
 
 _EMPLOYEE_NAME_COLUMNS = frozenset(
@@ -495,18 +494,8 @@ class CRMReportService:
                     continue
         if not ids:
             return {}
-        out: dict[str, str] = {}
-        for emp_id in ids:
-            emp = self._employees.get_by_id(ctx, emp_id)
-            if emp is None:
-                continue
-            label = " ".join(
-                part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
-            ).strip()
-            if not label:
-                label = getattr(emp, "employee_code", None) or str(emp_id)
-            out[str(emp_id)] = label
-        return out
+        names = self._employees.display_names_by_ids(ctx, ids)
+        return {str(emp_id): label for emp_id, label in names.items() if label}
 
     def _user_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
         """Resolve audit user ids (created_by / updated_by) to employee or user names."""
@@ -526,25 +515,40 @@ class CRMReportService:
         if not ids:
             return {}
 
-        users = UserRepository(self._db)
+        from modules.foundation.models.security import SecUser
+        from modules.master_data.models.employee import MasterEmployee
+
         out: dict[str, str] = {}
-        for user_id in ids:
-            label = ""
-            emp = self._employees.get_by_user_id(ctx, user_id)
-            if emp is not None:
-                label = " ".join(
-                    part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
-                ).strip()
-                if not label:
-                    label = getattr(emp, "employee_code", None) or ""
-            if not label:
-                user = users.get_by_id(ctx.tenant_id, user_id)
-                if user is not None:
-                    label = (getattr(user, "display_name", None) or "").strip() or (
-                        getattr(user, "email", None) or ""
-                    )
+        emp_rows = list(
+            self._db.scalars(
+                select(MasterEmployee).where(
+                    MasterEmployee.user_id.in_(list(ids)),
+                    MasterEmployee.tenant_id == ctx.tenant_id,
+                    MasterEmployee.is_deleted.is_(False),
+                )
+            ).all()
+        )
+        for emp in emp_rows:
+            if emp.user_id is None:
+                continue
+            label = f"{emp.first_name or ''} {emp.last_name or ''}".strip() or (
+                emp.employee_code or ""
+            )
             if label:
-                out[str(user_id)] = label
+                out[str(emp.user_id)] = label
+
+        missing = [uid for uid in ids if str(uid) not in out]
+        if missing:
+            for user in self._db.scalars(
+                select(SecUser).where(
+                    SecUser.id.in_(missing),
+                    SecUser.tenant_id == ctx.tenant_id,
+                    SecUser.is_deleted.is_(False),
+                )
+            ).all():
+                label = (user.display_name or user.email or "").strip()
+                if label:
+                    out[str(user.id)] = label
         return out
 
     def _next_report_code(self, company_id: UUID) -> str:
@@ -724,7 +728,11 @@ class CRMReportService:
         }
         companies = self._companies_by_id(ctx, company_id)
         need_timeline_stage = "current_stage" in set(columns or [])
-        timeline = OpportunityTimelineService(self._db) if need_timeline_stage else None
+        stage_by_opp: dict[UUID, str | None] = {}
+        if need_timeline_stage and opps:
+            stage_by_opp = OpportunityTimelineService(self._db).current_milestone_titles_batch(
+                ctx, company_id, opps
+            )
         rows: list = []
         for opp in opps:
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
@@ -740,14 +748,10 @@ class CRMReportService:
                 # Prefer opportunity values when both exist (e.g. product_type);
                 # lead-only fields fill via fallback on _ReportRow.
                 sources.append(lead)
-            if timeline is not None:
-                try:
-                    stage_title = timeline.current_milestone_title(ctx, opp.id)
-                except Exception:
-                    stage_title = None
-                if stage_title:
-                    # First source wins — put timeline stage ahead of ORM current_stage.
-                    sources.insert(0, SimpleNamespace(current_stage=stage_title))
+            stage_title = stage_by_opp.get(opp.id) if need_timeline_stage else None
+            if stage_title:
+                # First source wins — put timeline stage ahead of ORM current_stage.
+                sources.insert(0, SimpleNamespace(current_stage=stage_title))
             rows.append(_ReportRow(*sources))
         return rows
 

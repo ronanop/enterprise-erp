@@ -263,18 +263,6 @@ class OpportunityTimelineService:
         lead = self._leads.get(ctx, opp.lead_id) if opp.lead_id else None
         quotes = self._quotes.list_quotes(ctx, opp.company_id, opportunity_id=opportunity_id)
         ovfs = self._ovfs.list_ovfs(ctx, opp.company_id, opportunity_id=opportunity_id)
-        quote = next((q for q in quotes if q.quote_stage == "accepted"), None) or (
-            quotes[0] if quotes else None
-        )
-        ovf = ovfs[0] if ovfs else None
-
-        entity_labels: dict[UUID, str] = {opp.id: opp.opportunity_code or "Opportunity"}
-        for q in quotes:
-            entity_labels[q.id] = f"Quote {q.quote_no}"
-        for o in ovfs:
-            entity_labels[o.id] = f"OVF {o.ovf_no}"
-        if lead is not None:
-            entity_labels[lead.id] = getattr(lead, "lead_code", None) or "Lead"
 
         related_ids = [opportunity_id, *[q.id for q in quotes], *[o.id for o in ovfs]]
         if lead is not None:
@@ -314,6 +302,123 @@ class OpportunityTimelineService:
                 user_ids.add(task.decided_by)
 
         user_names = self._resolve_users(ctx.tenant_id, user_ids)
+        return self._assemble_timeline(
+            opp,
+            lead=lead,
+            quotes=quotes,
+            ovfs=ovfs,
+            history_rows=history_rows,
+            approval_tasks=approval_tasks,
+            user_names=user_names,
+        )
+
+    def current_milestone_titles_batch(
+        self,
+        ctx: TenantContext,
+        company_id: UUID,
+        opportunities: list,
+    ) -> dict[UUID, str | None]:
+        """Bulk Current State titles for CRM report runs (avoids per-row timeline I/O)."""
+        from collections import defaultdict
+
+        if not opportunities:
+            return {}
+
+        opp_ids = [opp.id for opp in opportunities]
+        lead_ids = [opp.lead_id for opp in opportunities if getattr(opp, "lead_id", None)]
+        leads_by_id = {
+            lead.id: lead
+            for lead in (
+                self._leads.list_by_ids(ctx, company_id, lead_ids) if lead_ids else []
+            )
+        }
+        all_quotes = self._quotes.list_quotes(ctx, company_id, opportunity_ids=opp_ids)
+        quotes_by_opp: dict[UUID, list] = defaultdict(list)
+        for quote in all_quotes:
+            if quote.opportunity_id is not None:
+                quotes_by_opp[quote.opportunity_id].append(quote)
+
+        all_ovfs = self._ovfs.list_ovfs(ctx, company_id, opportunity_ids=opp_ids)
+        ovfs_by_opp: dict[UUID, list] = defaultdict(list)
+        for ovf in all_ovfs:
+            if ovf.opportunity_id is not None:
+                ovfs_by_opp[ovf.opportunity_id].append(ovf)
+
+        related_ids: list[UUID] = list(opp_ids)
+        related_ids.extend(q.id for q in all_quotes)
+        related_ids.extend(o.id for o in all_ovfs)
+        related_ids.extend(lead_ids)
+
+        history_by_entity: dict[UUID, list] = defaultdict(list)
+        for row in self._history.list_for_entities(ctx, related_ids):
+            history_by_entity[row.entity_id].append(row)
+
+        approvals_by_entity: dict[UUID, list] = defaultdict(list)
+        for task in self._approvals.list_for_entity_ids(ctx, company_id, related_ids):
+            approvals_by_entity[task.entity_id].append(task)
+
+        out: dict[UUID, str | None] = {}
+        for opp in opportunities:
+            quotes = list(quotes_by_opp.get(opp.id, []))
+            ovfs = list(ovfs_by_opp.get(opp.id, []))
+            lead = leads_by_id.get(opp.lead_id) if getattr(opp, "lead_id", None) else None
+            related = [opp.id, *[q.id for q in quotes], *[o.id for o in ovfs]]
+            if lead is not None:
+                related.append(lead.id)
+            history_rows: list = []
+            for rid in related:
+                history_rows.extend(history_by_entity.get(rid, []))
+            history_rows.sort(
+                key=lambda row: row.performed_at.timestamp() if row.performed_at else 0.0
+            )
+            approval_tasks: list = []
+            for rid in related:
+                approval_tasks.extend(approvals_by_entity.get(rid, []))
+
+            payload = self._assemble_timeline(
+                opp,
+                lead=lead,
+                quotes=quotes,
+                ovfs=ovfs,
+                history_rows=history_rows,
+                approval_tasks=approval_tasks,
+                user_names={},
+            )
+            current: str | None = None
+            for event in payload.get("events") or []:
+                title = _normalize_current_state_title(
+                    event.get("title") if isinstance(event, dict) else None
+                )
+                if not title or title not in _CURRENT_STATE_TITLES:
+                    continue
+                current = title
+            out[opp.id] = current
+        return out
+
+    def _assemble_timeline(
+        self,
+        opp,
+        *,
+        lead,
+        quotes: list,
+        ovfs: list,
+        history_rows: list,
+        approval_tasks: list,
+        user_names: dict[UUID, str],
+    ) -> dict:
+        opportunity_id = opp.id
+        quote = next((q for q in quotes if q.quote_stage == "accepted"), None) or (
+            quotes[0] if quotes else None
+        )
+        ovf = ovfs[0] if ovfs else None
+
+        entity_labels: dict[UUID, str] = {opp.id: opp.opportunity_code or "Opportunity"}
+        for q in quotes:
+            entity_labels[q.id] = f"Quote {q.quote_no}"
+        for o in ovfs:
+            entity_labels[o.id] = f"OVF {o.ovf_no}"
+        if lead is not None:
+            entity_labels[lead.id] = getattr(lead, "lead_code", None) or "Lead"
 
         def task_action_for_send(action: str | None, entity_type: str | None) -> str | None:
             key = (action or "").strip().lower()

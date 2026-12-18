@@ -227,12 +227,28 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unhandled exception on %s %s", request.method, request.url.path)
         origin = request.headers.get("origin")
         headers: dict[str, str] = {}
         if origin:
             headers["Access-Control-Allow-Origin"] = origin
             headers["Access-Control-Allow-Credentials"] = "true"
+        # ClientDisconnect / ExceptionGroup from aborted uploads must not surface
+        # as opaque HTML 500s ("Server error while saving").
+        exc_name = type(exc).__name__
+        if exc_name in {"ClientDisconnect", "ExceptionGroup", "BaseExceptionGroup"} or (
+            "ClientDisconnect" in repr(exc)
+        ):
+            logger.warning(
+                "client disconnected on %s %s", request.method, request.url.path
+            )
+            return JSONResponse(
+                status_code=408,
+                content=ErrorResponse(
+                    message="Upload was interrupted (timed out or cancelled). Try again."
+                ).model_dump(),
+                headers=headers,
+            )
+        logger.exception("unhandled exception on %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=ErrorResponse(message="Internal server error").model_dump(),
