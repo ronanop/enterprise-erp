@@ -84,7 +84,7 @@ describe("payslipFigures LOP repair", () => {
     expect(figures.net).toBe(figures.monthlyGross - 3000);
     expect(figures.monthlyDeductions).toBe(3000);
     expect(figures.deductions.some((r) => /edli/i.test(r.label))).toBe(false);
-    expect(figures.deductions.some((r) => r.label === "Other / Allowance")).toBe(true);
+    expect(figures.deductions.some((r) => /other/i.test(r.label))).toBe(false);
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
     // Yearly figure still uses full-month rate × 12 (not shown on slip tables)
@@ -141,10 +141,11 @@ describe("YTD + projection joining window", () => {
       [nov, dec],
       structure,
     );
-    // Nov + Dec posted; Aug–Oct gap-filled at full recurring into YTD.
+    // Nov + Dec posted; Aug–Oct gap-filled at full recurring earn + EE ded into YTD.
     const decEarned = Math.round((155257 * 23.5) / 30);
     expect(ctx.missingMonths).toBe(3);
     expect(ctx.ytdEarnings).toBe(155257 + decEarned + 155257 * 3);
+    expect(ctx.ytdDeductions).toBeGreaterThanOrEqual(3000 * 2);
     expect(ctx.ytdLabel.toLowerCase()).toContain("august");
     expect(ctx.projectionLabel.toLowerCase()).toContain("august");
     const figures = payslipFigures(dec, structure);

@@ -6,7 +6,9 @@ import {
   createPayslipPdf,
   payslipFigures,
   payslipPdfContext,
+  monthlyTdsByIncomeShare,
   payslipProjection,
+  payslipRowAmount,
   resolveTotalWorkingDays,
   type PayslipPdfContext,
 } from "@/utils/payslip-pdf";
@@ -198,9 +200,8 @@ describe("payslipFigures", () => {
     expect(figures.deductions.map((row) => row.label)).toEqual([
       "Employee PF",
       "Professional Tax",
-      "Other / Allowance",
     ]);
-    // Total Deduction (B) stays employee-only; Other/Allowance (ex-admin) listed but not summed.
+    // Total Deduction (B) stays employee-only; no Other / Allowance row.
     expect(figures.monthlyDeductions).toBe(3800);
     expect(figures.deductions.some((row) => /edli/i.test(row.label))).toBe(false);
     // Dec 2025 ceiling ₹15k → ER 12% (EPS+EPF) = 1800 (ignore stale labeled 3600)
@@ -378,7 +379,7 @@ describe("payslipProjection", () => {
     expect(figures.employerEdli).toBe(125);
     expect(figures.employerAdmin).toBe(125);
     expect(figures.deductions.some((row) => /edli/i.test(row.label))).toBe(false);
-    expect(figures.deductions.some((row) => row.label === "Other / Allowance")).toBe(true);
+    expect(figures.deductions.some((row) => /other/i.test(row.label))).toBe(false);
     expect(figures.monthlyDeductions).toBe(3000);
     expect(figures.employerEps + figures.employerEpf).toBe(3000);
     expect(
@@ -706,7 +707,9 @@ describe("payslipProjection", () => {
     expect(ctx.missingMonths).toBe(5);
     expect(ctx.ytdMonths).toBe(1 + 5);
     expect(ctx.ytdEarnings).toBe(193717 + 197000 * 5);
-    expect(ctx.ytdNet).toBe(191917 + 197000 * 5);
+    // Gap months also get recurring EE deductions (PF 1800).
+    expect(ctx.ytdDeductions).toBe(1800 + 1800 * 5);
+    expect(ctx.ytdNet).toBe(191917 + (197000 - 1800) * 5);
   });
 
   it("shows display-only Tax and gap-fills YTD for Aug joiner with Nov-only slip", () => {
@@ -771,13 +774,109 @@ describe("payslipProjection", () => {
     );
     expect(ctx.missingMonths).toBe(3); // Aug–Oct
     expect(ctx.ytdEarnings).toBe(197000 + 197000 * 3);
-    expect(ctx.ytdNet).toBe(194000 + 197000 * 3);
-    const { figures, projection } = buildPayslipView(nov, ctx);
+    expect(ctx.ytdDeductions).toBe(3000 + 3000 * 3);
+    expect(ctx.ytdPf).toBe(3000 * 4);
+    expect(ctx.ytdNet).toBe(194000 + (197000 - 3000) * 3);
+    const view = buildPayslipView(nov, ctx);
+    const { figures, projection } = view;
     expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
+    const other = figures.deductions.find((row) => /other/i.test(row.label));
+    expect(other?.label).toBe("Other / Allowance");
+    expect(other?.blank).toBe(true);
+    expect(payslipRowAmount(other!, (n) => `Rs. ${n}`)).toBe("");
+    expect(figures.deductions[figures.deductions.length - 1]).toBe(other);
     expect(figures.monthlyDeductions).toBe(3000);
     expect(figures.net).toBe(194000);
     expect(projection.monthTds).toBeGreaterThan(0);
     expect(projection.earnings).toBe((ctx.ytdEarnings ?? 0) + 197000 * 4);
+    // YTD Total Deductions = 4 months PF + this month's Tax; Projected = YTD + 4×PF + balance TDS.
+    expect(view.ytdDeductions).toBe(12000 + projection.monthTds);
+    expect(view.ytdNet).toBe((ctx.ytdNet ?? 0) - projection.monthTds);
+    expect(projection.deductions).toBe(
+      (view.ytdDeductions ?? 0) + 3000 * 4 + projection.tax.balanceTds,
+    );
+    expect(projection.net).toBe(projection.earnings - projection.deductions);
+  });
+
+  it("keeps the Tax row (₹0) on a low-pay month and orders PF, Tax, Other / Allowance", () => {
+    const low = slip({
+      gross: 13133,
+      totalDeductions: 1096,
+      net: 12037,
+      deductions: [{ label: "Employee PF", amount: 1096 }],
+      earnings: [
+        { label: "Basic", amount: 8000 },
+        { label: "HRA", amount: 4000 },
+        { label: "Special Allowance", amount: 1133 },
+      ],
+    });
+    const { figures, projection } = buildPayslipView(
+      low,
+      context({ monthsLeft: 6, ytdEarnings: 998108, ytdFromApi: false }),
+    );
+    expect(projection.monthTds).toBe(0);
+    const labels = figures.deductions.map((row) => row.label);
+    expect(labels).toEqual(["Employee PF", "Tax", "Other / Allowance"]);
+    expect(figures.deductions.find((row) => row.label === "Tax")?.monthly).toBe(0);
+    expect(figures.monthlyDeductions).toBe(1096);
+  });
+
+  it("computes month TDS as this month's income share of the balance tax", () => {
+    // Low-pay month: net before TDS 12,037 < 20,000 → TDS 0, balance deferred.
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 235320,
+        currentMonthGross: 13133,
+        futureGrossPool: 6 * 196995,
+        mandatoryDeductions: 1096,
+      }),
+    ).toBe(0);
+    // Net 23,200 (>= 20,000) → income share applies.
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 235320,
+        currentMonthGross: 25000,
+        futureGrossPool: 6 * 196995,
+        mandatoryDeductions: 1800,
+      }),
+    ).toBe(4875); // 235,320 × 25,000 ÷ (25,000 + 11,81,970) = 4,874.6 → 4,875
+    // Last month (March): low-pay rule off, full balance (capped at gross - mandatory).
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 15000,
+        currentMonthGross: 15000,
+        futureGrossPool: 0,
+        mandatoryDeductions: 1800,
+        isLastMonth: true,
+      }),
+    ).toBe(13200);
+    // Full-pay month == balance / (months left + 1).
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 70000,
+        currentMonthGross: 100000,
+        futureGrossPool: 600000,
+        mandatoryDeductions: 1800,
+      }),
+    ).toBe(10000);
+    // Guardrail (last month): never more than gross - mandatory deductions.
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 50000,
+        currentMonthGross: 20000,
+        futureGrossPool: 0,
+        mandatoryDeductions: 1800,
+        isLastMonth: true,
+      }),
+    ).toBe(18200);
+    expect(
+      monthlyTdsByIncomeShare({
+        balanceTax: 91000,
+        currentMonthGross: 25000,
+        futureGrossPool: 1350000,
+        mandatoryDeductions: 1800,
+      }),
+    ).toBe(1655);
   });
 
   it("prefers backend fySummary over client recalculation", () => {

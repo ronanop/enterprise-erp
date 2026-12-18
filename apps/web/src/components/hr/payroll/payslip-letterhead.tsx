@@ -5,6 +5,7 @@ import { amountInIndianWords } from "@/utils/purchase-order-amount-words";
 import {
   buildPayslipView,
   capitalizeWords,
+  payslipRowAmount,
   type PayslipMoneyRow,
   type PayslipPdfContext,
 } from "@/utils/payslip-pdf";
@@ -69,7 +70,7 @@ function MoneyTable({
             rows.map((row) => (
               <tr key={row.label} className="border-b border-border/70">
                 <td className="px-2 py-1">{row.label}</td>
-                <td className="px-2 py-1 text-right tabular-nums">{formatInr(row.monthly)}</td>
+                <td className="px-2 py-1 text-right tabular-nums">{payslipRowAmount(row, formatInr)}</td>
               </tr>
             ))
           )}
@@ -97,7 +98,7 @@ export function PayslipLetterhead({
   slip: PayslipRecord;
   ctx: PayslipPdfContext;
 }) {
-  const { figures, projection } = buildPayslipView(slip, ctx);
+  const { figures, projection, ytdDeductions, ytdNet } = buildPayslipView(slip, ctx);
   const tax = projection.tax;
   const nextMonthTds =
     ctx.nextMonths.length > 0 ? Math.round(projection.nextTds / ctx.nextMonths.length) : 0;
@@ -232,12 +233,9 @@ export function PayslipLetterhead({
           <p className="text-[11px] font-semibold">
             Year To Date {(ctx.ytdLabel || ctx.yearLabel) ? `(${ctx.ytdLabel || ctx.yearLabel})` : ""}
           </p>
-          <p className="mb-1 text-[10px] text-muted-foreground">
-            Posted slips + missing months at full recurring salary (no gap-month deductions)
-          </p>
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
-          <FieldLine label="Total Deductions" value={moneyOrBlank(ctx.ytdDeductions)} />
-          <FieldLine label="Net Salary Paid" value={moneyOrBlank(ctx.ytdNet)} />
+          <FieldLine label="Total Deductions" value={moneyOrBlank(ytdDeductions)} />
+          <FieldLine label="Net Salary Paid" value={moneyOrBlank(ytdNet)} />
           <FieldLine label="Tax Deduction (TDS)" value={formatInr(tax.ytdTds)} />
           <FieldLine label="PF (Employee)" value={moneyOrBlank(ctx.ytdPf)} />
           <FieldLine label="Professional Tax" value={moneyOrBlank(ctx.ytdProfessionalTax)} />

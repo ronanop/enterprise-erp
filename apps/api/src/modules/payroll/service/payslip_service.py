@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from uuid import UUID
 
 from sqlalchemy import select
@@ -47,17 +48,23 @@ class PayslipService:
     def _month_key_for_slip(self, row: PayPayslip) -> str:
         meta = row.payslip_json if isinstance(row.payslip_json, dict) else {}
         period_meta = meta.get("period") if isinstance(meta.get("period"), dict) else {}
-        start = str(period_meta.get("start") or "")[:7]
-        if len(start) == 7 and start[4] == "-":
-            return start
+        # Salary month = payroll anchor month (PAY-YYYY-MM), NOT the 21st-of-previous-month
+        # start date — otherwise "September" (21 Aug–20 Sep) lands in August and every
+        # FY / YTD / months-left calculation is off by one month.
+        coded = re.match(r"^PAY-(\d{4})-(\d{2})$", str(period_meta.get("code") or ""))
+        if coded:
+            return f"{coded.group(1)}-{coded.group(2)}"
         period_row = self._db.scalar(
             select(PayPayrollPeriod).where(
                 PayPayrollPeriod.id == row.payroll_period_id,
                 PayPayrollPeriod.is_deleted.is_(False),
             )
         )
-        if period_row is not None:
+        if period_row is not None and period_row.payroll_year and period_row.payroll_month:
             return f"{period_row.payroll_year}-{int(period_row.payroll_month):02d}"
+        start = str(period_meta.get("start") or "")[:7]
+        if len(start) == 7 and start[4] == "-":
+            return start
         return ""
 
     def _month_tds_for_line(
@@ -310,10 +317,11 @@ class PayslipService:
 
         out: list[PayslipResponse] = []
         month_key = ""
-        if period.start_date is not None:
-            month_key = f"{period.start_date.year}-{int(period.start_date.month):02d}"
-        elif getattr(period, "payroll_year", None) and getattr(period, "payroll_month", None):
+        # Anchor (salary) month first — see _month_key_for_slip.
+        if getattr(period, "payroll_year", None) and getattr(period, "payroll_month", None):
             month_key = f"{period.payroll_year}-{int(period.payroll_month):02d}"
+        elif period.start_date is not None:
+            month_key = f"{period.start_date.year}-{int(period.start_date.month):02d}"
 
         for line in lines:
             emp = self._db.scalar(

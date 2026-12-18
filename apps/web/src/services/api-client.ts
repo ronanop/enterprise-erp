@@ -48,6 +48,11 @@ export function humanizeUserError(
     return "Your session expired. Sign in again.";
   }
 
+  // Org-scope 403s are not RBAC problems — say so instead of "ask an admin to grant access".
+  if (/(company|branch) scope mismatch|no access to this (company|branch)|company context required/.test(lower)) {
+    return "This record belongs to a different company or branch than the one you're working in. Switch company from the top-left selector and try again.";
+  }
+
   if (
     status === 403 ||
     lower.includes("missing permission") ||

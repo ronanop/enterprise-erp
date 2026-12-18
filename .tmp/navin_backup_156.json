@@ -1,0 +1,814 @@
+{
+ "attendance": [
+  [
+   "d300a6d6-edd2-455f-b48d-9eb4cd5fef7a",
+   "2026-11-30",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "1cea5d2b-c580-40d6-9551-ece3fbf18fca",
+   "2026-10-10",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "03b9d94b-8aa3-4e1a-b495-591a398fd2cb",
+   "2026-10-11",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "2b3811f1-91b9-4f15-a080-9abacf8f9ac5",
+   "2026-10-14",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "95fa4921-85c5-4fb9-ad1f-22362d9a0943",
+   "2026-10-12",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "4c513b1d-0b25-4e19-b4f1-629cad89abcd",
+   "2026-10-16",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "78a978ec-9354-4b19-896a-ae11eef0d7fb",
+   "2026-10-31",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "3996f425-e02c-4b50-8af1-fccb61015b98",
+   "2026-11-07",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "000a89fa-5611-4929-bca6-cf2eb5a32351",
+   "2026-11-08",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "07a80eb2-9d40-4cde-9e58-da68225bd5dd",
+   "2026-11-14",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "926139a1-077b-425d-8562-5cdaf35bce8c",
+   "2026-11-15",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "e4118859-be7a-48c5-b477-d3091715e671",
+   "2026-11-24",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "31a41d9a-c2a7-4dba-9a9e-61fe0ff7038f",
+   "2026-11-27",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "40d5b69d-9259-40e8-b65b-264b92d56b8a",
+   "2026-11-10",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "b6838443-de12-43c6-88f5-b292ba1d13c8",
+   "2026-11-12",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "46aade23-6273-4e4f-9255-2acf989b5738",
+   "2026-10-26",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "cbddfa21-07f0-4512-b722-2c2569d80e4c",
+   "2026-11-16",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "d250b16d-0182-49b1-a01d-4bf42a41831d",
+   "2026-11-17",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "d7b5d063-296e-46df-8f50-a761a6be54f5",
+   "2026-11-13",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "06a392fb-734e-4b10-a5a3-3d7d8b1a9c7b",
+   "2026-10-05",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "23704be8-7c86-4960-9b8d-390d54bd7d27",
+   "2026-10-04",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "2f896d14-9b01-4b78-845b-08c6b6642f99",
+   "2026-11-18",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "3d039648-f5ba-4580-982a-4ab6fed60d83",
+   "2026-11-06",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "3db26003-0f40-43c1-8f68-8c666f4aa514",
+   "2026-11-20",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "48e833f0-9e3d-46b5-81ea-c4a2e630a54c",
+   "2026-11-23",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "571eec56-f503-4ffc-8bc3-c41c302c5857",
+   "2026-10-08",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "57218e43-a910-4588-b486-e599be29e77d",
+   "2026-11-11",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "59c3b125-cd7b-4bcd-802a-06ff10986320",
+   "2026-10-03",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "5be5ebbe-a6c9-46bc-93b9-1e1b5576cc41",
+   "2026-10-19",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "6ad98f6a-5c15-4e24-9810-5ee9adcf6593",
+   "2026-10-24",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "7376888e-9393-476b-a2c6-7d12fe9ffc9f",
+   "2026-11-28",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "74e7b4f4-1fe4-4f52-8a95-9e53b3ee5bb1",
+   "2026-11-22",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "75479446-f335-4234-a5f1-9a9073bd1307",
+   "2026-11-04",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "7a127acf-f178-4a7d-871a-1004e83445db",
+   "2026-11-01",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "7cb90dd4-1f36-40a8-80e9-10f97caaa59f",
+   "2026-11-25",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "7f4455d3-af09-4260-b50f-fe3d8346c781",
+   "2026-10-30",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "901000d3-d909-4d72-b9cd-a07fdebf0c03",
+   "2026-10-06",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "95ff8cde-8218-4682-b547-f7dad924e62a",
+   "2026-10-25",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "97fffb0f-22e8-4502-9940-cc26260739dc",
+   "2026-10-15",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "9e61bc7a-bb7f-4eb8-9ec0-d74d8a854180",
+   "2026-10-20",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "a0602ab1-3b38-419d-a6f2-0321c68c239a",
+   "2026-10-09",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "a976e076-9845-456e-942d-e5b76660bcb8",
+   "2026-10-02",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "aa2740fe-4702-4ac8-a11c-63c7bb6b04d5",
+   "2026-11-21",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "addfc86b-99ab-4eff-8503-4f46ce74ae28",
+   "2026-10-01",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "bbab2a7d-e9e3-474a-8a55-28a5776e0663",
+   "2026-10-17",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "c35922ee-49bb-4a2d-bfe9-34a5ba7a6d95",
+   "2026-11-05",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "15b5e4ab-2018-407a-a2df-c39dfdbc3f6d",
+   "2026-11-19",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "ddfa137f-eab1-4ccb-a052-74d001d5db09",
+   "2026-11-09",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "e0867b3a-585e-4291-bb5a-755b643d25e5",
+   "2026-11-26",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "f4b54db6-02f4-4407-82ac-814e519d90e9",
+   "2026-10-18",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "ff3dcbfb-94ad-4ba1-bbb6-5dce2fcc2b71",
+   "2026-10-07",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "2c4406b0-8f73-4fc5-a700-099c5b889686",
+   "2026-11-29",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "3b0820d5-4d79-4ef5-8905-de9e3f1f1aa6",
+   "2026-10-28",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "57f9086d-9a8a-4e25-a922-7e61bcab4bc7",
+   "2026-11-02",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "6a7ab448-5d66-4dd4-9596-5c8fe93528fb",
+   "2026-10-23",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "aa701fdc-ded0-4238-9dbf-7535bcfec8ec",
+   "2026-10-29",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "e2cf070a-6b89-41d7-8293-a505ff552739",
+   "2026-10-27",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "e5d358f6-1755-4f26-a8f4-78364200915b",
+   "2026-10-21",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "f9bed76a-8f46-4c17-8a6d-ba10ad018934",
+   "2026-10-22",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "6cc29aff-ba49-4fa2-929a-4dd2f3d7cf24",
+   "2026-08-11",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "b2a68682-2362-4c4b-95d5-1e70b00b0cd2",
+   "2026-08-12",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "a1c239f6-dee5-4bc8-838b-95727047f065",
+   "2026-08-13",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "4cc6bced-2547-439b-ad53-7cb35792e7bb",
+   "2026-08-14",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "37f09be2-542f-4afd-9b12-cdb8323f1fa5",
+   "2026-08-15",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "2226b0b6-db74-41ae-a67e-759c78aa6d57",
+   "2026-08-16",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "f1ff98ae-acb2-424f-8bf6-6a38d0513353",
+   "2026-08-17",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "eb9ab9bd-2c96-45ba-9df0-202155727db1",
+   "2026-08-18",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "a735afac-cb24-4b0c-a2fd-03b45cbaf633",
+   "2026-08-19",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "69cc695b-210e-491e-88fe-b092c6de91e3",
+   "2026-08-20",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "3e96dd6c-66fb-4629-9cf2-7409293a071b",
+   "2026-08-21",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "9cc90c41-1dbc-4b84-9e1f-f58acc1606c8",
+   "2026-08-22",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "f4a79ae3-54e7-4dfa-addb-9eaae9df85d0",
+   "2026-08-23",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "9659c6e8-1ec6-4d1c-9f8a-80be0ac67331",
+   "2026-08-24",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "51aa5168-2a30-4b73-bca7-3a02da03c1a9",
+   "2026-08-25",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "a87f8bf1-00d0-4246-8904-0e94385a06f7",
+   "2026-08-26",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "f7922403-1d8f-4128-9f0d-b092073de717",
+   "2026-08-27",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "3f235c3d-512f-47f7-be38-e23db20450a2",
+   "2026-08-28",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "b9fe4960-c537-456f-96f4-7073b040d3ec",
+   "2026-08-29",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "53255f5f-cffa-4ade-b50c-1c8d689c13e4",
+   "2026-08-30",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "b7e64291-1e73-4395-9b77-9da20d4a259b",
+   "2026-08-31",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "5a74191e-372e-48a4-97c8-2bafd92d024f",
+   "2026-09-01",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "fdb770a1-2a55-404a-a2db-25fec6145f9a",
+   "2026-09-02",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "9f861939-577f-4769-994a-ab3be59597b2",
+   "2026-09-03",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "a3671a9f-6be2-473c-9e13-175c3f98bada",
+   "2026-09-04",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "17450c9a-1e91-4a20-9690-be783e4f5612",
+   "2026-09-05",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "fece7988-05ff-446a-8f9b-12b58a6f0c0c",
+   "2026-09-06",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "3045884f-c585-4990-8dbb-790282038d5c",
+   "2026-09-07",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "1d467ad4-544c-42c0-a7eb-3fc056ff1b55",
+   "2026-09-08",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "63cc4f9c-e63f-4f1f-a9dc-6384ad7319be",
+   "2026-09-09",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "f09b3240-da35-41f5-9648-b95cb89813c2",
+   "2026-09-10",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "5b8174fb-11e5-4082-ad2b-7afe339a9121",
+   "2026-09-11",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "d04dff96-7a6b-4883-8c25-734a3e980e26",
+   "2026-09-12",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "e78334de-b50a-4617-8111-b9e89f16cdd2",
+   "2026-09-13",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "3b3523fe-7866-4170-895d-e14bfebfc30f",
+   "2026-09-14",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "7824a754-6a40-4424-a6c7-21a87b4f8ec5",
+   "2026-09-15",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "f80e7ebd-462e-4fe3-a4d9-f81e207b93da",
+   "2026-09-16",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "7f69e8a0-06f4-4c01-9e74-402f123aceb1",
+   "2026-09-18",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "ef4703fe-f44e-4a0b-af77-947413b4b055",
+   "2026-09-19",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "da6fa9e7-72cf-4070-be34-e043ea228a86",
+   "2026-09-20",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "a8997113-94b3-445e-9c9b-5b8b4a5c7e37",
+   "2026-09-21",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "ac03836a-8de7-4552-a73e-a043cdd80f4a",
+   "2026-09-22",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "d97d6dee-cd08-4dc9-a1d8-85c0f087e20d",
+   "2026-09-23",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "33c751a8-be8f-4e9a-8f11-d527030f94d8",
+   "2026-09-24",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "cc8ff182-f51c-4599-8b95-e668ee57c6cb",
+   "2026-09-25",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "b434b3ae-688b-4f26-8b8d-93c3ff362d91",
+   "2026-09-26",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "479a8854-3c64-4b8e-8516-f9c78107135d",
+   "2026-09-27",
+   "week_off",
+   "manual",
+   "auto-week-off: weekly off policy"
+  ],
+  [
+   "2b1d81a3-2cf7-4c96-931b-b8820b421c53",
+   "2026-09-28",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "a4433215-3808-4988-a7c5-232ab156a0b7",
+   "2026-09-29",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "bed16df5-9159-4488-a5f5-84a1d68de177",
+   "2026-09-30",
+   "present",
+   "manual",
+   "Bulk present: DOJ-to-date salary test (VPL5381)"
+  ],
+  [
+   "ee685eaa-aea7-4d6a-a8cd-f2b72bdab9f7",
+   "2026-09-17",
+   "miss_punch",
+   "biometric",
+   "biometric:GED7252300231 | punches=1 | mode_sessions=1 | shift=67aa7d78-9adb-4b00-aefd-2cce95ea1b6b"
+  ],
+  [
+   "f820e35b-63ad-496f-8215-9f5a5d0fe3c5",
+   "2026-10-13",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ],
+  [
+   "781ea1f8-fe23-4c2a-823a-3718329c5bdf",
+   "2026-11-03",
+   "present",
+   "manual",
+   "Bulk present: Oct/Nov salary test (VPL5381)"
+  ]
+ ],
+ "salaries": [
+  [
+   "8b1723f4-6150-48f1-a8d5-dff1a10bb01b",
+   "d8a4c97d-fb4d-4806-a6f6-87ca95c1e22a",
+   "2026-11-23",
+   "2400000.0000",
+   "200000.0000",
+   "active"
+  ],
+  [
+   "3389f93d-489d-4e07-978d-2a14269d489b",
+   "d8a4c97d-fb4d-4806-a6f6-87ca95c1e22a",
+   "2026-11-30",
+   "2400000.0000",
+   "200000.0000",
+   "active"
+  ],
+  [
+   "6efd672f-084f-4b07-a9be-9f9b01a8cd0b",
+   "823149d4-ccbc-474a-b701-332b23b87a6c",
+   "2026-12-08",
+   "2400000.0000",
+   "200000.0000",
+   "active"
+  ]
+ ]
+}

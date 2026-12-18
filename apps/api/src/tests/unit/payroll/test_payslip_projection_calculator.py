@@ -117,9 +117,11 @@ def test_june_joiner_projection_counts_missing_months_from_june():
             recurring_deductions_ex_tds=Decimal("3800"),
         )
     )
-    # YTD = 2 posted + 4 gap months at full recurring (no gap deductions).
+    # YTD = 2 posted + 4 gap months at full recurring earnings + EE deductions.
     assert summary["ytd"]["earnings"] == 78_000 * 6
-    assert summary["ytd"]["net"] == 74_200 * 2 + 78_000 * 4
+    # Posted (3800×2) + gap (3800×4) + current-month estimated TDS folded into deductions.
+    assert summary["ytd"]["deductions"] == 3_800 * 6 + summary["ytd"]["tds"]
+    assert summary["ytd"]["net"] == 74_200 * 2 + (78_000 - 3_800) * 4 - summary["ytd"]["tds"]
     assert summary["ytd"]["months"] == 6
     assert summary["projection"]["missing_months"] == 4  # Jun–Sep
     assert summary["projection"]["earnings"] == 780_000
@@ -142,9 +144,10 @@ def test_aug_joiner_nov_only_ytd_gap_fills_aug_sep_oct():
     )
     assert summary["projection"]["missing_months"] == 3
     assert summary["ytd"]["earnings"] == 197_000 * 4
-    # Gap months add full recurring to net; current-month estimated TDS still folds into YTD net.
-    assert summary["ytd"]["net"] == 194_000 + 197_000 * 3 - summary["ytd"]["tds"]
-    assert summary["ytd"]["pf_employee"] == 3_000  # posted-only
+    # Gap months add recurring EE deductions (PF); current-month estimated TDS still folds in.
+    assert summary["ytd"]["deductions"] == 3_000 + 3_000 * 3 + summary["ytd"]["tds"]
+    assert summary["ytd"]["net"] == 194_000 + (197_000 - 3_000) * 3 - summary["ytd"]["tds"]
+    assert summary["ytd"]["pf_employee"] == 3_000 * 4
     assert summary["projection"]["earnings"] == 197_000 * 8  # Aug–Mar
 
 
@@ -186,9 +189,10 @@ def test_scenario_c_lop_counted_once_in_projection():
             recurring_deductions_ex_tds=Decimal("1800"),
         )
     )
-    # YTD = Nov (LOP-reduced) + Aug–Oct gap at full recurring; LOP not subtracted again.
+    # YTD = Nov (LOP-reduced) + Aug–Oct gap at full recurring earn/ded; LOP not subtracted again.
     assert summary["ytd"]["earnings"] == 193_717 + 197_000 * 3
-    assert summary["ytd"]["net"] == 191_917 + 197_000 * 3 - summary["ytd"]["tds"]
+    assert summary["ytd"]["deductions"] == 5_083 + 1_800 * 3 + summary["ytd"]["tds"]
+    assert summary["ytd"]["net"] == 191_917 + (197_000 - 1_800) * 3 - summary["ytd"]["tds"]
     assert summary["ytd"]["lop"] == 3_283
     assert summary["projection"]["earnings"] == summary["ytd"]["earnings"] + 197_000 * 4
     assert summary["projection"]["earnings"] != summary["ytd"]["earnings"] + 197_000 * 4 - 3_283
@@ -290,3 +294,124 @@ def test_projection_is_joining_to_fy_end_not_annualised():
     assert summary["projection"]["earnings"] != 197_000 * 12
     annual = summary["projection"]["earnings"]
     assert summary["tax"]["estimated_annual_tax"] == int(tds_for_the_year(Decimal(annual)))
+
+
+def _sept_posted():
+    return tuple(
+        _month(k, gross=196995, net=195195, deductions=1800, pf=1800)
+        for k in ("2026-04", "2026-05", "2026-06", "2026-07", "2026-08")
+    ) + (_month("2026-09", gross=13133, net=12037, deductions=1096, pf=1096),)
+
+
+def test_low_pay_month_has_zero_tds_and_defers_balance():
+    """Sept slip: net before TDS 12,037 < 20,000 -> TDS 0; whole balance spread over Oct-Mar."""
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-09",
+            fiscal_start_month=4,
+            posted=_sept_posted(),
+            recurring_earnings=Decimal("196995"),
+            recurring_deductions_ex_tds=Decimal("1800"),
+        )
+    )
+    annual = summary["tax"]["estimated_annual_tax"]
+    assert annual > 0
+    assert summary["projection"]["month_tds"] == 0
+    assert summary["tax"]["ytd_tds"] == 0
+    assert summary["tax"]["balance_tds"] == annual
+    assert summary["projection"]["carry_forward_shortfall"] == 0
+    assert summary["projection"]["next_month_tds"] == -(-annual // 6)
+
+
+def test_month_tds_income_share_when_net_at_or_above_threshold():
+    from modules.payroll.domain.payslip_projection_calculator import monthly_tds_by_income_share
+
+    # Full-pay month == balance / (months left + 1).
+    tds, shortfall = monthly_tds_by_income_share(
+        balance_tax=Decimal("70000"),
+        current_month_gross=Decimal("100000"),
+        future_gross_pool=Decimal("600000"),
+        mandatory_deductions=Decimal("1800"),
+    )
+    assert tds == Decimal("10000")
+    assert shortfall == 0
+    # User's demo: June, 25k gross, net before TDS 23,200 >= 20k -> income share.
+    demo, demo_short = monthly_tds_by_income_share(
+        balance_tax=Decimal("91000"),
+        current_month_gross=Decimal("25000"),
+        future_gross_pool=Decimal("1350000"),
+        mandatory_deductions=Decimal("1800"),
+    )
+    assert demo == Decimal("1655")
+    assert demo_short == 0
+    # Exactly 20,000 net is NOT below the threshold.
+    edge, _ = monthly_tds_by_income_share(
+        balance_tax=Decimal("91000"),
+        current_month_gross=Decimal("21800"),
+        future_gross_pool=Decimal("1350000"),
+        mandatory_deductions=Decimal("1800"),
+    )
+    assert edge > 0
+    # Nothing owed -> nothing deducted.
+    assert monthly_tds_by_income_share(
+        balance_tax=Decimal("0"),
+        current_month_gross=Decimal("25000"),
+        future_gross_pool=Decimal("1350000"),
+        mandatory_deductions=Decimal("0"),
+    ) == (Decimal("0"), Decimal("0"))
+
+
+def test_low_pay_month_below_20k_is_zero_but_last_month_recovers_balance():
+    from modules.payroll.domain.payslip_projection_calculator import monthly_tds_by_income_share
+
+    low, low_short = monthly_tds_by_income_share(
+        balance_tax=Decimal("50000"),
+        current_month_gross=Decimal("20000"),
+        future_gross_pool=Decimal("600000"),
+        mandatory_deductions=Decimal("1800"),
+    )
+    assert (low, low_short) == (Decimal("0"), Decimal("0"))
+
+    # Last month (March): low-pay rule off; whole balance, capped at gross - mandatory.
+    march, march_short = monthly_tds_by_income_share(
+        balance_tax=Decimal("50000"),
+        current_month_gross=Decimal("20000"),
+        future_gross_pool=Decimal("0"),
+        mandatory_deductions=Decimal("1800"),
+        is_last_month=True,
+    )
+    assert march == Decimal("18200")
+    assert march_short == Decimal("31800")
+
+    full_march, full_short = monthly_tds_by_income_share(
+        balance_tax=Decimal("39220"),
+        current_month_gross=Decimal("196995"),
+        future_gross_pool=Decimal("0"),
+        mandatory_deductions=Decimal("1800"),
+        is_last_month=True,
+    )
+    assert full_march == Decimal("39220")
+    assert full_short == 0
+
+
+def test_march_recovers_full_balance_on_actual_income():
+    """March slip: tax on actual full-year income minus TDS already deducted."""
+    months = [f"2026-{m:02d}" for m in range(4, 13)] + ["2027-01", "2027-02"]
+    posted = tuple(
+        _month(k, gross=196995, net=190000, deductions=1800 + 30000, tds=30000, pf=1800)
+        for k in months
+    ) + (_month("2027-03", gross=196995, net=195195, deductions=1800, pf=1800),)
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2027-03",
+            fiscal_start_month=4,
+            posted=posted,
+            recurring_earnings=Decimal("196995"),
+            recurring_deductions_ex_tds=Decimal("1800"),
+        )
+    )
+    annual = summary["tax"]["estimated_annual_tax"]
+    deducted = 30000 * 11
+    assert summary["projection"]["balance_months"] == 0
+    assert summary["projection"]["month_tds"] == max(0, annual - deducted)
+    assert summary["tax"]["balance_tds"] == 0

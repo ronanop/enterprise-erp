@@ -6,17 +6,25 @@ prefer API `fy_summary` when present.
 Rules:
 - YTD starts as sum of finalized/processed payslip values (generated/issued).
   Eligible months from joining → current with no slip at all are gap-filled into
-  YTD Total Earnings and Net Salary Paid at full recurring salary (no PF/TDS/LOP
-  for those gap months). YTD PF / PT / LOP stay posted-only.
+  YTD Total Earnings, Total Deductions (recurring EE ex-TDS, typically PF), and
+  Net at full recurring rates (no LOP on gap months). YTD PF is also gap-filled
+  at the last posted monthly PF rate. YTD PT / LOP stay posted-only. TDS for gap
+  months is not imputed (current-month tax estimate stays as today).
 - Annual projection starts from the joining month, not the full financial year:
   projection period = max(FY start, joining month) → FY end (e.g. June joining
     in Apr–Mar FY = June–March, 10 months). Never April for a mid-FY joiner,
   and never a 12-month annualisation of a mid-FY joiner.
   Prior-year joiner: window starts at FY start (1 Apr).
 - Projected earnings = YTD (posted + gap-fill) + recurring × remaining FY months
-  after the current month. Gap months are not double-counted.
+  after the current month. Gap months are not double-counted in earnings or
+  recurring deductions.
   Months with a draft/void slip are not filled.
     - Current-month LOP already in YTD gross must not be subtracted again.
+- Current-month TDS (when none is posted) = balance tax × this month's gross ÷ (this month's
+  gross + full salary for remaining months), capped at gross − mandatory EE deductions;
+  the unrecovered part stays in the balance (see `monthly_tds_by_income_share`).
+  Low-pay months (net before TDS < ₹20,000) carry TDS 0 and defer the tax; the last FY month
+  (e.g. March) always recovers the full balance on actual full-year income.
 - Employer contributions are never employee deductions.
 - Tax regime must be supplied by the caller (never assumed silently beyond default).
 """
@@ -35,6 +43,8 @@ from modules.payroll.domain.salary_structure_calculator import (
 )
 
 TaxRegime = Literal["new", "old"]
+# Net payable (before TDS) below this → no TDS that month (deferred), except in the FY's last month.
+LOW_PAY_TDS_THRESHOLD = Decimal("20000")
 _PROCESSED = frozenset({"generated", "issued"})
 
 
@@ -72,10 +82,51 @@ class ProjectionInput:
     recurring_deductions_ex_tds: Decimal = Decimal("0")
     one_time_earnings: Decimal = Decimal("0")  # current-slip bonus/arrear etc., counted once
     current_month_tds: Decimal | None = None  # None → compute; else use posted
+    # Income-share TDS inputs (None → read from the current month's posted snapshot).
+    current_month_gross: Decimal | None = None  # actual earned gross this month (after LOP)
+    current_month_mandatory_deductions: Decimal | None = None  # EE PF + ESI + PT + LWF
+    low_pay_tds_threshold: Decimal = LOW_PAY_TDS_THRESHOLD
     basic_yearly: Decimal = Decimal("0")
     hra_yearly: Decimal = Decimal("0")
     section_80c: Decimal = Decimal("0")
     section_80d: Decimal = Decimal("0")
+
+
+def monthly_tds_by_income_share(
+    *,
+    balance_tax: Decimal,
+    current_month_gross: Decimal,
+    future_gross_pool: Decimal,
+    mandatory_deductions: Decimal,
+    is_last_month: bool = False,
+    low_pay_threshold: Decimal = LOW_PAY_TDS_THRESHOLD,
+) -> tuple[Decimal, Decimal]:
+    """This month's TDS = balance tax × (this month's gross ÷ remaining income pool).
+
+    remaining pool = this month's actual gross + full salary for the months still to come.
+    A full-pay month gives balance ÷ (months left + 1); a low-pay (LOP) month gives a
+    proportionally smaller TDS and the rest is recovered later (it stays in the balance).
+    Low-pay rule: when net payable before TDS (gross − mandatory deductions) is below
+    ``low_pay_threshold`` (₹20,000), TDS for that month is 0 and the whole balance is
+    deferred. Not applied in the last month of the FY — there the full balance (tax on
+    actual full-year income − TDS already deducted) is deducted.
+    Guardrail: TDS never exceeds (gross − mandatory deductions) so net pay cannot go
+    below zero; the unrecovered part is returned as carry-forward shortfall.
+
+    Returns (final_month_tds, carry_forward_shortfall).
+    """
+    balance = max(_d(0), _d(balance_tax))
+    actual = max(_d(0), _d(current_month_gross))
+    pool = actual + max(_d(0), _d(future_gross_pool))
+    if balance <= 0 or actual <= 0 or pool <= 0:
+        return _d(0), _d(0)
+    net_before_tds = actual - max(_d(0), _d(mandatory_deductions))
+    if not is_last_month and net_before_tds < _d(low_pay_threshold):
+        return _d(0), _d(0)
+    raw = round_up_rupee(balance * actual / pool)
+    ceiling = max(_d(0), actual - max(_d(0), _d(mandatory_deductions)))
+    final = min(raw, rupee(ceiling))
+    return final, max(_d(0), raw - final)
 
 
 def fy_start_key(month_key: str, fiscal_start_month: int = 4) -> str:
@@ -410,7 +461,7 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     proj_end = fy_end_key(current, fiscal)
     projection_months_total = len(month_keys_between(proj_start, proj_end))
     # Eligible months (joining → current) with no payslip of any status:
-    # gap-fill into YTD earnings + net at full recurring (no deductions).
+    # gap-fill YTD earnings + recurring EE deductions (ex-TDS) + net.
     posted_any_keys = {
         (row.month_key or "")[:7]
         for row in (inp.posted or ())
@@ -419,9 +470,19 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     missing_months = len(
         [k for k in month_keys_between(proj_start, current) if k not in posted_any_keys]
     )
-    gap_fill = recurring_earnings * Decimal(missing_months)
-    ytd_earnings = ytd_earnings + gap_fill
-    ytd_net = ytd_net + gap_fill
+    gap_earn = recurring_earnings * Decimal(missing_months)
+    gap_ded = recurring_ex_tds * Decimal(missing_months)
+    ytd_earnings = ytd_earnings + gap_earn
+    ytd_deductions = ytd_deductions + gap_ded
+    ytd_net = ytd_net + gap_earn - gap_ded
+    pf_rate = _d(0)
+    for row in reversed(pool):
+        if _d(row.pf_employee) > 0:
+            pf_rate = _d(row.pf_employee)
+            break
+    if pf_rate <= 0:
+        pf_rate = recurring_ex_tds
+    ytd_pf = ytd_pf + pf_rate * Decimal(missing_months)
     ytd_months = ytd_months + missing_months
     # Remaining FY months only — gap months already sit inside YTD.
     projected_earnings = ytd_earnings + recurring_earnings * Decimal(months_left)
@@ -450,14 +511,31 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
         taxable = max(_d(0), projected_earnings - standard_deduction)
         estimated_annual_tax = tds_for_the_year(projected_earnings)
 
+    carry_forward_shortfall = _d(0)
     if inp.current_month_tds is not None:
         month_tds = max(_d(0), _d(inp.current_month_tds))
     elif current_had_tds:
         month_tds = posted_month_tds
     else:
-        open_months = max(1, months_left + 1)
         balance_before = max(_d(0), estimated_annual_tax - ytd_tds_posted)
-        month_tds = round_up_rupee(balance_before / Decimal(open_months))
+        current_row = next((row for row in pool if row.month_key[:7] == current), None)
+        current_actual = _d(current_row.gross) if current_row is not None else _d(0)
+        if inp.current_month_gross is not None:
+            current_actual = max(_d(0), _d(inp.current_month_gross))
+        if inp.current_month_mandatory_deductions is not None:
+            mandatory = max(_d(0), _d(inp.current_month_mandatory_deductions))
+        elif current_row is not None:
+            mandatory = max(_d(0), _d(current_row.pf_employee) + _d(current_row.professional_tax))
+        else:
+            mandatory = _d(0)
+        month_tds, carry_forward_shortfall = monthly_tds_by_income_share(
+            balance_tax=balance_before,
+            current_month_gross=current_actual,
+            future_gross_pool=recurring_earnings * Decimal(months_left),
+            mandatory_deductions=mandatory,
+            is_last_month=months_left == 0,
+            low_pay_threshold=_d(inp.low_pay_tds_threshold),
+        )
 
     ytd_tds = ytd_tds_posted if current_had_tds else ytd_tds_posted + month_tds
     # When TDS was injected for the current month, fold it into YTD deductions/net.
@@ -476,7 +554,7 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
 
     projected_deductions = (
         ytd_deductions
-        + recurring_ex_tds * Decimal(months_left + missing_months)
+        + recurring_ex_tds * Decimal(months_left)
         + _d(remaining_tds_total)
     )
     projected_net = projected_earnings - projected_deductions
@@ -503,6 +581,7 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
             "net": _money(projected_net),
             "tds_year": _money(estimated_annual_tax),
             "month_tds": _money(month_tds),
+            "carry_forward_shortfall": _money(carry_forward_shortfall),
             "balance_months": months_left,
             "remaining_tds_total": remaining_tds_total,
             "remaining_net_total": remaining_net_total,
