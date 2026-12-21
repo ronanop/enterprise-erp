@@ -141,6 +141,10 @@ class CompanyService:
         existing = self.get(ctx, row_id)
         if existing.locked:
             raise ConflictException("Company account is locked pending approval")
+        if "account_owner_id" in fields:
+            next_owner = fields.get("account_owner_id")
+            if next_owner != existing.account_owner_id and not self._crm_admin.is_admin(ctx):
+                raise ForbiddenException("Only CRM admins can change Account Manager Owner")
         if "custom_fields" in fields:
             effective = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
             fields["custom_fields"] = CrmSettingsService.sanitize_custom_fields(

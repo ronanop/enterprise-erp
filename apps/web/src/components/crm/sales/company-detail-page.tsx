@@ -27,6 +27,7 @@ import {
 import { CrmCustomFieldsReadOnly } from "@/components/crm/sales/crm-custom-fields-section";
 import { CompanyAccessPanel } from "@/components/crm/sales/company-access-panel";
 import { CompanyGstRegistrationsPanel } from "@/components/crm/sales/company-gst-registrations-panel";
+import { CrmAdminAccountManagerField } from "@/components/crm/sales/crm-admin-account-manager-field";
 import { FollowupFormDialog } from "@/components/crm/sales/followup-form-dialog";
 import { MeetingFormDialog } from "@/components/crm/sales/meeting-form-dialog";
 import { MeetingsDataTable } from "@/components/crm/sales/meetings-data-table";
@@ -133,14 +134,18 @@ function formatFollowupTaskDeadline(row: CrmFollowup): string {
 
 function CompanyProfileReadOnly({
   company,
+  employees,
   employeeName,
   marketingEventName,
   headOfficeGstin,
+  onAccountOwnerSaved,
 }: {
   company: Company;
+  employees: Option[];
   employeeName: (id: string | null) => string;
   marketingEventName?: string;
   headOfficeGstin?: string | null;
+  onAccountOwnerSaved?: (next: { ownerId: string | null; ownerName: string | null }) => void;
 }) {
   const ownerLabel = (id: string | null, serverName?: string | null) => {
     // Prefer API-resolved name (works when the owner is missing from /crm/members).
@@ -160,9 +165,12 @@ function CompanyProfileReadOnly({
       <CrmSection title="Account Information" icon={Building2}>
         <div className="grid gap-4 lg:grid-cols-2 lg:gap-x-10">
           <div className="space-y-3">
-            <CompanyReadOnlyField
-              label="Account Manager Owner"
-              value={ownerLabel(company.account_owner_id, company.account_owner_name)}
+            <CrmAdminAccountManagerField
+              companyId={company.id}
+              ownerId={company.account_owner_id}
+              ownerName={company.account_owner_name}
+              employees={employees}
+              onSaved={onAccountOwnerSaved}
             />
             <CompanyReadOnlyField label="First Name *" value={textOrDash(company.first_name)} />
             <CompanyReadOnlyField label="Company ID" value={textOrDash(company.account_number)} />
@@ -353,11 +361,23 @@ export function CompanyDetailPage({ companyAccountId }: { companyAccountId: stri
               <CompanyAccessPanel companyAccountId={company.id} />
               <CompanyProfileReadOnly
                 company={company}
+                employees={employees}
                 employeeName={employeeName}
                 marketingEventName={
                   marketingEvents.find((event) => event.id === company.marketing_event_id)?.label
                 }
                 headOfficeGstin={headOfficeGstin}
+                onAccountOwnerSaved={({ ownerId, ownerName }) => {
+                  setCompany((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          account_owner_id: ownerId,
+                          account_owner_name: ownerName,
+                        }
+                      : prev,
+                  );
+                }}
               />
               <CompanyGstRegistrationsPanel companyAccountId={company.id} />
             </>

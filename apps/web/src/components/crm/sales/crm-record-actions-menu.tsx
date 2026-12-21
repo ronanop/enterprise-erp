@@ -6,8 +6,6 @@ import { Copy, Download, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { CrmEntityShareDialog } from "@/components/crm/sales/crm-entity-share-dialog";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { RowActionsItem, RowActionsMenu } from "@/components/ui/row-actions-menu";
-import { useAuthUser } from "@/hooks/use-auth-user";
-import { canDeleteCrmRecords } from "@/lib/crm/crm-module-access";
 import { ApiClientError } from "@/services/api-client";
 
 type Props = {
@@ -25,6 +23,8 @@ type Props = {
   onDelete: () => Promise<void>;
   onDeleted?: () => void;
   cloneDisabled?: boolean;
+  /** Soft-delete to Recycle Bin. Default true; company accounts stay admin-only. */
+  allowDelete?: boolean;
 };
 
 export function CrmRecordActionsMenu({
@@ -41,9 +41,8 @@ export function CrmRecordActionsMenu({
   onDelete,
   onDeleted,
   cloneDisabled,
+  allowDelete = true,
 }: Props) {
-  const { user, adminModuleKeys } = useAuthUser();
-  const canDelete = canDeleteCrmRecords(adminModuleKeys, user?.userType);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -149,7 +148,7 @@ export function CrmRecordActionsMenu({
             Export
           </RowActionsItem>
         ) : null}
-        {canDelete ? (
+        {allowDelete ? (
           <RowActionsItem
             destructive
             onClick={() => {
@@ -174,7 +173,7 @@ export function CrmRecordActionsMenu({
       <ConfirmDialog
         open={deleteOpen}
         title={`Delete ${entityLabel.toLowerCase()}`}
-        description={`Remove ${entityName}? This soft-deletes the record.`}
+        description={`Move ${entityName} to the Recycle Bin? Only a CRM admin can restore it within 30 days.`}
         tone="destructive"
         confirmLabel="Delete"
         busy={busy}

@@ -1092,7 +1092,8 @@ class LeadService:
                     blueprint._auto_raise_doc_approval(ctx, opp, doc="sow")
 
     def delete(self, ctx: TenantContext, lead_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         lead = self.get(ctx, lead_id)
         if lead.locked:
             raise ConflictException("Lead is locked pending approval")

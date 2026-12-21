@@ -169,7 +169,8 @@ class QuoteService:
         return row
 
     def delete(self, ctx: TenantContext, quote_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         quote = self.get(ctx, quote_id)
         if quote.locked:
             raise ConflictException("Quote is locked pending approval")
