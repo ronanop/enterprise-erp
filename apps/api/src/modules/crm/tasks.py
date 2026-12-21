@@ -259,6 +259,25 @@ def refresh_customer_satisfaction() -> dict:
         db.close()
 
 
+@celery_app.task(name="crm.recycle_bin_purge")
+@system_job("crm.recycle_bin_purge", window="day")
+def recycle_bin_purge() -> dict:
+    """Drop CRM recycle-bin attachments past the 30-day restore window."""
+    from database.session import SessionLocal
+    from modules.crm.service.recycle_bin_service import RecycleBinService
+
+    db = SessionLocal()
+    try:
+        counts = RecycleBinService(db).purge_expired(limit=500)
+        db.commit()
+        return {"status": "ok", **counts}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 @celery_app.task(name="crm.retry_sales_conversion")
 def retry_sales_conversion() -> dict:
     from sqlalchemy import select

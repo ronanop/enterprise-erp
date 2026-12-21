@@ -37,6 +37,7 @@ import {
   listQuotes,
   listSalesLeads,
   myJobEntityHref,
+  openLocalFilePreview,
   type ApprovalTask,
   type Attachment,
 } from "@/services/sales-crm-service";
@@ -140,6 +141,24 @@ function stepTrackingLabel(task: ApprovalTask): string {
   if (role) return `Sent to ${role} step owners`;
   if (action) return `Sent for ${action}`;
   return "Sent to step owners — awaiting action";
+}
+
+/** Dense subtitle: who raised the job and what it is for. */
+function jobSummaryLines(task: ApprovalTask): string[] {
+  const lines: string[] = [];
+  const requester = (task.requested_by_name || "").trim();
+  if (requester) lines.push(`Requested by ${requester}`);
+  const purpose = (task.purpose || "").trim();
+  const entity = (task.entity_label || "").trim();
+  if (purpose) {
+    lines.push(`For: ${purpose}`);
+  } else if (entity) {
+    const action = (task.action_label || "").trim();
+    lines.push(action ? `For: ${action} · ${entity}` : `For: ${entity}`);
+  } else if ((task.action_label || "").trim()) {
+    lines.push(`For: ${task.action_label!.trim()}`);
+  }
+  return lines;
 }
 
 type PricingDraft = {
@@ -612,13 +631,11 @@ export function MyJobsPage({
     }
   }
 
-  function openLocalAttachment(file: File, index: number) {
+  async function openLocalAttachment(file: File, index: number) {
     const key = `${file.name}-${index}`;
     setOpeningLocalKey(key);
     try {
-      const url = URL.createObjectURL(file);
-      window.open(url, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      await openLocalFilePreview(file);
     } catch {
       window.alert(`Could not open ${file.name}.`);
     } finally {
@@ -926,6 +943,11 @@ export function MyJobsPage({
                         >
                           {task.title}
                         </Link>
+                        {jobSummaryLines(task).map((line) => (
+                          <p key={line} className="mt-0.5 text-[11px] text-muted-foreground">
+                            {line}
+                          </p>
+                        ))}
                         {isRequesterTracking ? (
                           <p className="mt-0.5 text-[11px] text-muted-foreground">
                             {stepTrackingLabel(task)}
@@ -938,101 +960,78 @@ export function MyJobsPage({
                         {task.created_at ? shortTime(task.created_at) : "-"}
                       </td>
                       <td className="px-3 py-2.5 align-middle">
-                        {task.status === "pending" && isRequesterTracking ? (
-                          <span className="inline-flex rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                            Awaiting step owners
-                          </span>
-                        ) : task.status === "pending" && canAction ? (
-                          <div className="flex flex-nowrap items-center justify-end gap-1.5 whitespace-nowrap">
-                            {task.entity_type === "quote" ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={downloadingQuoteId === task.id}
-                                  title="Download quotation PDF"
-                                  className="cursor-pointer"
-                                  onClick={() => void downloadQuotePdf(task)}
-                                >
-                                  <Download className="size-3.5" />
-                                  {downloadingQuoteId === task.id ? "PDF…" : "PDF"}
-                                </Button>
-                                {(quoteVendorQuotesByTask[task.id] ?? []).map((row) => {
-                                  const vqKey = `${task.id}-vq-${row.id}`;
-                                  return (
-                                    <Button
-                                      key={row.id}
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      disabled={downloadingDocKey === vqKey}
-                                      title={row.file_name}
-                                      className="cursor-pointer"
-                                      onClick={() => void downloadQuoteVendorQuote(task, row)}
-                                    >
-                                      <Download className="size-3.5" />
-                                      {downloadingDocKey === vqKey
-                                        ? "…"
-                                        : row.file_name.length > 16
-                                          ? `VQ ${row.file_name.slice(0, 12)}…`
-                                          : `VQ ${row.file_name}`}
-                                    </Button>
-                                  );
-                                })}
-                              </>
-                            ) : null}
-                            {task.entity_type === "ovf" ? (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {/* File downloads — visible to everyone who can see the job */}
+                          {task.entity_type === "quote" ? (
+                            <>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                disabled={downloadingOvfId === task.id}
-                                title="Download OVF print PDF"
+                                disabled={downloadingQuoteId === task.id}
+                                title="Download quotation PDF"
                                 className="cursor-pointer"
-                                onClick={() => void downloadOvfPdf(task)}
+                                onClick={() => void downloadQuotePdf(task)}
                               >
                                 <Download className="size-3.5" />
-                                {downloadingOvfId === task.id ? "PDF…" : "PDF"}
+                                {downloadingQuoteId === task.id ? "PDF…" : "Quote"}
                               </Button>
-                            ) : null}
-                            {isPoApprovalTask(task) ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!poDocs?.quotePrint || downloadingDocKey === quoteDocKey}
-                                  title={
-                                    poDocs?.quotePrint
-                                      ? poDocs.quotePrint.file_name
-                                      : "Accepted quote PDF not attached yet"
-                                  }
-                                  className="cursor-pointer"
-                                  onClick={() => void downloadPoApprovalDoc(task, "quote")}
-                                >
-                                  <Download className="size-3.5" />
-                                  {downloadingDocKey === quoteDocKey ? "Quote…" : "Quote"}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!poDocs?.customerPo || downloadingDocKey === poDocKey}
-                                  title={
-                                    poDocs?.customerPo
-                                      ? poDocs.customerPo.file_name
-                                      : "Customer PO not attached yet"
-                                  }
-                                  className="cursor-pointer"
-                                  onClick={() => void downloadPoApprovalDoc(task, "po")}
-                                >
-                                  <Download className="size-3.5" />
-                                  {downloadingDocKey === poDocKey ? "PO…" : "PO"}
-                                </Button>
-                              </>
-                            ) : null}
-                            {task.action === FREIGHT_ACTION ? (
+                              {(quoteVendorQuotesByTask[task.id] ?? []).map((row) => {
+                                const vqKey = `${task.id}-vq-${row.id}`;
+                                return (
+                                  <Button
+                                    key={row.id}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={downloadingDocKey === vqKey}
+                                    title={row.file_name}
+                                    className="cursor-pointer"
+                                    onClick={() => void downloadQuoteVendorQuote(task, row)}
+                                  >
+                                    <Download className="size-3.5" />
+                                    {downloadingDocKey === vqKey
+                                      ? "…"
+                                      : row.file_name.length > 16
+                                        ? `VQ ${row.file_name.slice(0, 12)}…`
+                                        : `VQ ${row.file_name}`}
+                                  </Button>
+                                );
+                              })}
+                            </>
+                          ) : null}
+                          {task.entity_type === "ovf" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={downloadingOvfId === task.id}
+                              title="Download OVF print PDF"
+                              className="cursor-pointer"
+                              onClick={() => void downloadOvfPdf(task)}
+                            >
+                              <Download className="size-3.5" />
+                              {downloadingOvfId === task.id ? "PDF…" : "OVF"}
+                            </Button>
+                          ) : null}
+                          {isPoApprovalTask(task) ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={!poDocs?.quotePrint || downloadingDocKey === quoteDocKey}
+                                title={
+                                  poDocs?.quotePrint
+                                    ? poDocs.quotePrint.file_name
+                                    : "Accepted quote PDF not attached yet"
+                                }
+                                className="cursor-pointer"
+                                onClick={() => void downloadPoApprovalDoc(task, "quote")}
+                              >
+                                <Download className="size-3.5" />
+                                {downloadingDocKey === quoteDocKey ? "Quote…" : "Quote"}
+                              </Button>
                               <Button
                                 type="button"
                                 size="sm"
@@ -1049,159 +1048,129 @@ export function MyJobsPage({
                                 <Download className="size-3.5" />
                                 {downloadingDocKey === poDocKey ? "PO…" : "PO"}
                               </Button>
-                            ) : null}
-                            {isDocApprovalTask(task) ? (
-                              (docApproval?.attachments?.length ?? 0) > 1 ? (
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {docApproval!.attachments.map((row) => {
-                                    const rowKey = `${task.id}-doc-${row.id}`;
-                                    return (
-                                      <Button
-                                        key={row.id}
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={downloadingDocKey === rowKey}
-                                        title={row.file_name}
-                                        className="cursor-pointer"
-                                        onClick={() => void downloadDocApprovalFile(task, row)}
-                                      >
-                                        <Download className="size-3.5" />
-                                        {downloadingDocKey === rowKey
-                                          ? "…"
-                                          : row.file_name.length > 18
-                                            ? `${row.file_name.slice(0, 16)}…`
-                                            : row.file_name}
-                                      </Button>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!docApproval?.attachment || downloadingDocKey?.startsWith(`${task.id}-doc`)}
-                                  title={
-                                    docApproval?.attachment
-                                      ? docApproval.attachment.file_name
-                                      : `${docApproval?.label || "Document"} file not attached yet`
-                                  }
-                                  className="cursor-pointer"
-                                  onClick={() => void downloadDocApprovalFile(task)}
-                                >
-                                  <Download className="size-3.5" />
-                                  {downloadingDocKey?.startsWith(`${task.id}-doc`)
-                                    ? "File…"
-                                    : docApproval?.label || "File"}
-                                </Button>
-                              )
-                            ) : null}
-                            {task.action && ATTACHMENT_ACTIONS.has(task.action) && !task.responded_at ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={responding}
-                                  className="cursor-pointer"
-                                  onClick={() => void respond(task, true)}
-                                >
-                                  Can submit
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={responding}
-                                  className="cursor-pointer"
-                                  onClick={() => {
-                                    setCannotSubmitTask(task);
-                                    setCannotReason("");
-                                    setRespondError(null);
-                                  }}
-                                >
-                                  Can&apos;t submit
-                                </Button>
-                              </>
-                            ) : null}
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="cursor-pointer"
-                              onClick={() => openDecision(task, "approved")}
-                            >
-                              <Check className="size-3.5" /> {approveLabel(task)}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              className="cursor-pointer"
-                              onClick={() => openDecision(task, "rejected")}
-                            >
-                              <X className="size-3.5" /> Reject
-                            </Button>
-                          </div>
-                        ) : task.status === "pending" ? (
-                          <span className="inline-flex rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                            Awaiting step owners
-                          </span>
-                        ) : task.entity_type === "quote" ? (
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            </>
+                          ) : null}
+                          {task.action === FREIGHT_ACTION ? (
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
-                              disabled={downloadingQuoteId === task.id}
-                              title="Download quotation PDF"
+                              disabled={!poDocs?.customerPo || downloadingDocKey === poDocKey}
+                              title={
+                                poDocs?.customerPo
+                                  ? poDocs.customerPo.file_name
+                                  : "Customer PO not attached yet"
+                              }
                               className="cursor-pointer"
-                              onClick={() => void downloadQuotePdf(task)}
+                              onClick={() => void downloadPoApprovalDoc(task, "po")}
                             >
                               <Download className="size-3.5" />
-                              {downloadingQuoteId === task.id ? "PDF…" : "PDF"}
+                              {downloadingDocKey === poDocKey ? "PO…" : "PO"}
                             </Button>
-                            {(quoteVendorQuotesByTask[task.id] ?? []).map((row) => {
-                              const vqKey = `${task.id}-vq-${row.id}`;
-                              return (
-                                <Button
-                                  key={row.id}
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={downloadingDocKey === vqKey}
-                                  title={row.file_name}
-                                  className="cursor-pointer"
-                                  onClick={() => void downloadQuoteVendorQuote(task, row)}
-                                >
-                                  <Download className="size-3.5" />
-                                  {downloadingDocKey === vqKey
-                                    ? "…"
-                                    : row.file_name.length > 16
-                                      ? `VQ ${row.file_name.slice(0, 12)}…`
-                                      : `VQ ${row.file_name}`}
-                                </Button>
-                              );
-                            })}
-                          </div>
-                        ) : task.entity_type === "ovf" ? (
-                          <div className="flex justify-end">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={downloadingOvfId === task.id}
-                              title="Download OVF print PDF"
-                              className="cursor-pointer"
-                              onClick={() => void downloadOvfPdf(task)}
-                            >
-                              <Download className="size-3.5" />
-                              {downloadingOvfId === task.id ? "PDF…" : "PDF"}
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="block text-right text-xs text-muted-foreground">-</span>
-                        )}
+                          ) : null}
+                          {isDocApprovalTask(task) ? (
+                            (docApproval?.attachments?.length ?? 0) > 1 ? (
+                              docApproval!.attachments.map((row) => {
+                                const rowKey = `${task.id}-doc-${row.id}`;
+                                return (
+                                  <Button
+                                    key={row.id}
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={downloadingDocKey === rowKey}
+                                    title={row.file_name}
+                                    className="cursor-pointer"
+                                    onClick={() => void downloadDocApprovalFile(task, row)}
+                                  >
+                                    <Download className="size-3.5" />
+                                    {downloadingDocKey === rowKey
+                                      ? "…"
+                                      : row.file_name.length > 18
+                                        ? `${row.file_name.slice(0, 16)}…`
+                                        : row.file_name}
+                                  </Button>
+                                );
+                              })
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  !docApproval?.attachment ||
+                                  downloadingDocKey?.startsWith(`${task.id}-doc`)
+                                }
+                                title={
+                                  docApproval?.attachment
+                                    ? docApproval.attachment.file_name
+                                    : `${docApproval?.label || "Document"} file not attached yet`
+                                }
+                                className="cursor-pointer"
+                                onClick={() => void downloadDocApprovalFile(task)}
+                              >
+                                <Download className="size-3.5" />
+                                {downloadingDocKey?.startsWith(`${task.id}-doc`)
+                                  ? "File…"
+                                  : docApproval?.label || "File"}
+                              </Button>
+                            )
+                          ) : null}
+
+                          {task.status === "pending" && canAction ? (
+                            <>
+                              {task.action && ATTACHMENT_ACTIONS.has(task.action) && !task.responded_at ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={responding}
+                                    className="cursor-pointer"
+                                    onClick={() => void respond(task, true)}
+                                  >
+                                    Can submit
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={responding}
+                                    className="cursor-pointer"
+                                    onClick={() => {
+                                      setCannotSubmitTask(task);
+                                      setCannotReason("");
+                                      setRespondError(null);
+                                    }}
+                                  >
+                                    Can&apos;t submit
+                                  </Button>
+                                </>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="cursor-pointer"
+                                onClick={() => openDecision(task, "approved")}
+                              >
+                                <Check className="size-3.5" /> {approveLabel(task)}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                className="cursor-pointer"
+                                onClick={() => openDecision(task, "rejected")}
+                              >
+                                <X className="size-3.5" /> Reject
+                              </Button>
+                            </>
+                          ) : task.status === "pending" ? (
+                            <span className="inline-flex rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                              Awaiting step owners
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1596,7 +1565,7 @@ export function MyJobsPage({
                         variant="ghost"
                         className="h-7 cursor-pointer px-2"
                         disabled={openingLocalKey === key}
-                        onClick={() => openLocalAttachment(file, index)}
+                        onClick={() => void openLocalAttachment(file, index)}
                       >
                         <Eye className="size-3.5" />
                         View

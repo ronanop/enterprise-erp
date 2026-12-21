@@ -27,6 +27,7 @@ import {
   getQuoteMargin,
   listApprovalStepOwners,
   listCrmApprovalUsers,
+  openLocalFilePreview,
   type BlueprintActionPayload,
 } from "@/services/sales-crm-service";
 
@@ -1132,9 +1133,9 @@ export function BlueprintActions({
                               variant="ghost"
                               className="h-7 cursor-pointer px-2"
                               onClick={() => {
-                                const url = URL.createObjectURL(f);
-                                window.open(url, "_blank", "noopener,noreferrer");
-                                window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                                void openLocalFilePreview(f).catch(() => {
+                                  window.alert(`Could not open ${f.name}.`);
+                                });
                               }}
                             >
                               <Eye className="size-3.5" />

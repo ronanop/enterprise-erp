@@ -14,27 +14,30 @@ export type SalesStageContext = {
   ovfs?: Ovf[];
 };
 
+/**
+ * Labels must match opportunity timeline Current State titles
+ * (`opportunity_timeline_service._TO_STATE_MILESTONE` / milestones).
+ */
 function resolveQuoteStageLabel(
   quoteStage: string,
-  locked?: boolean,
-  quoteRevision?: number | null,
+  _locked?: boolean,
+  _quoteRevision?: number | null,
 ): string {
-  const rev = Math.max(1, Number(quoteRevision) || 1);
   switch (quoteStage) {
     case "draft":
-      return rev > 1 ? `V${rev} Draft` : "Quote Created";
+      return "Quote Created";
     case "internal_approval":
-      return locked ? "Quote Sent for Approval" : "Quote Sent for Approval";
+      return "Quote Sent for Approval";
     case "approved_internal":
       return "Quote Approved";
     case "sent_to_customer":
     case "negotiation":
     case "follow_up":
-      return `Quote Sent V${rev}`;
+      return "Quote Sent";
     case "accepted":
-      return rev > 1 ? `Deal Won · V${rev}` : "Deal Won";
+      return "Quote Accepted";
     case "lost":
-      return "Deal Lost";
+      return "Lost Deal";
     default:
       return quoteStage.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "-";
   }
@@ -46,7 +49,7 @@ function resolveOvfStageLabel(blueprintState: string, ovf: Ovf): string {
     case "draft":
       return "OVF Created";
     case "approval":
-      return ovf.locked ? "OVF Sent for Approval" : "OVF Sent for Approval";
+      return "OVF Sent for Approval";
     case "approved":
       return "OVF Approved";
     case "rejected_scm":
@@ -58,20 +61,18 @@ function resolveOvfStageLabel(blueprintState: string, ovf: Ovf): string {
   }
 }
 
+/** Live BOQ/SOW progress while opportunity is in attachment / study phase. */
 function resolveOpportunityBoqPending(opp: Opportunity): string {
   const { sow_attached, boq_attached, sow_approved, boq_approved } = opp;
-  if (boq_approved && sow_approved) return "BOQ/SOW Attached";
-  if (sow_approved && !boq_approved && boq_attached) return "SOW Studied";
-  if (boq_approved && !sow_approved && sow_attached) return "BOQ Studied";
-  if (sow_attached && boq_attached) {
-    if (!sow_approved) return "SOW Attached";
-    if (!boq_approved) return "BOQ Attached";
+  if (boq_attached && sow_attached) {
+    if (boq_approved && sow_approved) return "BOQ/SOW Attached";
     return "BOQ/SOW Attached";
   }
-  if (sow_attached && !sow_approved) return "SOW Attached";
-  if (boq_attached && !boq_approved) return "BOQ Attached";
-  if (boq_approved) return "BOQ Studied";
+  if (sow_attached && !boq_attached) return "SOW Attached";
+  if (boq_attached && !sow_attached) return "BOQ Attached";
+  if (boq_approved && sow_approved) return "BOQ/SOW Studied";
   if (sow_approved) return "SOW Studied";
+  if (boq_approved) return "BOQ Studied";
   return "Opportunity Open";
 }
 
@@ -90,14 +91,18 @@ function resolveOpportunityPoPending(opp: Opportunity): string {
 function resolveOpportunityBlueprintState(
   state: string,
   opp: Opportunity,
-  locked?: boolean,
+  _locked?: boolean,
 ): string {
-  if (state === "lost") return "Deal Lost";
+  if (state === "lost") return "Lost Deal";
   if (state === "won") return "Deal Won";
 
   switch (state) {
     case "open":
       return "Opportunity Open";
+    case "boq_attachment_pending":
+      return "BOQ attachment requested";
+    case "sow_attachment_pending":
+      return "SOW attachment requested";
     case "boq_pending":
       return resolveOpportunityBoqPending(opp);
     case "sow_approval":
@@ -117,31 +122,45 @@ function resolveOpportunityBlueprintState(
     case "po_pending":
       return resolveOpportunityPoPending(opp);
     case "po_approval":
-      return locked ? "Customer PO Sent for Approval" : "Customer PO Sent for Approval";
+      return "Customer PO Sent for Approval";
     case "ovf_ready":
-      return opp.customer_po_approved ? "OVF Ready" : "Customer PO Approved";
+      return opp.customer_po_approved
+        ? "Customer PO Approved / OVF Ready"
+        : "OVF Ready";
     default:
       return state.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "-";
   }
 }
 
+/**
+ * Prefer later deal phases (PO / OVF) over an accepted-quote label so Current State
+ * matches the latest timeline milestone instead of freezing on "Deal Won"/quote.
+ */
 function resolveUnifiedOpportunityStage(ctx: SalesStageContext): string {
   const opp = ctx.opportunity!;
   const state = ctx.blueprintState || opp.blueprint_state || "open";
 
-  if (state === "lost" || opp.status === "lost") return "Deal Lost";
+  if (state === "lost" || opp.status === "lost") return "Lost Deal";
   if (state === "won" || opp.status === "won") return "Deal Won";
 
-  const ovf = ctx.ovf ?? ctx.ovfs?.[0];
+  const ovf =
+    ctx.ovf ??
+    ctx.ovfs?.find((row) => row.blueprint_state !== "rejected_scm") ??
+    ctx.ovfs?.[0];
   if (ovf) {
     if (ovf.deal_won) return "Deal Won";
     return resolveOvfStageLabel(ovf.blueprint_state, ovf);
   }
 
-  if (state === "ovf_ready") return "OVF Ready";
-
+  // Post-quote opportunity phases — do not fall through to quote "accepted".
+  if (state === "ovf_ready") {
+    return resolveOpportunityBlueprintState(state, opp, ctx.locked);
+  }
   if (state === "po_approval") {
     return "Customer PO Sent for Approval";
+  }
+  if (state === "po_pending") {
+    return resolveOpportunityPoPending(opp);
   }
 
   const quote =
@@ -150,11 +169,13 @@ function resolveUnifiedOpportunityStage(ctx: SalesStageContext): string {
     ctx.quotes?.[0];
 
   if (quote) {
-    const quoteLabel = resolveQuoteStageLabel(quote.quote_stage, quote.locked, quote.quote_revision);
-    const quotePastDraft = quote.quote_stage !== "draft";
-    const oppInQuotePhase = ["quote_in_progress", "po_pending", "po_approval", "ovf_ready"].includes(
-      state,
+    const quoteLabel = resolveQuoteStageLabel(
+      quote.quote_stage,
+      quote.locked,
+      quote.quote_revision,
     );
+    const quotePastDraft = quote.quote_stage !== "draft";
+    const oppInQuotePhase = ["quote_in_progress", "quote_ready"].includes(state);
     if (quotePastDraft || oppInQuotePhase || state === "quote_in_progress") {
       if (quote.quote_stage === "draft" && state === "quote_in_progress") {
         return quoteLabel;
@@ -174,8 +195,9 @@ export function resolveSalesStageLabel(ctx: SalesStageContext): string {
   switch (ctx.entityType) {
     case "lead": {
       if (state === "converted") return "Converted to Opportunity";
-      if (state === "lost") return "Deal Lost";
-      return ctx.lead?.created_at ? "Lead Open" : "Lead Open";
+      if (state === "lost") return "Lost Deal";
+      if (state === "new") return "Lead Open";
+      return "Lead Open";
     }
     case "quote":
       return resolveQuoteStageLabel(
@@ -204,15 +226,15 @@ export function resolveSalesStageLabel(ctx: SalesStageContext): string {
  * Stage color bands for status identification:
  * - pre_po (orange): Lead → … → Deal Won (inclusive)
  * - post_po (green): Customer PO / OVF path onward
- * - lost (red): Deal Lost
+ * - lost (red): Lost Deal
  */
 export type SalesStageTone = "pre_po" | "post_po" | "lost" | "neutral";
 
 const POST_PO_LABEL_RE =
-  /customer\s*po|ovf\b|shared\s*to\s*scm|po\s*received|po\s*attached|po\s*approved|po\s*sent/i;
+  /customer\s*po|ovf\b|shared\s*to\s*scm|po\s*received|po\s*attached|po\s*approved|po\s*sent|rejected by scm/i;
 
 const POST_PO_STATE_RE =
-  /^(po_pending|po_approval|ovf_ready|ovf_|shared_scm|customer_po)/i;
+  /^(po_pending|po_approval|ovf_ready|ovf_|shared_scm|customer_po|rejected_scm)/i;
 
 /** Classify a human stage label (Current State / timeline / reports). */
 export function salesStageToneFromLabel(label: string | null | undefined): SalesStageTone {

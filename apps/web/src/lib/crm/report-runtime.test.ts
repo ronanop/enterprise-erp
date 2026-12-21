@@ -54,4 +54,22 @@ describe("report-runtime", () => {
       ]),
     ).toEqual([{ field: "name", op: "is_empty", value: null }]);
   });
+
+  it("filters by month and year", () => {
+    const dated = [
+      { name: "A", created_at: "2026-03-15T10:00:00Z" },
+      { name: "B", created_at: "2026-04-01T10:00:00Z" },
+      { name: "C", created_at: "2025-03-20T10:00:00Z" },
+    ];
+    expect(
+      applyReportFilters(dated, [{ field: "created_at", op: "in_month", value: "2026-03" }]).map(
+        (r) => r.name,
+      ),
+    ).toEqual(["A"]);
+    expect(
+      applyReportFilters(dated, [{ field: "created_at", op: "in_year", value: "2026" }]).map(
+        (r) => r.name,
+      ),
+    ).toEqual(["A", "B"]);
+  });
 });

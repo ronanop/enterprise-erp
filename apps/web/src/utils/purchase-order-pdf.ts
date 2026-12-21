@@ -693,7 +693,7 @@ export async function downloadPurchaseOrderPdf(
     ["Service Tax No.:", dash(payload.company.serviceTaxNo)],
     ["CACHE Order No.:", dash(payload.poNumber)],
     ["Date:", formatPoDateSlash(payload.date)],
-    ["EDD:", payload.vendorEdd ? formatPoDateSlash(payload.vendorEdd) : "-"],
+    ["Delivery Date:", payload.vendorEdd ? formatPoDateSlash(payload.vendorEdd) : "-"],
   ];
   const metaX = L + leftW + 2.5;
   const metaMaxW = rightW - 5;

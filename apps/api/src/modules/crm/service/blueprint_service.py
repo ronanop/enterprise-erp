@@ -18,6 +18,7 @@ from modules.crm.models import CrmOpportunity
 from modules.crm.repository.opportunity_repository import OpportunityRepository
 from modules.crm.repository.state_history_repository import StateHistoryRepository
 from modules.crm.service.attachment_service import AttachmentService
+from modules.crm.domain.zoho_blueprint_enroll import infer_null_blueprint_enrollment
 from modules.crm.service.cloud_flow import (
     HARDWARE_PIPELINE_ACTIONS,
     VARIANT_MIGRATION,
@@ -270,6 +271,18 @@ class OpportunityBlueprintService:
             )
         return opp.blueprint_state
 
+    def _enroll_null_blueprint(self, ctx: TenantContext, opp: CrmOpportunity) -> CrmOpportunity:
+        """Persist a sales ``blueprint_state`` for Zoho / legacy null-blueprint rows.
+
+        Without this, the UI shows "Opportunity Open" (display fallback) while
+        ``allowed_actions`` stays empty — unlocked but not operable.
+        """
+        updates = infer_null_blueprint_enrollment(opp)
+        if not updates:
+            return opp
+        row = self._repo.update(ctx, opp.id, **updates)
+        return row or opp
+
     def _blueprint_overlay_transitions(self, ctx: TenantContext) -> list[dict[str, Any]]:
         from modules.crm.service.crm_settings_service import CrmSettingsService
 
@@ -281,7 +294,8 @@ class OpportunityBlueprintService:
         return [r for r in rows if isinstance(r, dict)]
 
     def state(self, ctx: TenantContext, opportunity_id: UUID) -> dict[str, Any]:
-        opp = self._reconcile_post_lead_docs(ctx, self.get(ctx, opportunity_id))
+        opp = self._enroll_null_blueprint(ctx, self.get(ctx, opportunity_id))
+        opp = self._reconcile_post_lead_docs(ctx, opp)
         is_sales_blueprint = opp.blueprint_state is not None
         current = opp.blueprint_state or "open"
         opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
@@ -575,7 +589,8 @@ class OpportunityBlueprintService:
         payload: dict[str, Any] | None = None,
     ) -> CrmOpportunity:
         payload = payload or {}
-        opp = self._reconcile_post_lead_docs(ctx, self.get(ctx, opportunity_id))
+        opp = self._enroll_null_blueprint(ctx, self.get(ctx, opportunity_id))
+        opp = self._reconcile_post_lead_docs(ctx, opp)
         current = self._require_blueprint(opp)
         opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
 

@@ -626,7 +626,9 @@ class IncidentTicketService:
         if row is None:
             raise NotFoundException("Incident ticket not found")
 
-        ticket_url = f"{(settings.frontend_url or '').rstrip('/')}/incident-tickets/{row.id}"
+        from shared.email_utils import email_app_url
+
+        ticket_url = email_app_url(f"/incident-tickets/{row.id}")
         body = self._build_assign_email_html(
             row,
             note=note_clean,

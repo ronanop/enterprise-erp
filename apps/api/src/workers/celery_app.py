@@ -78,6 +78,15 @@ celery_app.conf.update(
             "task": "platform.retention_purge",
             "schedule": 3600.0,
         },
+        # Windows-style recycle bin: free attachment bytes after 30 days.
+        "crm.recycle_bin_purge": {
+            "task": "crm.recycle_bin_purge",
+            "schedule": 86400.0,
+        },
+        "procurement.recycle_bin_purge": {
+            "task": "procurement.recycle_bin_purge",
+            "schedule": 86400.0,
+        },
         "inventory.reservation_cleanup": {
             "task": "inventory.reservation_cleanup",
             "schedule": 3600.0,

@@ -574,7 +574,13 @@ class Settings(BaseSettings):
     frontend_url: str = Field(default="http://localhost:3000", alias="FRONTEND_URL")
     # Public origin used only in outbound email deep links (Open / Reset / Login).
     # Keep FRONTEND_URL as the stack origin (IP / LAN); set this for the customer-facing host.
+    # Default empty → resolved_email_frontend_url() falls back, then rewrites sslip/LAN to erp.iconnectplus.in.
     email_frontend_url: str = Field(default="", alias="EMAIL_FRONTEND_URL")
+    # Canonical customer-facing ERP web host for outbound mail links.
+    email_public_web_url: str = Field(
+        default="https://erp.iconnectplus.in",
+        alias="EMAIL_PUBLIC_WEB_URL",
+    )
     employee_app_url: str = Field(
         default="http://localhost:3001",
         alias="EMPLOYEE_APP_URL",
@@ -704,12 +710,38 @@ class Settings(BaseSettings):
         return bool(self.smtp_host and self.smtp_from_address)
 
     def resolved_email_frontend_url(self) -> str:
-        """Public web origin for links inside outbound emails only."""
-        return (
+        """Public web origin for links inside outbound emails only.
+
+        Never emit sslip.io / raw LAN Traefik hosts in mail — recipients cannot
+        open those. Prefer EMAIL_FRONTEND_URL, then rewrite unsafe FRONTEND_URL
+        fallbacks to EMAIL_PUBLIC_WEB_URL (default https://erp.iconnectplus.in).
+        Localhost stays as-is for local SMTP testing.
+        """
+        from urllib.parse import urlparse
+
+        public = (self.email_public_web_url or "https://erp.iconnectplus.in").strip().rstrip("/")
+        raw = (
             self.email_frontend_url.strip()
             or self.frontend_url.strip()
+            or public
             or "http://localhost:3000"
         ).rstrip("/")
+        try:
+            host = (urlparse(raw).hostname or "").lower()
+        except Exception:  # noqa: BLE001
+            host = ""
+        if not host or host in {"localhost", "127.0.0.1"}:
+            return raw
+        # Lab / Traefik sslip and private IPs are not usable in customer inboxes.
+        if (
+            host.endswith(".sslip.io")
+            or host.endswith(".nip.io")
+            or host.startswith("172.16.")
+            or host.startswith("192.168.")
+            or host.startswith("10.")
+        ):
+            return public
+        return raw
 
     def resolved_procurement_from_address(self) -> str:
         """From address for procurement / SCM mail (SES allows any verified-domain From)."""

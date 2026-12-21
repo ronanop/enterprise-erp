@@ -40,7 +40,7 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiClientError } from "@/services/api-client";
+import { ApiClientError, formatApiError } from "@/services/api-client";
 import { extractCustomerPo } from "@/services/crm-deal-controls-service";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
@@ -720,7 +720,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         setPoReadNote("Could not read PO number/date from the attached file — enter them manually.");
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to load OVF details");
+      setError(formatApiError(err, "Failed to load OVF details"));
     } finally {
       setLoading(false);
     }
@@ -817,8 +817,12 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       : "";
 
   function ovfPayload() {
-    const weeksMin = Number(form.delivery_weeks_min) || Number(form.delivery_weeks_max) || null;
-    const weeksMax = Number(form.delivery_weeks_max) || Number(form.delivery_weeks_min) || null;
+    // Ignore bogus lead times (e.g. PO "350W" misread as weeks) — API allows 1..260 only.
+    const rawMin = Number(form.delivery_weeks_min);
+    const rawMax = Number(form.delivery_weeks_max);
+    const sane = (n: number) => Number.isFinite(n) && n >= 1 && n <= 260 ? Math.trunc(n) : null;
+    const weeksMin = sane(rawMin) ?? sane(rawMax);
+    const weeksMax = sane(rawMax) ?? sane(rawMin);
     const primaryPo = poDrafts[0] ?? emptyPoDraft();
     return {
       po_number: primaryPo.po_number.trim(),
@@ -1045,7 +1049,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         router.replace(`/crm/ovf/${targetId}/edit`);
       }
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to request freight from SCM");
+      setError(formatApiError(err, "Failed to request freight from SCM"));
     } finally {
       setRequestingFreight(false);
     }
@@ -1067,11 +1071,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         router.replace(`/crm/ovf/${targetId}/edit`);
       }
     } catch (err) {
-      setError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Failed to request supporting items from Operations",
-      );
+      setError(formatApiError(err, "Failed to request supporting items from Operations"));
     } finally {
       setRequestingSupporting(false);
     }
@@ -1146,7 +1146,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       setDirty(false);
       router.push(`/crm/ovf/${created.id}`);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : isEdit ? "Failed to update OVF" : "Failed to create OVF");
+      setError(formatApiError(err, isEdit ? "Failed to update OVF" : "Failed to create OVF"));
     } finally {
       setSaving(false);
     }
@@ -1481,7 +1481,6 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         }
         additionalChargeRows={additionalChargeRows}
         customerPoOptions={customerPoOptions}
-        readOnlyLines
         disabled={saving}
       />
 

@@ -58,6 +58,24 @@ _REJECT_DOC_LABEL = {
     "provide_service_visits": "service visits",
 }
 
+_ACTION_LABELS = {
+    "approve_boq": "Approve BOQ",
+    "approve_sow": "Approve SOW",
+    "provide_boq_attachment": "Attach BOQ",
+    "provide_sow_attachment": "Attach SOW",
+    "approve_po_finance": "Approve customer PO (Finance)",
+    "approve_po_terms": "Approve customer PO (Legal)",
+    "approve_po": "Approve customer PO (Management)",
+    "approve_internally": "Approve quote internally",
+    "approve": "Approve OVF",
+    "approve_cloud_discount": "Approve cloud discount",
+    "approve_company_access": "Approve company access",
+    "provide_freight": "Provide freight charges",
+    "provide_supporting_items": "Provide supporting items",
+    "price_supporting_items": "Price supporting items",
+    "provide_service_visits": "Provide service visit plan",
+}
+
 
 class ApprovalTaskService:
     def __init__(self, db: Session) -> None:
@@ -1016,3 +1034,106 @@ class ApprovalTaskService:
             event_type_prefix="crm.",
             limit=limit,
         )
+
+    def serialize_task(self, task: CrmApprovalTask):
+        """ORM row → API response with requester / purpose / entity label."""
+        return self.serialize_tasks([task])[0]
+
+    def serialize_tasks(self, rows: list[CrmApprovalTask]):
+        """Batch-enrich My Jobs rows for inbox UI (who / what / purpose)."""
+        from sqlalchemy import select
+
+        from modules.crm.models import CrmCompany, CrmLead, CrmOpportunity, CrmOvf, CrmQuote
+        from modules.crm.schemas import ApprovalTaskResponse
+        from modules.foundation.models.security import SecUser
+
+        if not rows:
+            return []
+
+        requester_ids = {row.requested_by for row in rows if row.requested_by}
+        name_by_user: dict[UUID, str] = {}
+        if requester_ids:
+            for user in self._db.scalars(
+                select(SecUser).where(SecUser.id.in_(requester_ids))
+            ).all():
+                name = (user.display_name or "").strip() or (user.email or "").strip()
+                if name:
+                    name_by_user[user.id] = name
+
+        by_type: dict[str, set[UUID]] = {}
+        for row in rows:
+            by_type.setdefault((row.entity_type or "").strip().lower(), set()).add(row.entity_id)
+
+        label_by_key: dict[tuple[str, UUID], str] = {}
+
+        lead_ids = by_type.get("lead") or set()
+        if lead_ids:
+            for lead in self._db.scalars(select(CrmLead).where(CrmLead.id.in_(lead_ids))).all():
+                person = f"{lead.first_name or ''} {lead.last_name or ''}".strip()
+                company = (lead.company_name or "").strip()
+                code = (lead.lead_code or "").strip()
+                bits = [bit for bit in [code, person or None, company or None] if bit]
+                label_by_key[("lead", lead.id)] = " · ".join(bits) if bits else f"Lead {lead.id}"
+
+        opp_ids = by_type.get("opportunity") or set()
+        if opp_ids:
+            for opp in self._db.scalars(
+                select(CrmOpportunity).where(CrmOpportunity.id.in_(opp_ids))
+            ).all():
+                name = (opp.opportunity_name or "").strip()
+                code = (opp.opportunity_code or "").strip()
+                label_by_key[("opportunity", opp.id)] = (
+                    f"{code} · {name}" if code and name and code != name else (name or code or str(opp.id))
+                )
+
+        quote_ids = by_type.get("quote") or set()
+        if quote_ids:
+            for quote in self._db.scalars(select(CrmQuote).where(CrmQuote.id.in_(quote_ids))).all():
+                no = (quote.quote_no or "").strip()
+                subject = (quote.subject or quote.project_title or quote.account_name or "").strip()
+                label_by_key[("quote", quote.id)] = (
+                    f"{no} · {subject}" if no and subject else (no or subject or str(quote.id))
+                )
+
+        ovf_ids = by_type.get("ovf") or set()
+        if ovf_ids:
+            for ovf in self._db.scalars(select(CrmOvf).where(CrmOvf.id.in_(ovf_ids))).all():
+                no = (ovf.ovf_no or "").strip()
+                label_by_key[("ovf", ovf.id)] = no or str(ovf.id)
+
+        company_ids = by_type.get("company") or by_type.get("company_account") or set()
+        if company_ids:
+            for company in self._db.scalars(
+                select(CrmCompany).where(CrmCompany.id.in_(company_ids))
+            ).all():
+                label_by_key[("company", company.id)] = (company.customer_name or "").strip() or str(
+                    company.id
+                )
+                label_by_key[("company_account", company.id)] = label_by_key[("company", company.id)]
+
+        out: list[ApprovalTaskResponse] = []
+        for row in rows:
+            et = (row.entity_type or "").strip().lower()
+            entity_label = label_by_key.get((et, row.entity_id))
+            action = (row.action or "").strip()
+            action_label = _ACTION_LABELS.get(action) or (
+                action.replace("_", " ").strip().title() if action else None
+            )
+            purpose_bits = [bit for bit in [action_label, entity_label] if bit]
+            if not purpose_bits and row.title:
+                purpose_bits = [row.title]
+            purpose = " · ".join(purpose_bits) if purpose_bits else None
+            base = ApprovalTaskResponse.model_validate(row)
+            out.append(
+                base.model_copy(
+                    update={
+                        "requested_by_name": (
+                            name_by_user.get(row.requested_by) if row.requested_by else None
+                        ),
+                        "entity_label": entity_label,
+                        "purpose": purpose,
+                        "action_label": action_label,
+                    }
+                )
+            )
+        return out

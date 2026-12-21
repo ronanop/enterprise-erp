@@ -587,7 +587,10 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                   label={resolveSalesStageLabel({
                     entityType: "opportunity",
                     blueprintState: opp.blueprint_state || opp.current_stage,
+                    locked: blueprint.locked,
                     opportunity: opp,
+                    quotes,
+                    ovfs,
                   })}
                   state={opp.blueprint_state || opp.current_stage}
                   entityType="opportunity"
@@ -663,7 +666,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
               })}
               showDealWonBadge={
                 String(opp.status || "").toLowerCase() === "won" ||
-                quotes.some((row) => row.quote_stage === "accepted")
+                ovfs.some((row) => Boolean(row.deal_won))
               }
               excludeActions={CUSTOM_ACTIONS}
               actionLabelOverrides={createOvfLabels}
@@ -912,7 +915,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                     onClick={() => void onOpenReviewAttachment()}
                   >
                     <Eye className="size-3.5" />
-                    Open in new tab
+                    Open
                   </Button>
                   <Button
                     type="button"
