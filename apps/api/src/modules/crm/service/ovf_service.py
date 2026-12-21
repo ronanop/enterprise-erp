@@ -410,7 +410,8 @@ class OvfService:
         return self._lines.list_for_ovf(ctx, ovf_id)
 
     def delete(self, ctx: TenantContext, ovf_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         ovf = self.get(ctx, ovf_id)
         if ovf.locked:
             raise ConflictException("OVF is locked pending approval")

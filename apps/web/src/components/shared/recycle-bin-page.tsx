@@ -99,8 +99,10 @@ export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
 
   const emptyHint = useMemo(
     () =>
-      `Deleted items stay here for ${retentionDays} days, then they leave the recycle bin automatically.`,
-    [retentionDays],
+      module === "crm"
+        ? `CRM users can delete records into this bin. Only CRM admins can restore. Items stay for ${retentionDays} days, then leave the bin automatically.`
+        : `Deleted items stay here for ${retentionDays} days. Only procurement admins can restore. After that they leave the bin automatically.`,
+    [module, retentionDays],
   );
 
   async function onRestore(row: RecycleBinItem) {

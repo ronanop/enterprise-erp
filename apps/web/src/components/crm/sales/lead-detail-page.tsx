@@ -236,6 +236,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
         onLeadUpdated={() => {
           void load();
         }}
+        onCompanyUpdated={setCompany}
       />
 
       <LeadCsvFieldsPanel

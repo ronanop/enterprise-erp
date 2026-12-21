@@ -32,6 +32,7 @@ import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
 import { OpportunityCsvFieldsPanel } from "@/components/crm/sales/opportunity-csv-fields-panel";
+import { CrmAdminAccountManagerField } from "@/components/crm/sales/crm-admin-account-manager-field";
 import { LeadDetailsCard } from "@/components/crm/sales/lead-details-card";
 import { OpportunityDealControls } from "@/components/crm/sales/opportunity-deal-controls";
 import { CompanyWorkspaceNav } from "@/components/crm/company-workspace-nav";
@@ -561,7 +562,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
             }
           />
 
-          <div className="grid gap-2 rounded-xl border border-border/80 bg-card px-4 py-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <div>
               <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                 Account
@@ -569,6 +570,25 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
               <p className="mt-0.5 text-sm font-medium text-foreground">
                 {company?.customer_name?.trim() || "—"}
               </p>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-2 xl:col-span-2">
+              <CrmAdminAccountManagerField
+                companyId={company?.id ?? opp.company_account_id}
+                ownerId={company?.account_owner_id ?? opp.owner_employee_id}
+                ownerName={company?.account_owner_name}
+                employees={employees}
+                onSaved={({ ownerId, ownerName }) => {
+                  setCompany((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          account_owner_id: ownerId,
+                          account_owner_name: ownerName,
+                        }
+                      : prev,
+                  );
+                }}
+              />
             </div>
             <div>
               <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -877,6 +897,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
               marketingEvents={marketingEvents}
               title="Lead / Contact Information"
               mergeFullName
+              onCompanyUpdated={setCompany}
             />
           ) : showSummary && opp.lead_id ? (
             <CrmSection title="Source Lead" icon={Handshake}>

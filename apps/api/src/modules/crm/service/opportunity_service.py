@@ -223,7 +223,8 @@ class OpportunityService:
         return row
 
     def delete(self, ctx: TenantContext, opportunity_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         opp = self.get(ctx, opportunity_id)
         if opp.locked:
             raise ConflictException("Opportunity is locked pending approval")
