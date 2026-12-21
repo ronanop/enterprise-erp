@@ -892,6 +892,34 @@ class CRMReportService:
                 rows.append(_ReportRow(quote, extras))
         return rows
 
+    def _ovf_sale_purchase_totals(
+        self, ctx: TenantContext, ovf_ids: list[UUID]
+    ) -> dict[str, tuple[Decimal, Decimal]]:
+        """Batch Total Sale Value (customer) / Total Purchase Value (vendor) per OVF."""
+        if not ovf_ids:
+            return {}
+        from modules.crm.repository.ovf_repository import OvfLineRepository
+
+        totals: dict[str, list[Decimal]] = {
+            str(oid): [Decimal("0"), Decimal("0")] for oid in ovf_ids
+        }
+        for line in OvfLineRepository(self._db).list_for_ovf_ids(ctx, ovf_ids):
+            key = str(line.ovf_id)
+            bucket = totals.get(key)
+            if bucket is None:
+                continue
+            amount = (
+                Decimal(str(line.line_total))
+                if line.line_total is not None
+                else Decimal(str(line.qty or 0)) * Decimal(str(line.unit_price or 0))
+            )
+            side = (line.side or "").strip().lower()
+            if side == "customer_po":
+                bucket[0] += amount
+            elif side == "vendor":
+                bucket[1] += amount
+        return {key: (vals[0], vals[1]) for key, vals in totals.items()}
+
     def _enrich_ovfs_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
         ovfs = OvfService(self._db).list(ctx, company_id)
         opp_ids = {
@@ -920,6 +948,13 @@ class CRMReportService:
             if sales_id is not None:
                 owner_ids.add(sales_id)
         name_map = self._names_for_employee_ids(ctx, owner_ids)
+        ovf_ids = [
+            oid if isinstance(oid, UUID) else UUID(str(oid))
+            for ovf in ovfs
+            for oid in [_row_get(ovf, "id")]
+            if oid is not None
+        ]
+        sale_purchase = self._ovf_sale_purchase_totals(ctx, ovf_ids)
         rows: list = []
         for ovf in ovfs:
             opp_key = str(_row_get(ovf, "opportunity_id") or "")
@@ -932,6 +967,9 @@ class CRMReportService:
                 name_map=name_map,
                 stored_owner_name=_row_get(ovf, "owner_name"),
             )
+            sale_value, purchase_value = sale_purchase.get(
+                str(_row_get(ovf, "id") or ""), (Decimal("0"), Decimal("0"))
+            )
             extras = SimpleNamespace(
                 account_name=label,
                 customer_name=label,
@@ -939,6 +977,8 @@ class CRMReportService:
                 company_account_name=label,
                 owner_name=owner_label,
                 owner_employee_id=owner_id,
+                total_sale_value=sale_value,
+                total_purchase_value=purchase_value,
             )
             if owner_label:
                 rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), ovf, extras))

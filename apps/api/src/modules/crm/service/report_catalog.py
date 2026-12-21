@@ -385,6 +385,8 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("finance_cost_pct", "Finance Cost %"),
         _col("freight", "Freight"),
         _col("additional_charges", "Additional Charges"),
+        _col("total_sale_value", "Total Sale Value"),
+        _col("total_purchase_value", "Total Purchase Value"),
         _col("total_margin_pct", "Total Margin %"),
         _col("total_margin_amount", "Total Margin Amount"),
         _col("billing_address", "Billing Address"),

@@ -1,7 +1,7 @@
 /** Indian rupee display helpers for CRM report amount columns. */
 
 const AMOUNT_HINT =
-  /(amount|revenue|price|freight|charges|budget|grand_total|mrr|arr|unit_cost|sale_value|committed)/i;
+  /(amount|revenue|price|freight|charges|budget|grand_total|mrr|arr|unit_cost|sale_value|purchase_value|committed)/i;
 
 const NON_AMOUNT_HINT = /(percent|_pct$|probability|rate|qty|quantity|count|days|revision)/i;
 
