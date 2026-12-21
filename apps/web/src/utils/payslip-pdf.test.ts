@@ -300,6 +300,15 @@ describe("payslip pdf", () => {
       }),
     );
     expect(doc.getNumberOfPages()).toBe(1);
+    const raw = doc.output();
+    expect(raw).toContain("Payslip For the Month");
+    expect(raw).toContain("Employee Net Pay");
+    expect(raw).toContain("NET PAYABLE SALARY");
+    expect(raw).toContain("EARNINGS \\(A\\)");
+    expect(raw).toContain("DEDUCTIONS \\(B\\)");
+    expect(raw).toContain("MONTHLY");
+    expect(raw).toContain("Net Payable Days");
+    expect(raw).toContain("LOP Days");
   });
 });
 

@@ -40,6 +40,7 @@
 - Filters: Month or Custom date range, plus employee name/code search
 - Columns: employee code, name, month, net pay
 - Actions: View (letterhead drawer) and Download PDF (Cache logo + entity name/address)
+- Letterhead theme only: clean document layout (logo + month header, employee summary, mint net-pay card, light table heads, net-payable bar). Download PDF uses the same theme. Field set and columns stay locked.
 
 ### Run payroll
 

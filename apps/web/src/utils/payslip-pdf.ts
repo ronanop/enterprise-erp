@@ -768,18 +768,6 @@ function wrap(doc: jsPDF, text: string, maxWidth: number): string[] {
   return doc.splitTextToSize(dash(text), maxWidth) as string[];
 }
 
-function strokeRect(doc: jsPDF, x: number, y: number, w: number, h: number) {
-  doc.setDrawColor(30);
-  doc.setLineWidth(0.4);
-  doc.rect(x, y, w, h);
-}
-
-function gridLine(doc: jsPDF, x1: number, y1: number, x2: number, y2: number) {
-  doc.setDrawColor(90);
-  doc.setLineWidth(0.2);
-  doc.line(x1, y1, x2, y2);
-}
-
 function fitText(doc: jsPDF, text: string, maxWidth: number): string {
   if (doc.getTextWidth(text) <= maxWidth) return text;
   let cut = text;
@@ -1648,106 +1636,167 @@ function drawSlipPage(
   ctx: PayslipPdfContext,
   logo: { dataUrl: string; width: number; height: number } | null,
 ) {
-  const margin = 12;
+  const margin = 10;
   const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
   const contentW = pageW - margin * 2;
   let y = margin;
+  const border: [number, number, number] = [226, 232, 240];
+  const muted: [number, number, number] = [100, 116, 139];
+  const ink: [number, number, number] = [15, 23, 42];
+  const mintBg: [number, number, number] = [236, 253, 245];
+  const mintText: [number, number, number] = [6, 95, 70];
+  const headBg: [number, number, number] = [248, 250, 252];
 
-  const logoW = 32;
+  const hair = (x1: number, y1: number, x2: number, y2: number) => {
+    doc.setDrawColor(...border);
+    doc.setLineWidth(0.25);
+    doc.line(x1, y1, x2, y2);
+  };
+  const box = (x: number, y0: number, w: number, h: number) => {
+    doc.setDrawColor(...border);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(x, y0, w, h, 1.6, 1.6, "S");
+  };
+  const ensure = (height: number) => {
+    if (y + height > pageH - margin) {
+      doc.addPage();
+      y = margin;
+    }
+  };
+
+  const logoW = 28;
   let logoH = 0;
   if (logo) {
-    logoH = Math.min(16, (logo.height / logo.width) * logoW);
+    logoH = Math.min(14, (logo.height / Math.max(logo.width, 1)) * logoW);
     const format = logo.dataUrl.includes("image/png") ? "PNG" : "JPEG";
     doc.addImage(logo.dataUrl, format, margin, y, logoW, logoH);
   }
 
-  const rightX = pageW - margin;
+  const textX = logo ? margin + logoW + 3 : margin;
+  const textMax = contentW * 0.58;
+  doc.setTextColor(...ink);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.text(dash(ctx.entityName), rightX, y + 4, { align: "right" });
+  doc.text(fitText(doc, dash(ctx.entityName), textMax), textX, y + 4.2);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
+  doc.setTextColor(...muted);
   let hy = y + 8;
-  const addressLines = ctx.entityAddress.length ? ctx.entityAddress.slice(0, 4) : ["—"];
+  const addressLines = ctx.entityAddress.length ? ctx.entityAddress.slice(0, 3) : [];
   for (const line of addressLines) {
-    doc.text(line, rightX, hy, { align: "right" });
-    hy += 3.2;
+    doc.text(fitText(doc, line, textMax), textX, hy);
+    hy += 3.1;
   }
-  doc.text(`PAN: ${dash(ctx.entityPan)}`, rightX, hy, { align: "right" });
-  hy += 3.2;
-  doc.text(`TAN: ${dash(ctx.entityTan)}`, rightX, hy, { align: "right" });
-  hy += 3.2;
-  y = Math.max(y + logoH + 4, hy + 2);
+  doc.text(`PAN ${dash(ctx.entityPan)}  ·  TAN ${dash(ctx.entityTan)}`, textX, hy);
+  hy += 3.1;
 
-  doc.setDrawColor(30);
-  doc.setLineWidth(0.4);
-  doc.line(margin, y, pageW - margin, y);
-  y += 5;
-
+  const rightX = pageW - margin;
+  doc.setTextColor(...muted);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.4);
+  doc.text("Payslip For the Month", rightX, y + 4, { align: "right" });
+  doc.setTextColor(...ink);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.text("SALARY SLIP", pageW / 2, y, { align: "center" });
-  y += 4.2;
+  doc.text(dash(slip.monthLabel), rightX, y + 9.2, { align: "right" });
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(`For the month of ${slip.monthLabel}`, pageW / 2, y, { align: "center" });
-  y += 4;
+  doc.setFontSize(7.2);
+  doc.setTextColor(...muted);
+  doc.text(dash(slip.payslipCode), rightX, y + 13.4, { align: "right" });
+
+  y = Math.max(y + logoH + 4, hy + 3, y + 16);
+  hair(margin, y, pageW - margin, y);
+  y += 5;
 
   const { figures, projection, ytdDeductions, ytdNet } = buildPayslipView(slip, ctx);
-  // Upper meta box — only these fields (locked layout).
-  const rows: [string, string, string, string][] = [
-    ["Payslip No.", dash(slip.payslipCode), "Employment Type", dash(ctx.employmentType)],
-    ["Employee Name", capitalizeWords(dash(slip.employeeName)), "Employee Code", dash(ctx.employeeCode)],
-    ["Designation", dash(ctx.designation), "Department", dash(ctx.department)],
-    ["Location", dash(ctx.location), "Date Of Joining", dash(ctx.joiningDate)],
-    ["UAN", masterFieldOrMissing(ctx.uan), "PAN", masterFieldOrMissing(ctx.pan)],
+  // Same locked field set as View. LOP / payable days sit on the net-pay card.
+  const summaryRows: Array<[string, string, string, string]> = [
+    ["Payslip No.", dash(slip.payslipCode), "UAN", masterFieldOrMissing(ctx.uan)],
+    ["Employee Name", capitalizeWords(dash(slip.employeeName)), "PAN", masterFieldOrMissing(ctx.pan)],
     [
+      "Employee Code",
+      dash(ctx.employeeCode),
       "Bank Account Number",
       masterFieldOrMissing(ctx.bankAccountNumber),
-      "Bank Name",
-      masterFieldOrMissing(ctx.bankName),
     ],
-    ["IFSC", masterFieldOrMissing(ctx.ifsc), "Late Count", fmtDayPdf(figures.lateCount)],
-    [
-      "Total Working Days",
-      fmtDayPdf(figures.totalWorkingDays),
-      "Present",
-      fmtDayPdf(figures.presentDays),
-    ],
-    ["LOP Days", fmtDayPdf(figures.lopDays), "Net Payable Days", fmtDayPdf(figures.payableDays)],
+    ["Designation", dash(ctx.designation), "Bank Name", masterFieldOrMissing(ctx.bankName)],
+    ["Department", dash(ctx.department), "IFSC", masterFieldOrMissing(ctx.ifsc)],
+    ["Employment Type", dash(ctx.employmentType), "Late Count", fmtDayPdf(figures.lateCount)],
+    ["Location", dash(ctx.location), "Total Working Days", fmtDayPdf(figures.totalWorkingDays)],
+    ["Date Of Joining", dash(ctx.joiningDate), "Present", fmtDayPdf(figures.presentDays)],
   ];
-  const metaRowH = 5.2;
-  const metaH = rows.length * metaRowH;
-  const metaLabelW = 38;
-  const metaMid = margin + contentW / 2;
-  doc.setFillColor(255, 255, 255);
-  doc.rect(margin, y, contentW, metaH, "F");
-  doc.setTextColor(0);
-  doc.setFontSize(7.5);
-  rows.forEach(([l1, v1, l2, v2], index) => {
-    const top = y + index * metaRowH;
-    const baseline = top + metaRowH - 1.7;
-    if (index > 0) gridLine(doc, margin, top, margin + contentW, top);
-    doc.setFont("helvetica", "bold");
-    doc.text(fitText(doc, l1, metaLabelW - 2.4), margin + 1.4, baseline);
+  const summaryRowH = 4.3;
+  const summaryBlockH = 5 + summaryRows.length * summaryRowH;
+  const leftLabelW = 32;
+  const rightLabelW = 40;
+  const summaryMid = margin + contentW / 2;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(...muted);
+  doc.text("EMPLOYEE SUMMARY", margin, y + 3.2);
+
+  const summaryTop = y + 5;
+  summaryRows.forEach(([l1, v1, l2, v2], index) => {
+    const baseline = summaryTop + index * summaryRowH + 3.3;
     doc.setFont("helvetica", "normal");
-    doc.text(fitText(doc, v1, contentW / 2 - metaLabelW - 2.4), margin + metaLabelW + 1.4, baseline);
+    doc.setFontSize(7);
+    doc.setTextColor(...muted);
+    doc.text(fitText(doc, l1, leftLabelW - 1.2), margin, baseline);
+    doc.text(":", margin + leftLabelW, baseline);
+    doc.setTextColor(...ink);
     doc.setFont("helvetica", "bold");
-    doc.text(fitText(doc, l2, metaLabelW - 2.4), metaMid + 1.4, baseline);
+    doc.text(fitText(doc, v1, summaryMid - margin - leftLabelW - 6), margin + leftLabelW + 2.4, baseline);
     doc.setFont("helvetica", "normal");
-    doc.text(fitText(doc, v2, contentW / 2 - metaLabelW - 2.4), metaMid + metaLabelW + 1.4, baseline);
+    doc.setTextColor(...muted);
+    doc.text(fitText(doc, l2, rightLabelW - 1.2), summaryMid, baseline);
+    doc.text(":", summaryMid + rightLabelW, baseline);
+    doc.setTextColor(...ink);
+    doc.setFont("helvetica", "bold");
+    doc.text(
+      fitText(doc, v2, margin + contentW - (summaryMid + rightLabelW + 4)),
+      summaryMid + rightLabelW + 2.4,
+      baseline,
+    );
   });
-  gridLine(doc, margin + metaLabelW, y, margin + metaLabelW, y + metaH);
-  gridLine(doc, metaMid, y, metaMid, y + metaH);
-  gridLine(doc, metaMid + metaLabelW, y, metaMid + metaLabelW, y + metaH);
-  strokeRect(doc, margin, y, contentW, metaH);
-  y += metaH + 2;
+  y += summaryBlockH + 2;
+
+  const payH = 14;
+  const mintW = 62;
+  box(margin, y, contentW, payH);
+  doc.setFillColor(...mintBg);
+  doc.roundedRect(margin, y, mintW, payH, 1.6, 1.6, "F");
+  doc.rect(margin + mintW - 2, y, 2, payH, "F");
+  doc.setFillColor(5, 150, 105);
+  doc.rect(margin, y + 1.6, 1.3, payH - 3.2, "F");
+  doc.setTextColor(...mintText);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text(money(figures.net), margin + 4.5, y + 6.2);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.text("Employee Net Pay", margin + 4.5, y + 10.6);
+  doc.setTextColor(...muted);
+  doc.setFontSize(7.2);
+  doc.text("Net Payable Days", margin + mintW + 6, y + 5.6);
+  doc.setTextColor(...ink);
+  doc.setFont("helvetica", "bold");
+  doc.text(fmtDayPdf(figures.payableDays), margin + mintW + 48, y + 5.6);
+  doc.setTextColor(...muted);
+  doc.setFont("helvetica", "normal");
+  doc.text("LOP Days", margin + mintW + 6, y + 10.4);
+  doc.setTextColor(...ink);
+  doc.setFont("helvetica", "bold");
+  doc.text(fmtDayPdf(figures.lopDays), margin + mintW + 48, y + 10.4);
+  y += payH + 3;
 
   const dataRows = Math.max(figures.earnings.length, figures.deductions.length, 1);
-  const moneyHeadH = 5.2;
-  const moneyRowH = 4.8;
+  const moneyHeadH = 5.6;
+  const moneyRowH = 4.5;
+  const tableGap = 3;
+  const tableW = (contentW - tableGap) / 2;
   const tableH = moneyHeadH + (dataRows + 1) * moneyRowH;
-  const half = contentW / 2;
 
   function drawMoneyTable(
     x: number,
@@ -1756,116 +1805,115 @@ function drawSlipPage(
     totalLabel: string,
     totalMonthly: number,
   ) {
-    const labelW = half * 0.62;
-    doc.setFillColor(236, 236, 236);
-    doc.rect(x, y, half, moneyHeadH, "F");
-    doc.setTextColor(0);
+    box(x, y, tableW, tableH);
+    doc.setFillColor(...headBg);
+    doc.rect(x + 0.3, y + 0.3, tableW - 0.6, moneyHeadH - 0.2, "F");
+    hair(x, y + moneyHeadH, x + tableW, y + moneyHeadH);
+    doc.setTextColor(...muted);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    const headBase = y + moneyHeadH - 1.6;
-    doc.text(fitText(doc, title, labelW - 2.4), x + 1.4, headBase);
-    doc.text("Monthly", x + half - 1.3, headBase, { align: "right" });
-    gridLine(doc, x, y + moneyHeadH, x + half, y + moneyHeadH);
-    gridLine(doc, x + labelW, y, x + labelW, y + tableH);
+    doc.setFontSize(7);
+    const headBase = y + moneyHeadH - 1.8;
+    doc.text(fitText(doc, title.toUpperCase(), tableW * 0.62), x + 2.2, headBase);
+    doc.text("MONTHLY", x + tableW - 2.2, headBase, { align: "right" });
 
     const body: Array<PayslipMoneyRow | null> = [...lines];
     while (body.length < dataRows) body.push(null);
     body.forEach((line, index) => {
       const top = y + moneyHeadH + index * moneyRowH;
-      gridLine(doc, x, top, x + half, top);
+      if (index > 0) hair(x, top, x + tableW, top);
       if (!line) return;
       const baseline = top + moneyRowH - 1.6;
+      doc.setTextColor(...ink);
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      doc.text(fitText(doc, line.label, labelW - 2.6), x + 1.4, baseline);
+      doc.setFontSize(7.2);
+      doc.text(fitText(doc, line.label, tableW * 0.62), x + 2.2, baseline);
       const amount = payslipRowAmount(line, money);
-      if (amount) doc.text(amount, x + half - 1.3, baseline, { align: "right" });
+      if (amount) doc.text(amount, x + tableW - 2.2, baseline, { align: "right" });
     });
     const totalTop = y + moneyHeadH + dataRows * moneyRowH;
-    gridLine(doc, x, totalTop, x + half, totalTop);
+    doc.setFillColor(...headBg);
+    doc.rect(x + 0.3, totalTop, tableW - 0.6, moneyRowH - 0.25, "F");
+    hair(x, totalTop, x + tableW, totalTop);
+    doc.setTextColor(...ink);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7);
+    doc.setFontSize(7.2);
     const totalBase = totalTop + moneyRowH - 1.6;
-    doc.text(fitText(doc, totalLabel, labelW - 2.6), x + 1.4, totalBase);
-    doc.text(money(totalMonthly), x + half - 1.3, totalBase, { align: "right" });
+    doc.text(fitText(doc, totalLabel, tableW * 0.62), x + 2.2, totalBase);
+    doc.text(money(totalMonthly), x + tableW - 2.2, totalBase, { align: "right" });
   }
 
+  drawMoneyTable(margin, "Earnings (A)", figures.earnings, "Total Earnings (A)", figures.monthlyGross);
   drawMoneyTable(
-    margin,
-    "Earnings (A)",
-    figures.earnings,
-    "Total Earnings (A)",
-    figures.monthlyGross,
-  );
-  drawMoneyTable(
-    margin + half,
+    margin + tableW + tableGap,
     "Deductions (B)",
     figures.deductions,
     "Total Deductions (B)",
     figures.monthlyDeductions,
   );
-  gridLine(doc, margin + half, y, margin + half, y + tableH);
-  strokeRect(doc, margin, y, contentW, tableH);
-  y += tableH + 2;
+  y += tableH + 3;
 
-  const pageH = doc.internal.pageSize.getHeight();
-  const ensure = (height: number) => {
-    if (y + height > pageH - margin) {
-      doc.addPage();
-      y = margin;
-    }
-  };
-
-  const words = wrap(doc, `Amount In Words: ${amountInIndianWords(figures.net)}`, contentW - 6);
-  // Netpay: EPS/EPF/PF Total/ESI + Employer Contribution.
-  const summaryLines: Array<[string, string, ("normal" | "bold")?]> = [
-    ["Net Payable Salary", money(figures.net), "bold"],
+  const words = wrap(doc, `Amount In Words : ${amountInIndianWords(figures.net)}`, contentW - 8);
+  const employerLines: Array<[string, string, ("normal" | "bold")?]> = [
     ["Cost To Company (Monthly)", money(figures.costToCompany)],
   ];
   if (figures.employerEps > 0) {
-    summaryLines.push(["EPS Employer (8.33%)", money(figures.employerEps)]);
+    employerLines.push(["EPS Employer (8.33%)", money(figures.employerEps)]);
   }
   if (figures.employerEpf > 0) {
-    summaryLines.push(["EPF Employer (3.67%)", money(figures.employerEpf)]);
+    employerLines.push(["EPF Employer (3.67%)", money(figures.employerEpf)]);
   }
   if (figures.employerPf > 0) {
     const pfLabel =
       figures.employerEps + figures.employerEpf > 0
         ? "PF Employer Total (12%)"
         : "PF (Employer)";
-    summaryLines.push([pfLabel, money(figures.employerPf)]);
+    employerLines.push([pfLabel, money(figures.employerPf)]);
   }
   if (figures.employerEsi > 0) {
-    summaryLines.push(["ESI (Employer)", money(figures.employerEsi)]);
+    employerLines.push(["ESI (Employer)", money(figures.employerEsi)]);
   }
-  summaryLines.push([
-    "Employer Contribution",
-    money(figures.employerContribution),
-    "bold",
-  ]);
-  const summaryRowH = 4.6;
-  const wordsH = Math.max(summaryRowH, words.length * 3.6 + 2.4);
-  const summaryH = wordsH + summaryLines.length * summaryRowH;
-  const summaryValueX = margin + contentW - 42;
-  ensure(summaryH + 2);
-  doc.setTextColor(0);
+  employerLines.push(["Employer Contribution", money(figures.employerContribution), "bold"]);
+
+  const netBarH = 12;
+  const wordsH = Math.max(7, words.length * 3.4 + 3);
+  const employerRowH = 4.6;
+  const payableH = netBarH + wordsH + employerLines.length * employerRowH;
+  ensure(payableH + 2);
+  box(margin, y, contentW, payableH);
+  doc.setTextColor(...ink);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text("NET PAYABLE SALARY", margin + 3, y + 5.2);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.5);
+  doc.setFontSize(6.6);
+  doc.setTextColor(...muted);
+  doc.text("Gross Earnings - Total Deductions", margin + 3, y + 9);
+  const mintBlockW = 46;
+  doc.setFillColor(...mintBg);
+  doc.rect(margin + contentW - mintBlockW, y + 0.4, mintBlockW - 0.4, netBarH - 0.4, "F");
+  doc.setTextColor(...mintText);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text(money(figures.net), pageW - margin - 3, y + 7.6, { align: "right" });
+  hair(margin, y + netBarH, margin + contentW, y + netBarH);
+  doc.setTextColor(...muted);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
   words.forEach((line, index) => {
-    doc.text(line, margin + 1.4, y + 3.4 + index * 3.4);
+    doc.text(line, pageW - margin - 3, y + netBarH + 3.6 + index * 3.2, { align: "right" });
   });
-  gridLine(doc, margin, y + wordsH, margin + contentW, y + wordsH);
-  summaryLines.forEach(([label, value, weight], index) => {
-    const top = y + wordsH + index * summaryRowH;
-    if (index > 0) gridLine(doc, margin, top, margin + contentW, top);
-    const baseline = top + summaryRowH - 1.5;
+  hair(margin, y + netBarH + wordsH, margin + contentW, y + netBarH + wordsH);
+  employerLines.forEach(([label, value, weight], index) => {
+    const top = y + netBarH + wordsH + index * employerRowH;
+    if (index > 0) hair(margin, top, margin + contentW, top);
+    const baseline = top + employerRowH - 1.5;
+    doc.setTextColor(...ink);
     doc.setFont("helvetica", weight === "bold" ? "bold" : "normal");
-    doc.text(label, margin + 1.4, baseline);
-    doc.text(value, margin + contentW - 1.4, baseline, { align: "right" });
+    doc.setFontSize(7.2);
+    doc.text(label, margin + 3, baseline);
+    doc.text(value, pageW - margin - 3, baseline, { align: "right" });
   });
-  gridLine(doc, summaryValueX, y + wordsH, summaryValueX, y + summaryH);
-  strokeRect(doc, margin, y, contentW, summaryH);
-  y += summaryH + 2;
+  y += payableH + 3;
 
   const estimatedTds = payslipEstimatedTdsCopy(
     Math.max(projection.tax.ytdTdsEstimated, ctx.ytdTdsEstimated ?? 0),
@@ -1926,62 +1974,59 @@ function drawSlipPage(
       rows: taxRows,
     },
   ];
-  const columnHeadH = 6.4;
-  const columnRowH = 4.1;
+  const columnGap = 3;
+  const columnW = (contentW - columnGap * 2) / 3;
+  const columnHeadH = 7.4;
+  const columnRowH = 3.9;
   const columnRows = Math.max(...columns.map((column) => column.rows.length));
-  const columnH = columnHeadH + columnRows * columnRowH;
+  const columnH = columnHeadH + columnRows * columnRowH + 1.5;
   ensure(columnH + 2);
-  const columnW = contentW / 3;
   columns.forEach((column, index) => {
-    const x = margin + index * columnW;
-    const valueX = x + columnW * 0.58;
-    doc.setFillColor(236, 236, 236);
-    doc.rect(x, y, columnW, columnHeadH, "F");
-    doc.setTextColor(0);
+    const x = margin + index * (columnW + columnGap);
+    box(x, y, columnW, columnH);
+    doc.setFillColor(...headBg);
+    doc.rect(x + 0.3, y + 0.3, columnW - 0.6, columnHeadH - 0.3, "F");
+    hair(x, y + columnHeadH, x + columnW, y + columnHeadH);
+    doc.setTextColor(...ink);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
-    doc.text(fitText(doc, column.title, columnW - 3), x + 1.4, y + 2.7);
+    doc.text(fitText(doc, column.title, columnW - 4), x + 2, y + 3.4);
     if (column.subtitle) {
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(5.8);
-      doc.setTextColor(70);
-      doc.text(fitText(doc, column.subtitle, columnW - 3), x + 1.4, y + columnHeadH - 1.3);
-      doc.setTextColor(0);
+      doc.setFontSize(5.6);
+      doc.setTextColor(...muted);
+      doc.text(fitText(doc, column.subtitle, columnW - 4), x + 2, y + 6.6);
     }
-    gridLine(doc, x, y + columnHeadH, x + columnW, y + columnHeadH);
-    for (let rowIndex = 0; rowIndex < columnRows; rowIndex += 1) {
+    for (let rowIndex = 0; rowIndex < column.rows.length; rowIndex += 1) {
       const top = y + columnHeadH + rowIndex * columnRowH;
-      if (rowIndex > 0) gridLine(doc, x, top, x + columnW, top);
       const row = column.rows[rowIndex];
-      if (!row) continue;
-      const baseline = top + columnRowH - 1.35;
+      const baseline = top + columnRowH - 1.3;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(6);
-      doc.text(fitText(doc, row[0], columnW * 0.58 - 2.2), x + 1.2, baseline);
-      doc.text(fitText(doc, row[1], columnW * 0.42 - 2.2), x + columnW - 1.2, baseline, { align: "right" });
+      doc.setTextColor(...muted);
+      doc.text(fitText(doc, row[0], columnW * 0.58), x + 2, baseline);
+      doc.setTextColor(...ink);
+      doc.text(fitText(doc, row[1], columnW * 0.4), x + columnW - 2, baseline, { align: "right" });
     }
-    gridLine(doc, valueX, y + columnHeadH, valueX, y + columnH);
-    if (index > 0) gridLine(doc, x, y, x, y + columnH);
   });
-  strokeRect(doc, margin, y, contentW, columnH);
-  y += columnH + 2;
+  y += columnH + 3;
 
   const nextRows = ctx.nextMonths;
-  const nextHeadH = 5.2;
-  const nextRowH = 4.4;
+  const nextHeadH = 5.6;
+  const nextRowH = 4.2;
   const nextBody = Math.max(nextRows.length, 1) + 1;
   const nextH = nextHeadH + nextBody * nextRowH;
-  const nextValueX = margin + contentW - 42;
   ensure(nextH + 2);
-  doc.setFillColor(236, 236, 236);
-  doc.rect(margin, y, contentW, nextHeadH, "F");
-  doc.setTextColor(0);
+  box(margin, y, contentW, nextH);
+  doc.setFillColor(...headBg);
+  doc.rect(margin + 0.3, y + 0.3, contentW - 0.6, nextHeadH - 0.2, "F");
+  hair(margin, y + nextHeadH, margin + contentW, y + nextHeadH);
+  doc.setTextColor(...ink);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.text("Next Months TDS", margin + 1.4, y + nextHeadH - 1.6);
-  doc.text("Amount", margin + contentW - 1.4, y + nextHeadH - 1.6, { align: "right" });
-  gridLine(doc, margin, y + nextHeadH, margin + contentW, y + nextHeadH);
-  gridLine(doc, nextValueX, y, nextValueX, y + nextH);
+  doc.setFontSize(7.2);
+  doc.text("Next Months TDS", margin + 3, y + nextHeadH - 1.8);
+  doc.setTextColor(...muted);
+  doc.text("Amount", margin + contentW - 3, y + nextHeadH - 1.8, { align: "right" });
   const nextSchedule =
     projection.nextTdsSchedule && projection.nextTdsSchedule.length === nextRows.length
       ? projection.nextTdsSchedule
@@ -1992,35 +2037,38 @@ function drawSlipPage(
   const nextShownTotal = nextSchedule.reduce((sum, amount) => sum + amount, 0);
   if (!nextRows.length) {
     doc.setFont("helvetica", "normal");
-    doc.text("—", margin + 1.4, y + nextHeadH + nextRowH - 1.5);
-    gridLine(doc, margin, y + nextHeadH + nextRowH, margin + contentW, y + nextHeadH + nextRowH);
+    doc.setTextColor(...ink);
+    doc.text("—", margin + 3, y + nextHeadH + nextRowH - 1.5);
   } else {
     nextRows.forEach((key, index) => {
       const top = y + nextHeadH + index * nextRowH;
-      if (index > 0) gridLine(doc, margin, top, margin + contentW, top);
+      if (index > 0) hair(margin, top, margin + contentW, top);
       const baseline = top + nextRowH - 1.5;
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7.5);
-      doc.text(monthName(key), margin + 1.4, baseline);
-      doc.text(money(nextSchedule[index] ?? 0), margin + contentW - 1.4, baseline, {
+      doc.setFontSize(7.2);
+      doc.setTextColor(...ink);
+      doc.text(monthName(key), margin + 3, baseline);
+      doc.text(money(nextSchedule[index] ?? 0), margin + contentW - 3, baseline, {
         align: "right",
       });
     });
   }
   const totalTop = y + nextHeadH + Math.max(nextRows.length, 1) * nextRowH;
-  gridLine(doc, margin, totalTop, margin + contentW, totalTop);
+  doc.setFillColor(...headBg);
+  doc.rect(margin + 0.3, totalTop, contentW - 0.6, nextRowH - 0.25, "F");
+  hair(margin, totalTop, margin + contentW, totalTop);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.text("Total", margin + 1.4, totalTop + nextRowH - 1.5);
-  doc.text(money(nextShownTotal), margin + contentW - 1.4, totalTop + nextRowH - 1.5, {
+  doc.setFontSize(7.2);
+  doc.setTextColor(...ink);
+  doc.text("Total", margin + 3, totalTop + nextRowH - 1.5);
+  doc.text(money(nextShownTotal), margin + contentW - 3, totalTop + nextRowH - 1.5, {
     align: "right",
   });
-  strokeRect(doc, margin, y, contentW, nextH);
   y += nextH + 3;
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(90);
+  doc.setFontSize(6.8);
+  doc.setTextColor(...muted);
   const baseNotes = [
     "This is a system generated payslip and does not require a signature.",
     "Salary is processed based on attendance and company policies.",
@@ -2030,11 +2078,13 @@ function drawSlipPage(
   const notes = estimatedTds.auditNote
     ? [...baseNotes.slice(0, 3), estimatedTds.auditNote, baseNotes[3]]
     : baseNotes;
+  hair(margin, y, pageW - margin, y);
+  y += 3.5;
   for (const note of notes) {
     const lines = doc.splitTextToSize(note, contentW);
-    ensure(lines.length * 3.1 + 0.5);
+    ensure(lines.length * 2.9 + 0.4);
     doc.text(lines, margin, y);
-    y += lines.length * 3.1;
+    y += lines.length * 2.9;
   }
   doc.setTextColor(0);
 }

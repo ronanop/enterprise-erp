@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { formatInr } from "@/services/payroll-management-service";
 import { amountInIndianWords } from "@/utils/purchase-order-amount-words";
 import {
@@ -31,15 +33,6 @@ function fmtDay(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
 }
 
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <p>
-      <span className="text-muted-foreground">{label} </span>
-      {show(value)}
-    </p>
-  );
-}
-
 function MoneyTable({
   title,
   rows,
@@ -52,33 +45,34 @@ function MoneyTable({
   totalMonthly: number;
 }) {
   return (
-    <div className="overflow-hidden rounded-md border border-border">
-      <div className="bg-foreground px-2 py-1.5 text-[11px] font-semibold text-background">{title}</div>
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
       <table className="w-full text-[11px]">
         <thead>
-          <tr className="border-b border-border text-muted-foreground">
-            <th className="px-2 py-1 text-left font-medium">Component</th>
-            <th className="px-2 py-1 text-right font-medium">Monthly</th>
+          <tr className="border-b border-border bg-muted/70 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+            <th className="px-3 py-2 text-left font-semibold">{title}</th>
+            <th className="px-3 py-2 text-right font-semibold">Monthly</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td className="px-2 py-2 text-muted-foreground" colSpan={2}>
+              <td className="px-3 py-3 text-muted-foreground" colSpan={2}>
                 —
               </td>
             </tr>
           ) : (
             rows.map((row) => (
-              <tr key={row.label} className="border-b border-border/70">
-                <td className="px-2 py-1">{row.label}</td>
-                <td className="px-2 py-1 text-right tabular-nums">{payslipRowAmount(row, formatInr)}</td>
+              <tr key={row.label} className="border-b border-border/60 last:border-b-0">
+                <td className="px-3 py-1.5">{row.label}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">
+                  {payslipRowAmount(row, formatInr)}
+                </td>
               </tr>
             ))
           )}
-          <tr className="font-semibold">
-            <td className="px-2 py-1.5">{totalLabel}</td>
-            <td className="px-2 py-1.5 text-right tabular-nums">{formatInr(totalMonthly)}</td>
+          <tr className="bg-muted/40 font-semibold">
+            <td className="px-3 py-2">{totalLabel}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{formatInr(totalMonthly)}</td>
           </tr>
         </tbody>
       </table>
@@ -118,67 +112,91 @@ export function PayslipLetterhead({
         ).slice(0, ctx.nextMonths.length);
   const nextShownTotal = nextSchedule.reduce((sum, amount) => sum + amount, 0);
 
+  const summaryFields: Array<[string, string]> = [
+    ["Payslip No.", show(slip.payslipCode)],
+    ["Employee Name", showName(slip.employeeName)],
+    ["Employee Code", show(ctx.employeeCode)],
+    ["Designation", show(ctx.designation)],
+    ["Department", show(ctx.department)],
+    ["Employment Type", show(ctx.employmentType)],
+    ["Location", show(ctx.location)],
+    ["Date Of Joining", show(ctx.joiningDate)],
+    ["UAN", show(ctx.uan)],
+    ["PAN", show(ctx.pan)],
+    ["Bank Account Number", show(ctx.bankAccountNumber)],
+    ["Bank Name", show(ctx.bankName)],
+    ["IFSC", show(ctx.ifsc)],
+    ["Late Count", fmtDay(figures.lateCount)],
+    ["Total Working Days", fmtDay(figures.totalWorkingDays)],
+    ["Present", fmtDay(figures.presentDays)],
+  ];
+
   return (
-    <div className="space-y-3 text-xs text-foreground">
-      <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
-        {ctx.logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={ctx.logoUrl} alt="" className="h-12 w-auto max-w-[140px] object-contain" />
-        ) : (
-          <p className="text-[10px] text-muted-foreground">No company logo</p>
-        )}
-        <div className="max-w-[60%] text-right">
-          <p className="text-sm font-semibold">{show(ctx.entityName)}</p>
-          {ctx.entityAddress.length === 0 ? (
-            <p className="text-muted-foreground">—</p>
+    <div className="space-y-4 rounded-xl bg-card p-1 text-xs text-foreground sm:p-2">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
+        <div className="flex min-w-0 items-start gap-3">
+          {ctx.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={ctx.logoUrl} alt="" className="h-12 w-auto max-w-[140px] object-contain" />
           ) : (
-            ctx.entityAddress.map((line) => (
-              <p key={line} className="text-muted-foreground">
-                {line}
-              </p>
-            ))
+            <p className="text-[10px] text-muted-foreground">No company logo</p>
           )}
-          <p className="text-muted-foreground">PAN {show(ctx.entityPan)}</p>
-          <p className="text-muted-foreground">TAN {show(ctx.entityTan)}</p>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">{show(ctx.entityName)}</p>
+            {ctx.entityAddress.length === 0 ? (
+              <p className="text-muted-foreground">—</p>
+            ) : (
+              ctx.entityAddress.map((line) => (
+                <p key={line} className="text-muted-foreground">
+                  {line}
+                </p>
+              ))
+            )}
+            <p className="mt-0.5 text-muted-foreground">
+              PAN {show(ctx.entityPan)} · TAN {show(ctx.entityTan)}
+            </p>
+          </div>
+        </div>
+        <div className="text-right">
+          <p className="text-[11px] text-muted-foreground">Payslip For the Month</p>
+          <p className="text-base font-semibold tracking-tight">{slip.monthLabel}</p>
+          <p className="text-[11px] text-muted-foreground">{show(slip.payslipCode)}</p>
         </div>
       </div>
 
-      <div className="text-center">
-        <p className="text-sm font-semibold tracking-wide">SALARY SLIP</p>
-        <p className="text-muted-foreground">For the month of {slip.monthLabel}</p>
-        <p className="text-muted-foreground">{show(slip.payslipCode)}</p>
-      </div>
-
-      {/* Upper box — locked field set only (matches PDF meta grid). */}
-      <div className="overflow-hidden rounded-md border border-border text-[11px]">
-        {(
-          [
-            ["Payslip No.", show(slip.payslipCode), "Employment Type", show(ctx.employmentType)],
-            ["Employee Name", showName(slip.employeeName), "Employee Code", show(ctx.employeeCode)],
-            ["Designation", show(ctx.designation), "Department", show(ctx.department)],
-            ["Location", show(ctx.location), "Date Of Joining", show(ctx.joiningDate)],
-            ["UAN", show(ctx.uan), "PAN", show(ctx.pan)],
-            ["Bank Account Number", show(ctx.bankAccountNumber), "Bank Name", show(ctx.bankName)],
-            ["IFSC", show(ctx.ifsc), "Late Count", fmtDay(figures.lateCount)],
-            [
-              "Total Working Days",
-              fmtDay(figures.totalWorkingDays),
-              "Present",
-              fmtDay(figures.presentDays),
-            ],
-            ["LOP Days", fmtDay(figures.lopDays), "Net Payable Days", fmtDay(figures.payableDays)],
-          ] as const
-        ).map(([l1, v1, l2, v2], index) => (
-          <div
-            key={`${l1}-${l2}`}
-            className={`grid grid-cols-2 sm:grid-cols-4 ${index > 0 ? "border-t border-border" : ""}`}
-          >
-            <p className="border-r border-border bg-muted/30 px-2 py-1 font-medium text-muted-foreground">{l1}</p>
-            <p className="border-r border-border px-2 py-1 tabular-nums sm:border-r">{v1}</p>
-            <p className="border-r border-border bg-muted/30 px-2 py-1 font-medium text-muted-foreground">{l2}</p>
-            <p className="px-2 py-1 tabular-nums">{v2}</p>
+      <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
+        <div>
+          <p className="mb-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+            Employee Summary
+          </p>
+          <div className="space-y-1.5">
+            {summaryFields.map(([label, value]) => (
+              <p key={label} className="grid grid-cols-[minmax(0,10.5rem)_auto_1fr] items-baseline gap-x-2 text-[11px]">
+                <span className="text-muted-foreground">{label}</span>
+                <span className="text-muted-foreground">:</span>
+                <span className="font-medium tabular-nums">{value}</span>
+              </p>
+            ))}
           </div>
-        ))}
+        </div>
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="border-l-4 border-emerald-600 bg-emerald-50 px-3 py-3">
+            <p className="text-lg font-semibold tabular-nums text-emerald-800">
+              {formatInr(figures.net)}
+            </p>
+            <p className="text-[11px] text-emerald-800">Employee Net Pay</p>
+          </div>
+          <div className="space-y-1.5 px-3 py-2.5 text-[11px]">
+            <p className="flex justify-between gap-2">
+              <span className="text-muted-foreground">Net Payable Days</span>
+              <span className="tabular-nums">{fmtDay(figures.payableDays)}</span>
+            </p>
+            <p className="flex justify-between gap-2">
+              <span className="text-muted-foreground">LOP Days</span>
+              <span className="tabular-nums">{fmtDay(figures.lopDays)}</span>
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -196,54 +214,65 @@ export function PayslipLetterhead({
         />
       </div>
 
-      <div className="rounded-md border border-border">
-        <div className="border-b border-border px-3 py-2">
-          <p className="text-[10px] text-muted-foreground">Amount In Words</p>
-          <p className="text-[11px]">{amountInIndianWords(figures.net)}</p>
+      <div className="overflow-hidden rounded-xl border border-border">
+        <div className="flex flex-wrap items-stretch justify-between gap-3">
+          <div className="min-w-0 flex-1 px-3 py-3">
+            <p className="text-[11px] font-semibold tracking-wide uppercase">Net Payable Salary</p>
+            <p className="text-[10px] text-muted-foreground">Gross Earnings − Total Deductions</p>
+          </div>
+          <div className="flex items-center bg-emerald-50 px-4 py-3">
+            <p className="text-base font-semibold tabular-nums text-emerald-800">
+              {formatInr(figures.net)}
+            </p>
+          </div>
         </div>
-        <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-          <p className="font-semibold">Net Payable Salary</p>
-          <p className="font-semibold tabular-nums">{formatInr(figures.net)}</p>
+        <div className="border-t border-border px-3 py-2 text-right text-[11px] text-muted-foreground">
+          Amount In Words : {amountInIndianWords(figures.net)}
         </div>
-        <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-          <p>Cost To Company (Monthly)</p>
-          <p className="tabular-nums">{formatInr(figures.costToCompany)}</p>
-        </div>
-        {figures.employerEps > 0 ? (
-          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-            <p>EPS Employer (8.33%)</p>
-            <p className="tabular-nums">{formatInr(figures.employerEps)}</p>
+        <div className="divide-y divide-border border-t border-border text-[11px]">
+          <div className="flex justify-between gap-3 px-3 py-1.5">
+            <p>Cost To Company (Monthly)</p>
+            <p className="tabular-nums">{formatInr(figures.costToCompany)}</p>
           </div>
-        ) : null}
-        {figures.employerEpf > 0 ? (
-          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-            <p>EPF Employer (3.67%)</p>
-            <p className="tabular-nums">{formatInr(figures.employerEpf)}</p>
+          {figures.employerEps > 0 ? (
+            <div className="flex justify-between gap-3 px-3 py-1.5">
+              <p>EPS Employer (8.33%)</p>
+              <p className="tabular-nums">{formatInr(figures.employerEps)}</p>
+            </div>
+          ) : null}
+          {figures.employerEpf > 0 ? (
+            <div className="flex justify-between gap-3 px-3 py-1.5">
+              <p>EPF Employer (3.67%)</p>
+              <p className="tabular-nums">{formatInr(figures.employerEpf)}</p>
+            </div>
+          ) : null}
+          {figures.employerPf > 0 ? (
+            <div className="flex justify-between gap-3 px-3 py-1.5">
+              <p>
+                {figures.employerEps + figures.employerEpf > 0
+                  ? "PF Employer Total (12%)"
+                  : "PF (Employer)"}
+              </p>
+              <p className="tabular-nums">{formatInr(figures.employerPf)}</p>
+            </div>
+          ) : null}
+          {figures.employerEsi > 0 ? (
+            <div className="flex justify-between gap-3 px-3 py-1.5">
+              <p>ESI (Employer)</p>
+              <p className="tabular-nums">{formatInr(figures.employerEsi)}</p>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-3 px-3 py-1.5 font-semibold">
+            <p>Employer Contribution</p>
+            <p className="tabular-nums">{formatInr(figures.employerContribution)}</p>
           </div>
-        ) : null}
-        {figures.employerPf > 0 ? (
-          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-            <p>{figures.employerEps + figures.employerEpf > 0 ? "PF Employer Total (12%)" : "PF (Employer)"}</p>
-            <p className="tabular-nums">{formatInr(figures.employerPf)}</p>
-          </div>
-        ) : null}
-        {figures.employerEsi > 0 ? (
-          <div className="grid grid-cols-[1fr_auto] border-b border-border px-3 py-1.5 text-[11px]">
-            <p>ESI (Employer)</p>
-            <p className="tabular-nums">{formatInr(figures.employerEsi)}</p>
-          </div>
-        ) : null}
-        <div className="grid grid-cols-[1fr_auto] px-3 py-1.5 text-[11px]">
-          <p className="font-semibold">Employer Contribution</p>
-          <p className="font-semibold tabular-nums">{formatInr(figures.employerContribution)}</p>
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-md border border-border p-2">
-          <p className="text-[11px] font-semibold">
-            Year To Date {(ctx.ytdLabel || ctx.yearLabel) ? `(${ctx.ytdLabel || ctx.yearLabel})` : ""}
-          </p>
+        <SummaryCard
+          title={`Year To Date ${(ctx.ytdLabel || ctx.yearLabel) ? `(${ctx.ytdLabel || ctx.yearLabel})` : ""}`}
+        >
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
           <FieldLine label="Total Deductions" value={moneyOrBlank(ytdDeductions)} />
           <FieldLine label="Net Salary Paid" value={moneyOrBlank(ytdNet)} />
@@ -256,9 +285,10 @@ export function PayslipLetterhead({
           ) : null}
           <FieldLine label="PF (Employee)" value={moneyOrBlank(ctx.ytdPf)} />
           <FieldLine label="Professional Tax" value={moneyOrBlank(ctx.ytdProfessionalTax)} />
-        </div>
-        <div className="rounded-md border border-border p-2">
-          <p className="text-[11px] font-semibold">Annual Projection {(ctx.projectionLabel || ctx.yearLabel) ? `(${ctx.projectionLabel || ctx.yearLabel})` : ""}</p>
+        </SummaryCard>
+        <SummaryCard
+          title={`Annual Projection ${(ctx.projectionLabel || ctx.yearLabel) ? `(${ctx.projectionLabel || ctx.yearLabel})` : ""}`}
+        >
           <FieldLine label="Projected Earnings" value={formatInr(projection.earnings)} />
           <FieldLine label="Projected Deductions" value={formatInr(projection.deductions)} />
           <FieldLine label="Projected Net Salary" value={formatInr(projection.net)} />
@@ -269,9 +299,8 @@ export function PayslipLetterhead({
             label="Estimated Remaining Net"
             value={projection.nextNet == null ? "—" : formatInr(projection.nextNet)}
           />
-        </div>
-        <div className="rounded-md border border-border p-2">
-          <p className="text-[11px] font-semibold">Tax Summary</p>
+        </SummaryCard>
+        <SummaryCard title="Tax Summary">
           <FieldLine label="Annual Gross Salary" value={formatInr(tax.annualGross)} />
           <FieldLine label="Standard Deduction" value={formatInr(tax.standardDeduction)} />
           <FieldLine label="HRA Exemption" value={formatInr(tax.hraExemption)} />
@@ -287,10 +316,10 @@ export function PayslipLetterhead({
             />
           ) : null}
           <FieldLine label="Balance TDS" value={formatInr(tax.balanceTds)} />
-        </div>
+        </SummaryCard>
       </div>
 
-      <div className="rounded-md border border-border p-2">
+      <div className="rounded-xl border border-border p-3">
         <p className="text-[11px] font-semibold">Next Months TDS</p>
         {ctx.nextMonths.length === 0 ? (
           <p className="mt-1 text-muted-foreground">—</p>
@@ -314,11 +343,20 @@ export function PayslipLetterhead({
         )}
       </div>
 
-      <ol className="list-decimal space-y-0.5 pl-4 text-[10px] text-muted-foreground">
+      <ol className="list-decimal space-y-0.5 border-t border-border pt-3 pl-4 text-[10px] text-muted-foreground">
         {notes.map((note) => (
           <li key={note}>{note}</li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+function SummaryCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border p-3">
+      <p className="text-[11px] font-semibold">{title}</p>
+      {children}
     </div>
   );
 }
