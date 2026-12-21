@@ -1,5 +1,9 @@
 import { downloadXlsxMatrix, type SpreadsheetCellValue } from "@/lib/spreadsheet";
-import { formatReportCellValue, isReportAmountColumn } from "@/lib/crm/report-amount";
+import {
+  formatReportCellValue,
+  isReportAmountColumn,
+  parseReportAmountNumber,
+} from "@/lib/crm/report-amount";
 import { ApiClientError, apiClient } from "@/services/api-client";
 
 const CRM_REPORTS_API = "/crm/reports";
@@ -26,7 +30,9 @@ export type CrmReportFilter = {
     | "is_not_empty"
     | "in"
     | "gte"
-    | "lte";
+    | "lte"
+    | "in_month"
+    | "in_year";
   value: string | string[] | boolean | null;
 };
 
@@ -195,7 +201,25 @@ function sanitizeReportFilename(name: string, ext: "xlsx" | "csv"): string {
 function cellDisplayValue(columnKey: string, value: unknown): string | number | boolean | null {
   if (value == null) return null;
   if (isReportAmountColumn(columnKey)) {
+    // Keep currency text for CSV/human copy — Excel path uses numeric cells separately.
     return formatReportCellValue(columnKey, value);
+  }
+  if (typeof value === "boolean" || typeof value === "number") return value;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** Excel cell: amounts as real numbers so Excel Sum / totals work. */
+function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue {
+  if (value == null) return null;
+  if (isReportAmountColumn(columnKey)) {
+    const n = parseReportAmountNumber(value);
+    if (n == null) return formatReportCellValue(columnKey, value);
+    return { value: Number(n.toFixed(2)), type: Number, align: "right" };
   }
   if (typeof value === "boolean" || typeof value === "number") return value;
   if (typeof value === "string") return value;
@@ -240,7 +264,7 @@ export async function exportCrmReportXlsx(opts: {
   }));
 
   const dataRows: SpreadsheetCellValue[][] = run.rows.map((row) =>
-    run.columns.map((col) => cellDisplayValue(col.key, row[col.key])),
+    run.columns.map((col) => cellExcelValue(col.key, row[col.key])),
   );
 
   const matrix: SpreadsheetCellValue[][] = [

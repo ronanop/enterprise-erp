@@ -133,25 +133,35 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
-        _: Request,
+        request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
         from core.config import settings
 
-        # In production, avoid leaking detailed schema paths / validator internals (VAPT info).
-        if settings.is_development:
-            errors = [
-                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-                for err in exc.errors()
-            ]
-        else:
-            errors = ["One or more fields failed validation"]
+        # Field names + short msgs are OK for operators; omit raw input / URLs (VAPT).
+        errors: list[str] = []
+        for err in exc.errors():
+            loc = err.get("loc") or ()
+            # Skip leading "body" / "query" / "path" from FastAPI.
+            parts = [str(p) for p in loc if p not in ("body", "query", "path")]
+            field = ".".join(parts) if parts else "request"
+            msg = str(err.get("msg") or "invalid")
+            errors.append(f"{field}: {msg}")
+        logger.info(
+            "request validation failed path=%s errors=%s",
+            request.url.path,
+            errors[:12],
+        )
+        if not settings.is_development:
+            # Keep messages actionable but drop overly long internals.
+            errors = [e[:180] for e in errors[:20]] or ["One or more fields failed validation"]
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=ErrorResponse(
                 message="Validation error",
                 errors=errors,
             ).model_dump(),
+            headers=_cors_headers_for_request(request),
         )
 
     @app.exception_handler(DatabaseUnavailableException)

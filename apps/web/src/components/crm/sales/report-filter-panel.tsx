@@ -5,7 +5,9 @@ import { Plus, X } from "lucide-react";
 import { FinanceField, FinanceSelect } from "@/components/finance/journals/finance-form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isReportDateColumn } from "@/lib/crm/report-amount";
 import {
+  REPORT_DATE_FILTER_OPS,
   REPORT_FILTER_OPS,
   newReportFilterDraft,
   type ReportFilterDraft,
@@ -23,6 +25,20 @@ type Props = {
   applyLabel?: string;
 };
 
+function valueInputType(field: string, op: ReportFilterOp): string {
+  if (!isReportDateColumn(field)) return "text";
+  if (op === "in_month") return "month";
+  if (op === "in_year") return "number";
+  return "date";
+}
+
+function valuePlaceholder(field: string, op: ReportFilterOp): string {
+  if (!isReportDateColumn(field)) return "Enter value";
+  if (op === "in_month") return "YYYY-MM";
+  if (op === "in_year") return "YYYY";
+  return "Select date";
+}
+
 export function ReportFilterPanel({
   columns,
   drafts,
@@ -33,7 +49,22 @@ export function ReportFilterPanel({
   applyLabel = "Apply Filter",
 }: Props) {
   function updateAt(index: number, patch: Partial<ReportFilterDraft>) {
-    onChange(drafts.map((d, i) => (i === index ? { ...d, ...patch } : d)));
+    onChange(
+      drafts.map((d, i) => {
+        if (i !== index) return d;
+        const next = { ...d, ...patch };
+        const fieldChanged = patch.field != null && patch.field !== d.field;
+        if (fieldChanged) {
+          const dateField = isReportDateColumn(next.field);
+          const ops = dateField ? REPORT_DATE_FILTER_OPS : REPORT_FILTER_OPS;
+          if (!ops.some((o) => o.value === next.op)) {
+            next.op = dateField ? "in_month" : "contains";
+          }
+          next.value = "";
+        }
+        return next;
+      }),
+    );
   }
 
   function removeAt(index: number) {
@@ -49,14 +80,16 @@ export function ReportFilterPanel({
       <div className="border-b border-border/70 px-4 py-3">
         <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
         <p className="mt-0.5 text-[11px] text-muted-foreground">
-          Match all conditions (AND).
+          Match all conditions (AND). Date fields support day, month, and year filters.
         </p>
       </div>
 
       <div className="erp-scroll flex-1 space-y-4 overflow-y-auto p-3">
         {drafts.map((draft, index) => {
-          const needsValue =
-            REPORT_FILTER_OPS.find((o) => o.value === draft.op)?.needsValue ?? true;
+          const dateField = isReportDateColumn(draft.field);
+          const ops = dateField ? REPORT_DATE_FILTER_OPS : REPORT_FILTER_OPS;
+          const needsValue = ops.find((o) => o.value === draft.op)?.needsValue ?? true;
+          const inputType = valueInputType(draft.field, draft.op);
           return (
             <div
               key={draft.id}
@@ -85,6 +118,7 @@ export function ReportFilterPanel({
                   {columns.map((col) => (
                     <option key={col.key} value={col.key}>
                       {col.label}
+                      {isReportDateColumn(col.key) ? " (date)" : ""}
                     </option>
                   ))}
                 </FinanceSelect>
@@ -94,10 +128,10 @@ export function ReportFilterPanel({
                 <FinanceSelect
                   value={draft.op}
                   onChange={(e) =>
-                    updateAt(index, { op: e.target.value as ReportFilterOp })
+                    updateAt(index, { op: e.target.value as ReportFilterOp, value: "" })
                   }
                 >
-                  {REPORT_FILTER_OPS.map((op) => (
+                  {ops.map((op) => (
                     <option key={op.value} value={op.value}>
                       {op.label}
                     </option>
@@ -108,10 +142,13 @@ export function ReportFilterPanel({
               {needsValue ? (
                 <FinanceField label="Value">
                   <Input
+                    type={inputType}
                     value={draft.value}
                     onChange={(e) => updateAt(index, { value: e.target.value })}
-                    placeholder="Enter value"
+                    placeholder={valuePlaceholder(draft.field, draft.op)}
                     className="h-8"
+                    min={inputType === "number" ? 1970 : undefined}
+                    max={inputType === "number" ? 2100 : undefined}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();

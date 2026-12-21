@@ -253,11 +253,14 @@ export function MeetingFormDialog({
 
   const isCustomer = form.related_to === "company";
   const isOem = form.related_to === "oem";
+  // From Account/company workspace Customer is locked + required; from Meetings module it is optional
+  // (OEM / vendor / internal meetings often have no CRM customer account).
+  const customerRequired = lockedToCompany;
   const titleInvalid = touched && !form.title.trim();
   const venueInvalid = touched && !form.meeting_mode;
   const fromInvalid = touched && !form.meeting_date;
   const toInvalid = touched && !form.end_date;
-  const accountInvalid = touched && isCustomer && !form.company_account_id;
+  const accountInvalid = touched && customerRequired && isCustomer && !form.company_account_id;
   const oemInvalid = touched && isOem && !form.oem_id;
 
   async function save() {
@@ -267,7 +270,7 @@ export function MeetingFormDialog({
     if (!form.meeting_mode) missing.push("Meeting Type");
     if (!form.meeting_date) missing.push("Date / From");
     if (!form.end_date) missing.push("To");
-    if (isCustomer && !form.company_account_id) missing.push("Customer");
+    if (customerRequired && isCustomer && !form.company_account_id) missing.push("Customer");
     if (isOem && !form.oem_id) missing.push("OEM");
     if (!form.organizer_employee_id) missing.push("Host");
     if (!form.branch_id) missing.push("Branch");
@@ -286,6 +289,9 @@ export function MeetingFormDialog({
     try {
       const toApiTime = (value: string) =>
         value ? (value.length === 5 ? `${value}:00` : value) : null;
+      const selectedCompanyId =
+        isCustomer && form.company_account_id ? form.company_account_id : null;
+      const selectedOemId = isOem && form.oem_id ? form.oem_id : null;
       const payload: MeetingFormInput = {
         branch_id: form.branch_id,
         title: form.title.trim(),
@@ -301,8 +307,8 @@ export function MeetingFormDialog({
         participants_reminder: "none",
         reminder_primary: form.reminder_primary || "none",
         reminder_secondary: "none",
-        company_account_id: isCustomer ? form.company_account_id : null,
-        oem_id: isOem ? form.oem_id : null,
+        company_account_id: selectedCompanyId,
+        oem_id: selectedOemId,
         organizer_employee_id: form.organizer_employee_id,
         tagged_employee_id: form.tagged_employee_id || null,
         participants_text: form.participants_text.trim() || null,
@@ -322,7 +328,7 @@ export function MeetingFormDialog({
             owner_employee_id: form.organizer_employee_id,
             followup_at: followupAt,
             followup_type: "call",
-            company_account_id: isCustomer ? form.company_account_id : null,
+            company_account_id: selectedCompanyId,
             customer_name: isCustomer
               ? selectedAccount?.customer_name ?? null
               : oemName,
@@ -543,7 +549,7 @@ export function MeetingFormDialog({
           </FieldRow>
 
           {isCustomer ? (
-            <FieldRow label="Customer" required>
+            <FieldRow label="Customer" required={customerRequired}>
               {lockedToCompany ? (
                 <Input
                   value={selectedAccount?.customer_name ?? ""}
@@ -563,19 +569,37 @@ export function MeetingFormDialog({
                       onChange={(e) => {
                         setAccountQuery(e.target.value);
                         setAccountOpen(true);
+                        if (!e.target.value.trim() && form.company_account_id) {
+                          set("company_account_id", "");
+                        }
                       }}
                       onFocus={() => {
                         setAccountOpen(true);
                         setAccountQuery(selectedAccount?.customer_name ?? "");
                       }}
                       className="h-8 flex-1 rounded-none border-0 px-0 shadow-none focus-visible:ring-0"
-                      placeholder="Search customer / company"
+                      placeholder="Optional — search customer / company"
                       aria-invalid={accountInvalid}
                     />
                     <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   </div>
                   {accountOpen ? (
                     <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border/80 bg-card py-1 shadow-md">
+                      {!customerRequired ? (
+                        <li>
+                          <button
+                            type="button"
+                            className="flex w-full cursor-pointer px-3 py-2 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-muted/60"
+                            onClick={() => {
+                              set("company_account_id", "");
+                              setAccountOpen(false);
+                              setAccountQuery("");
+                            }}
+                          >
+                            No customer (OEM / vendor / other)
+                          </button>
+                        </li>
+                      ) : null}
                       {filteredAccounts.length === 0 ? (
                         <li className="px-3 py-2 text-xs text-muted-foreground">No customers found</li>
                       ) : (

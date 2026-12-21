@@ -106,6 +106,10 @@ def test_parse_delivery_weeks():
     assert parse_delivery_weeks("18-16 wks") == (16, 18)
     assert parse_delivery_weeks("ASAP") is None
     assert parse_delivery_weeks(None) is None
+    # Power ratings must not be read as lead time (NSE GPU PO: 350W before "22 to 24 weeks").
+    assert parse_delivery_weeks("Heatsink (350W) DDR5; within 22 to 24 weeks from PO") == (22, 24)
+    assert parse_delivery_weeks("Hot-Plug PSU 3200W MM HLAC") is None
+    assert parse_delivery_weeks("lead time 300 weeks") is None
 
 
 def test_expected_delivery_is_last_day_of_final_week():

@@ -21,6 +21,7 @@ import { ProcurementTrackerPage } from "@/components/procurement/procurement-tra
 import { ProcurementInventoryListPage } from "@/components/procurement/procurement-inventory-list-page";
 import { ServiceContractsPage } from "@/components/procurement/service-contracts-page";
 import { VendorsListPage } from "@/components/procurement/vendors-list-page";
+import { RecycleBinPage } from "@/components/shared/recycle-bin-page";
 import { getModule, getResource } from "@/config/modules";
 
 interface PageProps {
@@ -58,6 +59,13 @@ export default async function ProcurementResourcePage({ params }: PageProps) {
     );
   }
   if (resourceKey === "inventory") return <ProcurementInventoryListPage />;
+  if (resourceKey === "recycle-bin") {
+    return (
+      <ProcurementAdminOnly>
+        <RecycleBinPage module="procurement" />
+      </ProcurementAdminOnly>
+    );
+  }
   if (resourceKey === "inventory-aging") return <InventoryAgingPage />;
   if (resourceKey === "service-contracts") return <ServiceContractsPage />;
   if (resourceKey === "approval" || resourceKey === "approvals") return <ProcurementApprovalsPage />;

@@ -17,6 +17,7 @@ import {
   Package,
   PackageCheck,
   ShoppingCart,
+  Trash2,
   Truck,
   UserCog,
   Wrench,
@@ -52,6 +53,7 @@ export const PROCUREMENT_NAV = [
   { title: "Installation", href: "/procurement/installation", icon: Wrench },
   { title: "Vendors", href: "/procurement/vendors", icon: Building2 },
   { title: "Inventory", href: "/procurement/inventory", icon: Boxes },
+  { title: "Recycle Bin", href: "/procurement/recycle-bin", icon: Trash2 },
   { title: "Approval", href: "/procurement/approval", icon: BadgeCheck },
 ] as const satisfies ReadonlyArray<ProcurementNavItem>;
 
@@ -64,6 +66,7 @@ export const PROCUREMENT_INSIGHT_NAV = [
 /** ERP / procurement module admin only (Insight + Tracker Upload). */
 export const PROCUREMENT_ADMIN_ONLY_HREFS = new Set([
   "/procurement/tracker",
+  "/procurement/recycle-bin",
   ...PROCUREMENT_INSIGHT_NAV.map((item) => item.href),
 ]);
 

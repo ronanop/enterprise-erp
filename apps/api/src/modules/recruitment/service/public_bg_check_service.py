@@ -770,8 +770,9 @@ class PublicBgCheckService:
     def _status_payload(self, row: RecBackgroundVerification) -> dict:
         portal = _portal(_scope(row))
         token = str(portal.get("token") or "").strip()
-        base = (settings.frontend_url or "http://localhost:3000").rstrip("/")
-        portal_url = f"{base}/bg-check/{token}" if token else None
+        from shared.email_utils import email_app_url
+
+        portal_url = email_app_url(f"/bg-check/{token}") if token else None
         docs_meta: list[dict] = []
         for d in portal.get("documents") or []:
             if not isinstance(d, dict):

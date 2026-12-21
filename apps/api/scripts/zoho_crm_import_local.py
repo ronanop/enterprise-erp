@@ -45,6 +45,7 @@ from modules.master_data.models.employee import MasterEmployee  # noqa: E402
 from modules.organization.models.branch import OrgBranch  # noqa: E402
 from modules.organization.models.company import OrgCompany  # noqa: E402
 from modules.organization.models.hierarchy import OrgDepartment  # noqa: E402
+from scripts.zoho_blueprint_mapping import map_stage  # noqa: E402
 from security.field_crypto import pii_lookup  # noqa: E402
 from security.password import PasswordHasher  # noqa: E402
 
@@ -897,8 +898,23 @@ def opportunity_custom_fields_from_row(row: dict) -> dict:
 
 
 def apply_opportunity_csv_row(obj: CrmOpportunity, r: dict, *, owner_id, acct_id) -> None:
-    """Map Opportunities_001.csv columns onto first-class opportunity fields."""
-    stage, status = map_opp_stage(r.get("Stage"))
+    """Map Opportunities_001.csv columns onto first-class opportunity fields.
+
+    Deal Process New ``Stage`` drives ``blueprint_state`` via
+    ``zoho_blueprint_mapping``. Classic ``OPP_STAGE_MAP`` only fills legacy
+    ``current_stage`` labels and must not clear blueprint. Raw Zoho Stage is
+    always stored as ``custom_fields.zoho_stage``.
+    """
+    zoho_stage_raw = (r.get("Stage") or "").strip()
+    heal = map_stage(zoho_stage_raw)
+    stage, status = map_opp_stage(zoho_stage_raw)
+    # Prefer Deal Process New operational status when mapped.
+    if heal.band != "quarantine" and heal.opp_status:
+        status = heal.opp_status
+        if heal.opp_status == "won":
+            stage = "won"
+        elif heal.opp_status == "lost":
+            stage = "lost"
     prob_raw = (r.get("Probability (%)") or "").strip()
     try:
         prob = max(0, min(100, int(float(prob_raw)))) if prob_raw else (100 if stage == "won" else 0)
@@ -941,6 +957,8 @@ def apply_opportunity_csv_row(obj: CrmOpportunity, r: dict, *, owner_id, acct_id
     obj.document_date = parse_date(r.get("Created Time"))
     obj.current_stage = stage
     obj.status = status
+    if heal.band != "quarantine" and heal.opp_blueprint:
+        obj.blueprint_state = heal.opp_blueprint
     obj.expected_revenue = revenue
     obj.probability_percent = prob
     obj.expected_close_date = close
@@ -963,10 +981,22 @@ def apply_opportunity_csv_row(obj: CrmOpportunity, r: dict, *, owner_id, acct_id
         r.get("OEM Quotation Rec.")
     )
     obj.oem_quote_attached = obj.oem_quote_attached or obj.oem_quotation_received
+    for flag in heal.set_flags:
+        if hasattr(obj, flag):
+            setattr(obj, flag, True)
+    if heal.complete_po_gates:
+        obj.customer_po_attached = True
+        obj.customer_po_approved = True
+        obj.sales_terms_accepted = True
+        obj.po_finance_status = "approved"
+        obj.po_terms_status = "approved"
     locked_raw = (r.get("Locked") or "").strip().lower()
     if locked_raw in {"true", "yes", "1"} or status in ("won", "lost"):
         obj.locked = True
-    obj.custom_fields = opportunity_custom_fields_from_row(r)
+    cf = opportunity_custom_fields_from_row(r)
+    if zoho_stage_raw:
+        cf["zoho_stage"] = zoho_stage_raw
+    obj.custom_fields = cf
     created = parse_dt(r.get("Created Time"))
     if created:
         obj.created_at = created

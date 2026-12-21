@@ -4,6 +4,25 @@ from modules.platform.celery_idempotent import system_job
 from workers.celery_app import celery_app
 
 
+@celery_app.task(name="procurement.recycle_bin_purge")
+@system_job("procurement.recycle_bin_purge", window="day")
+def recycle_bin_purge() -> dict:
+    """Drop SCM recycle-bin attachments past the 30-day restore window."""
+    from database.session import SessionLocal
+    from modules.procurement.service.recycle_bin_service import ProcurementRecycleBinService
+
+    db = SessionLocal()
+    try:
+        counts = ProcurementRecycleBinService(db).purge_expired(limit=500)
+        db.commit()
+        return {"status": "ok", **counts}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 @celery_app.task(name="procurement.expire_vendor_quotations")
 def expire_vendor_quotations() -> dict:
     """Mark past-valid_until vendor quotations as expired."""

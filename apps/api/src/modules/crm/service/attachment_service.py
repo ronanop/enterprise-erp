@@ -437,10 +437,9 @@ class AttachmentService:
         entity_type = row.entity_type
         entity_id = row.entity_id
         deleted_category = row.category
-        stored = (row.file_path or "").strip()
         if not self._repo.delete(ctx, row_id):
             raise NotFoundException("Attachment not found")
-        self._delete_stored_bytes(stored)
+        # Keep object bytes for recycle-bin restore (purged after 30 days / permanent delete).
         if entity_type == "opportunity":
             self._sync_opportunity_attachment_flags(
                 ctx, entity_id, category=deleted_category, deleted=True
