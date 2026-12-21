@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from modules.crm.routers.members import members_router
 from modules.crm.routers.approval_step_owners import approval_step_owners_router
+from modules.crm.routers.team_groups import team_groups_router
 from modules.crm.routers.deal_timeline import deal_timeline_router
 from modules.crm.routers import (
     attachments_router,
@@ -47,6 +48,7 @@ from modules.crm.routers.recycle_bin import recycle_bin_router
 crm_router = APIRouter(prefix="/crm")
 crm_router.include_router(members_router)
 crm_router.include_router(approval_step_owners_router)
+crm_router.include_router(team_groups_router)
 crm_router.include_router(deal_timeline_router)
 crm_router.include_router(settings_router)
 crm_router.include_router(lookups_router)

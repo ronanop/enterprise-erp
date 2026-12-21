@@ -44,9 +44,9 @@ type FieldType =
 /**
  * Stages of the customer PO validation chain, in the order they run.
  * ``operations`` is not an approval - it is the team handed the services
- * scope the moment Management approves.
+ * scope the moment Legal approves.
  */
-type PoStage = "finance" | "legal" | "management" | "operations";
+type PoStage = "finance" | "legal" | "operations";
 
 type FieldConfig = {
   key:
@@ -61,7 +61,6 @@ type FieldConfig = {
   | "assigned_user_id"
   | "finance_user_ids"
   | "legal_user_ids"
-  | "management_user_ids"
   | "operations_user_ids"
   | "terms_accepted";
   label: string;
@@ -105,8 +104,7 @@ const QUOTE_SELF_APPROVAL_NOTE =
   "Margin meets the required threshold. After you send, this quote appears in your My Jobs so you can Approve or Reject it yourself.";
 
 // The customer PO is validated in sequence: Finance checks tax/GST and the
-// commercials, Legal checks terms & conditions, then Management approves.
-// Each stage's My Jobs task is raised only once the previous one is approved.
+// commercials, then Legal checks terms & conditions (final sign-off).
 const PO_APPROVAL_DIALOG_FIELDS: FieldConfig[] = [
   {
     key: "terms_accepted",
@@ -120,14 +118,12 @@ const PO_APPROVAL_DIALOG_FIELDS: FieldConfig[] = [
 const PO_STAGE_STEP_KEYS: Record<PoStage, string> = {
   finance: "po_finance",
   legal: "po_legal",
-  management: "po_management",
   operations: "service_scope",
 };
 
 const EMPTY_PO_STAGE_APPROVERS: Record<PoStage, string[]> = {
   finance: [],
   legal: [],
-  management: [],
   operations: [],
 };
 
@@ -222,7 +218,7 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
   attach_po: {
     label: "Attach Customer PO",
     description:
-      "Upload the customer PO and send it for Finance → Legal → Management approval in one step.",
+      "Upload the customer PO and send it for Finance → Legal approval in one step.",
     fields: [
       { key: "file_name", label: "Customer PO file", type: "file", required: true },
       ...PO_APPROVAL_DIALOG_FIELDS,
@@ -541,7 +537,6 @@ export function BlueprintActions({
     return {
       finance: stepOwnerIds[PO_STAGE_STEP_KEYS.finance] ?? [],
       legal: stepOwnerIds[PO_STAGE_STEP_KEYS.legal] ?? [],
-      management: stepOwnerIds[PO_STAGE_STEP_KEYS.management] ?? [],
       operations: stepOwnerIds[PO_STAGE_STEP_KEYS.operations] ?? [],
     };
   }
@@ -799,7 +794,6 @@ export function BlueprintActions({
         payloadBase.terms_accepted = values.terms_accepted === "true";
         payloadBase.finance_user_ids = resolvedPoStageOwners.finance;
         payloadBase.legal_user_ids = resolvedPoStageOwners.legal;
-        payloadBase.management_user_ids = resolvedPoStageOwners.management;
         payloadBase.operations_user_ids = resolvedPoStageOwners.operations;
         // Only Finance is raised now; later stages are stored and raised as each approves.
         payloadBase.assigned_user_ids = resolvedPoStageOwners.finance;

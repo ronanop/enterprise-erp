@@ -65,7 +65,7 @@ _ACTION_LABELS = {
     "provide_sow_attachment": "Attach SOW",
     "approve_po_finance": "Approve customer PO (Finance)",
     "approve_po_terms": "Approve customer PO (Legal)",
-    "approve_po": "Approve customer PO (Management)",
+    "approve_po": "Approve customer PO (legacy Management)",
     "approve_internally": "Approve quote internally",
     "approve": "Approve OVF",
     "approve_cloud_discount": "Approve cloud discount",

@@ -144,6 +144,11 @@ class SalesLeadUpdate(BaseModel):
     end_customer_name: str | None = None
     end_customer_location: str | None = None
     sale_type: str | None = None
+    lead_type: str | None = None
+    bid_type: str | None = None
+    tender_id: str | None = None
+    submission_due_date: date | None = None
+    emd_amount: Decimal | None = None
     entity_name: str | None = None
     entity_email: str | None = None
     entity_address: str | None = None
@@ -241,6 +246,11 @@ class LeadResponse(OrmModel):
     end_customer_name: str | None = None
     end_customer_location: str | None = None
     sale_type: str | None = None
+    lead_type: str | None = None
+    bid_type: str | None = None
+    tender_id: str | None = None
+    submission_due_date: date | None = None
+    emd_amount: Decimal | None = None
     notes: str | None
     convert_remark: str | None = None
     lost_reason: str | None = None
@@ -317,6 +327,7 @@ class OpportunityResponse(OrmModel):
     opportunity_name: str
     project_title: str | None
     owner_employee_id: UUID
+    presales_owner_id: UUID | None = None
     status: str
     current_stage: str
     document_date: date | None = None
@@ -1187,6 +1198,11 @@ class LeadCreateFromCompany(BaseModel):
     end_customer_name: str | None = Field(default=None, max_length=255)
     end_customer_location: str | None = Field(default=None, max_length=255)
     sale_type: str | None = Field(default=None, max_length=30)
+    lead_type: str | None = Field(default=None, max_length=20)
+    bid_type: str | None = Field(default=None, max_length=20)
+    tender_id: str | None = Field(default=None, max_length=100)
+    submission_due_date: date | None = None
+    emd_amount: Decimal | None = None
     entity_name: str | None = Field(default=None, max_length=255)
     entity_email: str | None = Field(default=None, max_length=255)
     entity_address: str | None = None
@@ -1208,6 +1224,7 @@ class LeadCreateFromCompany(BaseModel):
         "presales_owner_id",
         "assigned_date",
         "expected_closure_date",
+        "submission_due_date",
         mode="before",
     )
     @classmethod
@@ -1254,6 +1271,9 @@ class LeadCreateFromCompany(BaseModel):
         "end_customer_name",
         "end_customer_location",
         "sale_type",
+        "lead_type",
+        "bid_type",
+        "tender_id",
         "entity_name",
         "entity_email",
         "entity_address",
@@ -1323,6 +1343,11 @@ class SalesLeadResponse(OrmModel):
     end_customer_name: str | None = None
     end_customer_location: str | None = None
     sale_type: str | None = None
+    lead_type: str | None = None
+    bid_type: str | None = None
+    tender_id: str | None = None
+    submission_due_date: date | None = None
+    emd_amount: Decimal | None = None
     notes: str | None = None
     converted_opportunity_id: UUID | None
     presales_owner_id: UUID | None = None
@@ -1824,6 +1849,14 @@ class OvfUpdate(BaseModel):
     negotiated_by: str | None = Field(default=None, max_length=50)
     negotiation_remark: str | None = None
     early_payment_discount_pct: Decimal | None = None
+    distributor_margins: list[dict[str, Any]] | None = None
+    so_number: str | None = Field(default=None, max_length=100)
+    edd_warehouse: date | None = None
+    edd_customer: date | None = None
+    invoice_submitted_at: datetime | None = None
+    full_payment_received: bool | None = None
+    payment_received_date: date | None = None
+    payment_delay_days: int | None = None
     version: int | None = None
 
     @field_validator("delivery_weeks_min", "delivery_weeks_max", mode="before")
@@ -1901,6 +1934,11 @@ class OvfResponse(OrmModel):
     expected_delivery_date: date | None = None
     actual_delivery_date: date | None = None
     delivery_date_history: list[dict] | None = None
+    distributor_margins: list[dict] = Field(default_factory=list)
+    so_number: str | None = None
+    edd_warehouse: date | None = None
+    edd_customer: date | None = None
+    payment_delay_days: int | None = None
     negotiated_by: str | None = None
     negotiation_remark: str | None = None
     original_vendor_total: Decimal | None = None
@@ -2410,11 +2448,13 @@ class PoValidationStageResponse(BaseModel):
 
 
 class PoValidationResponse(BaseModel):
-    """Finance → Legal (terms) → Management validation of the customer PO."""
+    """Finance → Legal (terms) validation of the customer PO.
+
+    Legal approval is the final sign-off and unlocks Create OVF.
+    """
 
     finance: PoValidationStageResponse
     legal: PoValidationStageResponse
-    management: PoValidationStageResponse
 
 
 class BlueprintStateResponse(BaseModel):

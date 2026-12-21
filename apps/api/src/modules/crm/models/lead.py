@@ -147,6 +147,12 @@ class CrmLead(Base, *CrmTransactionMixin):
     end_customer_location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # sell_through | sell_to — drives end-customer vs account-name capture on the lead form.
     sale_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # RFP | Non-RFP — when RFP, bid_type / tender_id / submission_due_date / emd_amount apply.
+    lead_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    bid_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tender_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    submission_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    emd_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     entity_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     entity_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     entity_address: Mapped[str | None] = mapped_column(Text, nullable=True)

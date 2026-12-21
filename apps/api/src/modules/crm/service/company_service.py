@@ -272,6 +272,14 @@ class CompanyService:
         lead_fields["project_title"] = _clip(lead_fields.get("project_title"), 255)
         lead_fields["end_customer_name"] = _clip(lead_fields.get("end_customer_name"), 255)
         lead_fields["sale_type"] = _clip(lead_fields.get("sale_type"), 30)
+        lead_fields["lead_type"] = _clip(lead_fields.get("lead_type"), 20)
+        lead_fields["bid_type"] = _clip(lead_fields.get("bid_type"), 20)
+        lead_fields["tender_id"] = _clip(lead_fields.get("tender_id"), 100)
+        if lead_fields.get("lead_type") != "RFP":
+            lead_fields["bid_type"] = None
+            lead_fields["tender_id"] = None
+            lead_fields["submission_due_date"] = None
+            lead_fields["emd_amount"] = None
         if not lead_fields.get("partner_names") and account.source in ("multi_tier", "partner"):
             lead_fields["partner_names"] = account.partner_names
         if not lead_fields.get("marketing_event_id") and account.source == "event":

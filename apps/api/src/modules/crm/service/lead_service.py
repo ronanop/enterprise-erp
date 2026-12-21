@@ -212,17 +212,29 @@ class LeadService:
 
         created_by: UUID | None = None
         accessible_account_ids: list[UUID] | None = None
+        tagged_presales_employee_id: UUID | None = None
+        include_all_presales_tagged = False
+        north_member_employee_ids: list[UUID] | None = None
         if self._visibility.requires_creator_scope(ctx):
             created_by = self._visibility.current_user_id(ctx)
             if created_by is None:
                 return []
             accessible_account_ids = self._visibility.company_account_ids_for_user(ctx, cid) or []
+            tagged_presales_employee_id = self._visibility.current_employee_id(ctx)
+            include_all_presales_tagged = self._visibility.is_presales_head(ctx)
+            if self._visibility.is_team_group_lead(ctx, group_code="north"):
+                north_member_employee_ids = list(
+                    self._visibility.team_member_employee_ids(ctx, group_code="north")
+                )
         return self._repo.list_leads(
             ctx,
             cid,
             company_account_id,
             created_by=created_by,
             accessible_account_ids=accessible_account_ids,
+            tagged_presales_employee_id=tagged_presales_employee_id,
+            include_all_presales_tagged=include_all_presales_tagged,
+            north_member_employee_ids=north_member_employee_ids,
             q=q,
             offset=offset,
             limit=limit,
@@ -881,6 +893,37 @@ class LeadService:
                         decided_by=ctx.user_id,
                     )
 
+        def _merge_unique(ids: list[UUID]) -> list[UUID]:
+            seen: set[UUID] = set()
+            out: list[UUID] = []
+            for uid in ids:
+                if uid in seen:
+                    continue
+                seen.add(uid)
+                out.append(uid)
+            return out
+
+        def _assignees_for_doc(action: str, step_key: str) -> list[UUID]:
+            """Hardware → Pre-Sales; Service → SOW team; both → Pre-Sales + Project."""
+            from modules.crm.domain.product_types import entity_has_hardware, entity_has_services
+
+            has_hw = entity_has_hardware(lead) or bool(lead.requires_boq)
+            has_svc = entity_has_services(lead) or bool(lead.requires_sow)
+            step_owners = list(owners.list_user_ids(ctx, step_key))
+            tagged = _presales_contact_user_ids(lead, action=action)
+            project_owners = list(owners.list_user_ids(ctx, "service_scope")) or list(
+                owners.list_user_ids(ctx, "ovf_provide_supporting_items")
+            )
+
+            if has_hw and has_svc:
+                # Both: share with Pre-Sales (step + tagged) and Project team.
+                return _merge_unique(step_owners + tagged + project_owners)
+            if action == "provide_sow_attachment":
+                # Service-only path: SOW team (sow_attachment owners).
+                return _merge_unique(step_owners)
+            # Hardware-only (or BOQ path): Pre-Sales owners + tagged PreSales contacts.
+            return _merge_unique(step_owners + tagged)
+
         def ensure_request(*, required: bool, attached: bool, action: str, step_key: str, title: str) -> None:
             if not required or attached:
                 if action in pending_actions:
@@ -889,17 +932,15 @@ class LeadService:
 
             from modules.crm.service.crm_settings_service import CrmSettingsService
 
-            # Attachment My Jobs go only to Default task owners for this step.
-            # Requester (lead creator) still sees tracking in My Jobs, without action rights.
-            user_ids = owners.list_user_ids(ctx, step_key)
+            user_ids = _assignees_for_doc(action, step_key)
             if not user_ids:
                 raise ConflictException(
                     f"No default owners configured for {step_key.replace('_', ' ')}. "
                     "Assign owners under CRM → Users → Default task owners before requiring this document."
                 )
             remarks = (
-                "Required — routed to Default task owners; "
-                "lead converts when documents are attached"
+                "Required — routed by product type (Hardware→Pre-Sales, Service→SOW, "
+                "both→Pre-Sales+Project); lead converts when documents are attached"
             )
 
             desired = set(user_ids)
@@ -1260,6 +1301,8 @@ class LeadService:
             opp_fields["opportunity_code"] = dr_number
             opp_fields["deal_reg_number"] = dr_number
             opp_fields["product_type"] = lead.product_type
+            if lead.presales_owner_id is not None:
+                opp_fields["presales_owner_id"] = lead.presales_owner_id
             product_tokens = {
                 part.strip().lower()
                 for part in (lead.product_type or "").replace("&", ",").split(",")

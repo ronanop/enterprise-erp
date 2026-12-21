@@ -7,6 +7,8 @@ import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, Plus, Trash2 } from "lu
 
 import { CrmErrorBanner, CrmPage, CrmSection } from "@/components/crm/crm-ui";
 import { CrmCustomFieldsSection } from "@/components/crm/sales/crm-custom-fields-section";
+import { OvfDistributorMarginSection } from "@/components/crm/sales/ovf-distributor-margin-section";
+import { OvfOrderTrackingSection } from "@/components/crm/sales/ovf-order-tracking-section";
 import { CrmSessionEmployeeField } from "@/components/crm/sales/crm-session-employee-field";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
 import {
@@ -1498,6 +1500,20 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
           </FinanceField>
         </div>
       </CrmSection>
+
+      <OvfDistributorMarginSection
+        ovf={ovf}
+        disabled={saving}
+        onSaved={(row) => setOvf(row)}
+      />
+
+      {ovf?.shared_to_scm ? (
+        <OvfOrderTrackingSection
+          ovf={ovf}
+          disabled={saving}
+          onSaved={(row) => setOvf(row)}
+        />
+      ) : null}
 
       <OvfOrderLinesSection
         customerRows={customerRows}

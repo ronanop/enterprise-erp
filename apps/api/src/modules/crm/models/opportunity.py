@@ -168,6 +168,12 @@ class CrmOpportunity(Base, *CrmTransactionMixin):
     deal_won_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
 
     project_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    presales_owner_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("master.master_employee.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     has_hardware: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     has_software: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     has_services: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")

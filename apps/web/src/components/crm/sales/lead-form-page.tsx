@@ -172,6 +172,11 @@ const EMPTY: LeadCreateFromCompanyInput = {
   requires_sow: false,
   notes: "",
   presales_owner_id: "",
+  lead_type: "",
+  bid_type: "",
+  tender_id: "",
+  submission_due_date: "",
+  emd_amount: undefined,
 };
 
 type LeadSaleType = "sell_through" | "sell_to";
@@ -464,6 +469,11 @@ export function LeadFormPage({
             requires_sow: Boolean(leadRow.requires_sow),
             owner_employee_id: leadRow.owner_employee_id ?? "",
             presales_owner_id: leadRow.presales_owner_id ?? "",
+            lead_type: leadRow.lead_type ?? "",
+            bid_type: leadRow.bid_type ?? "",
+            tender_id: leadRow.tender_id ?? "",
+            submission_due_date: leadRow.submission_due_date?.slice(0, 10) ?? "",
+            emd_amount: leadRow.emd_amount != null ? Number(leadRow.emd_amount) : undefined,
             notes: leadRow.notes ?? "",
           };
         }
@@ -804,6 +814,13 @@ export function LeadFormPage({
         // owner unless CRM admin (server-enforced) — keep display-only on edit.
         ...(!isEdit && accountOwnerId ? { owner_employee_id: accountOwnerId } : {}),
         presales_owner_id: emptyToNull(form.presales_owner_id),
+        lead_type: emptyToNull(form.lead_type),
+        bid_type: form.lead_type === "RFP" ? emptyToNull(form.bid_type) : null,
+        tender_id: form.lead_type === "RFP" ? emptyToNull(form.tender_id) : null,
+        submission_due_date:
+          form.lead_type === "RFP" ? emptyToNull(form.submission_due_date) : null,
+        emd_amount:
+          form.lead_type === "RFP" && form.emd_amount != null ? Number(form.emd_amount) : null,
         portal_link: emptyToNull(form.portal_link),
         sub_product: emptyToNull(form.sub_product),
         sub_product_other: emptyToNull(form.sub_product_other),
@@ -1139,6 +1156,66 @@ export function LeadFormPage({
               ))}
             </FinanceSelect>
           </FinanceField>
+
+          <FinanceField label="Lead Type">
+            <FinanceSelect
+              value={form.lead_type ?? ""}
+              onChange={(e) => {
+                const next = e.target.value;
+                set("lead_type", next);
+                if (next !== "RFP") {
+                  set("bid_type", "");
+                  set("tender_id", "");
+                  set("submission_due_date", "");
+                  set("emd_amount", undefined);
+                }
+              }}
+            >
+              <option value="">Select…</option>
+              <option value="RFP">RFP</option>
+              <option value="Non-RFP">Non-RFP</option>
+            </FinanceSelect>
+          </FinanceField>
+
+          {form.lead_type === "RFP" ? (
+            <>
+              <FinanceField label="Bid Type">
+                <FinanceSelect
+                  value={form.bid_type ?? ""}
+                  onChange={(e) => set("bid_type", e.target.value)}
+                >
+                  <option value="">Select…</option>
+                  <option value="Reactive">Reactive</option>
+                  <option value="Proactive">Proactive</option>
+                </FinanceSelect>
+              </FinanceField>
+              <FinanceField label="Tender ID">
+                <Input
+                  value={form.tender_id ?? ""}
+                  onChange={(e) => set("tender_id", e.target.value)}
+                />
+              </FinanceField>
+              <FinanceField label="Submission Due Date">
+                <Input
+                  type="date"
+                  value={form.submission_due_date ?? ""}
+                  onChange={(e) => set("submission_due_date", e.target.value)}
+                  className="cursor-pointer"
+                />
+              </FinanceField>
+              <FinanceField label="EMD Amount (₹)">
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.emd_amount ?? ""}
+                  onChange={(e) =>
+                    set("emd_amount", e.target.value ? Number(e.target.value) : undefined)
+                  }
+                />
+              </FinanceField>
+            </>
+          ) : null}
 
           <FinanceField label="Expected Order Value *">
             <Input

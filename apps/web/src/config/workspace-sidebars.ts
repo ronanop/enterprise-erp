@@ -152,6 +152,7 @@ export const WORKSPACE_SIDEBARS: readonly WorkspaceSidebarConfig[] = [
       { title: "Accounts Receivable", href: "/finance/accounts-receivable", icon: HandCoins },
       { title: "Accounts Payable", href: "/finance/accounts-payable", icon: Receipt },
       { title: "Invoice Generation", href: "/finance/invoice-generation", icon: FilePlus },
+      { title: "RCA", href: "/finance/rca", icon: FileText },
       { title: "General Ledger", href: "/finance/gl", icon: BookOpen },
       { title: "List", href: "/finance/list", icon: ListChecks },
     ],

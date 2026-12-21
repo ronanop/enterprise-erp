@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatReportPhoneZoho,
+  isReportDateTimeColumn,
+  parseReportDateValue,
+} from "@/lib/crm/report-amount";
+import {
   applyReportFilters,
   applyReportSearch,
   draftsToFilters,
   formatRelativeUpdated,
+  mergePreservedOrder,
+  moveListBlock,
+  moveListItem,
   paginateReportRows,
+  reportRowId,
   sortReportRows,
 } from "@/lib/crm/report-runtime";
 
@@ -71,5 +80,31 @@ describe("report-runtime", () => {
         (r) => r.name,
       ),
     ).toEqual(["A", "B"]);
+  });
+
+  it("reorders columns/rows and preserves selection blocks", () => {
+    expect(moveListItem(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
+    expect(moveListBlock(["a", "b", "c", "d"], ["b", "c"], "d")).toEqual(["a", "b", "c", "d"]);
+    expect(moveListBlock(["a", "b", "c", "d"], ["a", "b"], "d")).toEqual(["c", "a", "b", "d"]);
+    expect(mergePreservedOrder(["c", "a"], ["a", "b", "c"])).toEqual(["c", "a", "b"]);
+    expect(reportRowId({ _record_id: "uuid-1" }, 9)).toBe("uuid-1");
+    expect(reportRowId({}, 3)).toBe("row:3");
+  });
+});
+
+describe("report Excel Zoho-style helpers", () => {
+  it("classifies date vs datetime columns", () => {
+    expect(isReportDateTimeColumn("created_at")).toBe(true);
+    expect(isReportDateTimeColumn("updated_at")).toBe(true);
+    expect(isReportDateTimeColumn("expected_closure_date")).toBe(false);
+    expect(isReportDateTimeColumn("po_date")).toBe(false);
+  });
+
+  it("parses dates and formats phones like Zoho", () => {
+    const d = parseReportDateValue("2026-12-20T09:01:00Z");
+    expect(d).toBeInstanceOf(Date);
+    expect(formatReportPhoneZoho("9867566032")).toBe("(986) 756-6032");
+    expect(formatReportPhoneZoho("919867566032")).toBe("(986) 756-6032");
+    expect(formatReportPhoneZoho("(986) 756-6032")).toBe("(986) 756-6032");
   });
 });

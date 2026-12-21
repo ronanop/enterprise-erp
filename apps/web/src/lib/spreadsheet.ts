@@ -8,16 +8,46 @@ export type SpreadsheetCellValue =
   | string
   | number
   | boolean
+  | Date
   | null
   | undefined
   | {
-    value: string | number | boolean | null;
+    value: string | number | boolean | Date | null;
     type?: typeof String | typeof Number | typeof Boolean | typeof Date | "Formula";
+    /** Excel number/date format, e.g. `"₹"\\ #,##0.00` or `mmm d, yyyy`. */
+    format?: string;
     backgroundColor?: string;
     textColor?: string;
+    fontFamily?: string;
+    fontSize?: number;
     fontWeight?: "bold";
     align?: "left" | "center" | "right";
+    alignVertical?: "top" | "center" | "bottom";
+    wrap?: boolean;
+    borderColor?: string;
+    borderStyle?:
+      | "hair"
+      | "dotted"
+      | "dashed"
+      | "thin"
+      | "medium"
+      | "thick"
+      | "double";
+    height?: number;
   };
+
+export type SpreadsheetSheetOptions = {
+  name: string;
+  data: SpreadsheetCellValue[][];
+  columns?: { width?: number }[];
+  zoomScale?: number;
+  dateFormat?: string;
+};
+
+export type SpreadsheetWorkbookOptions = {
+  fontFamily?: string;
+  fontSize?: number;
+};
 
 export function downloadBlob(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
@@ -71,6 +101,7 @@ function rowsToSheetCells(rows: SpreadsheetRow[]) {
 
 function normalizeSheetCell(cell: SpreadsheetCellValue) {
   if (cell == null) return null;
+  if (cell instanceof Date) return cell;
   if (typeof cell === "object" && "value" in cell) {
     return {
       ...cell,
@@ -95,20 +126,24 @@ export async function downloadXlsx(
   downloadBlob(filename, blob);
 }
 
-/** Download XLSX from a cell matrix (supports backgroundColor / textColor on cells). */
+/** Download XLSX from a cell matrix (supports Zoho-style cell / sheet formatting). */
 export async function downloadXlsxMatrix(
   filename: string,
-  sheets: { name: string; data: SpreadsheetCellValue[][] }[],
+  sheets: SpreadsheetSheetOptions[],
+  workbookOptions?: SpreadsheetWorkbookOptions,
 ) {
-  const result = await writeXlsxFile(
-    sheets.map((s) => ({
-      sheet: s.name.slice(0, 31),
-      data:
-        s.data.length === 0
-          ? [[""]]
-          : s.data.map((row) => row.map((cell) => normalizeSheetCell(cell))),
-    })),
-  );
+  // write-excel-file SheetData typing is stricter than our SpreadsheetCellValue helpers.
+  const payload = sheets.map((s) => ({
+    sheet: s.name.slice(0, 31),
+    data:
+      s.data.length === 0
+        ? [[""]]
+        : s.data.map((row) => row.map((cell) => normalizeSheetCell(cell))),
+    columns: s.columns,
+    zoomScale: s.zoomScale,
+    dateFormat: s.dateFormat,
+  })) as Parameters<typeof writeXlsxFile>[0];
+  const result = await writeXlsxFile(payload, workbookOptions);
   const blob = await result.toBlob();
   downloadBlob(filename, blob);
 }

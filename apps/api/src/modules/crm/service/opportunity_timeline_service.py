@@ -126,6 +126,7 @@ _ACTION_MILESTONE: dict[str, str] = {
     "quote_accepted": "Quote Accepted",
     "attach_po": "Customer PO Attached",
     "send_po_approval": "Customer PO Sent for Approval",
+    "approve_po_terms": "Customer PO Approved / OVF Ready (Legal)",
     "approve_po": "Customer PO Approved / OVF Ready",
     "create_ovf": "OVF Created",
     "approve": "OVF Approved",
