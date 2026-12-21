@@ -1,4 +1,10 @@
+import { resolveCompanyEntity } from "@/config/company-entities";
 import type { ScmReceiptBatch } from "@/services/procurement-service";
+import {
+  companyPoLocationByEntityCode,
+  formatCompanyBillingAddress,
+  stripGstPanFromAddress,
+} from "@/utils/company-po-locations";
 import { downloadGoodsReceiptPdf } from "@/utils/goods-receipt-pdf";
 
 export type GrnReceiptPdfContext = {
@@ -7,7 +13,34 @@ export type GrnReceiptPdfContext = {
   vendorName?: string;
   vendorAddressLines: string[];
   vendorGstNumber?: string;
+  /** Entity chosen on Create PO (CDT / CT / CMT). */
+  entityCode?: string | null;
+  /** Company bill-to saved on the PO (entity + address). */
+  billingAddress?: string | null;
 };
+
+export function grnCompanyLetterhead(ctx: {
+  poNumber?: string | null;
+  entityCode?: string | null;
+  billingAddress?: string | null;
+}): { companyName: string; companyAddressLines: string[]; companyPhone: string } {
+  const entity = resolveCompanyEntity(ctx.entityCode, ctx.poNumber);
+  const location = companyPoLocationByEntityCode(entity.entityCode);
+  const persisted = stripGstPanFromAddress((ctx.billingAddress || "").trim());
+  const fallback = stripGstPanFromAddress(formatCompanyBillingAddress(location));
+  const parts = (persisted || fallback)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const telFromAddress = parts.find((line) => /^tel\s*:/i.test(line));
+  const body = parts.filter((line) => !/^tel\s*:/i.test(line));
+  return {
+    companyName: body[0] || location.addressHeader,
+    companyAddressLines: body.slice(1),
+    companyPhone:
+      (telFromAddress || "").replace(/^tel\s*:\s*/i, "").trim() || "011-47105700-25",
+  };
+}
 
 export async function downloadBatchGrnPdf(
   batch: ScmReceiptBatch,
@@ -27,6 +60,7 @@ export async function downloadBatchGrnPdf(
   }
   const grnNumber = batch.grn_number.trim();
   const grnDate = batch.receipt_at?.trim() || pdfContext.documentDate;
+  const letterhead = grnCompanyLetterhead(pdfContext);
   await downloadGoodsReceiptPdf(
     {
       grnNumber,
@@ -35,6 +69,9 @@ export async function downloadBatchGrnPdf(
       vendorName: pdfContext.vendorName,
       vendorAddressLines: pdfContext.vendorAddressLines,
       vendorGstNumber: pdfContext.vendorGstNumber,
+      companyName: letterhead.companyName,
+      companyAddressLines: letterhead.companyAddressLines,
+      companyPhone: letterhead.companyPhone,
       lines,
     },
     `GRN-${grnNumber.replace(/\//g, "-")}.pdf`,

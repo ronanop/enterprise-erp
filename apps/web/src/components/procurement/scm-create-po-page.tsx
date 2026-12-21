@@ -2103,6 +2103,14 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         freight_tax_rate:
           allLinesUsd || !form.freightTaxable ? 0 : toNumber(form.taxPercentage),
         source_of_supply: normalizeIndianState(form.sourceOfSupply) || null,
+        billing_address: stripGstPanFromAddress(
+          (form.billingAddress || "").trim() ||
+            formatEntityAddress(location) ||
+            DEFAULT_ENTITY_ADDRESS,
+        ),
+        shipping_address: stripGstPanFromAddress(
+          (form.shippingAddress || "").trim() || DEFAULT_SHIPPING_ADDRESS,
+        ),
         additional_ovf_ids: combineOvfIds.length > 0 ? combineOvfIds : undefined,
         lines: poLines,
       });

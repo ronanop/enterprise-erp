@@ -363,6 +363,8 @@ class OrderResponse(BaseModel):
     freight_amount: float = 0
     freight_tax_rate: float = 0
     source_of_supply: str | None = None
+    billing_address: str | None = None
+    shipping_address: str | None = None
     ovf_date: date | None = None
     customer_po_number: str | None = None
     customer_payment_days: int = 0
@@ -745,6 +747,8 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     freight_tax_rate: float = Field(default=0, ge=0, le=100)
     # Vendor GST state (place of supply) used to split IGST vs CGST+SGST on the PO PDF.
     source_of_supply: str | None = Field(default=None, max_length=100)
+    billing_address: str | None = Field(default=None, max_length=4000)
+    shipping_address: str | None = Field(default=None, max_length=4000)
     # Extra OVFs whose vendor lines are merged into this PO (SCM Queue combine).
     additional_ovf_ids: list[UUID] = Field(default_factory=list)
 
@@ -775,6 +779,13 @@ class ScmCreateInventoryPoRequest(BaseModel):
     freight_tax_rate: float = Field(default=0, ge=0, le=100)
     # Vendor GST state vs entity state drives IGST vs CGST+SGST on the PO PDF.
     source_of_supply: str | None = Field(default=None, max_length=100)
+    billing_address: str | None = Field(default=None, max_length=4000)
+    shipping_address: str | None = Field(default=None, max_length=4000)
+    customer_name: str | None = Field(default=None, max_length=255)
+
+
+class ScmOrderCustomerNameUpdate(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=255)
 
 
 class ScmUpdateOvfChargesRequest(BaseModel):
@@ -1100,6 +1111,20 @@ class ScmVendorDispatchCreateRequest(BaseModel):
     transport_notes: str | None = None
     attachment_refs: dict | list | None = None
     lines: list[ScmVendorDispatchLineCreate] = Field(min_length=1)
+
+    @field_validator(
+        "dc_number",
+        "invoice_number",
+        "lr_awb_number",
+        "eway_notes",
+        "transport_notes",
+        mode="before",
+    )
+    @classmethod
+    def _optional_blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class ScmCustomerDeliveryUpsertRequest(BaseModel):
@@ -1611,6 +1636,9 @@ class ScmVendorPoResponse(BaseModel):
     source_document_type: str | None = None
     source_document_id: UUID | None = None
     company_po_number: str | None = None
+    entity_code: str | None = None
+    billing_address: str | None = None
+    shipping_address: str | None = None
     customer_name: str | None = None
     customer_po_number: str | None = None
     vendor_total: float = 0
@@ -1623,6 +1651,7 @@ class ScmVendorPoResponse(BaseModel):
     negotiation_decided_by_name: str | None = None
     receipt_saved_at: datetime | None = None
     current_receipt_batch_id: UUID | None = None
+    current_receipt_batch_at: datetime | None = None
     current_grn_number: str | None = None
     grn_sequence: int = 0
     line_count: int = 0
@@ -1696,6 +1725,8 @@ class ScmProcurementInventoryRowResponse(BaseModel):
     source_ovf_id: UUID | None = None
     open_for_sale: bool = False
     ageing_days: int | None = None
+    is_consumed: bool = False
+    warehouse_on_hand_qty: float | None = None
 
 
 class ScmInventoryImportLineRequest(BaseModel):
@@ -1761,6 +1792,45 @@ class ScmInventoryConsumeUnitsRequest(BaseModel):
 
     stock_unit_ids: list[UUID] = Field(..., min_length=1)
     company_id: UUID | None = None
+
+
+class ScmDeliveryChallanUpsertRequest(BaseModel):
+    batch_key: str = Field(min_length=1, max_length=180)
+    kind: Literal["delivery_challan", "billing"] = "delivery_challan"
+    status: Literal["pending", "saved"] = "pending"
+    source: str | None = Field(default="po_grn_stock", max_length=32)
+    order_id: UUID | None = None
+    id: UUID | None = None
+    challan_number: str | None = Field(default=None, max_length=80)
+    challan_date: str | None = None
+    purchase_order_number: str | None = Field(default="", max_length=100)
+    vendor_name: str | None = Field(default="", max_length=255)
+    customer_name: str | None = Field(default="", max_length=255)
+    items_summary: str | None = Field(default="", max_length=500)
+    grn_number: str | None = Field(default="", max_length=255)
+    stock_unit_ids: list[str] | None = None
+    payload: dict | None = None
+    consume_units: bool = False
+    company_id: UUID | None = None
+
+
+class ScmDeliveryChallanResponse(BaseModel):
+    id: UUID
+    order_id: UUID | None = None
+    batch_key: str
+    kind: str
+    status: str
+    source: str | None = None
+    challan_number: str | None = None
+    challan_date: str | None = None
+    purchase_order_number: str | None = None
+    vendor_name: str | None = None
+    customer_name: str | None = None
+    items_summary: str | None = None
+    grn_number: str | None = None
+    stock_unit_ids: list[str] = Field(default_factory=list)
+    payload: dict | None = None
+    created_at: datetime | None = None
 
 
 class ScmInventoryDescriptionUpdate(BaseModel):

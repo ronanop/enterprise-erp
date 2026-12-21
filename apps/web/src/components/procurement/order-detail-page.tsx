@@ -33,6 +33,7 @@ import {
   PROCUREMENT_APPROVAL_NOTIFICATIONS_EVENT,
   type PoApprovalDecisionNotification,
 } from "@/lib/procurement-approval-notifications";
+import { setPoApprovalCustomerName } from "@/lib/procurement-approvals";
 import { ApiClientError } from "@/services/api-client";
 import {
   cancelPurchaseOrder,
@@ -44,6 +45,7 @@ import {
   listOrderReceiptBatches,
   listVendorOptions,
   requestScmFinalizeApproval,
+  updateScmOrderCustomerName,
   reopenScmFinalizeApproval,
   withdrawScmFinalizeApproval,
   listVendorPos,
@@ -352,6 +354,8 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const [viewMode, setViewMode] = useState<PoDetailView>(() =>
     searchParams.get("tab") === "grn" ? "grn" : "po",
   );
+  const [customerDraft, setCustomerDraft] = useState("");
+  const [customerSaving, setCustomerSaving] = useState(false);
 
   useEffect(() => {
     setViewMode(searchParams.get("tab") === "grn" ? "grn" : "po");
@@ -469,6 +473,10 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   }, [load]);
 
   useEffect(() => {
+    setCustomerDraft((order?.customer_name || "").trim());
+  }, [order?.id, order?.customer_name]);
+
+  useEffect(() => {
     if (isAdmin) {
       setDecisionNotice(null);
       return;
@@ -489,6 +497,28 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       window.removeEventListener("storage", sync);
     };
   }, [isAdmin, orderId]);
+
+  async function onSaveCustomerName() {
+    if (!order) return;
+    const name = customerDraft.trim();
+    if (!name) {
+      setError("Customer name is required.");
+      return;
+    }
+    setCustomerSaving(true);
+    setError(null);
+    try {
+      const updated = await updateScmOrderCustomerName(order.id, name);
+      setOrder(updated);
+      setPoApprovalCustomerName(order.id, updated.customer_name?.trim() || name);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to save customer name",
+      );
+    } finally {
+      setCustomerSaving(false);
+    }
+  }
 
   async function onFinalize() {
     if (!order) return;
@@ -908,6 +938,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const orderKind = (order?.order_kind || "product").toLowerCase();
   const isInternalServicePo = orderKind === "internal_service";
   const isVendorServicePo = orderKind === "vendor_service";
+  const createdWithoutOvf =
+    (order?.source_document_type || "").toLowerCase() === "inventory_initiated";
+  const canEditCustomerName = Boolean(isAdmin && createdWithoutOvf);
   // Fulfillment wizard for CRM product/OVF and Create-PO (inventory) POs (not Cache Service).
   const fulfillmentApplies = Boolean(
     order &&
@@ -1144,6 +1177,8 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       vendorName: vendorName || undefined,
       vendorAddressLines,
       vendorGstNumber: vendorGst || undefined,
+      entityCode: order.entity_code,
+      billingAddress: order.billing_address,
     };
   }, [order, vendorAddress, vendorName, vendorGst]);
   const receiptGrnLabel = useMemo(
@@ -1478,7 +1513,35 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                       );
                     })()}
                   </DetailItem>
-                  <DetailItem label="Customer">{order.customer_name?.trim() || "-"}</DetailItem>
+                  <DetailItem label="Customer">
+                    {canEditCustomerName ? (
+                      <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center">
+                        <Input
+                          className="h-8 min-w-0 flex-1"
+                          value={customerDraft}
+                          disabled={customerSaving}
+                          placeholder="Add customer name"
+                          aria-label="Customer name"
+                          onChange={(e) => setCustomerDraft(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 shrink-0 cursor-pointer bg-primary text-primary-foreground transition-colors duration-200 hover:bg-primary/90"
+                          disabled={
+                            customerSaving ||
+                            !customerDraft.trim() ||
+                            customerDraft.trim() === (order.customer_name || "").trim()
+                          }
+                          onClick={() => void onSaveCustomerName()}
+                        >
+                          {customerSaving ? "Saving…" : "Save"}
+                        </Button>
+                      </div>
+                    ) : (
+                      order.customer_name?.trim() || "-"
+                    )}
+                  </DetailItem>
                   <DetailItem label="Vendor">{vendorName || "-"}</DetailItem>
                   <DetailItem label="Vendor GST">{vendorGst?.trim() || "-"}</DetailItem>
                   <DetailItem label="Vendor payment terms">

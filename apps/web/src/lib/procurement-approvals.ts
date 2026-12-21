@@ -346,6 +346,21 @@ export function enrichPoApprovals(
   return next;
 }
 
+export function setPoApprovalCustomerName(
+  orderId: string,
+  customerName: string | null,
+): void {
+  const name = (customerName || "").trim() || null;
+  const rows = readPoApprovals();
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.orderId !== orderId || row.customerName === name) return row;
+    changed = true;
+    return { ...row, customerName: name };
+  });
+  if (changed) writePoApprovals(next);
+}
+
 export function setPoApprovalDocuments(
   id: string,
   documents: PoApprovalDocument[],

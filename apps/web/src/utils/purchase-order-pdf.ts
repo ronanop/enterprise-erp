@@ -313,6 +313,8 @@ export function purchaseOrderPdfInputFromOrder(
     source_document_type?: string | null;
     entity_code?: string | null;
     source_of_supply?: string | null;
+    billing_address?: string | null;
+    shipping_address?: string | null;
     freight_amount?: number | null;
     freight_tax_rate?: number | null;
     lines?: Array<{
@@ -339,7 +341,9 @@ export function purchaseOrderPdfInputFromOrder(
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
     const name = (ln.product_name || "").trim();
-    const desc = (ln.description || "").trim();
+    const desc = (ln.description || "")
+      .replace(/\[quote:[^\]]+\]\s*/gi, "")
+      .trim();
     const { partNo, description } = resolvePoPdfLineLabels(
       ln.product_code,
       desc ? `${name} - ${desc}` : name,
@@ -375,9 +379,14 @@ export function purchaseOrderPdfInputFromOrder(
         ),
   );
   const billing =
-    (options?.billingAddress || "").trim() || entityBilling || KAILASH_BILLING;
+    (options?.billingAddress || order.billing_address || "").trim() ||
+    entityBilling ||
+    KAILASH_BILLING;
   const shipping =
-    (options?.shippingAddress || "").trim() || entityShipping || entityBilling || KAILASH_BILLING;
+    (options?.shippingAddress || order.shipping_address || "").trim() ||
+    entityShipping ||
+    entityBilling ||
+    KAILASH_BILLING;
   const freightFromOrder = allUsd ? 0 : Math.max(0, Number(order.freight_amount) || 0);
   const freightCharges = options?.freightChargesInr ?? freightFromOrder;
   // SCM (OVF) POs store each line's GST %, so honour it exactly (including 0 = untaxed)

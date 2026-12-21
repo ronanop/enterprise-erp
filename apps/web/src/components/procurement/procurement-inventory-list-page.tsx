@@ -576,7 +576,7 @@ export function ProcurementInventoryListPage({
                   <table
                     className={cn(
                       procurementUi.table,
-                      "w-full min-w-[1880px] table-fixed border-separate border-spacing-0",
+                      "w-full min-w-[2140px] table-fixed border-separate border-spacing-0",
                     )}
                   >
                     <colgroup>
@@ -586,7 +586,9 @@ export function ProcurementInventoryListPage({
                       <col className="w-[120px]" />
                       <col className="w-[110px]" />
                       <col className="w-[110px]" />
-                      <col className="w-[70px]" />
+                      <col className="w-[80px]" />
+                      <col className="w-[80px]" />
+                      <col className="w-[110px]" />
                       <col className="w-[110px]" />
                       <col className="w-[120px]" />
                       <col className="w-[80px]" />
@@ -604,8 +606,19 @@ export function ProcurementInventoryListPage({
                         <th className={cn(procurementUi.th, "px-3")}>Invoice No.</th>
                         <th className={cn(procurementUi.th, "px-3")}>Invoice Date</th>
                         <th className={cn(procurementUi.th, "px-3")}>Part No.</th>
-                        <th className={cn(procurementUi.th, "px-3 text-right")}>Qty</th>
+                        <th className={cn(procurementUi.th, "px-3 text-right")} title="Quantity still in inventory">
+                          Qty IN
+                        </th>
+                        <th className={cn(procurementUi.th, "px-3 text-right")} title="Quantity taken out of inventory">
+                          Qty OUT
+                        </th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Unit Price</th>
+                        <th
+                          className={cn(procurementUi.th, "px-3 text-right")}
+                          title="Unit price of quantity taken out"
+                        >
+                          Out Price
+                        </th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Amount</th>
                         <th className={cn(procurementUi.th, "px-3 text-right")}>Aging</th>
                         <th
@@ -700,9 +713,27 @@ export function ProcurementInventoryListPage({
                             className={cn(
                               procurementUi.tdNumeric,
                               "px-3 text-right font-mono tabular-nums",
+                              line.qtyOut > 0 ? "text-foreground" : "text-muted-foreground",
+                            )}
+                          >
+                            {line.qtyOut.toLocaleString("en-IN")}
+                          </td>
+                          <td
+                            className={cn(
+                              procurementUi.tdNumeric,
+                              "px-3 text-right font-mono tabular-nums",
                             )}
                           >
                             {formatInr(line.unitPrice)}
+                          </td>
+                          <td
+                            className={cn(
+                              procurementUi.tdNumeric,
+                              "px-3 text-right font-mono tabular-nums",
+                              line.outUnitPrice != null ? "text-foreground" : "text-muted-foreground",
+                            )}
+                          >
+                            {line.outUnitPrice == null ? "-" : formatInr(line.outUnitPrice)}
                           </td>
                           <td
                             className={cn(

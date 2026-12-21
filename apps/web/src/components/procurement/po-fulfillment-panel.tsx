@@ -36,16 +36,18 @@ import {
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
-import { ApiClientError } from "@/services/api-client";
+import { ApiClientError, formatApiError } from "@/services/api-client";
 import {
   consumeProcurementInventoryUnits,
   createInvoiceGenerationTasks,
+  upsertScmDeliveryChallan,
   createScmVendorDispatch,
   getPurchaseOrder,
   getScmOrderFulfillment,
   listOrderReceiptBatches,
   listProcurementInventory,
   listVendorOptions,
+  peekProcurementInventoryFromCache,
   recordScmVendorResponse,
   reverseReceiptBatch,
   sendScmCustomerOrderProcessed,
@@ -125,10 +127,34 @@ function addCalendarDays(isoDate: string, days: number): string {
 type DispatchDocRef = { file_name?: string; content_base64?: string };
 
 function asDispatchDoc(raw: unknown): DispatchDocRef | null {
-  if (!raw || typeof raw !== "object") return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const doc = raw as DispatchDocRef;
   if (!(doc.file_name || "").trim() && !(doc.content_base64 || "").trim()) return null;
   return doc;
+}
+
+type DispatchCarrierMode = "" | "by_hand" | "courier";
+
+function dispatchRefsMap(
+  refs: ScmVendorDispatch["attachment_refs"],
+): Record<string, unknown> {
+  return refs && !Array.isArray(refs) ? refs : {};
+}
+
+function dispatchCarrierMode(refs: ScmVendorDispatch["attachment_refs"]): DispatchCarrierMode {
+  const mode = String(dispatchRefsMap(refs).delivery_mode || "").trim();
+  if (mode === "by_hand" || mode === "courier") return mode;
+  return "";
+}
+
+function dispatchDeliverySummary(dispatch: ScmVendorDispatch): string {
+  const refs = dispatchRefsMap(dispatch.attachment_refs);
+  const mode = dispatchCarrierMode(dispatch.attachment_refs);
+  const handName = String(refs.hand_name || "").trim();
+  const lr = (dispatch.lr_awb_number || "").trim();
+  if (mode === "by_hand") return handName || lr ? `By hand · ${handName || lr}` : "By hand";
+  if (mode === "courier") return lr ? `Courier · ${lr}` : "Courier";
+  return lr || "—";
 }
 
 function downloadDispatchDoc(doc: DispatchDocRef, fallbackName: string) {
@@ -232,6 +258,8 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
   const [dcNumber, setDcNumber] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [lrAwb, setLrAwb] = useState("");
+  const [dispatchCarrier, setDispatchCarrier] = useState<DispatchCarrierMode>("");
+  const [handCarrierName, setHandCarrierName] = useState("");
   const [dcDoc, setDcDoc] = useState<{ file_name: string; content_base64: string } | null>(
     null,
   );
@@ -370,6 +398,10 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     (line) =>
       inventorySelection[line.id]?.selected && (inventorySelection[line.id]?.qty ?? 0) > 0,
   );
+  const inventoryUnitsInStock = inventoryShipLineOptions.reduce(
+    (sum, line) => sum + (Number(line.warehouse_qty ?? line.max_qty) || 0),
+    0,
+  );
 
   useEffect(() => {
     if (!hasAnyWaveGrn) {
@@ -377,13 +409,19 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       return;
     }
     let cancelled = false;
-    setPoInventoryLoading(true);
-    void listProcurementInventory()
+    const cached = peekProcurementInventoryFromCache();
+    if (cached && cached.length > 0) {
+      setPoInventoryRows(cached);
+      setPoInventoryLoading(false);
+    } else {
+      setPoInventoryLoading(true);
+    }
+    void listProcurementInventory({ orderId: order.id, onHandOnly: true })
       .then((rows) => {
         if (!cancelled) setPoInventoryRows(rows);
       })
       .catch(() => {
-        if (!cancelled) setPoInventoryRows([]);
+        if (!cancelled && !(cached && cached.length > 0)) setPoInventoryRows([]);
       })
       .finally(() => {
         if (!cancelled) setPoInventoryLoading(false);
@@ -461,7 +499,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       const stockUnitIds = [
         ...new Set(selectedLines.flatMap((line) => line.stock_unit_ids || []).filter(Boolean)),
       ];
-      if (stockUnitIds.length > 0) {
+      if (shipKind === "billing" && stockUnitIds.length > 0) {
         await consumeProcurementInventoryUnits(stockUnitIds, order.company_id || null);
       }
 
@@ -491,16 +529,36 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         itemsSummary: itemsSummary || "-",
         kind: shipKind,
         source: "po_grn_stock" as const,
+        stockUnitIds,
       };
       if (shipKind === "billing") {
         upsertBillingQueueForOrder(pendingPayload);
       } else {
         addPendingGrnChallan(pendingPayload);
+        try {
+          await upsertScmDeliveryChallan({
+            batch_key: batchKey,
+            kind: "delivery_challan",
+            status: "pending",
+            source: "po_grn_stock",
+            order_id: order.id,
+            purchase_order_number: pendingPayload.purchaseOrderNumber,
+            vendor_name: pendingPayload.vendorName,
+            customer_name: pendingPayload.customerName,
+            items_summary: pendingPayload.itemsSummary,
+            grn_number: pendingPayload.grnNumber,
+            stock_unit_ids: stockUnitIds,
+            consume_units: false,
+            company_id: order.company_id || null,
+          });
+        } catch {
+          /* list still has this browser’s local queue if the API is down */
+        }
       }
 
       const shipSelection = {
         order_id: order.id,
-        lines: selectedLines.map(({ stock_unit_ids: _ids, ...line }) => line),
+        lines: selectedLines,
       };
       setPoGrnStockShipSelection(shipSelection);
       setPoGrnPendingShipSelection(batchKey, shipSelection);
@@ -591,7 +649,11 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       }
 
       // Refresh local stock so picker hides consumed units if user navigates back.
-      const rows = await listProcurementInventory().catch(() => [] as ProcurementInventoryRow[]);
+      const rows = await listProcurementInventory({
+        orderId: order.id,
+        onHandOnly: true,
+        force: true,
+      }).catch(() => [] as ProcurementInventoryRow[]);
       setPoInventoryRows(rows);
 
       if (shipKind === "billing") {
@@ -659,6 +721,12 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
         return;
       }
       await load();
+      const rows = await listProcurementInventory({
+        orderId: order.id,
+        onHandOnly: true,
+        force: true,
+      }).catch(() => [] as ProcurementInventoryRow[]);
+      setPoInventoryRows(rows);
       onSaved();
       setNotice(
         `GRN recorded for dispatch wave #${dispatch.sequence} — units added to inventory.`,
@@ -760,6 +828,8 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     setDcNumber("");
     setInvoiceNumber("");
     setLrAwb("");
+    setDispatchCarrier("");
+    setHandCarrierName("");
     setDcDoc(null);
     setInvoiceDoc(null);
     setLrDoc(null);
@@ -781,7 +851,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       onSaved();
       return row;
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : label);
+      setError(formatApiError(err, label));
       return null;
     } finally {
       setBusy(false);
@@ -1202,25 +1272,26 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               Vendor dispatch
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              Partial receipts are allowed. After each wave, docs are saved under Dispatch
-              waves and this form resets so the vendor can send the next DC / invoice /
-              LR until remaining qty is 0.
+              DC number, invoice, documents, and courier details are optional. Partial
+              receipts are allowed. After each wave this form resets until remaining qty
+              is 0.
             </p>
             <div key={dispatchFormKey} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  DC number <span className="text-destructive">*</span>
+                  DC number
                 </span>
                 <Input
                   value={dcNumber}
                   onChange={(e) => setDcNumber(e.target.value)}
                   disabled={busy}
+                  placeholder="Optional"
                   className="h-9 text-[13px]"
                 />
               </label>
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  DC document <span className="text-destructive">*</span>
+                  DC document
                 </span>
                 <Input
                   type="file"
@@ -1239,18 +1310,19 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               </label>
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Invoice number <span className="text-destructive">*</span>
+                  Invoice number
                 </span>
                 <Input
                   value={invoiceNumber}
                   onChange={(e) => setInvoiceNumber(e.target.value)}
                   disabled={busy}
+                  placeholder="Optional"
                   className="h-9 text-[13px]"
                 />
               </label>
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Invoice document <span className="text-destructive">*</span>
+                  Invoice document
                 </span>
                 <Input
                   type="file"
@@ -1269,34 +1341,77 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               </label>
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  LR / AWB <span className="text-destructive">*</span>
+                  Delivery
                 </span>
-                <Input
-                  value={lrAwb}
-                  onChange={(e) => setLrAwb(e.target.value)}
+                <select
+                  value={dispatchCarrier}
                   disabled={busy}
-                  className="h-9 text-[13px]"
-                />
+                  aria-label="Delivery by hand or courier"
+                  onChange={(e) => {
+                    const next = e.target.value as DispatchCarrierMode;
+                    setDispatchCarrier(next === "by_hand" || next === "courier" ? next : "");
+                    if (next !== "courier") {
+                      setLrAwb("");
+                      setLrDoc(null);
+                    }
+                    if (next !== "by_hand") setHandCarrierName("");
+                  }}
+                  className="h-9 w-full cursor-pointer rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Select…</option>
+                  <option value="by_hand">By hand</option>
+                  <option value="courier">Courier</option>
+                </select>
               </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  LR / AWB document <span className="text-destructive">*</span>
-                </span>
-                <Input
-                  type="file"
-                  accept=".pdf,image/*"
-                  disabled={busy}
-                  className="h-9 cursor-pointer text-[12px]"
-                  onChange={(e) =>
-                    readFileAsDoc(e.target.files?.[0] || null, setLrDoc)
-                  }
-                />
-                {lrDoc ? (
-                  <span className="block truncate text-[10px] text-muted-foreground">
-                    {lrDoc.file_name}
+              {dispatchCarrier === "by_hand" ? (
+                <label className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                    Name
                   </span>
-                ) : null}
-              </label>
+                  <Input
+                    value={handCarrierName}
+                    onChange={(e) => setHandCarrierName(e.target.value)}
+                    disabled={busy}
+                    placeholder="Optional — person carrying the shipment"
+                    className="h-9 text-[13px]"
+                  />
+                </label>
+              ) : null}
+              {dispatchCarrier === "courier" ? (
+                <>
+                  <label className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                      AWB / LR
+                    </span>
+                    <Input
+                      value={lrAwb}
+                      onChange={(e) => setLrAwb(e.target.value)}
+                      disabled={busy}
+                      placeholder="Optional AWB or LR number"
+                      className="h-9 text-[13px]"
+                    />
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                      AWB / LR document
+                    </span>
+                    <Input
+                      type="file"
+                      accept=".pdf,image/*"
+                      disabled={busy}
+                      className="h-9 cursor-pointer text-[12px]"
+                      onChange={(e) =>
+                        readFileAsDoc(e.target.files?.[0] || null, setLrDoc)
+                      }
+                    />
+                    {lrDoc ? (
+                      <span className="block truncate text-[10px] text-muted-foreground">
+                        {lrDoc.file_name}
+                      </span>
+                    ) : null}
+                  </label>
+                </>
+              ) : null}
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground uppercase">
                   Dispatch date
@@ -1381,29 +1496,9 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
             <Button
               type="button"
               size="sm"
-              disabled={
-                busy ||
-                !dcNumber.trim() ||
-                !invoiceNumber.trim() ||
-                !lrAwb.trim() ||
-                !dcDoc ||
-                !invoiceDoc ||
-                !lrDoc
-              }
+              disabled={busy}
               className="h-9 cursor-pointer transition-colors duration-200"
               onClick={() => {
-                if (!dcNumber.trim() || !dcDoc) {
-                  setError("DC number and DC document are required");
-                  return;
-                }
-                if (!invoiceNumber.trim() || !invoiceDoc) {
-                  setError("Invoice number and invoice document are required");
-                  return;
-                }
-                if (!lrAwb.trim() || !lrDoc) {
-                  setError("LR / AWB number and document are required");
-                  return;
-                }
                 const lines = (state?.lines || [])
                   .map((ln) => {
                     const maxQty = Math.max(0, Number(ln.remaining_to_dispatch) || 0);
@@ -1419,19 +1514,36 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                   return;
                 }
                 void (async () => {
+                  const dc = dcNumber.trim();
+                  const invoice = invoiceNumber.trim();
+                  const carrierRef =
+                    dispatchCarrier === "by_hand"
+                      ? handCarrierName.trim()
+                      : dispatchCarrier === "courier"
+                        ? lrAwb.trim()
+                        : "";
+                  const eway = ewayNotes.trim();
+                  const transport = transportNotes.trim();
+                  const attachmentRefs = {
+                    ...(dispatchCarrier ? { delivery_mode: dispatchCarrier } : {}),
+                    ...(dispatchCarrier === "by_hand" && handCarrierName.trim()
+                      ? { hand_name: handCarrierName.trim() }
+                      : {}),
+                    ...(dcDoc ? { dc: dcDoc } : {}),
+                    ...(invoiceDoc ? { invoice: invoiceDoc } : {}),
+                    ...(dispatchCarrier === "courier" && lrDoc ? { lr_awb: lrDoc } : {}),
+                  };
                   const row = await runAction("Vendor dispatch recorded", () =>
                     createScmVendorDispatch(order.id, {
-                      dc_number: dcNumber.trim(),
-                      invoice_number: invoiceNumber.trim(),
-                      lr_awb_number: lrAwb.trim(),
-                      dispatch_date: dispatchDate || null,
-                      eway_notes: ewayNotes.trim() || null,
-                      transport_notes: transportNotes.trim() || null,
-                      attachment_refs: {
-                        dc: dcDoc,
-                        invoice: invoiceDoc,
-                        lr_awb: lrDoc,
-                      },
+                      ...(dc ? { dc_number: dc } : {}),
+                      ...(invoice ? { invoice_number: invoice } : {}),
+                      ...(carrierRef ? { lr_awb_number: carrierRef } : {}),
+                      ...(dispatchDate ? { dispatch_date: dispatchDate } : {}),
+                      ...(eway ? { eway_notes: eway } : {}),
+                      ...(transport ? { transport_notes: transport } : {}),
+                      ...(Object.keys(attachmentRefs).length
+                        ? { attachment_refs: attachmentRefs }
+                        : {}),
                       lines,
                     }),
                   );
@@ -1536,10 +1648,10 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                       </div>
                       <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
                         <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          LR / AWB
+                          Delivery
                         </dt>
-                        <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-foreground">
-                          {d.lr_awb_number || "—"}
+                        <dd className="mt-0.5 text-[13px] font-semibold text-foreground">
+                          {dispatchDeliverySummary(d)}
                         </dd>
                       </div>
                       <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
@@ -1628,6 +1740,8 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                           new Date().toISOString(),
                                         vendorName: vendorLabel || state?.vendor_name || undefined,
                                         vendorAddressLines: [],
+                                        entityCode: order.entity_code,
+                                        billingAddress: order.billing_address,
                                       })
                                         .catch((err) =>
                                           setError(
@@ -1710,7 +1824,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                 </p>
               </div>
               <Badge className="rounded-full border-transparent bg-sky-100 px-2.5 py-0.5 text-[10px] font-semibold text-sky-900">
-                {inventoryShipLineOptions.length} in stock
+                {inventoryUnitsInStock.toLocaleString("en-IN")} in stock
               </Badge>
             </div>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { X } from "lucide-react";
 
 import { procurementUi } from "@/components/procurement/procurement-ui";
@@ -16,6 +17,7 @@ import {
   formatInventoryWarrantyLabel,
   inventoryRowStableKey,
   isInventoryWarrantyExpired,
+  consumedStockQuantity,
   nonBilledStockQuantity,
   type GrnStockByProductRow,
 } from "@/utils/procurement-inventory-report";
@@ -29,12 +31,14 @@ function displaySerial(value: string | null | undefined): string {
 type MergedUnitRow = {
   key: string;
   companyPoNumber: string;
+  orderId: string | null;
   grnNumber: string;
   hasReversal: boolean;
   serials: string;
   dateAdded: string | null;
   warrantyUntil: string | null;
   qty: number;
+  qtyOut: number;
   rate: number;
   lines: ProcurementInventoryRow[];
 };
@@ -46,24 +50,29 @@ function mergeUnitRows(lines: ProcurementInventoryRow[]): MergedUnitRow[] {
     const grnNumber = (row.grn_number ?? "").trim() || "-";
     const key = `${companyPoNumber}::${grnNumber}`;
     const qty = nonBilledStockQuantity(row);
+    const qtyOut = consumedStockQuantity(row);
     const serial = displaySerial(row.serial_number);
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
         key,
         companyPoNumber,
+        orderId: (row.order_id || "").trim() || null,
         grnNumber,
         hasReversal: row.source === "grn_reversal",
         serials: serial,
         dateAdded: row.receipt_at ?? null,
         warrantyUntil: row.warranty_valid_till ?? null,
         qty,
+        qtyOut,
         rate: Number(row.unit_cost) || 0,
         lines: [row],
       });
       continue;
     }
     existing.qty += qty;
+    existing.qtyOut += qtyOut;
+    if (!existing.orderId && row.order_id) existing.orderId = row.order_id.trim();
     existing.hasReversal = existing.hasReversal || row.source === "grn_reversal";
     existing.lines.push(row);
     if (serial) {
@@ -184,24 +193,35 @@ export function InventoryProductDetailDialog({
           ) : null}
           <div className={procurementUi.tableShell}>
             <div className="overflow-x-auto">
-              <table className={cn(procurementUi.table, "w-full min-w-[720px] table-fixed")}>
+              <table className={cn(procurementUi.table, "w-full min-w-[860px] table-fixed")}>
                 <colgroup>
+                  <col className="w-[22%]" />
                   <col className="w-[16%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[28%]" />
                   <col className="w-[12%]" />
-                  <col className="w-[14%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[12%]" />
                   <col className="w-[8%]" />
                   <col className="w-[8%]" />
+                  <col className="w-[10%]" />
                 </colgroup>
                 <thead className={procurementUi.thead}>
                   <tr>
-                    <th className={cn(procurementUi.th, "px-2")}>Company PO</th>
-                    <th className={cn(procurementUi.th, "px-2")}>GRN</th>
                     <th className={cn(procurementUi.th, "px-2")}>Serial</th>
+                    <th
+                      className={cn(procurementUi.th, "px-2")}
+                      title="Company PO this stock was received against"
+                    >
+                      Received PO
+                    </th>
+                    <th className={cn(procurementUi.th, "px-2")}>GRN</th>
                     <th className={cn(procurementUi.th, "px-2")}>Date added</th>
                     <th className={cn(procurementUi.th, "px-2")}>Warranty until</th>
-                    <th className={cn(procurementUi.th, "px-2 text-right")}>Qty</th>
+                    <th className={cn(procurementUi.th, "px-2 text-right")} title="Quantity still in inventory">
+                      Qty IN
+                    </th>
+                    <th className={cn(procurementUi.th, "px-2 text-right")} title="Quantity taken out of inventory">
+                      Qty OUT
+                    </th>
                     <th className={cn(procurementUi.th, "px-2 text-right")}>Rate</th>
                   </tr>
                 </thead>
@@ -216,11 +236,29 @@ export function InventoryProductDetailDialog({
                         <td
                           className={cn(
                             procurementUi.td,
+                            "min-w-0 px-2 text-xs break-words",
+                          )}
+                          title={row.serials || undefined}
+                        >
+                          {row.serials || "-"}
+                        </td>
+                        <td
+                          className={cn(
+                            procurementUi.td,
                             "max-w-0 truncate px-2 font-mono text-xs tabular-nums",
                           )}
                           title={row.companyPoNumber !== "-" ? row.companyPoNumber : undefined}
                         >
-                          {row.companyPoNumber}
+                          {row.orderId && row.companyPoNumber !== "-" ? (
+                            <Link
+                              href={`/procurement/orders/${row.orderId}`}
+                              className="cursor-pointer text-primary underline-offset-2 transition-colors duration-200 hover:text-primary/80 hover:underline"
+                            >
+                              {row.companyPoNumber}
+                            </Link>
+                          ) : (
+                            row.companyPoNumber
+                          )}
                         </td>
                         <td
                           className={cn(
@@ -235,15 +273,6 @@ export function InventoryProductDetailDialog({
                               Rev
                             </span>
                           ) : null}
-                        </td>
-                        <td
-                          className={cn(
-                            procurementUi.td,
-                            "min-w-0 px-2 text-xs break-words",
-                          )}
-                          title={row.serials || undefined}
-                        >
-                          {row.serials || "-"}
                         </td>
                         <td
                           className={cn(
@@ -269,6 +298,14 @@ export function InventoryProductDetailDialog({
                           )}
                         >
                           {row.qty.toLocaleString("en-IN")}
+                        </td>
+                        <td
+                          className={cn(
+                            procurementUi.tdNumeric,
+                            "px-2 text-right font-mono tabular-nums",
+                          )}
+                        >
+                          {row.qtyOut.toLocaleString("en-IN")}
                         </td>
                         <td
                           className={cn(

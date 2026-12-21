@@ -27,6 +27,25 @@ _OVF_SOURCE_MODULE = "crm"
 _OVF_SOURCE_DOC = "ovf"
 
 
+def stored_customer_name(row: ProcOrderHeader) -> str | None:
+    """Customer printed on inventory / manual POs (stored in delivery meta)."""
+    meta = getattr(row, "customer_delivery_meta", None)
+    if not isinstance(meta, dict):
+        return None
+    name = str(meta.get("customer_name") or "").strip()
+    return name or None
+
+
+def set_stored_customer_name(row: ProcOrderHeader, customer_name: str | None) -> None:
+    meta = dict(row.customer_delivery_meta) if isinstance(row.customer_delivery_meta, dict) else {}
+    name = (customer_name or "").strip()[:255]
+    if name:
+        meta["customer_name"] = name
+    else:
+        meta.pop("customer_name", None)
+    row.customer_delivery_meta = meta or None
+
+
 def _commercial_totals_for_order(
     row: ProcOrderHeader,
     summary: dict | None,
@@ -126,6 +145,7 @@ class OrderService:
                 ovf = meta.get(ovf_id) or {}
                 updates: dict[str, object] = {
                     "customer_name": ovf.get("customer_name")
+                    or stored_customer_name(row)
                     or getattr(row, "customer_name", None),
                     "customer_po_number": ovf.get("po_number")
                     or getattr(row, "customer_po_number", None),
@@ -182,7 +202,13 @@ class OrderService:
                 payload = payload.model_copy(update=updates)
             else:
                 vendor_total, _, _ = _commercial_totals_for_order(row, None)
-                payload = payload.model_copy(update={"vendor_total": vendor_total})
+                stored = stored_customer_name(row)
+                payload = payload.model_copy(
+                    update={
+                        "vendor_total": vendor_total,
+                        **({"customer_name": stored} if stored else {}),
+                    }
+                )
             out.append(payload)
         return out
 

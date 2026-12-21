@@ -37,6 +37,8 @@ export type PendingGrnChallan = {
   sourceChallanId?: string;
   /** GRN receipt vs OVF stock allocation (no GRN). */
   source?: PendingGrnChallanSource;
+  /** Warehouse units to consume when the DC is saved (not on Continue). */
+  stockUnitIds?: string[];
 };
 
 const STORAGE_KEY = "erp.procurement.grn-challan-pending";

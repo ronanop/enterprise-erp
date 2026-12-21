@@ -447,28 +447,9 @@ class ScmFulfillmentService:
         if not lines:
             raise ValidationException("At least one dispatch line is required")
 
-        dc_clean = (dc_number or "").strip()
-        inv_clean = (invoice_number or "").strip()
-        lr_clean = (lr_awb_number or "").strip()
-        if not dc_clean:
-            raise ValidationException("DC number is required")
-        if not inv_clean:
-            raise ValidationException("Invoice number is required")
-        if not lr_clean:
-            raise ValidationException("LR / AWB number is required")
-
-        refs = attachment_refs if isinstance(attachment_refs, dict) else {}
-        for key, label in (
-            ("dc", "DC document"),
-            ("invoice", "Invoice document"),
-            ("lr_awb", "LR / AWB document"),
-        ):
-            doc = refs.get(key)
-            if not isinstance(doc, dict) or not (
-                (doc.get("content_base64") or "").strip()
-                or (doc.get("file_name") or "").strip()
-            ):
-                raise ValidationException(f"{label} is required")
+        dc_clean = (dc_number or "").strip() or None
+        inv_clean = (invoice_number or "").strip() or None
+        lr_clean = (lr_awb_number or "").strip() or None
 
         active_lines = {
             ln.id: ln
