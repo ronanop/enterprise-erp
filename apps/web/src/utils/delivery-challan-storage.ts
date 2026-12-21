@@ -26,6 +26,8 @@ export type DeliveryChallanRecord = {
   challanNumber: string;
   challanDate: string;
   entityName: string;
+  /** CDT | CT | CMT — issuing Cache entity, same as Create PO. */
+  entityCode?: string;
   entityAddressBlock: string;
   entityGstBlock: string;
   documentType: string;
@@ -99,6 +101,7 @@ function normalizeRecord(raw: DeliveryChallanRecord): DeliveryChallanRecord {
   return {
     ...raw,
     entityName: raw.entityName ?? "",
+    entityCode: (raw.entityCode || "").trim().toUpperCase() || undefined,
     entityAddressBlock: raw.entityAddressBlock ?? "",
     entityGstBlock: raw.entityGstBlock ?? "",
     documentType: raw.documentType ?? "DELIVERY CHALLAN",

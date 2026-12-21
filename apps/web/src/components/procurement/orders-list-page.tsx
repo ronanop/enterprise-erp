@@ -494,7 +494,7 @@ export function OrdersListPage() {
           />
         </div>
         <div className={procurementUi.tableScroll}>
-          <table className={cn(procurementUi.table, "min-w-[1120px] leading-normal")}>
+          <table className={cn(procurementUi.table, "min-w-[1240px] leading-normal")}>
             <thead className={procurementUi.thead}>
               <tr>
                 <th className="px-3 py-3.5 font-bold">S.No</th>
@@ -502,6 +502,7 @@ export function OrdersListPage() {
                 <th className="px-3 py-3.5 font-bold">OVF number</th>
                 <th className="px-3 py-3.5 font-bold">PO date</th>
                 <th className="px-3 py-3.5 font-bold">Vendor</th>
+                <th className="px-3 py-3.5 font-bold">Customer</th>
                 <th className="px-3 py-3.5 font-bold">Status</th>
                 <th className="px-3 py-3.5 text-right font-bold">Amount</th>
                 <th className="px-3 py-3.5 text-right font-bold">GST amount</th>
@@ -512,14 +513,14 @@ export function OrdersListPage() {
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canReopenActor ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={canReopenActor ? 11 : 10} className="px-3 py-8 text-center text-muted-foreground">
                     Loading purchase orders…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canReopenActor ? 10 : 9} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={canReopenActor ? 11 : 10} className="px-3 py-8 text-center text-muted-foreground">
                     No purchase orders match this filter.
                   </td>
                 </tr>
@@ -556,6 +557,9 @@ export function OrdersListPage() {
                     </td>
                     <td className="px-3 py-3.5">
                       {vendors[row.vendor_id]?.label || row.vendor_id.slice(0, 8)}
+                    </td>
+                    <td className="px-3 py-3.5">
+                      {row.customer_name?.trim() || "-"}
                     </td>
                     <td className="px-3 py-3.5">
                       {(() => {

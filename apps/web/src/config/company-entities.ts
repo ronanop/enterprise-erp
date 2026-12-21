@@ -109,6 +109,14 @@ export function resolveCompanyEntity(
   return ENTITIES.find((row) => row.entityCode === code) ?? ENTITIES[0];
 }
 
+/** Honor an explicit CDT / CT / CMT choice (delivery challan entity picker). */
+export function resolveCompanyEntityExact(
+  entityCode: string | null | undefined,
+): CompanyEntityConfig {
+  const code = (entityCode || "").trim().toUpperCase();
+  return ENTITIES.find((row) => row.entityCode === code) ?? ENTITIES[0];
+}
+
 export function formatEntityAddressBlock(entity: CompanyEntityConfig): string {
   return [entity.displayName, ...entity.addressLines].join("\n");
 }
@@ -154,4 +162,8 @@ export function entityGstState(
 ): string {
   if (canonicalEntityCode(entityCode, companyPoNumber) === "CMT") return "Maharashtra";
   return "Delhi";
+}
+
+export function entityGstStateExact(entityCode: string | null | undefined): string {
+  return (entityCode || "").trim().toUpperCase() === "CMT" ? "Maharashtra" : "Delhi";
 }

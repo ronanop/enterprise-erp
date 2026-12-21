@@ -86,11 +86,13 @@ export async function downloadInvoiceJobGrnPdf(
   const vendor = resolveVendor(vendors, order.vendor_id);
   const entry = vendor.option?.addressEntries?.[0];
   const pdfContext: GrnReceiptPdfContext = {
-    poNumber: order.document_number,
+    poNumber: order.company_po_number?.trim() || order.document_number,
     documentDate: order.document_date,
     vendorName: vendor.name,
     vendorAddressLines: vendorAddressLines(vendor.option),
     vendorGstNumber: entry?.gstNumber || vendor.option?.taxNumber,
+    entityCode: order.entity_code,
+    billingAddress: order.billing_address,
   };
   await downloadBatchGrnPdf(batch, pdfContext);
 }

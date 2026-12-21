@@ -328,30 +328,25 @@ function textBlockHeight(doc: jsPDF, text: string, maxWidth: number, fontSize: n
   return Math.max(1, lines.length) * 3.2;
 }
 
+function stripQuoteRefFromDescription(value: string): string {
+  return (value || "").replace(/\[quote:[^\]]+\]\s*/gi, "").trim();
+}
+
 function formatCustomerDetailsBlock(input: DeliveryChallanPdfInput): string {
   const lines: string[] = [];
   const name = dash(input.customerName);
   if (name !== "-") lines.push(name);
 
-  const billTo = (input.customerBillTo || "").trim();
-  if (billTo) lines.push(`Bill To: ${billTo}`);
-
-  const shipTo = (input.customerShipTo || "").trim();
-  if (shipTo && shipTo !== billTo) lines.push(`Ship To: ${shipTo}`);
-  else if (shipTo && shipTo === billTo) lines.push(`Ship To: Same as Bill To`);
-
   const gst = (input.customerGstNo || "").trim();
   if (gst) lines.push(`GST No: ${gst}`);
-
-  const attn = (input.kindAttn || "").trim();
-  if (attn) lines.push(`Kind Attn: ${attn}`);
 
   return lines.length > 0 ? lines.join("\n") : "-";
 }
 
 type HeaderGridRow =
   | { kind: "dual"; left: { label: string; value: string }; right: { label: string; value: string } }
-  | { kind: "span"; label: string; value: string };
+  | { kind: "span"; label: string; value: string }
+  | { kind: "boxes"; left: { title: string; body: string }; right: { title: string; body: string } };
 
 function measureDualRowHeight(
   doc: jsPDF,
@@ -384,6 +379,42 @@ function measureSpanRowHeight(
   const labelH = textBlockHeight(doc, label, labelW, 7);
   const valueH = textBlockHeight(doc, value, valueW, 7.5);
   return Math.max(12, padTop + Math.max(labelH, valueH) + padBottom);
+}
+
+function measureBoxesRowHeight(
+  doc: jsPDF,
+  left: { title: string; body: string },
+  right: { title: string; body: string },
+  halfW: number,
+): number {
+  const padTop = 3.2;
+  const titleGap = 4.4;
+  const padBottom = 2.8;
+  const innerW = halfW - 4;
+  const leftH = textBlockHeight(doc, left.body, innerW, 7.5);
+  const rightH = textBlockHeight(doc, right.body, innerW, 7.5);
+  return Math.max(18, padTop + titleGap + Math.max(leftH, rightH) + padBottom);
+}
+
+function drawAddressBox(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  title: string,
+  body: string,
+) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.text(title, x + 1.5, y + 3.4);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  const lines = wrap(doc, body, w - 3);
+  let ly = y + 7.4;
+  for (const line of lines) {
+    doc.text(line, x + 1.5, ly);
+    ly += 3.2;
+  }
 }
 
 function drawLabeledValue(
@@ -430,6 +461,9 @@ function drawHeaderGrid(
     if (row.kind === "dual") {
       return measureDualRowHeight(doc, row.left, row.right, gridCols);
     }
+    if (row.kind === "boxes") {
+      return measureBoxesRowHeight(doc, row.left, row.right, contentW / 2);
+    }
     return measureSpanRowHeight(doc, row.label, row.value, spanLabelW, spanValueW);
   });
   const gridH = rowHeights.reduce((sum, h) => sum + h, 0);
@@ -450,6 +484,12 @@ function drawHeaderGrid(
       doc.line(margin + gridCols[0], y, margin + gridCols[0], y + rowH);
       doc.line(midX, y, midX, y + rowH);
       doc.line(midX + gridCols[2], y, midX + gridCols[2], y + rowH);
+    } else if (row.kind === "boxes") {
+      const halfW = contentW / 2;
+      const splitX = margin + halfW;
+      drawAddressBox(doc, margin, y, halfW, row.left.title, row.left.body);
+      drawAddressBox(doc, splitX, y, halfW, row.right.title, row.right.body);
+      doc.line(splitX, y, splitX, y + rowH);
     } else {
       drawLabeledValue(doc, margin, y, spanLabelW, spanValueW, row.label, row.value);
       doc.line(margin + spanLabelW, y, margin + spanLabelW, y + rowH);
@@ -595,14 +635,19 @@ async function renderDeliveryChallanPdf(input: DeliveryChallanPdfInput): Promise
       value: formatCustomerDetailsBlock(input),
     },
     {
+      kind: "boxes",
+      left: { title: "Bill To", body: dash(input.customerBillTo) },
+      right: { title: "Ship To", body: dash(input.customerShipTo) },
+    },
+    {
       kind: "dual",
       left: { label: "Customer PO No.", value: input.poNumber },
       right: { label: "Customer PO Date", value: formatPoDate(input.poDate) },
     },
     {
-      kind: "span",
-      label: "Remarks",
-      value: dash(input.remarks),
+      kind: "dual",
+      left: { label: "Remarks", value: dash(input.remarks) },
+      right: { label: "Kind Attn", value: dash(input.kindAttn) },
     },
     {
       kind: "dual",
@@ -650,7 +695,7 @@ async function renderDeliveryChallanPdf(input: DeliveryChallanPdfInput): Promise
     const value = qty * rate;
 
     const productLines = wrap(doc, (ln.product || "").trim() || "-", itemCols.product - 2);
-    const descParts = [(ln.itemName || "").trim() || "-"];
+    const descParts = [stripQuoteRefFromDescription(ln.itemName || "") || "-"];
     if (ln.shipTo.trim()) {
       descParts.push(`Ship To: ${ln.shipTo.trim()}`);
     }

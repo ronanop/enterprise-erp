@@ -152,6 +152,9 @@ class ProcOrderHeader(Base, *ProcTransactionMixin):
     )
     # Vendor GST state chosen on Create PO (place of supply) - drives IGST vs CGST+SGST on the PDF.
     source_of_supply: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Company bill-to / ship-to printed on the PO PDF (Create PO dropdown, not CRM site).
+    billing_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shipping_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Post-negotiation gate: supply chain negotiates off the OVF vendor price
     # (baseline_amount) and Management approves the final price before the PO
     # can be issued to the distributor.

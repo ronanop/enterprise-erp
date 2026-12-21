@@ -216,6 +216,7 @@ export function ProcurementManualCreatePoPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentTerms, setPaymentTerms] = useState("Net 30 days");
+  const [customerName, setCustomerName] = useState("");
   const [vendorEdd, setVendorEdd] = useState("");
   const [nextPo, setNextPo] = useState("");
   const [peekBusy, setPeekBusy] = useState(false);
@@ -258,6 +259,7 @@ export function ProcurementManualCreatePoPage() {
           (order.document_date || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
         );
         setPaymentTerms(order.payment_terms || "Net 30 days");
+        setCustomerName((order.customer_name || "").trim());
         setVendorEdd((order.expected_delivery_date || "").slice(0, 10));
         setNextPo((order.company_po_number || order.document_number || "").trim());
         const mapped = (order.lines || [])
@@ -283,6 +285,18 @@ export function ProcurementManualCreatePoPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const names = new Set<string>();
+    stockRows.forEach((row, index) => {
+      if (!selectedKeys.has(stockRowKey(row, index))) return;
+      const name = (row.customer_name || "").trim();
+      if (name) names.add(name);
+    });
+    if (names.size !== 1) return;
+    const only = [...names][0]!;
+    setCustomerName((current) => current.trim() || only);
+  }, [selectedKeys, stockRows]);
 
   const stockSummary = useMemo(
     () => buildProcurementInventoryStockSummary(stockRows),
@@ -763,6 +777,10 @@ export function ProcurementManualCreatePoPage() {
       setError("EDD is required.");
       return;
     }
+    if (!customerName.trim()) {
+      setError("Customer name is required.");
+      return;
+    }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
       supplyStateOnForm: vendorSupplyState,
     });
@@ -871,6 +889,9 @@ export function ProcurementManualCreatePoPage() {
         freight_amount: freight,
         freight_tax_rate: freightTaxable ? 18 : 0,
         source_of_supply: normalizeIndianState(vendorSupplyState) || null,
+        billing_address: stripGstPanFromAddress(billingAddress.trim()),
+        shipping_address: stripGstPanFromAddress(shippingAddress.trim()),
+        customer_name: customerName.trim(),
       });
       if (mode === "draft") {
         router.replace(`/procurement/orders/${order.id}`);
@@ -945,6 +966,17 @@ export function ProcurementManualCreatePoPage() {
               disabled={busy}
               onChange={(e) => setVendorEdd(e.target.value)}
               aria-label="Expected delivery date"
+            />
+          </FinanceField>
+
+          <FinanceField label="Customer name *">
+            <Input
+              className="h-8"
+              value={customerName}
+              disabled={busy}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Customer for this PO"
+              aria-label="Customer name"
             />
           </FinanceField>
         </div>

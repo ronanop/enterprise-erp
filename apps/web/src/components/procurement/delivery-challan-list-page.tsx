@@ -20,6 +20,8 @@ import {
   listInvoiceGenerationTasksForOrder,
   listOrderReceiptBatches,
   listProcurementInventory,
+  listScmDeliveryChallans,
+  type ScmDeliveryChallanRow,
   listReceiptBatchAttachments,
   openReceiptBatchAttachment,
   pickVendorInvoiceAttachment,
@@ -124,6 +126,38 @@ async function resolveReceiptBatchId(row: PendingGrnChallan): Promise<string | n
   } catch {
     return null;
   }
+}
+
+function hydrateLocalChallanFromApi(row: ScmDeliveryChallanRow): void {
+  const payload = row.payload;
+  if (payload && typeof payload === "object" && typeof payload.id === "string") {
+    upsertDeliveryChallan(payload as unknown as DeliveryChallanRecord);
+  }
+  const source = row.source;
+  upsertPendingGrnChallan({
+    orderId: String(row.order_id || row.id),
+    batchKey: row.batch_key,
+    grnNumber: row.grn_number || "-",
+    purchaseOrderNumber: row.purchase_order_number || "",
+    vendorName: row.vendor_name || "",
+    customerName: row.customer_name || "",
+    itemsSummary: row.items_summary || "-",
+    kind: row.kind === "billing" ? "billing" : "delivery_challan",
+    status: row.status === "saved" ? "saved" : "pending",
+    docNumber: row.challan_number || undefined,
+    docDate: row.challan_date || undefined,
+    savedRecordId:
+      payload && typeof payload.id === "string" ? payload.id : String(row.id),
+    source:
+      source === "ovf_stock" ||
+      source === "ovf_grn_stock" ||
+      source === "po_grn_stock" ||
+      source === "grn"
+        ? source
+        : "po_grn_stock",
+    stockUnitIds: row.stock_unit_ids || [],
+    createdAt: row.created_at || undefined,
+  });
 }
 
 function looksLikeUuid(value: string): boolean {
@@ -633,6 +667,15 @@ export function DeliveryChallanListPage() {
       setAccountsNotice(
         `Billing list could not sync from the server (${detail}). Showing this browser’s local queue only.`,
       );
+    }
+
+    try {
+      const remote = await listScmDeliveryChallans("delivery_challan");
+      for (const row of remote) {
+        hydrateLocalChallanFromApi(row);
+      }
+    } catch {
+      /* keep local DC queue if the shared list is unavailable */
     }
 
     const localBilling = listDeliveryChallanQueueByKind("billing");

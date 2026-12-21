@@ -1,8 +1,10 @@
 import {
   entityGstState,
+  entityGstStateExact,
   formatEntityAddressBlock,
   formatEntityGstBlock,
   resolveCompanyEntity,
+  resolveCompanyEntityExact,
 } from "@/config/company-entities";
 import {
   getPurchaseOrder,
@@ -161,9 +163,13 @@ export function applyCustomerPoToChallanFields<
 export function resolveChallanTaxSupplyStates(
   order: ProcOrder | null,
   ovf: ScmOvfPreview | null,
+  entityCodeOverride?: string | null,
 ): { sourceOfSupply: string; destinationOfSupply: string } {
   const poNumber = order?.company_po_number?.trim() || order?.document_number || "";
-  const sourceOfSupply = entityGstState(order?.entity_code ?? null, poNumber);
+  const override = (entityCodeOverride || "").trim().toUpperCase();
+  const sourceOfSupply = override
+    ? entityGstStateExact(override)
+    : entityGstState(order?.entity_code ?? null, poNumber);
   const destinationOfSupply =
     (ovf?.shipping_state || "").trim() ||
     (ovf?.billing_state || "").trim();
@@ -174,10 +180,23 @@ export function resolveEntityPdfBlock(
   order: ProcOrder | null,
   poNumber: string,
   ovf: ScmOvfPreview | null,
+  entityCodeOverride?: string | null,
 ): Pick<
   ChallanPrefillHeader,
   "entityName" | "entityAddressBlock" | "entityGstBlock" | "shipFromAddress"
 > {
+  const override = (entityCodeOverride || "").trim().toUpperCase();
+  if (override) {
+    const entity = resolveCompanyEntityExact(override);
+    const dispatchState = entityGstStateExact(override);
+    const shipFrom = formatEntityAddressBlock(entity);
+    return {
+      entityName: entity.displayName,
+      entityAddressBlock: shipFrom,
+      entityGstBlock: formatEntityGstBlock(entity, dispatchState),
+      shipFromAddress: shipFrom,
+    };
+  }
   if (order) {
     const header = buildChallanPrefillHeader(order, ovf, order.entity_code);
     return {

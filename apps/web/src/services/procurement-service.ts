@@ -610,6 +610,9 @@ export type ScmVendorPo = {
   source_document_type: string | null;
   source_document_id: string | null;
   company_po_number?: string | null;
+  entity_code?: string | null;
+  billing_address?: string | null;
+  shipping_address?: string | null;
   customer_name?: string | null;
   customer_po_number?: string | null;
   vendor_total?: number;
@@ -624,6 +627,8 @@ export type ScmVendorPo = {
   /** When receipt qty was last saved on any line (ISO datetime). */
   receipt_saved_at?: string | null;
   current_receipt_batch_id?: string | null;
+  /** When the latest GRN batch was recorded (ISO datetime). */
+  current_receipt_batch_at?: string | null;
   current_grn_number?: string | null;
   grn_sequence?: number;
   line_count: number;
@@ -687,6 +692,9 @@ export type ProcOrder = {
   freight_tax_rate?: number | null;
   /** Vendor GST state (place of supply) chosen on Create PO. */
   source_of_supply?: string | null;
+  /** Company bill-to / ship-to printed on the PO PDF. */
+  billing_address?: string | null;
+  shipping_address?: string | null;
   ovf_date?: string | null;
   customer_payment_days?: number;
   vendor_total?: number;
@@ -927,6 +935,8 @@ export async function createPoFromOvf(
     freight_amount?: number;
     freight_tax_rate?: number;
     source_of_supply?: string | null;
+    billing_address?: string | null;
+    shipping_address?: string | null;
     /** Extra OVFs whose lines are merged into this PO (SCM Queue combine). */
     additional_ovf_ids?: string[];
     lines?: Array<{
@@ -1680,6 +1690,18 @@ export async function submitInvoiceGenerationTask(
   return unwrapData(res);
 }
 
+export async function updateScmOrderCustomerName(
+  orderId: string,
+  customerName: string,
+): Promise<ProcOrder> {
+  const res = await apiClient<ProcOrder>(`${SCM_API}/orders/${orderId}/customer-name`, {
+    method: "PATCH",
+    body: { customer_name: customerName.trim() },
+  });
+  invalidateProcurementListCache();
+  return unwrapData(res);
+}
+
 export async function requestScmFinalizeApproval(
   orderId: string,
   body?: {
@@ -1804,6 +1826,10 @@ export type ProcurementInventoryRow = {
   warranty_valid_till?: string | null;
   /** Days since vendor invoice date (or receipt date). */
   ageing_days?: number | null;
+  /** True when this unit was taken out of on-hand stock (soft-deleted). */
+  is_consumed?: boolean;
+  /** Company-wide on-hand qty for this product name (GRN warehouse). */
+  warehouse_on_hand_qty?: number | null;
 };
 
 export async function createPoFromInventory(payload: {
@@ -1825,6 +1851,9 @@ export async function createPoFromInventory(payload: {
   freight_amount?: number;
   freight_tax_rate?: number;
   source_of_supply?: string | null;
+  billing_address?: string | null;
+  shipping_address?: string | null;
+  customer_name?: string | null;
 }): Promise<ProcOrder> {
   const { ensureSessionBranch } = await import("@/lib/ensure-session-branch");
   const scope = await ensureSessionBranch();
@@ -1847,6 +1876,9 @@ export async function createPoFromInventory(payload: {
       freight_amount: payload.freight_amount ?? 0,
       freight_tax_rate: payload.freight_tax_rate ?? 0,
       source_of_supply: payload.source_of_supply ?? null,
+      billing_address: payload.billing_address?.trim() || null,
+      shipping_address: payload.shipping_address?.trim() || null,
+      customer_name: payload.customer_name?.trim() || null,
     },
   });
   invalidateProcurementListCache();
@@ -1855,19 +1887,31 @@ export async function createPoFromInventory(payload: {
 
 export async function listProcurementInventory(options?: {
   force?: boolean;
+  orderId?: string | null;
+  onHandOnly?: boolean;
 }): Promise<ProcurementInventoryRow[]> {
+  const orderId = (options?.orderId || "").trim();
+  const onHandOnly = Boolean(options?.onHandOnly);
+  const cacheKey = orderId
+    ? `${PROCUREMENT_INVENTORY_CACHE_KEY}.order:${orderId}:${onHandOnly ? "onhand" : "all"}`
+    : PROCUREMENT_INVENTORY_CACHE_KEY;
   const rows = await cachedFetch(
-    PROCUREMENT_INVENTORY_CACHE_KEY,
-    PROCUREMENT_LIST_TTL_MS,
+    cacheKey,
+    orderId ? 30_000 : PROCUREMENT_LIST_TTL_MS,
     async () => {
-      const res = await apiClient<ProcurementInventoryRow[]>(`${SCM_API}/inventory`);
+      const res = await apiClient<ProcurementInventoryRow[]>(`${SCM_API}/inventory`, {
+        query: {
+          ...(orderId ? { order_id: orderId } : {}),
+          ...(onHandOnly ? { on_hand_only: true } : {}),
+        },
+      });
       return unwrapData(res);
     },
     { force: options?.force },
   );
   // Do not keep an empty snapshot warm — stale [] hid real stock after API/scope fixes.
   if (rows.length === 0) {
-    invalidateClientCache(PROCUREMENT_INVENTORY_CACHE_KEY);
+    invalidateClientCache(cacheKey);
   }
   return rows;
 }
@@ -1939,6 +1983,61 @@ export async function consumeProcurementInventoryUnits(
       stock_unit_ids: ids,
       company_id: companyId || null,
     },
+  });
+  invalidateProcurementListCache();
+  return unwrapData(res);
+}
+
+export type ScmDeliveryChallanRow = {
+  id: string;
+  order_id?: string | null;
+  batch_key: string;
+  kind: "delivery_challan" | "billing" | string;
+  status: "pending" | "saved" | string;
+  source?: string | null;
+  challan_number?: string | null;
+  challan_date?: string | null;
+  purchase_order_number?: string | null;
+  vendor_name?: string | null;
+  customer_name?: string | null;
+  items_summary?: string | null;
+  grn_number?: string | null;
+  stock_unit_ids?: string[];
+  payload?: Record<string, unknown> | null;
+  created_at?: string | null;
+};
+
+export async function listScmDeliveryChallans(kind?: "delivery_challan" | "billing"): Promise<
+  ScmDeliveryChallanRow[]
+> {
+  const res = await apiClient<ScmDeliveryChallanRow[]>(`${SCM_API}/delivery-challans`, {
+    query: kind ? { kind } : undefined,
+  });
+  return unwrapData(res) ?? [];
+}
+
+export async function upsertScmDeliveryChallan(body: {
+  batch_key: string;
+  kind: "delivery_challan" | "billing";
+  status?: "pending" | "saved";
+  source?: string | null;
+  order_id?: string | null;
+  id?: string | null;
+  challan_number?: string | null;
+  challan_date?: string | null;
+  purchase_order_number?: string | null;
+  vendor_name?: string | null;
+  customer_name?: string | null;
+  items_summary?: string | null;
+  grn_number?: string | null;
+  stock_unit_ids?: string[] | null;
+  payload?: Record<string, unknown> | null;
+  consume_units?: boolean;
+  company_id?: string | null;
+}): Promise<ScmDeliveryChallanRow> {
+  const res = await apiClient<ScmDeliveryChallanRow>(`${SCM_API}/delivery-challans`, {
+    method: "POST",
+    body,
   });
   invalidateProcurementListCache();
   return unwrapData(res);

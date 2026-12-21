@@ -6,6 +6,7 @@ import type {
   ScmVendorLine,
   ProcurementInventoryRow,
 } from "@/services/procurement-service";
+import { nonBilledStockQuantity } from "@/utils/procurement-inventory-report";
 
 export function ovfProductKey(name: string | null | undefined): string {
   return (name || "").trim().toLowerCase();
@@ -1048,9 +1049,10 @@ export function grnPoInventoryShipItemPreviews(
   >();
   for (const row of inventory) {
     if (row.source !== "grn") continue;
+    if (row.is_consumed) continue;
     if (!row.order_id || !orders.has(row.order_id)) continue;
-    const qty = Number(row.received_quantity) || 0;
-    if (qty <= 0) continue;
+    const qty = nonBilledStockQuantity(row);
+    if (qty <= 1e-9) continue;
     const product = (row.product_name || "").trim();
     if (!product) continue;
     const key = ovfProductKey(product);
@@ -1092,6 +1094,8 @@ export type OvfInventoryShipLine = {
   source: OvfInventoryShipLineSource;
   product_name: string;
   max_qty: number;
+  /** Company-wide on-hand qty for this product name. */
+  warehouse_qty?: number;
   detail: string | null;
   order_id?: string | null;
   stock_unit_id?: string | null;
@@ -1115,6 +1119,7 @@ export function buildGrnPoInventoryShipLines(
     product_name: string;
     order_id: string;
     max_qty: number;
+    warehouse_qty: number;
     stock_unit_ids: string[];
     serials: string[];
     grns: string[];
@@ -1125,9 +1130,10 @@ export function buildGrnPoInventoryShipLines(
 
   for (const row of inventory) {
     if (row.source !== "grn") continue;
+    if (row.is_consumed) continue;
     if (!row.order_id || !orders.has(row.order_id)) continue;
-    const qty = Number(row.received_quantity) || 0;
-    if (qty <= 0) continue;
+    const qty = nonBilledStockQuantity(row);
+    if (qty <= 1e-9) continue;
     const product = (row.product_name || "").trim();
     if (!product) continue;
     const productKey = product.toLowerCase().replace(/\s+/g, " ");
@@ -1136,9 +1142,13 @@ export function buildGrnPoInventoryShipLines(
     const grn = (row.grn_number || "").trim();
     const po = (row.company_po_number || "").trim();
     const unitId = (row.stock_unit_id || "").trim();
+    const warehouseHint = Number(row.warehouse_on_hand_qty);
     const existing = byKey.get(key);
     if (existing) {
       existing.max_qty += qty;
+      if (Number.isFinite(warehouseHint) && warehouseHint > existing.warehouse_qty) {
+        existing.warehouse_qty = warehouseHint;
+      }
       if (unitId && !existing.stock_unit_ids.includes(unitId)) {
         existing.stock_unit_ids.push(unitId);
       }
@@ -1155,6 +1165,7 @@ export function buildGrnPoInventoryShipLines(
         product_name: product,
         order_id: row.order_id,
         max_qty: qty,
+        warehouse_qty: Number.isFinite(warehouseHint) ? warehouseHint : qty,
         stock_unit_ids: unitId ? [unitId] : [],
         serials: serial && serial !== "-" ? [serial] : [],
         grns: grn ? [grn] : [],
@@ -1166,18 +1177,23 @@ export function buildGrnPoInventoryShipLines(
 
   return Array.from(byKey.values())
     .map((agg) => {
+      const warehouseQty = Math.max(agg.warehouse_qty, agg.max_qty);
       const grnLabel =
         agg.grns.length === 0
           ? null
           : agg.grns.length === 1
             ? `GRN ${agg.grns[0]}`
             : `GRN ${agg.grns.join(", ")}`;
-      const qtyLabel = `${agg.max_qty} available`;
+      const qtyLabel =
+        warehouseQty > agg.max_qty + 1e-9
+          ? `This PO ${agg.max_qty} · Warehouse ${warehouseQty}`
+          : `${agg.max_qty} available`;
       return {
         id: `grn-agg:${agg.order_id}:${agg.product_name.toLowerCase().replace(/\s+/g, " ")}`,
         source: "grn" as const,
         product_name: agg.product_name,
         max_qty: agg.max_qty,
+        warehouse_qty: warehouseQty,
         detail:
           [grnLabel, agg.po ? `PO ${agg.po}` : null, qtyLabel]
             .filter(Boolean)
@@ -1221,6 +1237,7 @@ export type OvfInventoryShipSelectionLine = {
   product_name: string;
   qty: number;
   stock_unit_id?: string | null;
+  stock_unit_ids?: string[];
   serial_number?: string | null;
   grn_number?: string | null;
   unit_cost?: number;
