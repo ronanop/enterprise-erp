@@ -46,6 +46,30 @@ class ProjectRepository(PrjScopedRepository):
         stmt = self.apply_prj_filter(stmt, PrjProject, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
+    def find_by_project_name(
+        self, ctx: TenantContext, project_name: str, *, company_id: UUID | None = None
+    ) -> PrjProject | None:
+        """Resolve IUT destination from the project_name shown in the picker."""
+        needle = (project_name or "").strip()
+        if not needle:
+            return None
+        key = needle.casefold()
+        stmt = select(PrjProject).where(PrjProject.is_deleted.is_(False))
+        if company_id is not None:
+            stmt = self.apply_optional_company_filter(stmt, PrjProject, company_id)
+        stmt = self.apply_prj_filter(stmt, PrjProject, ctx, branch_scoped=True)
+        rows = list(self.db.scalars(stmt).all())
+        exact = [
+            row
+            for row in rows
+            if (row.project_name or "").strip().casefold() == key
+        ]
+        if len(exact) == 1:
+            return exact[0]
+        if len(exact) > 1:
+            return exact[0]
+        return None
+
     def create(self, ctx: TenantContext, **fields) -> PrjProject:
         row = PrjProject(
             id=uuid4(),

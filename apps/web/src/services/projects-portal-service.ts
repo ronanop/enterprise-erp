@@ -515,6 +515,8 @@ export type MaterialLine = {
   iut_new_site_name?: string | null;
   iut_original_site_name?: string | null;
   iut_quantity?: number | null;
+  /** Survey materials: stamped on source only (no dest SCM push). */
+  iut_transferred_quantity?: number | null;
 };
 
 /** One SCM arrival under a PO line — later partials become new waves. */
@@ -562,6 +564,19 @@ export type CloudPoLine = {
   iut_original_site_name?: string | null;
   /** Qty moved to the new site; remainder stays on the original site. */
   iut_quantity?: number | null;
+  /** Cumulative qty already applied to the destination project. */
+  iut_transferred_quantity?: number | null;
+  iut_transfer_dest_project_id?: string | null;
+  iut_received_from_project_id?: string | null;
+  iut_received_from_site?: string | null;
+};
+
+export type IutTransferApplied = {
+  kind?: string;
+  line_label?: string;
+  quantity?: number;
+  dest_project_id?: string;
+  dest_project_name?: string;
 };
 
 export type SiteInstallation = AuditFields & {
@@ -700,6 +715,8 @@ export type SiteInstallation = AuditFields & {
   acceptance_progress_status: string | null;
   acceptance_remarks: string | null;
   remarks: string | null;
+  /** Ephemeral: PO lines newly applied to destination SCM on this save. */
+  iut_transfers_applied?: IutTransferApplied[] | null;
 };
 
 export type SiteInstallationFormInput = {

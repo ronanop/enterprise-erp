@@ -12,11 +12,16 @@ import {
 } from "@/components/projects/material-type-qty-lines";
 import { MATERIAL_TYPE_OTHERS } from "@/components/projects/projects-domain";
 import { Input } from "@/components/ui/input";
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
-import type {
-  CloudPoDeliveryWave,
-  CloudPoLine,
-  SiteInstallation,
+import {
+  listProjects,
+  type CloudPoDeliveryWave,
+  type CloudPoLine,
+  type SiteInstallation,
 } from "@/services/projects-portal-service";
 
 export type IutMaterialBundle = {
@@ -33,6 +38,56 @@ const IUT_MATERIAL_LABEL: Record<IutMaterialKind, string> = {
   socket: "Industrial Socket",
   lug: "Lugs",
 };
+
+/** Exclusive Yes/No toggle — active selection uses teal fill. */
+function IutYesNoToggle({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled?: boolean;
+  onChange: (next: "true" | "false" | "") => void;
+}) {
+  return (
+    <div
+      className="inline-flex rounded-md border border-border bg-muted/40 p-0.5"
+      role="group"
+      aria-label="IUT Yes or No"
+    >
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={value === "true"}
+        className={cn(
+          "h-7 min-w-[2.75rem] cursor-pointer rounded px-2.5 text-xs font-semibold transition-colors duration-150",
+          value === "true"
+            ? "bg-[#00505B] text-white shadow-sm"
+            : "bg-transparent text-muted-foreground hover:text-foreground",
+          disabled && "cursor-default opacity-60",
+        )}
+        onClick={() => onChange(value === "true" ? "" : "true")}
+      >
+        Yes
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={value === "false"}
+        className={cn(
+          "h-7 min-w-[2.75rem] cursor-pointer rounded px-2.5 text-xs font-semibold transition-colors duration-150",
+          value === "false"
+            ? "bg-[#00505B] text-white shadow-sm"
+            : "bg-transparent text-muted-foreground hover:text-foreground",
+          disabled && "cursor-default opacity-60",
+        )}
+        onClick={() => onChange(value === "false" ? "" : "false")}
+      >
+        No
+      </button>
+    </div>
+  );
+}
 
 function materialScmCap(line: TypeQtyLineDraft): number {
   if (!line.date.trim()) return 0;
@@ -157,7 +212,81 @@ export type CloudPoDeliveryDraft = {
   iut_original_site_name: string;
   /** Qty transferred to the new site (string draft for inputs). */
   iut_quantity: string;
+  /** Server stamps — preserved round-trip so transfers stay idempotent. */
+  iut_transferred_quantity: string;
+  iut_transfer_dest_project_id: string;
+  /** Set on destination lines received via IUT from another project. */
+  iut_received_from_project_id: string;
+  iut_received_from_site: string;
 };
+
+/** True when this PO line was received on the destination via IUT transfer. */
+export function isIutReceivedLine(
+  line: Pick<
+    CloudPoDeliveryDraft | CloudPoLine,
+    "iut_received_from_project_id"
+  >,
+): boolean {
+  const id =
+    typeof line.iut_received_from_project_id === "string"
+      ? line.iut_received_from_project_id.trim()
+      : "";
+  return Boolean(id);
+}
+
+/**
+ * Checks whether a PO line came from another project via IUT.
+ * Falls back to `iut_received_from_site` or a different `project_name` so
+ * older transfers without `iut_received_from_project_id` still get tagged.
+ */
+export function isLineReceivedViaIut(
+  line: Pick<
+    CloudPoDeliveryDraft | CloudPoLine,
+    "iut_received_from_project_id" | "iut_received_from_site" | "project_name"
+  >,
+  currentProjectName?: string | null,
+  currentCloudName?: string | null,
+): boolean {
+  if (isIutReceivedLine(line)) return true;
+  if (
+    typeof line.iut_received_from_site === "string" &&
+    line.iut_received_from_site.trim()
+  ) {
+    return true;
+  }
+  const rowProjectKey = (line.project_name || "").trim().toLowerCase();
+  if (!rowProjectKey) return false;
+  const projectKey = (currentProjectName || "").trim().toLowerCase();
+  const cloudKey = (currentCloudName || "").trim().toLowerCase();
+  if (projectKey && rowProjectKey === projectKey) return false;
+  if (cloudKey && rowProjectKey === cloudKey) return false;
+  return Boolean(projectKey || cloudKey);
+}
+
+export function iutReceivedBadgeTitle(
+  line: Pick<
+    CloudPoDeliveryDraft | CloudPoLine,
+    "iut_received_from_site" | "project_name"
+  >,
+): string {
+  const from =
+    (typeof line.iut_received_from_site === "string"
+      ? line.iut_received_from_site.trim()
+      : "") ||
+    (typeof line.project_name === "string" ? line.project_name.trim() : "");
+  return from ? `Received via IUT from ${from}` : "Received via IUT";
+}
+
+export function IutReceivedBadge({ title }: { title: string }) {
+  return (
+    <span
+      className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+      title={title}
+    >
+      IUT
+    </span>
+  );
+}
 
 function qtyNumber(value: string | number | null | undefined): number {
   const n = typeof value === "number" ? value : Number(String(value ?? "").trim());
@@ -487,6 +616,10 @@ function emptyDraft(): CloudPoDeliveryDraft {
     iut_new_site_name: "",
     iut_original_site_name: "",
     iut_quantity: "",
+    iut_transferred_quantity: "",
+    iut_transfer_dest_project_id: "",
+    iut_received_from_project_id: "",
+    iut_received_from_site: "",
   };
 }
 
@@ -683,6 +816,16 @@ export function draftsFromCloudPoLines(
           line.iut_quantity != null && line.iut_quantity !== undefined
             ? String(qtyNumber(line.iut_quantity) || "")
             : "",
+        iut_transferred_quantity:
+          line.iut_transferred_quantity != null &&
+          line.iut_transferred_quantity !== undefined
+            ? String(qtyNumber(line.iut_transferred_quantity) || "")
+            : "",
+        iut_transfer_dest_project_id:
+          line.iut_transfer_dest_project_id?.trim() || "",
+        iut_received_from_project_id:
+          line.iut_received_from_project_id?.trim() || "",
+        iut_received_from_site: line.iut_received_from_site?.trim() || "",
       });
     });
   }
@@ -853,6 +996,23 @@ export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeli
           row.iut_quantity == null || row.iut_quantity === ""
             ? ""
             : String(qtyNumber(String(row.iut_quantity))),
+        iut_transferred_quantity:
+          row.iut_transferred_quantity == null ||
+          row.iut_transferred_quantity === ""
+            ? ""
+            : String(qtyNumber(String(row.iut_transferred_quantity))),
+        iut_transfer_dest_project_id:
+          typeof row.iut_transfer_dest_project_id === "string"
+            ? row.iut_transfer_dest_project_id
+            : "",
+        iut_received_from_project_id:
+          typeof row.iut_received_from_project_id === "string"
+            ? row.iut_received_from_project_id
+            : "",
+        iut_received_from_site:
+          typeof row.iut_received_from_site === "string"
+            ? row.iut_received_from_site
+            : "",
       });
     });
   } catch {
@@ -977,6 +1137,15 @@ export function draftsToCloudPoLines(lines: CloudPoDeliveryDraft[]): CloudPoLine
       iut_new_site_name: iutYes ? newSite : null,
       iut_original_site_name: iutYes ? originalSite : null,
       iut_quantity: iutYes && iutQty > 0 ? iutQty : null,
+      iut_transferred_quantity: (() => {
+        const n = qtyNumber(line.iut_transferred_quantity);
+        return n > 0 ? n : null;
+      })(),
+      iut_transfer_dest_project_id:
+        line.iut_transfer_dest_project_id.trim() || null,
+      iut_received_from_project_id:
+        line.iut_received_from_project_id.trim() || null,
+      iut_received_from_site: line.iut_received_from_site.trim() || null,
     };
   });
 }
@@ -1087,6 +1256,8 @@ export function CloudPoDeliveryLinesEditor({
   mode = "scm",
   materials,
   onMaterialsChange,
+  currentProjectName,
+  currentCloudName,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -1098,11 +1269,47 @@ export function CloudPoDeliveryLinesEditor({
   /** IUT mode: Cable / Socket / Lugs rows in the same table. */
   materials?: IutMaterialBundle;
   onMaterialsChange?: (next: IutMaterialBundle) => void;
+  /** Used to detect older IUT-received lines when project_name differs. */
+  currentProjectName?: string;
+  currentCloudName?: string;
 }) {
   const lines = parseCloudPoDeliveryDrafts(value);
   const isIut = mode === "iut";
   const isOnsite = mode === "onsite";
   const isInstall = mode === "install";
+
+  const [iutProjectOptions, setIutProjectOptions] = useState<
+    SearchableSelectOption[]
+  >([]);
+
+  useEffect(() => {
+    if (!isIut) return;
+    let cancelled = false;
+    void listProjects()
+      .then((rows) => {
+        if (cancelled) return;
+        const seen = new Set<string>();
+        const opts: SearchableSelectOption[] = [];
+        for (const project of rows) {
+          const name = (project.project_name || "").trim();
+          if (!name) continue;
+          const key = name.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          opts.push({ value: name, label: name });
+        }
+        opts.sort((a, b) =>
+          a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
+        );
+        setIutProjectOptions(opts);
+      })
+      .catch(() => {
+        if (!cancelled) setIutProjectOptions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isIut]);
 
   const scmRows = lines.map((line, index) => ({ line, index }));
   const defaultMaterialSite = (materials?.defaultSite || "").trim();
@@ -1576,7 +1783,16 @@ export function CloudPoDeliveryLinesEditor({
                     className="border-b border-border/40 last:border-0"
                   >
                     <td className="whitespace-nowrap px-3 py-2 font-medium">
-                      {line.line_type || "—"}
+                      <span className="inline-flex items-center gap-1.5">
+                        {line.line_type || "—"}
+                        {isLineReceivedViaIut(
+                          line,
+                          currentProjectName,
+                          currentCloudName,
+                        ) ? (
+                          <IutReceivedBadge title={iutReceivedBadgeTitle(line)} />
+                        ) : null}
+                      </span>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       {qty > 0 ? qty : "—"}
@@ -1597,28 +1813,11 @@ export function CloudPoDeliveryLinesEditor({
                               : "—"}
                         </span>
                       ) : (
-                        <div className="flex items-center gap-3 text-sm">
-                          <label className="inline-flex cursor-pointer items-center gap-1.5">
-                            <input
-                              type="radio"
-                              name={`iut-line-${index}`}
-                              className="cursor-pointer"
-                              checked={line.iut_done === "true"}
-                              onChange={() => updateIutAnswer(index, "true")}
-                            />
-                            <span>Yes</span>
-                          </label>
-                          <label className="inline-flex cursor-pointer items-center gap-1.5">
-                            <input
-                              type="radio"
-                              name={`iut-line-${index}`}
-                              className="cursor-pointer"
-                              checked={line.iut_done === "false"}
-                              onChange={() => updateIutAnswer(index, "false")}
-                            />
-                            <span>No</span>
-                          </label>
-                        </div>
+                        <IutYesNoToggle
+                          value={line.iut_done}
+                          disabled={disabled || readOnlyDelivered}
+                          onChange={(next) => updateIutAnswer(index, next)}
+                        />
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">
@@ -1653,15 +1852,15 @@ export function CloudPoDeliveryLinesEditor({
                             {line.iut_new_site_name || "—"}
                           </span>
                         ) : (
-                          <Input
-                            type="text"
-                            className="h-8 w-40 cursor-pointer"
+                          <SearchableSelect
+                            className="w-52"
                             value={line.iut_new_site_name}
-                            placeholder="New site name"
-                            onChange={(e) =>
-                              updateIutNewSite(index, e.target.value)
-                            }
-                            aria-label={`New IUT site for ${line.line_type || "line"}`}
+                            options={iutProjectOptions}
+                            placeholder="Select project…"
+                            searchPlaceholder="Search projects…"
+                            allowCustomValue
+                            disabled={disabled || readOnlyDelivered}
+                            onChange={(next) => updateIutNewSite(index, next)}
                           />
                         )
                       ) : (
@@ -1724,32 +1923,13 @@ export function CloudPoDeliveryLinesEditor({
                                 : "—"}
                           </span>
                         ) : (
-                          <div className="flex items-center gap-3 text-sm">
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
-                              <input
-                                type="radio"
-                                name={`iut-${group.kind}-${index}`}
-                                className="cursor-pointer"
-                                checked={line.iut_done === "true"}
-                                onChange={() =>
-                                  updateMaterialIutAnswer(group.kind, index, "true")
-                                }
-                              />
-                              <span>Yes</span>
-                            </label>
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
-                              <input
-                                type="radio"
-                                name={`iut-${group.kind}-${index}`}
-                                className="cursor-pointer"
-                                checked={line.iut_done === "false"}
-                                onChange={() =>
-                                  updateMaterialIutAnswer(group.kind, index, "false")
-                                }
-                              />
-                              <span>No</span>
-                            </label>
-                          </div>
+                          <IutYesNoToggle
+                            value={line.iut_done}
+                            disabled={disabled || readOnlyDelivered}
+                            onChange={(next) =>
+                              updateMaterialIutAnswer(group.kind, index, next)
+                            }
+                          />
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2">
@@ -1788,19 +1968,17 @@ export function CloudPoDeliveryLinesEditor({
                               {line.iut_new_site_name || "—"}
                             </span>
                           ) : (
-                            <Input
-                              type="text"
-                              className="h-8 w-40 cursor-pointer"
+                            <SearchableSelect
+                              className="w-52"
                               value={line.iut_new_site_name}
-                              placeholder="New site name"
-                              onChange={(e) =>
-                                updateMaterialIutNewSite(
-                                  group.kind,
-                                  index,
-                                  e.target.value,
-                                )
+                              options={iutProjectOptions}
+                              placeholder="Select project…"
+                              searchPlaceholder="Search projects…"
+                              allowCustomValue
+                              disabled={disabled || readOnlyDelivered}
+                              onChange={(next) =>
+                                updateMaterialIutNewSite(group.kind, index, next)
                               }
-                              aria-label={`New IUT site for ${typeLabel}`}
                             />
                           )
                         ) : (
@@ -1981,239 +2159,336 @@ export function CloudPoDeliveryLinesEditor({
                       ) : null}
                     </div>
                   ) : null}
-                  <div className="erp-scroll overflow-x-auto">
-                    <table className="w-full min-w-[680px] text-left text-[13px]">
-                      <thead className="border-b border-border/70 bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
-                        <tr>
-                          <th className="whitespace-nowrap px-3 py-2 font-semibold">Type</th>
-                          <th className="whitespace-nowrap px-3 py-2 font-semibold">Site</th>
-                          <th className="whitespace-nowrap px-3 py-2 font-semibold">PO Qty</th>
-                          {isInstall ? (
-                            <>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Onsite
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Installed
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Remaining
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Install Date
-                              </th>
-                            </>
-                          ) : (
-                            <>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                SCM Qty
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Delivered
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Remaining
-                              </th>
-                              <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                                Delivery Date
-                              </th>
-                            </>
-                          )}
-                          <th className="whitespace-nowrap px-3 py-2 font-semibold">PO</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {group.rows.flatMap(({ lineIndex, waveIndex, line, wave }) => {
-                          const fullQty = qtyNumber(line.quantity);
-                          const split = iutSiteQtySplit(line);
-                          const shares = allocateWaveIutShares(line).get(wave.wave_no) || {
-                            oldShare: qtyNumber(wave.scm_quantity),
-                            newShare: 0,
-                          };
-                          const legs: Array<{
-                            leg: WaveSiteLeg;
-                            siteLabel: string;
-                            siteShare: number;
-                            onsiteValue: string;
-                            installedValue: string;
-                            showIutBadge?: boolean;
-                          }> = [];
-                          if (!split.hasIut || shares.newShare <= 0) {
-                            legs.push({
-                              leg: "original",
-                              siteLabel: line.site_name.trim() || split.oldSite || "—",
-                              siteShare: shares.oldShare || qtyNumber(wave.scm_quantity),
-                              onsiteValue: wave.onsite_quantity,
-                              installedValue: wave.installed_quantity,
-                            });
-                          } else {
-                            if (shares.oldShare > 0) {
-                              legs.push({
-                                leg: "original",
-                                siteLabel: split.oldSite || line.site_name.trim() || "Original",
-                                siteShare: shares.oldShare,
-                                onsiteValue: wave.onsite_quantity,
-                                installedValue: wave.installed_quantity,
-                              });
-                            }
-                            legs.push({
-                              leg: "iut",
-                              siteLabel: split.newSite || "IUT site",
-                              siteShare: shares.newShare,
-                              onsiteValue: wave.onsite_iut_quantity,
-                              installedValue: wave.installed_iut_quantity,
-                              showIutBadge: true,
-                            });
-                          }
+                  {(() => {
+                    type WaveLegRow = {
+                      lineIndex: number;
+                      waveIndex: number;
+                      line: CloudPoDeliveryDraft;
+                      wave: CloudPoWaveDraft;
+                      leg: WaveSiteLeg;
+                      siteLabel: string;
+                      siteShare: number;
+                      onsiteValue: string;
+                      installedValue: string;
+                      showIutBadge?: boolean;
+                      /** Leftover on original site after a partial IUT. */
+                      showAfterIutBadge?: boolean;
+                    };
 
-                          return legs.map((legRow) => {
-                            const key = `${line.line_type}-${lineIndex}-w${wave.wave_no}-${legRow.leg}`;
-                            const siteCell = (
-                              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                                {legRow.siteLabel}
-                                {legRow.showIutBadge ? (
-                                  <span className="rounded-md border border-amber-200 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-                                    IUT
-                                  </span>
-                                ) : null}
-                              </span>
-                            );
+                    const iutLegs: WaveLegRow[] = [];
+                    const remainingLegs: WaveLegRow[] = [];
 
-                            if (isInstall) {
-                              const onsiteQty = qtyNumber(legRow.onsiteValue);
-                              const installedQty = qtyNumber(legRow.installedValue);
-                              const remaining = remainingQty(onsiteQty, installedQty);
-                              const inputMax = onsiteQty;
-                              return (
-                                <tr
-                                  key={key}
-                                  className="border-b border-border/40 last:border-0"
-                                >
-                                  <td className="whitespace-nowrap px-3 py-2 font-medium">
-                                    {line.line_type || "—"}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2">
-                                    {siteCell}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                                    {fullQty > 0 ? fullQty : "—"}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                                    {onsiteQty > 0 ? onsiteQty : "—"}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2">
-                                    {readOnlyDelivered || disabled ? (
-                                      <span className="tabular-nums">{installedQty}</span>
-                                    ) : (
-                                      <Input
-                                        type="number"
-                                        min={0}
-                                        max={inputMax > 0 ? inputMax : undefined}
-                                        step={1}
-                                        value={legRow.installedValue}
-                                        className="h-8 w-24 cursor-pointer"
-                                        disabled={inputMax <= 0}
-                                        onChange={(e) =>
-                                          updateWaveQty(
-                                            lineIndex,
-                                            waveIndex,
-                                            e.target.value,
-                                            "install",
-                                            legRow.leg,
-                                          )
-                                        }
-                                        aria-label={`Installed quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
-                                      />
-                                    )}
-                                  </td>
-                                  <td
-                                    className={cn(
-                                      "whitespace-nowrap px-3 py-2 tabular-nums",
-                                      remaining > 0
-                                        ? "font-medium text-amber-700"
-                                        : "text-emerald-700",
-                                    )}
-                                  >
-                                    {onsiteQty > 0 ? remaining : "—"}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                                    {wave.installed_date || "—"}
-                                  </td>
-                                  <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
-                                    {line.customer_po_number || "—"}
-                                  </td>
-                                </tr>
-                              );
-                            }
+                    for (const { lineIndex, waveIndex, line, wave } of group.rows) {
+                      const split = iutSiteQtySplit(line);
+                      const scm = qtyNumber(wave.scm_quantity);
+                      const shares = allocateWaveIutShares(line).get(wave.wave_no) || {
+                        oldShare: scm,
+                        newShare: 0,
+                      };
+                      const push = (
+                        row: Omit<
+                          WaveLegRow,
+                          "lineIndex" | "waveIndex" | "line" | "wave"
+                        >,
+                      ) => {
+                        const full: WaveLegRow = {
+                          lineIndex,
+                          waveIndex,
+                          line,
+                          wave,
+                          ...row,
+                        };
+                        if (row.leg === "iut") iutLegs.push(full);
+                        else remainingLegs.push(full);
+                      };
 
-                            const scmQty = legRow.siteShare;
-                            const onsiteQty = qtyNumber(legRow.onsiteValue);
-                            const remaining = remainingQty(scmQty, onsiteQty);
-                            return (
-                              <tr
-                                key={key}
-                                className="border-b border-border/40 last:border-0"
-                              >
-                                <td className="whitespace-nowrap px-3 py-2 font-medium">
-                                  {line.line_type || "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2">
-                                  {siteCell}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                                  {fullQty > 0 ? fullQty : "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                                  {scmQty > 0 ? scmQty : "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2">
-                                  {readOnlyDelivered || disabled ? (
-                                    <span className="tabular-nums">{onsiteQty}</span>
+                      if (!split.hasIut) {
+                        const receivedViaIut = isLineReceivedViaIut(
+                          line,
+                          currentProjectName,
+                          currentCloudName,
+                        );
+                        // No outgoing IUT — entire wave qty stays in Remaining only.
+                        push({
+                          leg: "original",
+                          siteLabel: line.site_name.trim() || split.oldSite || "—",
+                          siteShare: scm,
+                          onsiteValue: wave.onsite_quantity,
+                          installedValue: wave.installed_quantity,
+                          showIutBadge: receivedViaIut,
+                        });
+                        continue;
+                      }
+
+                      // IUT Yes: transferred qty → IUT section.
+                      if (shares.newShare > 0) {
+                        push({
+                          leg: "iut",
+                          siteLabel: split.newSite || "IUT site",
+                          siteShare: shares.newShare,
+                          onsiteValue: wave.onsite_iut_quantity,
+                          installedValue: wave.installed_iut_quantity,
+                          showIutBadge: true,
+                        });
+                      }
+                      // Same line also listed under Remaining at the original site
+                      // (leftover qty; 0 when this wave's SCM was fully IUT'd).
+                      push({
+                        leg: "original",
+                        siteLabel:
+                          split.oldSite || line.site_name.trim() || "Original",
+                        siteShare: shares.oldShare,
+                        onsiteValue: wave.onsite_quantity,
+                        installedValue: wave.installed_quantity,
+                        showAfterIutBadge: true,
+                      });
+                    }
+
+                    const renderWaveTable = (
+                      title: string,
+                      subtitle: string | null,
+                      rows: WaveLegRow[],
+                    ) => {
+                      if (rows.length === 0) return null;
+                      return (
+                        <div className="border-t border-border/60 first:border-t-0">
+                          <div className="flex flex-wrap items-center gap-2 bg-muted/25 px-3 py-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground">
+                              {title}
+                            </p>
+                            {subtitle ? (
+                              <p className="text-[11px] text-muted-foreground">{subtitle}</p>
+                            ) : null}
+                          </div>
+                          <div className="erp-scroll overflow-x-auto">
+                            <table className="w-full min-w-[680px] text-left text-[13px]">
+                              <thead className="border-b border-border/70 bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+                                <tr>
+                                  <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                    Type
+                                  </th>
+                                  <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                    Site
+                                  </th>
+                                  <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                    PO Qty
+                                  </th>
+                                  {isInstall ? (
+                                    <>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Onsite
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Installed
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Remaining
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Install Date
+                                      </th>
+                                    </>
                                   ) : (
-                                    <Input
-                                      type="number"
-                                      min={0}
-                                      max={scmQty > 0 ? scmQty : undefined}
-                                      step={1}
-                                      value={legRow.onsiteValue}
-                                      className="h-8 w-24 cursor-pointer"
-                                      disabled={scmQty <= 0}
-                                      onChange={(e) =>
-                                        updateWaveQty(
-                                          lineIndex,
-                                          waveIndex,
-                                          e.target.value,
-                                          "onsite",
-                                          legRow.leg,
-                                        )
-                                      }
-                                      aria-label={`Onsite delivered quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
-                                    />
+                                    <>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        SCM Qty
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Delivered
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Remaining
+                                      </th>
+                                      <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                        Delivery Date
+                                      </th>
+                                    </>
                                   )}
-                                </td>
-                                <td
-                                  className={cn(
-                                    "whitespace-nowrap px-3 py-2 tabular-nums",
-                                    remaining > 0
-                                      ? "font-medium text-amber-700"
-                                      : "text-emerald-700",
-                                  )}
-                                >
-                                  {scmQty > 0 ? remaining : "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                                  {wave.onsite_delivery_date || "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
-                                  {line.customer_po_number || "—"}
-                                </td>
-                              </tr>
-                            );
-                          });
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                                  <th className="whitespace-nowrap px-3 py-2 font-semibold">
+                                    PO
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {rows.map((legRow) => {
+                                  const { line, wave, lineIndex, waveIndex } = legRow;
+                                  const fullQty = qtyNumber(line.quantity);
+                                  const key = `${line.line_type}-${lineIndex}-w${wave.wave_no}-${legRow.leg}`;
+                                  const siteCell = (
+                                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                      {legRow.siteLabel}
+                                      {legRow.showIutBadge ? (
+                                        <IutReceivedBadge
+                                          title={
+                                            legRow.leg === "iut"
+                                              ? `Transferred via IUT to ${legRow.siteLabel}`
+                                              : iutReceivedBadgeTitle(line)
+                                          }
+                                        />
+                                      ) : null}
+                                      {legRow.showAfterIutBadge ? (
+                                        <span className="rounded-md border border-sky-200 bg-sky-50 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-800">
+                                          After IUT
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  );
+
+                                  if (isInstall) {
+                                    const onsiteQty = qtyNumber(legRow.onsiteValue);
+                                    const installedQty = qtyNumber(legRow.installedValue);
+                                    const remaining = remainingQty(onsiteQty, installedQty);
+                                    const inputMax = onsiteQty;
+                                    return (
+                                      <tr
+                                        key={key}
+                                        className="border-b border-border/40 last:border-0"
+                                      >
+                                        <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                          {line.line_type || "—"}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2">
+                                          {siteCell}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                                          {fullQty > 0 ? fullQty : "—"}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                          {onsiteQty > 0 ? onsiteQty : "—"}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2">
+                                          {readOnlyDelivered || disabled ? (
+                                            <span className="tabular-nums">
+                                              {installedQty}
+                                            </span>
+                                          ) : (
+                                            <Input
+                                              type="number"
+                                              min={0}
+                                              max={inputMax > 0 ? inputMax : undefined}
+                                              step={1}
+                                              value={legRow.installedValue}
+                                              className="h-8 w-24 cursor-pointer"
+                                              disabled={inputMax <= 0}
+                                              onChange={(e) =>
+                                                updateWaveQty(
+                                                  lineIndex,
+                                                  waveIndex,
+                                                  e.target.value,
+                                                  "install",
+                                                  legRow.leg,
+                                                )
+                                              }
+                                              aria-label={`Installed quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
+                                            />
+                                          )}
+                                        </td>
+                                        <td
+                                          className={cn(
+                                            "whitespace-nowrap px-3 py-2 tabular-nums",
+                                            remaining > 0
+                                              ? "font-medium text-amber-700"
+                                              : "text-emerald-700",
+                                          )}
+                                        >
+                                          {onsiteQty > 0 ? remaining : "—"}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                          {wave.installed_date || "—"}
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                                          {line.customer_po_number || "—"}
+                                        </td>
+                                      </tr>
+                                    );
+                                  }
+
+                                  const scmQty = legRow.siteShare;
+                                  const onsiteQty = qtyNumber(legRow.onsiteValue);
+                                  const remaining = remainingQty(scmQty, onsiteQty);
+                                  return (
+                                    <tr
+                                      key={key}
+                                      className="border-b border-border/40 last:border-0"
+                                    >
+                                      <td className="whitespace-nowrap px-3 py-2 font-medium">
+                                        {line.line_type || "—"}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2">
+                                        {siteCell}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                                        {fullQty > 0 ? fullQty : "—"}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                        {scmQty > 0 ? scmQty : "—"}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2">
+                                        {readOnlyDelivered || disabled ? (
+                                          <span className="tabular-nums">{onsiteQty}</span>
+                                        ) : (
+                                          <Input
+                                            type="number"
+                                            min={0}
+                                            max={scmQty > 0 ? scmQty : undefined}
+                                            step={1}
+                                            value={legRow.onsiteValue}
+                                            className="h-8 w-24 cursor-pointer"
+                                            disabled={scmQty <= 0}
+                                            onChange={(e) =>
+                                              updateWaveQty(
+                                                lineIndex,
+                                                waveIndex,
+                                                e.target.value,
+                                                "onsite",
+                                                legRow.leg,
+                                              )
+                                            }
+                                            aria-label={`Onsite delivered quantity for ${line.line_type || "line"} ${legRow.siteLabel} wave ${wave.wave_no}`}
+                                          />
+                                        )}
+                                      </td>
+                                      <td
+                                        className={cn(
+                                          "whitespace-nowrap px-3 py-2 tabular-nums",
+                                          remaining > 0
+                                            ? "font-medium text-amber-700"
+                                            : "text-emerald-700",
+                                        )}
+                                      >
+                                        {scmQty > 0 ? remaining : "—"}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                                        {wave.onsite_delivery_date || "—"}
+                                      </td>
+                                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                                        {line.customer_po_number || "—"}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    };
+
+                    return (
+                      <div>
+                        {renderWaveTable(
+                          "IUT",
+                          "Transferred qty at the new site",
+                          iutLegs,
+                        )}
+                        {renderWaveTable(
+                          "Remaining",
+                          "Original site — leftover after IUT (0 if fully transferred)",
+                          remainingLegs,
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : null}
             </div>
@@ -2259,7 +2534,16 @@ export function CloudPoDeliveryLinesEditor({
                 className="border-b border-border/40 last:border-0"
               >
                 <td className="whitespace-nowrap px-3 py-2 font-medium">
-                  {line.line_type || "—"}
+                  <span className="inline-flex items-center gap-1.5">
+                    {line.line_type || "—"}
+                    {isLineReceivedViaIut(
+                      line,
+                      currentProjectName,
+                      currentCloudName,
+                    ) ? (
+                      <IutReceivedBadge title={iutReceivedBadgeTitle(line)} />
+                    ) : null}
+                  </span>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                   {qty > 0 ? qty : "—"}

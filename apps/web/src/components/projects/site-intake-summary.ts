@@ -63,6 +63,8 @@ export function intakeAdminDetailRows(input: {
 /** Read-only Step 1 (Intake) fields shown on every later stage form. */
 export const INTAKE_SUMMARY_EMPTY: FormValues = {
   intake_project_label: "",
+  intake_project_name: "",
+  intake_cloud_name: "",
   intake_branch_label: "",
   intake_customer_label: "",
   intake_site_name: "",
@@ -94,6 +96,8 @@ export function intakeSummaryValues(input: {
 
   return {
     intake_project_label: `${project.project_name} (${project.project_code})`,
+    intake_project_name: (project.project_name || "").trim(),
+    intake_cloud_name: (site.cloud_name || "").trim(),
     intake_branch_label: site.circle?.trim() || optionLabel(branches, project.branch_id),
     intake_customer_label:
       project.customer_name?.trim() ||

@@ -116,15 +116,42 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
+  const linesPayload = useCallback((v: FormValues) => {
+    const drafts = parseCloudPoDeliveryDrafts(v.cloud_po_lines);
+    return {
+      drafts,
+      cloud_po_lines: draftsToCloudPoLines(drafts),
+      cable_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.cable_lines)),
+      industrial_socket_lines: typeQtyLinesToMaterial(
+        parseTypeQtyLines(v.socket_lines),
+      ),
+      lug_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.lug_lines)),
+    };
+  }, []);
+
+  const formatTransfersNotice = useCallback(
+    (transfers: Array<{ line_label?: string; quantity?: number; dest_project_name?: string }> | null | undefined) => {
+      if (!transfers?.length) return null;
+      const details = transfers
+        .map(
+          (t) =>
+            `${t.line_label || "PO"} × ${t.quantity ?? 0} → ${t.dest_project_name || "destination"}`,
+        )
+        .join("; ");
+      return `Moved to destination SCM: ${details}`;
+    },
+    [],
+  );
+
   const onSave = useCallback(
     async (v: FormValues) => {
-      const drafts = parseCloudPoDeliveryDrafts(v.cloud_po_lines);
+      const payload = linesPayload(v);
       const materialsAnswered =
         materialLinesIutFullyAnswered(v.cable_lines) &&
         materialLinesIutFullyAnswered(v.socket_lines) &&
         materialLinesIutFullyAnswered(v.lug_lines);
       const answered =
-        cloudPoLinesIutFullyAnswered(drafts) && materialsAnswered;
+        cloudPoLinesIutFullyAnswered(payload.drafts) && materialsAnswered;
 
       if (isProgressCompleteForAdvance(v.iut_progress_status) && !answered) {
         throw new Error(
@@ -132,25 +159,28 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
         );
       }
 
-      await updateSiteInstallationByProject(projectId, {
-        cloud_po_lines: draftsToCloudPoLines(drafts),
-        cable_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.cable_lines)),
-        industrial_socket_lines: typeQtyLinesToMaterial(
-          parseTypeQtyLines(v.socket_lines),
-        ),
-        lug_lines: typeQtyLinesToMaterial(parseTypeQtyLines(v.lug_lines)),
+      const saved = await updateSiteInstallationByProject(projectId, {
+        cloud_po_lines: payload.cloud_po_lines,
+        cable_lines: payload.cable_lines,
+        industrial_socket_lines: payload.industrial_socket_lines,
+        lug_lines: payload.lug_lines,
         iut_progress_status: orNull(v.iut_progress_status),
         iut_attachment_name: orNull(v.iut_attachment_name),
         iut_remarks: orNull(v.iut_remarks),
       });
+      const moved = formatTransfersNotice(saved.iut_transfers_applied);
 
       if (isProgressCompleteForAdvance(v.iut_progress_status) && answered) {
         await advanceSiteInstallation(projectId, "complete_iut");
+        return `/projects/my-jobs`;
       }
 
-      return `/projects/my-jobs`;
+      return {
+        href: `/projects/projects/${projectId}/iut`,
+        notice: moved || "Saved",
+      };
     },
-    [projectId],
+    [formatTransfersNotice, linesPayload, projectId],
   );
 
   const sections = useMemo<FormSection[]>(
@@ -160,7 +190,7 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
       {
         title: "Inter-Unit Transfer",
         subtitle:
-          "For each PO / Cable / Socket / Lugs line, choose IUT Yes or No. Yes requires a transfer qty (capped at SCM delivered) and new site — remaining SCM qty stays on the original site for Onsite Delivery. All No skips transfer.",
+          "For each PO line, Yes + qty + destination project moves that qty into the destination project's SCM (available for their Delivery & Installation — not marked onsite/installed). Cable / Socket / Lugs stay in Survey and are only stamped here. Changes save only when you click Save. Remaining SCM qty stays on this site for Onsite Delivery.",
         icon: ArrowLeftRight,
         fields: [
           {

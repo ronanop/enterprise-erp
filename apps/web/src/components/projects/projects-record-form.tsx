@@ -346,6 +346,15 @@ function groupFieldBlocks(fields: FieldSpec[]): FieldBlock[] {
  * Shared create/edit shell for Projects records. Values are held as strings and
  * handed back to the caller, which owns the typed payload conversion.
  */
+const IUT_AUTOSAVE_FIELDS = [
+  "cloud_po_lines",
+  "cable_lines",
+  "socket_lines",
+  "lug_lines",
+] as const;
+
+const IUT_AUTOSAVE_DEBOUNCE_MS = 800;
+
 export function ProjectsRecordForm({
   title,
   description,
@@ -356,6 +365,7 @@ export function ProjectsRecordForm({
   emptyValues,
   load,
   onSave,
+  onIutAutosave,
   readOnly = false,
   readOnlyBanner,
   headerActions,
@@ -375,7 +385,17 @@ export function ProjectsRecordForm({
     readOnly?: boolean;
     readOnlyBanner?: string;
   }>;
-  onSave: (values: FormValues) => Promise<string>;
+  onSave: (
+    values: FormValues,
+  ) => Promise<string | { href: string; notice?: string }>;
+  /**
+   * IUT: debounced silent save of line answers so refresh keeps Yes/No + project.
+   * Must not advance the workflow stage. Does not show the green Saved banner
+   * (that appears only after the bottom Save button).
+   */
+  onIutAutosave?: (
+    values: FormValues,
+  ) => Promise<void | string | null | undefined>;
   /** When true, fields are disabled and save is hidden (stage owner view). */
   readOnly?: boolean;
   readOnlyBanner?: string;
@@ -392,6 +412,8 @@ export function ProjectsRecordForm({
   const [formReadOnlyBanner, setFormReadOnlyBanner] = useState(readOnlyBanner ?? "");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [autosaving, setAutosaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mandateOpen, setMandateOpen] = useState(false);
   const [mandateMessage, setMandateMessage] = useState("");
@@ -402,6 +424,17 @@ export function ProjectsRecordForm({
   const [customerSaving, setCustomerSaving] = useState(false);
   const [customerDialogError, setCustomerDialogError] = useState<string | null>(null);
   const [customerFieldName, setCustomerFieldName] = useState("customer_id");
+
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const iutAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const iutAutosaveInFlightRef = useRef(false);
+  const lastIutAutosaveSigRef = useRef<string | null>(null);
+  const skipIutAutosaveOnceRef = useRef(true);
+
+  function iutFieldsSignature(v: FormValues): string {
+    return IUT_AUTOSAVE_FIELDS.map((key) => v[key] ?? "").join("\u0001");
+  }
 
   const boot = useCallback(async () => {
     setLoading(true);
@@ -428,6 +461,77 @@ export function ProjectsRecordForm({
     setFormReadOnly(readOnly);
     setFormReadOnlyBanner(readOnlyBanner ?? "");
   }, [readOnly, readOnlyBanner]);
+
+  useEffect(() => {
+    if (loading) {
+      skipIutAutosaveOnceRef.current = true;
+    }
+  }, [loading]);
+
+  const runIutAutosave = useCallback(async () => {
+    if (!onIutAutosave || formReadOnly || saving || iutAutosaveInFlightRef.current) {
+      return;
+    }
+    const snapshot = valuesRef.current;
+    const sig = iutFieldsSignature(snapshot);
+    if (sig === lastIutAutosaveSigRef.current) return;
+
+    iutAutosaveInFlightRef.current = true;
+    setAutosaving(true);
+    try {
+      const moved = await onIutAutosave(snapshot);
+      lastIutAutosaveSigRef.current = sig;
+      setError(null);
+      if (typeof moved === "string" && moved.trim()) {
+        setNotice(moved.trim());
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? `Auto-save failed: ${err.message}`
+          : err instanceof Error
+            ? `Auto-save failed: ${err.message}`
+            : "Auto-save failed",
+      );
+    } finally {
+      iutAutosaveInFlightRef.current = false;
+      setAutosaving(false);
+    }
+  }, [formReadOnly, onIutAutosave, saving]);
+
+  useEffect(() => {
+    if (!onIutAutosave || formReadOnly || loading || saving) return;
+
+    const sig = iutFieldsSignature(values);
+    if (skipIutAutosaveOnceRef.current) {
+      skipIutAutosaveOnceRef.current = false;
+      lastIutAutosaveSigRef.current = sig;
+      return;
+    }
+    if (sig === lastIutAutosaveSigRef.current) return;
+
+    if (iutAutosaveTimerRef.current) clearTimeout(iutAutosaveTimerRef.current);
+    iutAutosaveTimerRef.current = setTimeout(() => {
+      void runIutAutosave();
+    }, IUT_AUTOSAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (iutAutosaveTimerRef.current) {
+        clearTimeout(iutAutosaveTimerRef.current);
+        iutAutosaveTimerRef.current = null;
+      }
+    };
+  }, [
+    formReadOnly,
+    loading,
+    onIutAutosave,
+    runIutAutosave,
+    saving,
+    values.cable_lines,
+    values.cloud_po_lines,
+    values.lug_lines,
+    values.socket_lines,
+  ]);
 
   function set(
     name: string,
@@ -582,6 +686,8 @@ export function ProjectsRecordForm({
                   : "scm"
           }
           materials={materials}
+          currentProjectName={values.intake_project_name}
+          currentCloudName={values.intake_cloud_name}
           onMaterialsChange={
             materials && materialFields
               ? (next) => {
@@ -778,11 +884,20 @@ export function ProjectsRecordForm({
       opts?.forceReadOnly && field.type === "date"
         ? { ...field }
         : field;
+    const complexControl =
+      field.type === "cloud_po_lines" ||
+      field.type === "type_qty_lines" ||
+      field.type === "textarea" ||
+      field.type === "file" ||
+      field.type === "yesno" ||
+      field.type === "checkbox";
+
     return (
       <FinanceField
         key={field.name}
         label={isFieldRequired(field) ? `${label} *` : label}
         className={cn("min-w-0", className)}
+        as={complexControl ? "div" : "label"}
       >
         {opts?.forceReadOnly && field.type === "date" ? (
           <Input
@@ -908,11 +1023,43 @@ export function ProjectsRecordForm({
       return;
     }
 
+    if (iutAutosaveTimerRef.current) {
+      clearTimeout(iutAutosaveTimerRef.current);
+      iutAutosaveTimerRef.current = null;
+    }
     setSaving(true);
     setError(null);
+    setNotice(null);
     try {
-      const href = await onSave(values);
-      router.push(href);
+      const result = await onSave(values);
+      lastIutAutosaveSigRef.current = iutFieldsSignature(values);
+      if (typeof result === "string") {
+        router.push(result);
+        return;
+      }
+      if (result.notice) setNotice(result.notice);
+      const target = result.href;
+      const here =
+        typeof window !== "undefined" &&
+        (window.location.pathname === target ||
+          window.location.pathname.replace(/\/$/, "") ===
+            target.replace(/\/$/, ""));
+      if (here) {
+        try {
+          const data = await load();
+          if (data.values) setValues({ ...emptyValues, ...data.values });
+          if (data.lookups) setLookups(data.lookups);
+          lastIutAutosaveSigRef.current = iutFieldsSignature({
+            ...emptyValues,
+            ...(data.values ?? {}),
+          });
+          skipIutAutosaveOnceRef.current = true;
+        } catch {
+          /* keep current values; notice still shown */
+        }
+      } else {
+        router.push(target);
+      }
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -948,6 +1095,22 @@ export function ProjectsRecordForm({
       <ProjectsPageHeader title={title} description={description} actions={headerActions} />
 
       {error ? <ProjectsErrorBanner>{error}</ProjectsErrorBanner> : null}
+      {autosaving && !notice ? (
+        <div
+          className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900"
+          role="status"
+        >
+          Saving IUT answers…
+        </div>
+      ) : null}
+      {notice ? (
+        <div
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
+          role="status"
+        >
+          {notice}
+        </div>
+      ) : null}
 
       <div
         className={cn(
@@ -1026,9 +1189,9 @@ export function ProjectsRecordForm({
             size="sm"
             className="cursor-pointer"
             onClick={() => void save()}
-            disabled={saving}
+            disabled={saving || autosaving}
           >
-            {saving ? "Saving…" : submitLabel}
+            {saving ? "Saving…" : autosaving ? "Auto-saving…" : submitLabel}
           </Button>
         ) : null}
       </div>

@@ -54,6 +54,12 @@ class CloudPoLine(BaseModel):
     iut_original_site_name: str | None = None
     # Qty moved to the new site (remaining stays on the original site).
     iut_quantity: int | None = Field(default=None, ge=0)
+    # Cumulative qty already applied to the destination project (idempotent transfers).
+    iut_transferred_quantity: int | None = Field(default=None, ge=0)
+    iut_transfer_dest_project_id: str | None = None
+    # When this line was received via IUT from another project.
+    iut_received_from_project_id: str | None = None
+    iut_received_from_site: str | None = None
 
 
 class SiteInstallationNestedCreate(BaseModel):
@@ -1035,6 +1041,8 @@ class MaterialLine(BaseModel):
     iut_new_site_name: str | None = None
     iut_original_site_name: str | None = None
     iut_quantity: int | None = Field(default=None, ge=0)
+    # Survey materials stay in Survey workflow; stamp only (no dest SCM push).
+    iut_transferred_quantity: int | None = Field(default=None, ge=0)
 
 
 class SiteInstallationCreate(BaseModel):
@@ -1448,6 +1456,8 @@ class SiteInstallationResponse(OrmModel):
     company_id: UUID
     created_at: datetime | None = None
     version: int
+    # Ephemeral: PO lines newly (or incrementally) applied to destination SCM on this save.
+    iut_transfers_applied: list[dict] | None = None
 
 
 class SiteStageAssignmentBlueprint(BaseModel):
