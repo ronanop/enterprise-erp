@@ -190,6 +190,19 @@ export function findDeliveryChallanByOrderId(orderId: string): DeliveryChallanRe
   return listDeliveryChallansByOrderId(orderId)[0] ?? null;
 }
 
+/** Apply a later PO customer-name save onto saved challan records for that order. */
+export function patchCustomerNameForOrder(orderId: string, customerName: string): void {
+  const id = orderId.trim();
+  const name = customerName.trim();
+  if (!id || !name) return;
+  const now = new Date().toISOString();
+  writeAll(
+    readAll().map((row) =>
+      row.orderId === id ? { ...row, customerName: name, updatedAt: now } : row,
+    ),
+  );
+}
+
 import type { ProcurementInventoryRow } from "@/services/procurement-service";
 import {
   formatGeneratedGrnNumbers,

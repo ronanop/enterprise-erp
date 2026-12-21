@@ -40,6 +40,8 @@ from modules.procurement.service.inventory_item_code_service import (
     InventoryItemCodeService,
     inventory_product_key,
 )
+from modules.procurement.models.delivery_challan import ProcDeliveryChallan
+from modules.procurement.models.invoice_generation_task import ProcInvoiceGenerationTask
 from modules.procurement.models.order import ProcOrderHeader, ProcOrderLine
 from modules.procurement.models.ovf_stock_allocation import ProcOvfStockAllocation
 from modules.procurement.models.receipt_batch import (
@@ -1752,6 +1754,7 @@ class ScmHandoffService:
         set_stored_customer_name(order, name)
         order.updated_at = utcnow()
         order.updated_by = ctx.user_id
+        self._sync_customer_name_to_billing_docs(ctx, order.id, name)
         self._db.flush()
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
@@ -1762,6 +1765,44 @@ class ScmHandoffService:
             new_value={"customer_name": name},
         )
         return self._order_service.get_order(ctx, order.id)
+
+    def _sync_customer_name_to_billing_docs(
+        self,
+        ctx: TenantContext,
+        order_id: UUID,
+        customer_name: str,
+    ) -> None:
+        """Keep Billing / DC queue rows and invoice tasks in sync with a later PO customer save."""
+        name = (customer_name or "").strip()[:255]
+        if not name:
+            return
+        now = utcnow()
+        challans = self._db.scalars(
+            select(ProcDeliveryChallan).where(
+                ProcDeliveryChallan.tenant_id == ctx.tenant_id,
+                ProcDeliveryChallan.order_header_id == order_id,
+                ProcDeliveryChallan.is_deleted.is_(False),
+            )
+        ).all()
+        for row in challans:
+            row.customer_name = name
+            if isinstance(row.payload, dict):
+                payload = dict(row.payload)
+                payload["customerName"] = name
+                row.payload = payload
+            row.updated_at = now
+            row.updated_by = ctx.user_id
+        tasks = self._db.scalars(
+            select(ProcInvoiceGenerationTask).where(
+                ProcInvoiceGenerationTask.tenant_id == ctx.tenant_id,
+                ProcInvoiceGenerationTask.order_header_id == order_id,
+                ProcInvoiceGenerationTask.is_deleted.is_(False),
+            )
+        ).all()
+        for row in tasks:
+            row.customer_name = name
+            row.updated_at = now
+            row.updated_by = ctx.user_id
 
     def consume_inventory_stock_units_for_document(
         self,
@@ -2761,14 +2802,6 @@ class ScmHandoffService:
             performed_by=ctx.user_id,
             new_value={"scm_approval_stage": order.scm_approval_stage},
         )
-        attachments = self._po_print_email_attachments(ctx, order_id)
-        self._notify_po_step_owners(
-            ctx,
-            order,
-            step_key="management_po",
-            remarks="Accepted by SCM — awaiting Management issue",
-            attachments=attachments,
-        )
         return order
 
     def reject_finalize_approval(
@@ -3256,6 +3289,8 @@ class ScmHandoffService:
                     )
                 except Exception:
                     pass
+            if not customer_name:
+                customer_name = stored_customer_name(order)
             result.append(
                 {
                     "id": order.id,
@@ -3275,7 +3310,7 @@ class ScmHandoffService:
                     "entity_code": getattr(order, "entity_code", None),
                     "billing_address": getattr(order, "billing_address", None),
                     "shipping_address": getattr(order, "shipping_address", None),
-                    "customer_name": customer_name,
+                    "customer_name": customer_name or stored_customer_name(order),
                     "customer_po_number": customer_po_number,
                     "vendor_total": vendor_total,
                     "customer_total": customer_total,

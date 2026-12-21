@@ -1311,8 +1311,20 @@ def accept_scm_po_approval(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[OrderResponse]:
-    row = ScmHandoffService(db).accept_po_approval(ctx, order_id)
+    svc = ScmHandoffService(db)
+    row = svc.accept_po_approval(ctx, order_id)
     db.commit()
+    # Email Management after commit, without re-downloading the PO PDF (that
+    # was already attached on submit). Keeps Accept PO from blocking on MinIO/SMTP.
+    try:
+        svc._notify_po_step_owners(
+            ctx,
+            row,
+            step_key="management_po",
+            remarks="Accepted by SCM — awaiting Management issue",
+        )
+    except Exception:
+        pass
     return APIResponse(
         message="PO accepted — sent to Management for approval",
         data=OrderResponse.model_validate(row),
