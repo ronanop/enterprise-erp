@@ -62,6 +62,10 @@ class PayslipService:
         )
         if period_row is not None and period_row.payroll_year and period_row.payroll_month:
             return f"{period_row.payroll_year}-{int(period_row.payroll_month):02d}"
+        # 21→20 cycles: pay month is period end (Aug cycle ends 20 Aug), not start (Jul).
+        end = str(period_meta.get("end") or "")[:7]
+        if len(end) == 7 and end[4] == "-":
+            return end
         start = str(period_meta.get("start") or "")[:7]
         if len(start) == 7 and start[4] == "-":
             return start
@@ -333,7 +337,9 @@ class PayslipService:
             breakdown = line.component_breakdown_json if isinstance(line.component_breakdown_json, dict) else {}
             day_summary = line.day_summary_json or breakdown.get("day_summary")
 
-            # Persist month TDS into payslip JSON so the slip is DB-sourced (not FE-invented).
+            # India single source of truth: fold month TDS into Deduction (B) + Net Payable
+            # on the persisted slip (run line stays formula-only; PDF must not invent a
+            # Tax row that is omitted from Net). Persist TDS in payslip_json.deductions.
             month_tds = self._month_tds_for_line(
                 employee_id=line.employee_id,
                 company_id=run.company_id,
@@ -372,6 +378,20 @@ class PayslipService:
             doc["employee_name"] = doc["employee"].get("name")
             doc["employee_code"] = doc["employee"].get("code")
 
+            # Audit: link to soft-deleted prior slip for same employee + period (regen mapping).
+            prior_voided = self._db.scalars(
+                select(PayPayslip)
+                .where(
+                    PayPayslip.company_id == run.company_id,
+                    PayPayslip.employee_id == line.employee_id,
+                    PayPayslip.payroll_period_id == run.payroll_period_id,
+                    PayPayslip.is_deleted.is_(True),
+                )
+                .order_by(PayPayslip.created_at.desc())
+            ).first()
+            if prior_voided is not None and prior_voided.document_number:
+                doc["supersedes_document_number"] = prior_voided.document_number
+
             existing = self._repo.get_by_run_line(ctx, line.id)
             if existing is not None:
                 updated = self._repo.update(
@@ -386,8 +406,18 @@ class PayslipService:
                 slip = updated or existing
             else:
                 doc_no = self._numbers.generate(
-                    PayEntityType.PAYSLIP, run.company_id, PayPayslip, "document_number"
+                    PayEntityType.PAYSLIP, run.company_id, PayPayslip, "document_number",
+                    tenant_id=ctx.tenant_id,
                 )
+                if prior_voided is not None and prior_voided.document_number:
+                    # Stamp the voided slip with the new number for bidirectional audit.
+                    prior_json = (
+                        dict(prior_voided.payslip_json)
+                        if isinstance(prior_voided.payslip_json, dict)
+                        else {}
+                    )
+                    prior_json["superseded_by_document_number"] = doc_no
+                    self._repo.update(ctx, prior_voided.id, payslip_json=prior_json)
                 slip = self._repo.create(
                     ctx,
                     company_id=run.company_id,

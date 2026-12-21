@@ -46,7 +46,31 @@ class DocumentNumberingAdapter:
             )
             row = self._db.scalars(stmt).one()
 
-        value = row.next_value
+        value = max(1, int(row.next_value or 1))
+        # Payslip only: keep sequence ahead of soft-deleted docs so regen does not reuse numbers.
+        if str(request.sequence_key).endswith(".payslip"):
+            try:
+                from sqlalchemy import text
+
+                like = f"{row.prefix}%"
+                if year_bucket:
+                    like = f"{row.prefix}{year_bucket}-%"
+                max_existing = self._db.execute(
+                    text(
+                        """
+                        select coalesce(max(
+                          nullif(substring(document_number from '([0-9]+)$'), '')::int
+                        ), 0)
+                          from payroll.pay_payslip
+                         where document_number like :like
+                        """
+                    ),
+                    {"like": like},
+                ).scalar()
+                if max_existing:
+                    value = max(value, int(max_existing) + 1)
+            except Exception:
+                pass
         row.next_value = value + 1
         if request.prefix:
             row.prefix = request.prefix

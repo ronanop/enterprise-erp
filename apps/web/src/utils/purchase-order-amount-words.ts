@@ -93,10 +93,20 @@ export function amountInUsdWords(amount: number): string {
 }
 
 export function formatInrPdf(value: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number.isFinite(value) ? value : 0);
+  // Manual en-IN grouping with ASCII commas only (never locale dots as 3.000.00).
+  const n = Number.isFinite(value) ? value : 0;
+  const neg = n < 0;
+  const abs = Math.abs(n);
+  const [intRaw, dec = "00"] = abs.toFixed(2).split(".");
+  let grouped: string;
+  if (intRaw.length <= 3) {
+    grouped = intRaw;
+  } else {
+    const last3 = intRaw.slice(-3);
+    const head = intRaw.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+    grouped = `${head},${last3}`;
+  }
+  return `${neg ? "-" : ""}${grouped}.${dec}`;
 }
 
 export function formatUsdPdf(value: number): string {

@@ -31,16 +31,24 @@ Rules:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Iterable, Literal
 
+from modules.payroll.domain.excel_statutory_math import (
+    PF_CEILING_NEW,
+    PF_CEILING_OLD,
+)
 from modules.payroll.domain.salary_structure_calculator import (
     round_up_rupee,
     rupee,
     tds_for_the_year,
 )
+
+# Exact label match for renamed slip "Tax" (PDF renames TDS → Tax).
+_TDS_LABEL_RE = r"tds|income tax|^tax$"
 
 TaxRegime = Literal["new", "old"]
 # Net payable (before TDS) below this → no TDS that month (deferred), except in the FY's last month.
@@ -64,7 +72,7 @@ class PostedPayslipMonth:
     status: str
     gross: Decimal
     net: Decimal
-    employee_deductions: Decimal  # PF+PT+TDS+LOP+other EE; exclude employer
+    employee_deductions: Decimal  # PF+PT+Tax+other EE cash; exclude employer and LOP
     tds: Decimal
     pf_employee: Decimal
     professional_tax: Decimal
@@ -299,6 +307,26 @@ def _label_amount(rows: list, pattern: str) -> Decimal:
     return total
 
 
+def _full_employee_monthly_from_breakdown(bd: dict, meta: dict | None = None) -> Decimal:
+    """Full-month employee gross from structure fields on payslip JSON (not LOP-scaled)."""
+    monthly_ctc = _d(bd.get("monthly_ctc") or 0)
+    er = _d(
+        bd.get("structure_employer_contribution")
+        or bd.get("employer_contribution")
+        or (meta or {}).get("employer_contribution")
+        or 0
+    )
+    if monthly_ctc > er > 0:
+        return rupee(monthly_ctc - er)
+    if monthly_ctc > 0 and er <= 0:
+        # Some rows store employee-only CTC in monthly_ctc.
+        return rupee(monthly_ctc)
+    employee_gross = _d(bd.get("employee_gross") or 0)
+    if employee_gross > 0:
+        return rupee(employee_gross)
+    return _d(0)
+
+
 def snapshot_from_payslip_payload(
     *,
     month_key: str,
@@ -319,12 +347,17 @@ def snapshot_from_payslip_payload(
     for row in deductions:
         label = str(row.get("label") or "")
         code = str(row.get("code") or "")
-        if code == "pf_total" or "employer" in label.lower():
+        lower = label.lower()
+        if code == "pf_total" or "employer" in lower:
             employer += _d(row.get("amount"))
+            continue
+        # LOP is earnings proration / attendance — never a YTD cash deduction.
+        if "leave without pay" in lower or re.search(r"\blop\b", lower):
             continue
         employee += _d(row.get("amount"))
 
-    tds = _label_amount(deductions, r"tds|income tax")
+    # Include renamed slip label "Tax" (PDF renames TDS → Tax).
+    tds = _label_amount(deductions, _TDS_LABEL_RE)
     pf = _label_amount(
         [r for r in deductions if "employer" not in str(r.get("label") or "").lower()],
         r"provident|\bpf\b",
@@ -341,31 +374,64 @@ def snapshot_from_payslip_payload(
     factor = min(_d(1), max(_d(0), payable / period_days)) if period_days > 0 else _d(1)
     posted_earn_sum = sum((_d(r.get("amount")) for r in earnings), _d(0))
     gross_d = _d(gross)
-    # When earnings were prorated into gross, restore implied LOP once.
+    net_d = _d(net)
+    # Informational LOP only (YTD LOP field). Never fold into employee_deductions.
+    # When gross is already full-month CTC, do not invent phantom LOP via gross/factor.
     lop = lop_listed
-    if lop <= 0 and factor > 0 and factor < Decimal("0.999") and abs(posted_earn_sum - gross_d) < Decimal("2"):
+    bd = meta.get("component_breakdown") if isinstance(meta.get("component_breakdown"), dict) else {}
+    full_employee_ref = _full_employee_monthly_from_breakdown(bd, meta)
+    earnings_look_full = full_employee_ref > 0 and abs(posted_earn_sum - full_employee_ref) <= Decimal("2")
+    if earnings_look_full:
+        # Full CTC posted with LOP days: LOP = daily×days on full month basis (display only).
+        if lop <= 0 and lop_days > 0 and period_days > 0:
+            lop = max(_d(0), rupee(gross_d / period_days * lop_days))
+    elif lop <= 0 and factor > 0 and factor < Decimal("0.999") and abs(posted_earn_sum - gross_d) < Decimal("2"):
+        # Earnings look LOP-scaled into gross — restore implied gap once.
         full = posted_earn_sum / factor if factor else posted_earn_sum
         lop = max(_d(0), full - gross_d)
-    # Fallback: attendance.lop_days × daily rate when LOP was not a deduction line.
-    if lop <= 0 and lop_days > 0 and payable > 0:
+    elif lop <= 0 and lop_days > 0 and payable > 0 and factor < Decimal("0.999"):
         daily = gross_d / payable
         lop = max(_d(0), daily * lop_days)
-    elif lop <= 0 and lop_days > 0 and period_days > 0 and factor > 0 and factor < Decimal("0.999"):
-        full = gross_d / factor
-        lop = max(_d(0), full - gross_d)
 
     if employee <= 0 and total_deductions is not None:
         # Fallback: column total often excludes employer; still better than zero.
-        employee = max(_d(0), _d(total_deductions) - employer)
+        # Strip any LOP that may have been baked into the column total.
+        employee = max(_d(0), _d(total_deductions) - employer - lop_listed)
 
-    employee_with_lop = employee + (lop if lop_listed <= 0 else _d(0))
+    # Recover Tax when payroll omitted the label but folded it into totals / net.
+    labeled_ee_has_tax = any(
+        re.search(_TDS_LABEL_RE, str(r.get("label") or ""), re.I) for r in deductions
+    )
+    if tds <= 0:
+        non_tax_ee = _d(0)
+        for row in deductions:
+            label = str(row.get("label") or "").lower()
+            code = str(row.get("code") or "")
+            if code == "pf_total" or "employer" in label:
+                continue
+            if re.search(_TDS_LABEL_RE, label, re.I):
+                continue
+            if "leave without pay" in label or re.search(r"\blop\b", label):
+                continue
+            non_tax_ee += _d(row.get("amount"))
+        total_col = _d(total_deductions) if total_deductions is not None else _d(0)
+        residual = rupee(total_col - employer - non_tax_ee - lop_listed) if total_col > 0 else _d(0)
+        if residual >= 100:
+            tds = residual
+        else:
+            from_net = rupee(gross_d - net_d - non_tax_ee)
+            if from_net >= 100:
+                tds = from_net
+        if tds > 0 and not labeled_ee_has_tax:
+            employee = employee + tds
 
     return PostedPayslipMonth(
         month_key=month_key[:7],
         status=status or "generated",
         gross=gross_d,
-        net=_d(net),
-        employee_deductions=employee_with_lop,
+        net=net_d,
+        # Cash EE deductions only (PF/PT/Tax/other) — never implied/attendance LOP.
+        employee_deductions=employee,
         tds=tds,
         pf_employee=pf_employee,
         professional_tax=pt,
@@ -381,8 +447,14 @@ def recurring_from_payslip_json(
     earnings = list(meta.get("earnings") or [])
     deductions = list(meta.get("deductions") or [])
     attendance = meta.get("attendance") if isinstance(meta.get("attendance"), dict) else {}
-    period_days = _d(attendance.get("period_days") or 30)
-    payable = _d(attendance.get("payable_days") or attendance.get("paid_days") or period_days)
+    bd = meta.get("component_breakdown") if isinstance(meta.get("component_breakdown"), dict) else {}
+    period_days = _d(attendance.get("period_days") or bd.get("period_days") or 30)
+    payable = _d(
+        attendance.get("payable_days")
+        or attendance.get("paid_days")
+        or bd.get("paid_days")
+        or period_days
+    )
     factor = min(_d(1), max(_d(0), payable / period_days)) if period_days > 0 else _d(1)
 
     one_time_tokens = (
@@ -394,25 +466,55 @@ def recurring_from_payslip_json(
         "performance",
     )
 
-    recurring_earn = _d(0)
+    posted_recurring = _d(0)
     one_time_earn = _d(0)
-    basic_m = _d(0)
-    hra_m = _d(0)
+    basic_posted = _d(0)
+    hra_posted = _d(0)
     for row in earnings:
         label = str(row.get("label") or "").lower()
         amount = _d(row.get("amount"))
         if any(token in label for token in one_time_tokens):
             one_time_earn += amount
             continue
-        monthly = amount / factor if 0 < factor < Decimal("0.999") else amount
-        recurring_earn += monthly
+        posted_recurring += amount
         if label.strip() == "basic":
-            basic_m = monthly
+            basic_posted = amount
         if label.strip() == "hra":
-            hra_m = monthly
+            hra_posted = amount
 
-    if recurring_earn <= 0:
-        recurring_earn = _d(gross) / factor if 0 < factor < Decimal("0.999") else _d(gross)
+    if posted_recurring <= 0:
+        posted_recurring = _d(gross)
+
+    full_ref = _full_employee_monthly_from_breakdown(bd, meta)
+    # Prefer structure full-month employee gross when present.
+    # Never invent 3× CTC by dividing full posted earnings by a low payable factor.
+    if full_ref > 0:
+        recurring_earn = full_ref
+        if abs(posted_recurring - full_ref) <= Decimal("2"):
+            basic_m, hra_m = basic_posted, hra_posted
+        elif 0 < factor < Decimal("0.999") and abs(posted_recurring - rupee(full_ref * factor)) <= Decimal(
+            "2"
+        ):
+            basic_m = rupee(basic_posted / factor) if basic_posted > 0 else _d(0)
+            hra_m = rupee(hra_posted / factor) if hra_posted > 0 else _d(0)
+        else:
+            basic_m, hra_m = basic_posted, hra_posted
+    elif 0 < factor < Decimal("0.999"):
+        implied_full = rupee(posted_recurring / factor)
+        # Unscale only when inflation is modest (typical mid-month LOP). Large jumps
+        # mean the slip already posted full-month CTC with attendance-only LOP.
+        if implied_full <= posted_recurring * Decimal("2") and implied_full > posted_recurring + Decimal(
+            "100"
+        ):
+            recurring_earn = implied_full
+            basic_m = rupee(basic_posted / factor) if basic_posted > 0 else _d(0)
+            hra_m = rupee(hra_posted / factor) if hra_posted > 0 else _d(0)
+        else:
+            recurring_earn = posted_recurring
+            basic_m, hra_m = basic_posted, hra_posted
+    else:
+        recurring_earn = posted_recurring
+        basic_m, hra_m = basic_posted, hra_posted
 
     recurring_ded = _d(0)
     for row in deductions:
@@ -420,13 +522,107 @@ def recurring_from_payslip_json(
         code = str(row.get("code") or "")
         if code == "pf_total" or "employer" in label:
             continue
-        if "tds" in label or "income tax" in label:
+        if "tds" in label or "income tax" in label or label.strip() == "tax":
             continue
         if "leave without pay" in label or "lop" in label or "late" in label:
             continue
         recurring_ded += _d(row.get("amount"))
 
     return recurring_earn, recurring_ded, basic_m * 12, hra_m * 12, one_time_earn
+
+
+def _reconstruct_pool_tds(
+    pool: list[PostedPayslipMonth],
+    *,
+    recurring_earnings: Decimal,
+    fiscal: int,
+    current: str,
+    regime: TaxRegime,
+    joining_date: date | None,
+    basic_yearly: Decimal,
+    hra_yearly: Decimal,
+    section_80c: Decimal,
+    section_80d: Decimal,
+    current_month_tds_override: Decimal | None = None,
+    current_month_gross_override: Decimal | None = None,
+    current_month_mandatory_override: Decimal | None = None,
+    low_pay_threshold: Decimal = LOW_PAY_TDS_THRESHOLD,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Chronological TDS for every YTD pool month (posted or estimated).
+
+    Missing Tax on a prior month is estimated with that month's own projected
+    annual tax (as if viewing that slip) so Aug's ₹4,780 does not shrink or drop
+    when Sep+ post Tax. Returns (ytd_tds, missing_tax_to_fold_into_deductions,
+    current_month_tds, carry_forward_shortfall).
+    """
+    ordered = sorted(pool, key=lambda r: (r.month_key or "")[:7])
+    running = _d(0)
+    missing_fold = _d(0)
+    current_tds = _d(0)
+    carry = _d(0)
+    earn_through = _d(0)
+    for idx, row in enumerate(ordered):
+        key = (row.month_key or "")[:7]
+        posted = _d(row.tds)
+        month_carry = _d(0)
+        earn_through = earn_through + _d(row.gross)
+        # Gap-fill months between previous posted key and this key (joining→key).
+        prev_key = (ordered[idx - 1].month_key or "")[:7] if idx > 0 else ""
+        proj_start = projection_start_key(key, fiscal, joining_date)
+        if idx == 0:
+            gap_keys = [k for k in month_keys_between(proj_start, key) if k < key]
+        else:
+            gap_keys = [
+                k
+                for k in month_keys_between(proj_start, key)
+                if prev_key < k < key
+            ]
+        earn_through = earn_through + recurring_earnings * Decimal(len(gap_keys))
+        rem_after = months_left_in_fy(key, fiscal) if key else 0
+        proj_earn = earn_through + recurring_earnings * Decimal(rem_after)
+        if regime == "old":
+            std = Decimal("50000")
+            hra_ex = min(_d(hra_yearly), rupee(_d(basic_yearly) * Decimal("0.4")))
+            taxable_m = max(
+                _d(0),
+                proj_earn - std - hra_ex - max(_d(0), _d(section_80c)) - max(_d(0), _d(section_80d)),
+            )
+            annual_as_of = old_regime_tax_on_taxable(taxable_m)
+        else:
+            annual_as_of = tds_for_the_year(proj_earn)
+
+        if key == current and current_month_tds_override is not None:
+            month_tds = max(_d(0), _d(current_month_tds_override))
+            if posted <= 0 and month_tds > 0:
+                missing_fold += month_tds
+        elif posted > 0:
+            month_tds = posted
+        else:
+            gross = (
+                max(_d(0), _d(current_month_gross_override))
+                if key == current and current_month_gross_override is not None
+                else _d(row.gross)
+            )
+            if key == current and current_month_mandatory_override is not None:
+                mandatory = max(_d(0), _d(current_month_mandatory_override))
+            else:
+                mandatory = max(_d(0), _d(row.pf_employee) + _d(row.professional_tax))
+            month_tds, month_carry = monthly_tds_by_income_share(
+                balance_tax=max(_d(0), annual_as_of - running),
+                current_month_gross=gross,
+                future_gross_pool=recurring_earnings * Decimal(rem_after),
+                mandatory_deductions=mandatory,
+                is_last_month=rem_after == 0,
+                low_pay_threshold=low_pay_threshold,
+            )
+            month_tds = max(_d(0), month_tds)
+            if month_tds > 0:
+                missing_fold += month_tds
+        if key == current:
+            current_tds = month_tds
+            carry = month_carry
+        running += month_tds
+    return running, missing_fold, current_tds, carry
 
 
 def compute_fy_summary(inp: ProjectionInput) -> dict:
@@ -446,12 +642,12 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
 
     ytd_earnings = sum((_d(row.gross) for row in pool), _d(0))
     ytd_deductions = sum((_d(row.employee_deductions) for row in pool), _d(0))
-    ytd_net = sum((_d(row.net) for row in pool), _d(0))
-    ytd_tds_posted = sum((_d(row.tds) for row in pool), _d(0))
     ytd_pf = sum((_d(row.pf_employee) for row in pool), _d(0))
     ytd_pt = sum((_d(row.professional_tax) for row in pool), _d(0))
     ytd_lop = sum((_d(row.lop) for row in pool), _d(0))
     ytd_months = len(pool)
+    # Canonical identity: Net = Earnings − Deduction (B). Do not trust drifted stored nets.
+    ytd_net = max(_d(0), ytd_earnings - ytd_deductions)
 
     recurring_earnings = max(_d(0), _d(inp.recurring_earnings))
     recurring_ex_tds = max(_d(0), _d(inp.recurring_deductions_ex_tds))
@@ -487,12 +683,6 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
     # Remaining FY months only — gap months already sit inside YTD.
     projected_earnings = ytd_earnings + recurring_earnings * Decimal(months_left)
 
-    current_had_tds = any(_d(row.tds) > 0 and row.month_key[:7] == current for row in pool)
-    posted_month_tds = next(
-        (_d(row.tds) for row in pool if row.month_key[:7] == current and _d(row.tds) > 0),
-        _d(0),
-    )
-
     if regime == "old":
         standard_deduction = Decimal("50000")
         hra_exemption = min(_d(inp.hra_yearly), rupee(_d(inp.basic_yearly) * Decimal("0.4")))
@@ -511,50 +701,61 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
         taxable = max(_d(0), projected_earnings - standard_deduction)
         estimated_annual_tax = tds_for_the_year(projected_earnings)
 
-    carry_forward_shortfall = _d(0)
-    if inp.current_month_tds is not None:
-        month_tds = max(_d(0), _d(inp.current_month_tds))
-    elif current_had_tds:
-        month_tds = posted_month_tds
-    else:
-        balance_before = max(_d(0), estimated_annual_tax - ytd_tds_posted)
-        current_row = next((row for row in pool if row.month_key[:7] == current), None)
-        current_actual = _d(current_row.gross) if current_row is not None else _d(0)
-        if inp.current_month_gross is not None:
-            current_actual = max(_d(0), _d(inp.current_month_gross))
-        if inp.current_month_mandatory_deductions is not None:
-            mandatory = max(_d(0), _d(inp.current_month_mandatory_deductions))
-        elif current_row is not None:
-            mandatory = max(_d(0), _d(current_row.pf_employee) + _d(current_row.professional_tax))
-        else:
-            mandatory = _d(0)
-        month_tds, carry_forward_shortfall = monthly_tds_by_income_share(
-            balance_tax=balance_before,
-            current_month_gross=current_actual,
-            future_gross_pool=recurring_earnings * Decimal(months_left),
-            mandatory_deductions=mandatory,
-            is_last_month=months_left == 0,
-            low_pay_threshold=_d(inp.low_pay_tds_threshold),
-        )
-
-    ytd_tds = ytd_tds_posted if current_had_tds else ytd_tds_posted + month_tds
-    # When TDS was injected for the current month, fold it into YTD deductions/net.
-    if not current_had_tds and month_tds > 0:
-        ytd_deductions = ytd_deductions + month_tds
-        ytd_net = max(_d(0), ytd_net - month_tds)
+    # Reconstruct missing Tax on prior (and current) pool months so YTD TDS/Ded
+    # never drops an earlier estimated month when a later month posts Tax.
+    ytd_tds, missing_tax_fold, month_tds, carry_forward_shortfall = _reconstruct_pool_tds(
+        list(pool),
+        recurring_earnings=recurring_earnings,
+        fiscal=fiscal,
+        current=current,
+        regime=regime,
+        joining_date=inp.joining_date,
+        basic_yearly=_d(inp.basic_yearly),
+        hra_yearly=_d(inp.hra_yearly),
+        section_80c=_d(inp.section_80c),
+        section_80d=_d(inp.section_80d),
+        current_month_tds_override=_d(inp.current_month_tds)
+        if inp.current_month_tds is not None
+        else None,
+        current_month_gross_override=_d(inp.current_month_gross)
+        if inp.current_month_gross is not None
+        else None,
+        current_month_mandatory_override=_d(inp.current_month_mandatory_deductions)
+        if inp.current_month_mandatory_deductions is not None
+        else None,
+        low_pay_threshold=_d(inp.low_pay_tds_threshold),
+    )
+    if missing_tax_fold > 0:
+        ytd_deductions = ytd_deductions + missing_tax_fold
+        ytd_net = max(_d(0), ytd_earnings - ytd_deductions)
 
     balance_tds = max(_d(0), estimated_annual_tax - ytd_tds)
-    future_month_tds = (
-        round_up_rupee(balance_tds / Decimal(months_left)) if months_left > 0 else _d(0)
+    # Cap projected EE PF (ex-TDS) at statutory max so LOP unscaling cannot inflate past ceiling
+    # (₹1,800 pre-17-Sep-2026; ₹3,000 from Sep 2026 onward for remaining-month projections).
+    rem_cap = (
+        PF_CEILING_NEW * Decimal("0.12")
+        if (current or "") >= "2026-09"
+        else PF_CEILING_OLD * Decimal("0.12")
     )
-    # Remaining TDS schedule covers every remaining payroll month (not a fixed 3).
-    remaining_tds_total = _money(future_month_tds) * months_left
-    remaining_net_monthly = recurring_earnings - recurring_ex_tds - future_month_tds
-    remaining_net_total = _money(remaining_net_monthly) * months_left if months_left > 0 else None
+    recurring_ex_tds_capped = min(recurring_ex_tds, rem_cap)
+    # remaining_tds_total == Balance TDS exactly (no ceil(balance/n)*n drift).
+    if months_left > 0:
+        base = int(balance_tds) // months_left
+        extra = int(balance_tds) - base * months_left
+        future_month_tds = _d(base + (1 if extra > 0 else 0))
+        remaining_tds_total = _money(balance_tds)
+        avg_month_tds = balance_tds / Decimal(months_left)
+        remaining_net_monthly = recurring_earnings - recurring_ex_tds_capped - avg_month_tds
+        remaining_net_total = _money(remaining_net_monthly * Decimal(months_left))
+    else:
+        future_month_tds = _d(0)
+        remaining_tds_total = _money(0)
+        remaining_net_monthly = _d(0)
+        remaining_net_total = None
 
     projected_deductions = (
         ytd_deductions
-        + recurring_ex_tds * Decimal(months_left)
+        + recurring_ex_tds_capped * Decimal(months_left)
         + _d(remaining_tds_total)
     )
     projected_net = projected_earnings - projected_deductions
@@ -570,6 +771,10 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
             "deductions": _money(ytd_deductions),
             "net": _money(ytd_net),
             "tds": _money(ytd_tds),
+            # Portion of YTD TDS reconstructed when Deduction (B) had no Tax line.
+            # Projection/audit only — not cash TDS deposited (Form 26AS/24Q).
+            "tds_estimated": _money(missing_tax_fold),
+            "tds_includes_estimated": bool(missing_tax_fold > 0),
             "pf_employee": _money(ytd_pf) if ytd_pf > 0 or ytd_months else None,
             "professional_tax": _money(ytd_pt) if ytd_pt > 0 else None,
             "lop": _money(ytd_lop) if ytd_lop > 0 else None,
@@ -601,6 +806,8 @@ def compute_fy_summary(inp: ProjectionInput) -> dict:
             "taxable_income": _money(taxable),
             "estimated_annual_tax": _money(estimated_annual_tax),
             "ytd_tds": _money(ytd_tds),
+            "ytd_tds_estimated": _money(missing_tax_fold),
+            "ytd_tds_includes_estimated": bool(missing_tax_fold > 0),
             "balance_tds": _money(balance_tds),
         },
     }

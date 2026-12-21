@@ -3,6 +3,7 @@
  */
 
 import { newUuid } from "@/lib/uuid";
+import { devWarn } from "@/lib/dev-log";
 import { getStoredOrgContext } from "@/lib/org-context-storage";
 import { payrollTargetCompanyIds } from "@/lib/payroll-company";
 import { formatInr, listAllPayrollRows, loadPayrollOverview } from "@/services/payroll-service";
@@ -48,6 +49,8 @@ import {
 import type { NormalizedSalaryAssignRow } from "@/lib/salary-assign-import";
 import {
   reconcilePayslipProration,
+  repairPayslipNet,
+  payslipDisplayNet,
   reconcileRunLineProration,
   type StructureWageParts,
 } from "@/utils/payslip-proration";
@@ -412,6 +415,16 @@ function writeJson(key: string, value: unknown): void {
 
 function nextCode(kind: keyof Seq, prefix: string): string {
   const seq = readJson<Seq>(K.seq, { run: 0, slip: 0 });
+  // Continue past any existing codes (incl. voided/local) so regen does not reuse PSL-000001.
+  if (kind === "slip") {
+    const existing = load<PayslipRecord>(K.payslips)
+      .map((p) => {
+        const m = new RegExp(`^${prefix}-(\\d+)$`, "i").exec(String(p.payslipCode || ""));
+        return m ? Number(m[1]) : 0;
+      })
+      .filter((n) => n > 0);
+    if (existing.length) seq.slip = Math.max(seq.slip, ...existing);
+  }
   seq[kind] += 1;
   writeJson(K.seq, seq);
   return `${prefix}-${String(seq[kind]).padStart(6, "0")}`;
@@ -1015,34 +1028,125 @@ function replaceRunInStore(row: PayrollRun): PayrollRun[] {
   return all;
 }
 
+const PAYSLIP_TAX_LABEL_RE = /tds|income tax|^tax$/i;
+
+function payslipEmpMonthKey(slip: PayslipRecord): string {
+  const ym = (slip.month || "").slice(0, 7);
+  const who = (slip.employeeId || slip.employeeCode || slip.employeeName || slip.id).toLowerCase();
+  return `${who}|${ym}`;
+}
+
+function hasPayslipFySummary(slip: PayslipRecord): boolean {
+  const fy = slip.fySummary;
+  return Boolean(fy && (fy.ytd || fy.tax || fy.projection));
+}
+
+function payslipHasLabeledTax(slip: PayslipRecord): boolean {
+  return (slip.deductions ?? []).some((row) => PAYSLIP_TAX_LABEL_RE.test(row.label));
+}
+
 function payslipRichness(slip: PayslipRecord): number {
   let score = slip.earnings.length + slip.deductions.length;
   if (slip.earnings.some((row) => !/^(gross|ctc \/ gross)$/i.test(row.label))) score += 20;
   if (slip.deductions.some((row) => !/^deductions$/i.test(row.label))) score += 10;
+  // Prefer slips that still carry a real net — stale local rows often had lines but net ₹0.
+  if (Math.round(Number(slip.net ?? 0)) > 0) score += 40;
+  else if (Math.round(Number(slip.gross ?? 0)) > 0) score += 5;
   if (slip.scheduledWorkingDays) score += 2;
   if (slip.unpaidLeaveDays != null) score += 1;
   if (slip.paymentStatus) score += 1;
+  // Server fy_summary must beat local richness from PDF-injected Tax lines.
+  if (hasPayslipFySummary(slip)) score += 100;
   return score;
 }
 
 function uniquePayslips(rows: PayslipRecord[]): PayslipRecord[] {
   const byEmpMonth = new Map<string, PayslipRecord>();
   for (const p of rows) {
-    const ym = (p.month || "").slice(0, 7);
-    const who = (p.employeeId || p.employeeCode || p.employeeName || p.id).toLowerCase();
-    const key = `${who}|${ym}`;
+    const key = payslipEmpMonthKey(p);
     const prev = byEmpMonth.get(key);
     if (!prev) {
       byEmpMonth.set(key, p);
       continue;
     }
+    // Server/API slip with fy_summary always wins over local cache for that emp|month.
+    if (hasPayslipFySummary(p) && !hasPayslipFySummary(prev)) {
+      byEmpMonth.set(key, repairPayslipNet(mergePayslipMoney(prev, p)));
+      continue;
+    }
+    if (hasPayslipFySummary(prev) && !hasPayslipFySummary(p)) {
+      byEmpMonth.set(key, repairPayslipNet(mergePayslipMoney(p, prev)));
+      continue;
+    }
     const nextScore = payslipRichness(p);
     const prevScore = payslipRichness(prev);
-    if (nextScore > prevScore || (nextScore === prevScore && (p.generatedAt || "") >= (prev.generatedAt || ""))) {
-      byEmpMonth.set(key, p);
+    if (nextScore > prevScore) {
+      byEmpMonth.set(key, repairPayslipNet(mergePayslipMoney(prev, p)));
+      continue;
     }
+    if (nextScore < prevScore) {
+      byEmpMonth.set(key, repairPayslipNet(mergePayslipMoney(p, prev)));
+      continue;
+    }
+    const newer = (p.generatedAt || "") >= (prev.generatedAt || "") ? p : prev;
+    const older = newer === p ? prev : p;
+    byEmpMonth.set(key, repairPayslipNet(mergePayslipMoney(older, newer)));
   }
   return [...byEmpMonth.values()];
+}
+
+/** Keep richer detail from `base`, fill zero net/gross from `donor` when needed. */
+function mergePayslipMoney(donor: PayslipRecord, base: PayslipRecord): PayslipRecord {
+  const baseNet = Math.round(Number(base.net ?? 0));
+  const donorNet = Math.round(Number(donor.net ?? 0));
+  const baseGross = Math.round(Number(base.gross ?? 0));
+  const donorGross = Math.round(Number(donor.gross ?? 0));
+  // Never let a local-only merge drop server fy_summary.
+  const fySummary = base.fySummary ?? donor.fySummary ?? null;
+  if (baseNet > 0 && baseGross > 0) {
+    return { ...base, fySummary };
+  }
+  return {
+    ...base,
+    gross: baseGross > 0 ? baseGross : donorGross,
+    totalDeductions:
+      Math.round(Number(base.totalDeductions ?? 0)) > 0
+        ? base.totalDeductions
+        : donor.totalDeductions,
+    net: baseNet > 0 ? baseNet : donorNet,
+    earnings: base.earnings?.length ? base.earnings : donor.earnings,
+    deductions: base.deductions?.length ? base.deductions : donor.deductions,
+    fySummary,
+  };
+}
+
+/**
+ * When an API slip exists for emp|month, it is authoritative for money + fySummary.
+ * Drops local PDF-injected Tax that is not on the server slip.
+ */
+export function reconcilePayslipsAgainstApi(
+  apiRows: PayslipRecord[],
+  localRows: PayslipRecord[],
+): PayslipRecord[] {
+  const apiByKey = new Map<string, PayslipRecord>();
+  for (const row of apiRows) {
+    apiByKey.set(payslipEmpMonthKey(row), row);
+  }
+  const healedLocal = localRows.map((local) => {
+    const api = apiByKey.get(payslipEmpMonthKey(local));
+    if (!api) {
+      // Orphan local row: strip Tax that was only PDF-injected (no server counterpart).
+      if (!payslipHasLabeledTax(local)) return local;
+      // Keep as-is when we cannot prove injection (offline-only slip).
+      return local;
+    }
+    return {
+      ...api,
+      fySummary: api.fySummary ?? local.fySummary ?? null,
+    };
+  });
+  // Ensure every API slip is present even if local lacked it.
+  return uniquePayslips([...apiRows, ...healedLocal]);
 }
 
 function monthFromPayslipPayload(row: Record<string, unknown>, fallback = ""): string {
@@ -1050,13 +1154,17 @@ function monthFromPayslipPayload(row: Record<string, unknown>, fallback = ""): s
   if (/^\d{4}-\d{2}$/.test(direct)) return direct;
   const json = (row.payslip_json as Record<string, unknown> | null) ?? {};
   const period = (json.period as Record<string, unknown> | null) ?? {};
-  const code = String(period.code ?? "");
+  const code = String(period.code ?? row.period_code ?? "");
   const coded = /^PAY-(\d{4})-(\d{2})$/.exec(code);
   if (coded) return `${coded[1]}-${coded[2]}`;
-  const start = String(period.start ?? "").slice(0, 7);
-  if (/^\d{4}-\d{2}$/.test(start)) return start;
+  // 21→20 cycles: pay month is the END month (Aug = 21 Jul–20 Aug → 2026-08).
+  // Using period.start previously tagged August slips as July and hid employees like Navin.
+  const endYm = String(period.end ?? "").slice(0, 7);
+  if (/^\d{4}-\d{2}$/.test(endYm)) return endYm;
   const fb = fallback.slice(0, 7);
-  return /^\d{4}-\d{2}$/.test(fb) ? fb : "";
+  if (/^\d{4}-\d{2}$/.test(fb)) return fb;
+  const startYm = String(period.start ?? "").slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(startYm) ? startYm : "";
 }
 
 function optionalCount(value: unknown): number | undefined {
@@ -1133,6 +1241,11 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
   }
   const month = monthFromPayslipPayload(row, monthFallback);
   const employer = Number(summary.employer_contribution ?? json.employer_contribution ?? json.pf_employer ?? 0);
+  const periodMeta = (json.period as Record<string, unknown> | null) ?? {};
+  const bd =
+    json.component_breakdown && typeof json.component_breakdown === "object"
+      ? (json.component_breakdown as Record<string, unknown>)
+      : {};
   const payableRaw = att.payable_days ?? att.paid_days ?? json.paid_days;
   // Merge attendance block + day_summary.counts so every day field is available.
   const dayCounts =
@@ -1149,76 +1262,88 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
   };
   const employeeId = String(row.employee_id ?? emp.id ?? "");
   const employeeCode = String(row.employee_code ?? emp.code ?? emp.employee_code ?? "");
-  return reconcilePayslipProration(
-    {
-      id: String(row.id ?? newUuid()),
-      payslipCode: String(row.document_number ?? nextCode("slip", "PSL")),
-      runId: String(row.payroll_run_id ?? ""),
-      employeeId,
-      employeeName: String(row.employee_name ?? emp.name ?? row.employee_id ?? "Employee"),
-      employeeCode,
-      month,
-      monthLabel: monthLabel(month),
-      department: "—",
-      bankAccount: "",
-      presentDays: (() => {
-        const half = pick(att.half_day, counts.half_day, dayCounts.half_day);
-        const raw = pick(att.present, counts.present, dayCounts.present);
-        // New builder writes present_full + present (already + half×0.5). Old slips: apply here.
-        if (att.present_full != null && att.present_full !== "") return raw;
-        if (half > 0 && Number.isInteger(raw)) return Math.round((raw + half * 0.5) * 10) / 10;
-        return raw;
-      })(),
-      leaveDays: pick(
-        counts.paid_leave,
-        att.paid_leave,
-        dayCounts.paid_leave,
-        counts.leave_days,
-        att.leave_days,
-      ),
-      unpaidLeaveDays: pick(counts.unpaid_leave, att.unpaid_leave, dayCounts.unpaid_leave),
-      absentDays: pick(counts.absent, att.absent, dayCounts.absent),
-      halfDays: pick(counts.half_day, att.half_day, dayCounts.half_day),
-      scheduledWorkingDays: pick(
-        att.total_working_days,
-        counts.scheduled_working,
-        att.scheduled_working,
-        dayCounts.scheduled_working,
-      ),
-      lateCount: pick(counts.late_count, counts.late, att.late_count, dayCounts.late),
-      payableDays:
-        payableRaw == null || payableRaw === ""
-          ? att.net_payable_days == null || att.net_payable_days === ""
-            ? undefined
-            : Number(att.net_payable_days)
-          : Number(payableRaw),
-      // Slip money basis is fixed 30; calendar period length is not the pay denominator.
-      periodDays: Number(att.period_days ?? json.period_days ?? SALARY_DAY_BASIS) || SALARY_DAY_BASIS,
-      lopDays: pick(att.lop_days, counts.lop, dayCounts.lop, json.lop_days),
-      sandwichLopDays: pick(counts.sandwich_lop, att.sandwich_lop, dayCounts.sandwich_lop),
-      weeklyOff: pick(att.week_off, counts.week_off, dayCounts.week_off),
-      holidays: pick(att.holiday, counts.holiday, dayCounts.holiday),
-      paymentStatus: String(row.payment_status ?? "") || undefined,
-      employerContribution: employer > 0 ? employer : undefined,
-      earnings,
-      deductions,
-      gross,
-      totalDeductions,
-      net,
-      taxRegime: String(row.tax_regime ?? json.tax_regime ?? "new").toLowerCase().includes("old")
-        ? ("old" as const)
-        : ("new" as const),
-      status: String(row.status ?? "") || undefined,
-      generatedAt: String(row.issued_at ?? row.created_at ?? row.updated_at ?? nowIso()),
-      exportText: typeof json.export_text === "string" ? json.export_text : undefined,
-      fySummary:
-        row.fy_summary && typeof row.fy_summary === "object"
-          ? (row.fy_summary as PayslipRecord["fySummary"])
-          : json.fy_summary && typeof json.fy_summary === "object"
-            ? (json.fy_summary as PayslipRecord["fySummary"])
-            : null,
-    },
-    structurePartsForEmployee(employeeId, employeeCode),
+  return repairPayslipNet(
+    reconcilePayslipProration(
+      {
+        id: String(row.id ?? newUuid()),
+        payslipCode: String(row.document_number ?? nextCode("slip", "PSL")),
+        runId: String(row.payroll_run_id ?? ""),
+        employeeId,
+        employeeName: String(row.employee_name ?? emp.name ?? row.employee_id ?? "Employee"),
+        employeeCode,
+        month,
+        monthLabel: monthLabel(month),
+        department: "—",
+        bankAccount: "",
+        presentDays: (() => {
+          const half = pick(att.half_day, counts.half_day, dayCounts.half_day);
+          const raw = pick(att.present, counts.present, dayCounts.present);
+          // New builder writes present_full + present (already + half×0.5). Old slips: apply here.
+          if (att.present_full != null && att.present_full !== "") return raw;
+          if (half > 0 && Number.isInteger(raw)) return Math.round((raw + half * 0.5) * 10) / 10;
+          return raw;
+        })(),
+        leaveDays: pick(
+          counts.paid_leave,
+          att.paid_leave,
+          dayCounts.paid_leave,
+          counts.leave_days,
+          att.leave_days,
+        ),
+        unpaidLeaveDays: pick(counts.unpaid_leave, att.unpaid_leave, dayCounts.unpaid_leave),
+        absentDays: pick(counts.absent, att.absent, dayCounts.absent),
+        halfDays: pick(counts.half_day, att.half_day, dayCounts.half_day),
+        scheduledWorkingDays: pick(
+          att.total_working_days,
+          counts.scheduled_working,
+          att.scheduled_working,
+          dayCounts.scheduled_working,
+        ),
+        lateCount: pick(counts.late_count, counts.late, att.late_count, dayCounts.late),
+        payableDays:
+          payableRaw == null || payableRaw === ""
+            ? att.net_payable_days == null || att.net_payable_days === ""
+              ? undefined
+              : Number(att.net_payable_days)
+            : Number(payableRaw),
+        // Slip money basis is fixed 30; calendar period length is not the pay denominator.
+        periodDays: Number(att.period_days ?? json.period_days ?? SALARY_DAY_BASIS) || SALARY_DAY_BASIS,
+        periodStart: String(periodMeta.start ?? bd.period_start ?? "").slice(0, 10) || undefined,
+        periodEnd: String(periodMeta.end ?? bd.period_end ?? "").slice(0, 10) || undefined,
+        preChangePaidDays: (() => {
+          const n = Number(bd.pre_change_paid_days ?? att.pre_change_paid_days);
+          return Number.isFinite(n) ? n : undefined;
+        })(),
+        postChangePaidDays: (() => {
+          const n = Number(bd.post_change_paid_days ?? att.post_change_paid_days);
+          return Number.isFinite(n) ? n : undefined;
+        })(),
+        lopDays: pick(att.lop_days, counts.lop, dayCounts.lop, json.lop_days),
+        sandwichLopDays: pick(counts.sandwich_lop, att.sandwich_lop, dayCounts.sandwich_lop),
+        weeklyOff: pick(att.week_off, counts.week_off, dayCounts.week_off),
+        holidays: pick(att.holiday, counts.holiday, dayCounts.holiday),
+        paymentStatus: String(row.payment_status ?? "") || undefined,
+        employerContribution: employer > 0 ? employer : undefined,
+        earnings,
+        deductions,
+        gross,
+        totalDeductions,
+        net,
+        taxRegime: String(row.tax_regime ?? json.tax_regime ?? "new").toLowerCase().includes("old")
+          ? ("old" as const)
+          : ("new" as const),
+        status: String(row.status ?? "") || undefined,
+        generatedAt: String(row.issued_at ?? row.created_at ?? row.updated_at ?? nowIso()),
+        exportText: typeof json.export_text === "string" ? json.export_text : undefined,
+        fySummary:
+          row.fy_summary && typeof row.fy_summary === "object"
+            ? (row.fy_summary as PayslipRecord["fySummary"])
+            : json.fy_summary && typeof json.fy_summary === "object"
+              ? (json.fy_summary as PayslipRecord["fySummary"])
+              : null,
+      },
+      structurePartsForEmployee(employeeId, employeeCode),
+    ),
   );
 }
 
@@ -1255,6 +1380,8 @@ function payslipsFromRunLines(run: PayrollRun, lines: PayrollRunEmployeeLine[]):
         lateCount: reconciledLine.lateCount ?? 0,
         payableDays: reconciledLine.payableDays,
         periodDays: reconciledLine.periodDays ?? reconciledLine.workingDaysInCycle ?? SALARY_DAY_BASIS,
+        periodStart: run.cycleStart,
+        periodEnd: run.cycleEnd,
         lopDays: reconciledLine.lopDays,
         sandwichLopDays: reconciledLine.sandwichLopDays ?? 0,
         weeklyOff: reconciledLine.weeklyOff ?? 0,
@@ -1276,9 +1403,11 @@ function payslipsFromRunLines(run: PayrollRun, lines: PayrollRunEmployeeLine[]):
 function persistPayslipsForRun(run: PayrollRun, slips: PayslipRecord[]): PayslipRecord[] {
   const monthKey = run.month.slice(0, 7);
   const repaired = slips.map((slip) =>
-    reconcilePayslipProration(
-      slip,
-      structurePartsForEmployee(slip.employeeId, slip.employeeCode),
+    repairPayslipNet(
+      reconcilePayslipProration(
+        slip,
+        structurePartsForEmployee(slip.employeeId, slip.employeeCode),
+      ),
     ),
   );
   const existing = load<PayslipRecord>(K.payslips).map((slip) =>
@@ -1293,6 +1422,17 @@ function persistPayslipsForRun(run: PayrollRun, slips: PayslipRecord[]): Payslip
   ]);
   save(K.payslips, merged);
   return merged;
+}
+
+/**
+ * Previously wrote PDF-injected Tax into localStorage, poisoning Aug slips (e.g. ₹14,539)
+ * and letting local richness beat API fy_summary on refresh.
+ * Deduction (B) Tax is display-only from API `month_tds` / buildPayslipView — do not persist.
+ */
+export function persistPayslipTaxAmounts(
+  _rows: { slipId: string; monthTds: number }[],
+): void {
+  // Intentional no-op: keep API/DB-backed deductions only in erp_pay_payslips_v1.
 }
 
 function adoptOrphanedRunLines(before: PayrollRun[], kept: PayrollRun[]): void {
@@ -1553,7 +1693,7 @@ function save<T>(key: string, rows: T[]) {
   writeJson(key, rows);
 }
 
-export { formatInr };
+export { formatInr, payslipDisplayNet };
 
 export type RunPayrollOptions = {
   workforceCategory?: PayrollWorkforceCategory;
@@ -1799,22 +1939,17 @@ export async function loadPayrollDirectory(): Promise<PayrollDirectory> {
       const fromApi = overview.runs.map((r, i) => {
         const month = String(r.period_code ?? r.payroll_month ?? `2026-${String((i % 12) + 1).padStart(2, "0")}`);
         const ym = month.slice(0, 7);
-        const start = String(r.start_date ?? "").slice(0, 10);
-        const end = String(r.end_date ?? "").slice(0, 10);
-        const cycle =
-          start && end
-            ? {
-                start,
-                end,
-                label: `${start} - ${end}`,
-                cutoverDay: readPayrollCutoverDay(),
-              }
-            : buildPayrollCycle(ym, readPayrollCutoverDay());
+        const cutover = readPayrollCutoverDay();
+        // Prefer canonical cutover window for the pay month (e.g. Sep = 21 Aug–20 Sep).
+        // Raw API start/end can be shifted/wrong and previously polluted cycleLabel.
+        // Always use configured cutover window for the pay month (Sep = 21 Aug–20 Sep).
+        // Raw API start/end were sometimes shifted (e.g. Sep shown as 20 Sep–19 Oct).
+        const cycle = buildPayrollCycle(ym, cutover);
         return normalizePayrollRun({
           id: String(r.id ?? newUuid()),
           runCode: String(r.document_number ?? `PAY-${String(i + 1).padStart(6, "0")}`),
           month: ym,
-          monthLabel: `${cycle.label}`,
+          monthLabel: monthLabel(ym),
           cycleStart: cycle.start,
           cycleEnd: cycle.end,
           cycleCutoverDay: cycle.cutoverDay,
@@ -1842,11 +1977,12 @@ export async function loadPayrollDirectory(): Promise<PayrollDirectory> {
         byId.set(local.id, {
           ...api,
           month: local.month || api.month,
-          monthLabel: local.monthLabel || api.monthLabel,
-          cycleStart: local.cycleStart || api.cycleStart,
-          cycleEnd: local.cycleEnd || api.cycleEnd,
-          cycleCutoverDay: local.cycleCutoverDay || api.cycleCutoverDay,
-          cycleLabel: local.cycleLabel || api.cycleLabel,
+          // Prefer API/canonical cycle — local cycleLabel was often stale/shifted.
+          monthLabel: api.monthLabel || local.monthLabel,
+          cycleStart: api.cycleStart || local.cycleStart,
+          cycleEnd: api.cycleEnd || local.cycleEnd,
+          cycleCutoverDay: api.cycleCutoverDay || local.cycleCutoverDay,
+          cycleLabel: api.cycleLabel || local.cycleLabel,
           employeeCount: api.employeeCount || local.employeeCount,
           grossTotal: api.grossTotal || local.grossTotal,
           deductionTotal: api.deductionTotal || local.deductionTotal,
@@ -1899,7 +2035,8 @@ export async function loadPayrollDirectory(): Promise<PayrollDirectory> {
 
     if (overview.payslips.length) {
       const fromApi = overview.payslips.map((p) => payslipRecordFromApi(p));
-      payslips = uniquePayslips([...fromApi, ...payslips]);
+      // Self-heal: server slip wins; drop local PDF-injected Tax / stale fy gaps.
+      payslips = reconcilePayslipsAgainstApi(fromApi, payslips);
       save(K.payslips, payslips);
     }
   } catch {
@@ -1920,12 +2057,14 @@ export async function loadPayrollDirectory(): Promise<PayrollDirectory> {
   runs = uniqueRunsByMonth(normalizedRuns);
   adoptOrphanedRunLines(normalizedRuns, runs);
   save(K.runs, runs);
-  payslips = uniquePayslips(payslips).map((slip) =>
-    reconcilePayslipProration(
-      slip,
-      structurePartsForEmployee(slip.employeeId, slip.employeeCode),
-    ),
-  );
+  payslips = uniquePayslips(payslips.map(repairPayslipPayMonth))
+    .map((slip) =>
+      reconcilePayslipProration(
+        slip,
+        structurePartsForEmployee(slip.employeeId, slip.employeeCode),
+      ),
+    )
+    .map(repairPayslipNet);
   save(K.payslips, payslips);
 
   return {
@@ -2824,7 +2963,7 @@ export async function runPayroll(
     id: newUuid(),
     runCode: nextCode("run", `PAY${catSuffix}`),
     month,
-    monthLabel: cycle.label,
+    monthLabel: monthLabel(month),
     cycleStart: cycle.start,
     cycleEnd: cycle.end,
     cycleCutoverDay: cycle.cutoverDay,
@@ -3293,13 +3432,30 @@ export async function addLoan(
 }
 
 function mapApiPayslipToRecord(p: Record<string, unknown>, run: PayrollRun): PayslipRecord {
-  const slip = payslipRecordFromApi(p, run.month.slice(0, 7));
+  const ym = run.month.slice(0, 7);
+  const slip = payslipRecordFromApi(p, ym);
+  // Run pay-month wins — do not keep a Jul tag from cycle period.start.
   return {
     ...slip,
     runId: slip.runId || run.id,
-    month: slip.month || run.month.slice(0, 7),
-    monthLabel: slip.month ? slip.monthLabel : run.monthLabel,
+    month: ym,
+    monthLabel: monthLabel(ym),
   };
+}
+
+/** Fix slips wrongly tagged with cycle start month (Jul for an Aug 21→20 run). */
+function repairPayslipPayMonth(slip: PayslipRecord): PayslipRecord {
+  const startYm = String(slip.periodStart || "").slice(0, 7);
+  const endYm = String(slip.periodEnd || "").slice(0, 7);
+  if (
+    /^\d{4}-\d{2}$/.test(startYm) &&
+    /^\d{4}-\d{2}$/.test(endYm) &&
+    startYm !== endYm &&
+    slip.month.slice(0, 7) === startYm
+  ) {
+    return { ...slip, month: endYm, monthLabel: monthLabel(endYm) };
+  }
+  return slip;
 }
 
 export async function generatePayslips(runId: string): Promise<PayslipRecord[]> {
@@ -3307,18 +3463,8 @@ export async function generatePayslips(runId: string): Promise<PayslipRecord[]> 
   const run = runs.find((r) => r.id === runId);
   if (!run) throw new Error("Payroll run not found");
 
-  const localLines = listPayrollRunEmployeeLines(runId);
-  if (localLines.length) {
-    const slips = payslipsFromRunLines(run, localLines);
-    persistPayslipsForRun(run, slips);
-    appendPayrollAudit({
-      action: "payslips_generated",
-      detail: `${slips.length} payslips for ${monthLabel(run.month)}`,
-      actor: actor(),
-    });
-    return slips;
-  }
-
+  // Prefer API for UUID runs so every calculated run-line (e.g. Navin) gets a slip.
+  // Local-only lines were a partial cache and wiped the August list down to 3 people.
   if (UUID_RE.test(runId)) {
     try {
       const gen = await resourceService.action<Record<string, unknown>[]>(

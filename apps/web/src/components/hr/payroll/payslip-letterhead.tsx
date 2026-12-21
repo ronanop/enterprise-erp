@@ -5,6 +5,8 @@ import { amountInIndianWords } from "@/utils/purchase-order-amount-words";
 import {
   buildPayslipView,
   capitalizeWords,
+  distributeExactRupees,
+  payslipEstimatedTdsCopy,
   payslipRowAmount,
   type PayslipMoneyRow,
   type PayslipPdfContext,
@@ -84,7 +86,7 @@ function MoneyTable({
   );
 }
 
-const NOTES = [
+const BASE_NOTES = [
   "This is a system generated payslip and does not require a signature.",
   "Salary is processed based on attendance and company policies.",
   "Tax calculations are based on current declarations and may change subject to actual investments.",
@@ -100,12 +102,21 @@ export function PayslipLetterhead({
 }) {
   const { figures, projection, ytdDeductions, ytdNet } = buildPayslipView(slip, ctx);
   const tax = projection.tax;
-  const nextMonthTds =
-    ctx.nextMonths.length > 0 ? Math.round(projection.nextTds / ctx.nextMonths.length) : 0;
-  const remainingLabel =
-    ctx.monthsLeft === 1
-      ? "Next Month"
-      : `Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`;
+  const estimatedTds = payslipEstimatedTdsCopy(
+    Math.max(tax.ytdTdsEstimated, ctx.ytdTdsEstimated ?? 0),
+    formatInr,
+  );
+  const notes = estimatedTds.auditNote
+    ? [...BASE_NOTES.slice(0, 3), estimatedTds.auditNote, BASE_NOTES[3]]
+    : BASE_NOTES;
+  const nextSchedule =
+    projection.nextTdsSchedule && projection.nextTdsSchedule.length === ctx.nextMonths.length
+      ? projection.nextTdsSchedule
+      : distributeExactRupees(
+          projection.nextTds,
+          Math.max(ctx.monthsLeft, ctx.nextMonths.length),
+        ).slice(0, ctx.nextMonths.length);
+  const nextShownTotal = nextSchedule.reduce((sum, amount) => sum + amount, 0);
 
   return (
     <div className="space-y-3 text-xs text-foreground">
@@ -236,10 +247,15 @@ export function PayslipLetterhead({
           <FieldLine label="Total Earnings" value={moneyOrBlank(ctx.ytdEarnings)} />
           <FieldLine label="Total Deductions" value={moneyOrBlank(ytdDeductions)} />
           <FieldLine label="Net Salary Paid" value={moneyOrBlank(ytdNet)} />
-          <FieldLine label="Tax Deduction (TDS)" value={formatInr(tax.ytdTds)} />
+          <FieldLine label={estimatedTds.ytdTaxDeductionLabel} value={formatInr(tax.ytdTds)} />
+          {estimatedTds.estimatedLineLabel ? (
+            <FieldLine
+              label={estimatedTds.estimatedLineLabel}
+              value={formatInr(estimatedTds.estimatedAmount)}
+            />
+          ) : null}
           <FieldLine label="PF (Employee)" value={moneyOrBlank(ctx.ytdPf)} />
           <FieldLine label="Professional Tax" value={moneyOrBlank(ctx.ytdProfessionalTax)} />
-          <FieldLine label="LOP Deduction" value={moneyOrBlank(ctx.ytdLop)} />
         </div>
         <div className="rounded-md border border-border p-2">
           <p className="text-[11px] font-semibold">Annual Projection {(ctx.projectionLabel || ctx.yearLabel) ? `(${ctx.projectionLabel || ctx.yearLabel})` : ""}</p>
@@ -248,9 +264,9 @@ export function PayslipLetterhead({
           <FieldLine label="Projected Net Salary" value={formatInr(projection.net)} />
           <FieldLine label="Projected TDS" value={formatInr(projection.tdsYear)} />
           <FieldLine label="Balance Months" value={String(ctx.monthsLeft)} />
-          <FieldLine label={`Estimated TDS (${remainingLabel})`} value={formatInr(projection.nextTds)} />
+          <FieldLine label="Estimated Remaining TDS" value={formatInr(projection.nextTds)} />
           <FieldLine
-            label={`Estimated Net (${remainingLabel})`}
+            label="Estimated Remaining Net"
             value={projection.nextNet == null ? "—" : formatInr(projection.nextNet)}
           />
         </div>
@@ -263,7 +279,13 @@ export function PayslipLetterhead({
           <FieldLine label="Section 80D" value={formatInr(tax.section80D)} />
           <FieldLine label="Taxable Income" value={formatInr(tax.taxableIncome)} />
           <FieldLine label="Estimated Annual Tax" value={formatInr(tax.estimatedAnnualTax)} />
-          <FieldLine label="TDS Deducted (YTD)" value={formatInr(tax.ytdTds)} />
+          <FieldLine label={estimatedTds.taxSummaryYtdLabel} value={formatInr(tax.ytdTds)} />
+          {estimatedTds.estimatedLineLabel ? (
+            <FieldLine
+              label={estimatedTds.estimatedLineLabel}
+              value={formatInr(estimatedTds.estimatedAmount)}
+            />
+          ) : null}
           <FieldLine label="Balance TDS" value={formatInr(tax.balanceTds)} />
         </div>
       </div>
@@ -275,15 +297,17 @@ export function PayslipLetterhead({
         ) : (
           <table className="mt-1 w-full text-[11px]">
             <tbody>
-              {ctx.nextMonths.map((key) => (
+              {ctx.nextMonths.map((key, index) => (
                 <tr key={key}>
                   <td className="py-0.5">{monthLabelFromKey(key)}</td>
-                  <td className="py-0.5 text-right tabular-nums">{formatInr(nextMonthTds)}</td>
+                  <td className="py-0.5 text-right tabular-nums">
+                    {formatInr(nextSchedule[index] ?? 0)}
+                  </td>
                 </tr>
               ))}
               <tr className="font-semibold">
                 <td className="py-0.5">Total</td>
-                <td className="py-0.5 text-right tabular-nums">{formatInr(projection.nextTds)}</td>
+                <td className="py-0.5 text-right tabular-nums">{formatInr(nextShownTotal)}</td>
               </tr>
             </tbody>
           </table>
@@ -291,7 +315,7 @@ export function PayslipLetterhead({
       </div>
 
       <ol className="list-decimal space-y-0.5 pl-4 text-[10px] text-muted-foreground">
-        {NOTES.map((note) => (
+        {notes.map((note) => (
           <li key={note}>{note}</li>
         ))}
       </ol>

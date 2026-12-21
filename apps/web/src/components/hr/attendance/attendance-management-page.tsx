@@ -36,6 +36,11 @@ import {
 import { SetupConfirmDialog } from "@/components/hr/setup/setup-confirm";
 import { SetupField, SetupSelect } from "@/components/hr/setup/setup-drawer";
 import { toast, SetupToastHost } from "@/components/hr/setup/setup-toast";
+import {
+  employeeMatchesWorkforceFilter,
+  ReportWorkforceToggle,
+  type ReportWorkforceFilter,
+} from "@/components/hr/reports/report-list-controls";
 import { EmsPagination, EmsSkeleton } from "@/components/hr/workforce/ems-primitives";
 import { usePageChromeTitle } from "@/components/layout/page-chrome-title";
 import { Button } from "@/components/ui/button";
@@ -141,6 +146,7 @@ export function AttendanceManagementPage() {
   const [todayRecords, setTodayRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [workforce, setWorkforce] = useState<ReportWorkforceFilter>("office");
   const [filters, setFilters] = useState<AttendanceFilters>(() => emptyAttendanceFilters(todayIso()));
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -266,11 +272,37 @@ export function AttendanceManagementPage() {
 
   const records = directory?.records ?? [];
   const today = todayIso();
+
+  const workforceEmployees = useMemo(
+    () =>
+      (directory?.options.employees ?? []).filter((e) =>
+        employeeMatchesWorkforceFilter(e.tags, workforce),
+      ),
+    [directory?.options.employees, workforce],
+  );
+
+  const workforceEmployeeIds = useMemo(
+    () => new Set(workforceEmployees.map((e) => e.id)),
+    [workforceEmployees],
+  );
+
+  const workforceRecords = useMemo(
+    () =>
+      workforce === "all"
+        ? records
+        : records.filter((r) => workforceEmployeeIds.has(r.employeeId)),
+    [records, workforce, workforceEmployeeIds],
+  );
+
   /** Prefer dedicated today cache so KPI cards stay correct when browsing other dates. */
-  const statsSource =
-    todayRecords.length > 0
-      ? todayRecords
-      : records.filter((r) => r.attendanceDate === today);
+  const statsSource = useMemo(() => {
+    const source =
+      todayRecords.length > 0
+        ? todayRecords
+        : records.filter((r) => r.attendanceDate === today);
+    if (workforce === "all") return source;
+    return source.filter((r) => workforceEmployeeIds.has(r.employeeId));
+  }, [todayRecords, records, today, workforce, workforceEmployeeIds]);
 
   /** Card counts always reflect today within current org filters (ignore date/status/card). */
   const stats = useMemo(() => {
@@ -285,39 +317,34 @@ export function AttendanceManagementPage() {
       },
       null,
     );
-    return computeDashboardStats(
-      orgScoped,
-      today,
-      directory?.options.employees ?? [],
-      {
-        departmentId: filters.departmentId,
-        employeeId: filters.employeeId,
-        designation: filters.designation,
-      },
-    );
-  }, [statsSource, filters, today, directory?.options.employees]);
+    return computeDashboardStats(orgScoped, today, workforceEmployees, {
+      departmentId: filters.departmentId,
+      employeeId: filters.employeeId,
+      designation: filters.designation,
+    });
+  }, [statsSource, filters, today, workforceEmployees]);
 
   /** Statuses actually present in the list for the current day / org filters. */
   const statusOptionsInList = useMemo(() => {
     const day = (filters.dateFrom || filters.dateTo || today).slice(0, 10);
     const scoped = filterAttendanceRecords(
-      records,
+      workforceRecords,
       "",
       { ...filters, status: "", dateFrom: day, dateTo: day },
       null,
     );
     const present = new Set(scoped.map((r) => r.status));
     const implied = impliedAbsentRecords(
-      records,
+      workforceRecords,
       day,
-      directory?.options.employees ?? [],
+      workforceEmployees,
       filters,
     );
     if (implied.some((r) => r.status === "absent")) present.add("absent");
     return (Object.keys(ATTENDANCE_STATUS_LABELS) as AttendanceStatusCode[]).filter((k) =>
       present.has(k),
     );
-  }, [records, filters, today, directory?.options.employees]);
+  }, [workforceRecords, filters, today, workforceEmployees]);
 
   useEffect(() => {
     if (!filters.status) return;
@@ -331,9 +358,9 @@ export function AttendanceManagementPage() {
     if (wantAbsent) {
       const day = (filters.dateFrom || filters.dateTo || today).slice(0, 10);
       let absents = impliedAbsentRecords(
-        records,
+        workforceRecords,
         day,
-        directory?.options.employees ?? [],
+        workforceEmployees,
         filters,
       );
       if (filters.employeeId) {
@@ -353,12 +380,12 @@ export function AttendanceManagementPage() {
         return hay.includes(q);
       });
     }
-    return filterAttendanceRecords(records, query, filters, statsBucket);
-  }, [records, query, filters, statsBucket, today, directory?.options.employees]);
+    return filterAttendanceRecords(workforceRecords, query, filters, statsBucket);
+  }, [workforceRecords, query, filters, statsBucket, today, workforceEmployees]);
   const calendarFiltered = useMemo(
     () =>
       filterAttendanceRecords(
-        records,
+        workforceRecords,
         query,
         {
           ...filters,
@@ -367,7 +394,7 @@ export function AttendanceManagementPage() {
         },
         null,
       ),
-    [records, query, filters],
+    [workforceRecords, query, filters],
   );
   const pageRows = useMemo(() => {
     void hoursTick;
@@ -384,7 +411,7 @@ export function AttendanceManagementPage() {
     }));
   }, [filtered, page, hoursTick]);
 
-  useEffect(() => setPage(1), [query, filters, view, statsBucket]);
+  useEffect(() => setPage(1), [query, filters, view, statsBucket, workforce]);
 
   const selectedRows = useMemo(
     () => records.filter((r) => selected.has(r.id)),
@@ -430,7 +457,8 @@ export function AttendanceManagementPage() {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden">
       <SetupToastHost />
-      <div className="flex shrink-0 justify-end">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <ReportWorkforceToggle value={workforce} onChange={setWorkforce} />
         <HrToolbar onRefresh={() => void load()} loading={loading}>
           <Button
             size="sm"

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { PayslipRecord } from "@/types/payroll-management";
 import { payslipFigures, payslipPdfContext, payslipProjection } from "@/utils/payslip-pdf";
-import { reconcilePayslipProration } from "@/utils/payslip-proration";
+import {
+  looksFullMonthStructure,
+  payslipDisplayNet,
+  reconcilePayslipProration,
+  repairPayslipNet,
+} from "@/utils/payslip-proration";
 
 function baseSlip(overrides: Partial<PayslipRecord> = {}): PayslipRecord {
   return {
@@ -37,6 +42,51 @@ function baseSlip(overrides: Partial<PayslipRecord> = {}): PayslipRecord {
     ...overrides,
   };
 }
+
+describe("payslipDisplayNet / repairPayslipNet", () => {
+  it("rebuilds list net when stored net is ₹0 but earnings exist", () => {
+    const slip = baseSlip({
+      earnings: [
+        { label: "Basic", amount: 40500 },
+        { label: "HRA", amount: 20250 },
+        { label: "Special Allowance", amount: 5850 },
+      ],
+      deductions: [
+        { label: "Employee PF", amount: 1800 },
+        { label: "Tax", amount: 4780 },
+      ],
+      gross: 66600,
+      totalDeductions: 6580,
+      net: 0,
+    });
+    expect(payslipDisplayNet(slip)).toBe(60020);
+    expect(repairPayslipNet(slip).net).toBe(60020);
+  });
+});
+
+describe("looksFullMonthStructure", () => {
+  it("does not treat LOP-prorated Basic 40,500 as full-month CTC", () => {
+    const structure = { basic: 135000, hra: 67500, specialAllowance: 19500 };
+    const earnings = [
+      { label: "Basic", amount: 40500 },
+      { label: "HRA", amount: 20250 },
+      { label: "Special Allowance", amount: 5850 },
+    ];
+    expect(looksFullMonthStructure(earnings, 66600, structure, 9 / 30)).toBe(false);
+    // Round-number heuristic alone must not win when structure proves proration.
+    expect(looksFullMonthStructure(earnings, 66600, null, 9 / 30)).toBe(false);
+  });
+
+  it("still detects true full-month structure amounts under LOP days", () => {
+    const structure = { basic: 135000, hra: 67500, specialAllowance: 19500 };
+    const earnings = [
+      { label: "Basic", amount: 135000 },
+      { label: "HRA", amount: 67500 },
+      { label: "Special Allowance", amount: 19500 },
+    ];
+    expect(looksFullMonthStructure(earnings, 222000, structure, 9 / 30)).toBe(true);
+  });
+});
 
 describe("reconcilePayslipProration", () => {
   it("scales full-month structure earnings when LOP reduces payable days", () => {

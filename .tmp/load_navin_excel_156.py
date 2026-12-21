@@ -23,7 +23,7 @@ import openpyxl
 sys.path.insert(0, str(Path('apps/api/src').resolve()))
 APPLY = '--apply' in sys.argv
 
-XLSX = r'C:\Users\anil2\Downloads\Salary & Attendance for IConnect.xlsx'
+XLSX = r'C:\Users\anil2\Downloads\Salary & Attendance for IConnect 1.xlsx'
 EMP = UUID('48f8e86f-ae04-403f-8efc-bb9d1c9708d5')
 TENANT = UUID('860b11e8-e664-44ad-8996-52b399cf7d47')
 CO = UUID('4a594594-fdce-4050-9d4b-11e3e5e147ac')
@@ -223,6 +223,7 @@ try:
              "where employee_id=:e and coalesce(is_deleted,false)=false and reason like 'Excel import%%'"),
         {'n': now, 'u': USER, 'e': EMP},
     )
+    stamp = now.strftime('%y%m%d%H%M')
     for i, (s, e_, code) in enumerate(groups, 1):
         days = (e_ - s).days + 1
         db.execute(
@@ -239,7 +240,7 @@ try:
                 )
                 """
             ),
-            {'id': uuid4(), 'doc': f'LV-XLS-VPL5381-{i:03d}', 'e': EMP,
+            {'id': uuid4(), 'doc': f'LV-XLS-VPL5381-{stamp}-{i:03d}', 'e': EMP,
              'lt': CL_TYPE if code == 'CL' else SL_TYPE, 's': s, 'en': e_, 'days': Decimal(days),
              'r': f'Excel import: {code}', 'now': now, 'u': USER, 't': TENANT, 'c': CO, 'b': BRANCH},
         )

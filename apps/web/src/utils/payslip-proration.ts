@@ -66,7 +66,7 @@ function looksAlreadyProrated(
   return false;
 }
 
-function looksFullMonthStructure(
+export function looksFullMonthStructure(
   earnings: { label: string; amount: number }[],
   gross: number,
   structure: StructureWageParts | null | undefined,
@@ -87,11 +87,26 @@ function looksFullMonthStructure(
     if (fullHra > 0 && near(hra, fullHra) && fullSpecial > 0 && near(special, fullSpecial)) {
       return true;
     }
+    // LOP-prorated lines matching structure×factor (e.g. Basic 40,500 = 1,35,000×9/30)
+    // are NOT full-month — never fall through to round-number heuristics.
+    if (looksAlreadyProrated(earnings, structure, factor)) return false;
+    return false;
   }
-  // Without structure: full-month lines are usually round thousands; LOP-scaled are not.
+  // Without structure on a reduced-pay month, round heuristics are unsafe:
+  // LOP-scaled Basic 40,500 is divisible by 1000 but is not full-month CTC.
+  // Only treat as full-month when amounts look like unscaled round CTC that still
+  // need reconcile to scale down (basic ≈ basic, not basic/factor).
   const basic = amountForLabel(earnings, (l) => l === "basic");
+  if (factor < 0.999) {
+    const unscaledBasic = factor > 0 ? Math.round(basic / factor) : basic;
+    // Already-prorated: unscaling yields a rounder full wage → not full-month posted.
+    if (basic > 0 && unscaledBasic > basic + 1) return false;
+  }
   if (basic >= 1000 && basic % 1000 === 0) return true;
   if (gross >= 1000 && gross % 1000 === 0) return true;
+  if (basic >= 1000 && basic % 100 === 0 && gross >= 1000 && gross % 100 === 0) {
+    return true;
+  }
   return false;
 }
 
@@ -250,4 +265,68 @@ export function fullMonthRecurringEarnings(
   return earnings
     .filter((row) => row.recurring !== false && !ONE_TIME.test(row.label))
     .reduce((sum, row) => sum + (safeFactor < 1 ? row.amount / safeFactor : row.amount), 0);
+}
+
+/** Employee-side Deduction (B) total — excludes employer / LOP / PF total rows. */
+export function employeePayslipDeductionTotal(
+  deductions: { label: string; amount: number }[] | null | undefined,
+): number {
+  return (deductions ?? [])
+    .filter((row) => {
+      if (row.amount <= 0) return false;
+      const label = row.label.toLowerCase();
+      if (isEmployerish(label)) return false;
+      if (/leave without pay|\blop\b/.test(label)) return false;
+      if (label === "pf (total)" || label === "pf total") return false;
+      return true;
+    })
+    .reduce((sum, row) => sum + Math.round(Number(row.amount) || 0), 0);
+}
+
+/**
+ * Net for list / totals: prefer Gross − Deduction (B) when stored net is 0 or drifts.
+ * Matches View letterhead when Tax is already on the slip.
+ */
+export function payslipDisplayNet(slip: Pick<PayslipRecord, "gross" | "net" | "totalDeductions" | "deductions" | "earnings">): number {
+  const grossFromLines = (slip.earnings ?? []).reduce(
+    (sum, row) => sum + Math.round(Number(row.amount) || 0),
+    0,
+  );
+  const gross = Math.round(Number(slip.gross ?? 0)) || grossFromLines;
+  const fromLines = employeePayslipDeductionTotal(slip.deductions);
+  const postedDed = Math.round(Number(slip.totalDeductions ?? 0));
+  const useDed = fromLines > 0 ? fromLines : postedDed;
+  const expected = Math.max(0, gross - useDed);
+  const posted = Math.round(Number(slip.net ?? 0));
+  if (gross > 0 && (posted <= 0 || (useDed >= 0 && Math.abs(posted - expected) > 1))) {
+    return expected;
+  }
+  return Math.max(0, posted);
+}
+
+/** Persist-safe repair: rewrite net / totalDeductions when list would otherwise show ₹0. */
+export function repairPayslipNet(slip: PayslipRecord): PayslipRecord {
+  const fromLines = employeePayslipDeductionTotal(slip.deductions);
+  const grossFromLines = (slip.earnings ?? []).reduce(
+    (sum, row) => sum + Math.round(Number(row.amount) || 0),
+    0,
+  );
+  const gross = Math.round(Number(slip.gross ?? 0)) || grossFromLines;
+  if (gross <= 0) return slip;
+  const postedDed = Math.round(Number(slip.totalDeductions ?? 0));
+  const totalDeductions = fromLines > 0 ? Math.max(fromLines, postedDed) : postedDed;
+  const expectedNet = Math.max(0, gross - (fromLines > 0 ? fromLines : totalDeductions));
+  const postedNet = Math.round(Number(slip.net ?? 0));
+  if (postedNet > 0 && Math.abs(postedNet - expectedNet) <= 1 && Math.abs(postedDed - totalDeductions) <= 1) {
+    return slip;
+  }
+  if (postedNet <= 0 || Math.abs(postedNet - expectedNet) > 1) {
+    return {
+      ...slip,
+      gross,
+      totalDeductions: fromLines > 0 ? fromLines : totalDeductions,
+      net: expectedNet,
+    };
+  }
+  return slip;
 }

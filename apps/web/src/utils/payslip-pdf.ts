@@ -5,7 +5,35 @@ import type { EmployeeRecord } from "@/types/employee-management";
 import type { PayslipRecord, TaxRegime } from "@/types/payroll-management";
 import { getStoredOrgContext } from "@/lib/org-context-storage";
 import { maskAccount } from "@/lib/pii-mask";
-import { calculateEsi, calculatePf, computeCodeWagesSec288 } from "@/lib/payroll-statutory";
+import {
+  calculateEsi,
+  calculatePf,
+  computeCodeWagesSec288,
+  PF_CEILING_NEW,
+  PF_CEILING_OLD,
+} from "@/lib/payroll-statutory";
+
+/** YTD / line matcher: include renamed slip label "Tax". */
+const TDS_LABEL_RE = /tds|income tax|^tax$/i;
+
+/** Distribute `total` rupees across `n` months so the schedule sums exactly to `total`. */
+export function distributeExactRupees(total: number, n: number): number[] {
+  const amount = Math.max(0, Math.round(total));
+  const count = Math.max(0, Math.floor(n));
+  if (count <= 0) return [];
+  const base = Math.floor(amount / count);
+  const extra = amount - base * count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+function statutoryEePfCap(monthKey: string): number {
+  return (monthKey >= "2026-09" ? PF_CEILING_NEW : PF_CEILING_OLD) * 0.12;
+}
+
+function masterFieldOrMissing(value: string): string {
+  const text = clean(value);
+  return text || "Missing — update HR master";
+}
 import {
   oldRegimeTaxOnTaxable,
   roundUpRupee,
@@ -16,9 +44,11 @@ import { amountInIndianWords, dash, formatInrPdf } from "@/utils/purchase-order-
 import {
   buildPayrollCycle,
   countWeekdaysInRange,
+  readPayrollCutoverDay,
 } from "@/lib/payroll-cycle";
 import {
   fullMonthRecurringEarnings,
+  looksFullMonthStructure,
   payslipProrationParts,
   reconcilePayslipProration,
 } from "@/utils/payslip-proration";
@@ -73,12 +103,23 @@ export type PayslipPdfContext = {
   ytdDeductions: number | null;
   ytdNet: number | null;
   ytdTds: number | null;
+  /**
+   * Reconstructed YTD TDS when Deduction (B) had no Tax line.
+   * Projection/audit only — not cash TDS deposited (Form 26AS/24Q).
+   */
+  ytdTdsEstimated: number | null;
   ytdPf: number | null;
   ytdProfessionalTax: number | null;
   ytdLop: number | null;
   ytdMonths: number;
   /** false when YTD was rebuilt client-side (API summary absent / shorter than local pool). */
   ytdFromApi?: boolean;
+  /**
+   * Effective Tax for THIS slip month (labeled, residual, or chronologically
+   * reconstructed). Used when Deduction (B) has no Tax line yet so YTD prior
+   * math does not double-count or understate Balance TDS.
+   */
+  effectiveMonthTds?: number | null;
   monthsLeft: number;
   nextMonths: string[];
   /** Resolved from employee salary / slip; used when slip.taxRegime is missing. */
@@ -134,6 +175,13 @@ function monthsLeftInFy(month: string, fiscalStart: number): number {
   return 12 - mon + end;
 }
 
+/** Next Months TDS table shows at most the next 3 pay months (not full FY remainder). */
+export const NEXT_MONTHS_TDS_CAP = 3;
+
+function capNextMonths(months: string[]): string[] {
+  return months.filter(Boolean).slice(0, NEXT_MONTHS_TDS_CAP);
+}
+
 function monthName(key: string): string {
   const date = new Date(`${key}-01T00:00:00`);
   if (Number.isNaN(date.getTime())) return key;
@@ -164,6 +212,106 @@ function lineAmount(slip: PayslipRecord, pattern: RegExp, exclude?: RegExp): num
   });
   if (!hits.length) return null;
   return hits.reduce((sum, row) => sum + row.amount, 0);
+}
+
+/** Non-tax employee deduction total (excludes employer + Tax/TDS labels). */
+function nonTaxEmployeeDeductionTotal(slip: PayslipRecord): number {
+  return slip.deductions
+    .filter((row) => {
+      const label = row.label.toLowerCase();
+      if (TDS_LABEL_RE.test(label)) return false;
+      if (label.includes("employer") || /edli|pf admin|other\s*\/?\s*allowance/.test(label)) {
+        return false;
+      }
+      return row.amount > 0;
+    })
+    .reduce((sum, row) => sum + row.amount, 0);
+}
+
+/**
+ * Month Tax/TDS for YTD: prefer labeled Tax/TDS/Income Tax rows; else residual in
+ * total_deductions after non-tax EE lines (covers slips that folded Tax into net
+ * without a durable label, so Dec YTD is not just the current month).
+ */
+function slipMonthTds(slip: PayslipRecord): number {
+  const labeled = lineAmount(slip, TDS_LABEL_RE);
+  if (labeled != null && labeled > 0) return Math.round(labeled);
+  const nonTax = nonTaxEmployeeDeductionTotal(slip);
+  const total = Math.round(Number(slip.totalDeductions ?? 0));
+  const residual = Math.round(total - nonTax);
+  if (residual >= 100 && total > nonTax) return residual;
+  // Last resort: gross − net − non-tax EE (when total_deductions omitted Tax).
+  const fromNet = Math.round(Number(slip.gross ?? 0) - Number(slip.net ?? 0) - nonTax);
+  return fromNet >= 100 ? fromNet : 0;
+}
+
+/**
+ * When payroll omitted Tax from stored slip JSON (PDF injects it at display time),
+ * reconstruct each pool month's TDS chronologically so YTD is cumulative — not
+ * current-month-only. Returns cumulative TDS and how much Tax was missing from
+ * stored EE deduction lines (folded into YTD deductions / net).
+ */
+export function reconstructPoolYtdTds(
+  pool: PayslipRecord[],
+  opts: {
+    fiscalStart: number;
+    estimatedAnnualTax: number;
+    recurringEarnings: number;
+    /** Current slip month — its missing Tax stays out of YTD deductions base (folded at view). */
+    currentMonth?: string;
+  },
+): {
+  ytdTds: number;
+  /** Tax missing from prior months' stored EE lines (fold into ctx.ytdDeductions). */
+  missingTaxPrior: number;
+  tdsByMonth: Map<string, number>;
+} {
+  let running = 0;
+  let missingTaxPrior = 0;
+  const tdsByMonth = new Map<string, number>();
+  const annual = Math.max(0, Math.round(opts.estimatedAnnualTax));
+  const recurring = Math.max(0, Math.round(opts.recurringEarnings));
+  const current = (opts.currentMonth || "").slice(0, 7);
+  for (const row of pool) {
+    const key = monthKey(row);
+    const lineTds = Math.round(lineAmount(row, TDS_LABEL_RE) ?? 0);
+    let monthTds = slipMonthTds(row);
+    if (monthTds <= 0) {
+      const remAfter = key ? monthsLeftInFy(key, opts.fiscalStart) : 0;
+      const pf = lineAmount(row, /provident|\bpf\b/, /employer/) ?? 0;
+      const pt = lineAmount(row, /professional tax/) ?? 0;
+      monthTds = monthlyTdsByIncomeShare({
+        balanceTax: Math.max(0, annual - running),
+        currentMonthGross: Number(row.gross ?? 0),
+        futureGrossPool: recurring * remAfter,
+        mandatoryDeductions: pf + pt,
+        isLastMonth: remAfter === 0,
+      });
+    }
+    monthTds = Math.max(0, Math.round(monthTds));
+    if (key) tdsByMonth.set(key, monthTds);
+    // Prior months only — current month Tax is folded in buildPayslipView / projection.
+    if (lineTds <= 0 && monthTds > 0 && key && key !== current) {
+      missingTaxPrior += monthTds;
+    }
+    running += monthTds;
+  }
+  return { ytdTds: running, missingTaxPrior, tdsByMonth };
+}
+
+/** Persist display Tax onto a slip record so the next YTD pool sees a labeled line. */
+export function withPersistedMonthTax(slip: PayslipRecord, monthTds: number): PayslipRecord {
+  const amount = Math.max(0, Math.round(monthTds));
+  if (amount <= 0) return slip;
+  if (slip.deductions.some((row) => TDS_LABEL_RE.test(row.label))) return slip;
+  const deductions = [...slip.deductions, { label: "Tax", amount }];
+  const nonTax = nonTaxEmployeeDeductionTotal(slip);
+  const totalDeductions = Math.max(
+    Math.round(Number(slip.totalDeductions ?? 0)),
+    nonTax + amount,
+  );
+  const net = Math.max(0, Math.round(Number(slip.gross ?? 0) - totalDeductions));
+  return { ...slip, deductions, totalDeductions, net };
 }
 
 export function payslipCompanyFromApi(row: Record<string, unknown>): PayslipCompany {
@@ -219,8 +367,8 @@ function dedupeYtdPool(rows: PayslipRecord[]): PayslipRecord[] {
       byMonth.set(key, row);
       continue;
     }
-    const prevScore = prev.gross + prev.totalDeductions + (lineAmount(prev, /tds|income tax/) ?? 0);
-    const nextScore = row.gross + row.totalDeductions + (lineAmount(row, /tds|income tax/) ?? 0);
+    const prevScore = prev.gross + prev.totalDeductions + (lineAmount(prev, TDS_LABEL_RE) ?? 0);
+    const nextScore = row.gross + row.totalDeductions + (lineAmount(row, TDS_LABEL_RE) ?? 0);
     if (nextScore >= prevScore) byMonth.set(key, row);
   }
   return [...byMonth.entries()]
@@ -356,10 +504,11 @@ export function payslipPdfContext(
   const monthsLeft = useApi
     ? Number(apiProj?.balance_months ?? monthsLeftInFy(month, fiscalStart))
     : monthsLeftInFy(month, fiscalStart);
-  const nextMonths =
+  const nextMonths = capNextMonths(
     useApi && Array.isArray(apiProj?.next_months) && apiProj!.next_months!.length
       ? apiProj!.next_months!
-      : Array.from({ length: monthsLeft }, (_, index) => addMonths(month, index + 1)).filter(Boolean);
+      : Array.from({ length: monthsLeft }, (_, index) => addMonths(month, index + 1)).filter(Boolean),
+  );
 
   const ytdLopAmounts = pool.map((row) => {
     const figures = payslipFigures(row, structureParts);
@@ -379,6 +528,16 @@ export function payslipPdfContext(
     currentFigures.salaryDays > 0
       ? Math.min(1, Math.max(0, currentFigures.payableDays / currentFigures.salaryDays))
       : 1;
+  // When slip already posts full-month CTC with LOP attendance only, do not
+  // unscale by payable/period (that invented ₹2.22L/mo and phantom YTD LOP).
+  // Use figures after reconcilePayslipProration — raw slip lines may still be full CTC.
+  const earningsLookFull = looksFullMonthStructure(
+    currentFigures.earnings.map((row) => ({ label: row.label, amount: row.monthly })),
+    Number(currentFigures.monthlyGross ?? slip.gross ?? 0),
+    structureParts,
+    payFactor,
+  );
+  const recurringFactor = earningsLookFull ? 1 : payFactor;
   const clientRecurring = Math.round(
     fullMonthRecurringEarnings(
       currentFigures.earnings.map((row) => ({
@@ -386,14 +545,14 @@ export function payslipPdfContext(
         amount: row.monthly,
         recurring: row.recurring,
       })),
-      payFactor,
+      recurringFactor,
     ),
   );
   const clientRecurringDed = Math.round(
     currentFigures.deductions
       .filter((row) => row.recurring && !isTdsLabel(row.label) && !isEmployerLabel(row.label))
       .reduce((sum, row) => sum + row.monthly, 0) /
-      (payFactor > 0 && payFactor < 0.999 ? payFactor : 1),
+      (recurringFactor > 0 && recurringFactor < 0.999 ? recurringFactor : 1),
   );
   const clientGapEarn = clientRecurring * missingMonths;
   const clientGapDed = clientRecurringDed * missingMonths;
@@ -407,6 +566,135 @@ export function payslipPdfContext(
     postedYtdPf != null && pool.length > 0
       ? Math.round(postedYtdPf / Math.max(1, pool.length))
       : clientRecurringDed;
+  // Cumulative FY Tax across every posted slip in the pool (not current month only).
+  // When Tax was PDF-injected only (not stored on slip JSON), labeled sum is 0 —
+  // reconstruct chronologically from estimated annual tax so Dec ≠ current month alone.
+  const labeledPoolTds = pool.length
+    ? pool.reduce((sum, row) => sum + slipMonthTds(row), 0)
+    : 0;
+  const ytdEarnForTax =
+    (postedYtdEarnings ?? 0) + clientGapEarn;
+  const roughAnnualEarn = ytdEarnForTax + clientRecurring * Math.max(0, monthsLeft);
+  const apiAnnualTax =
+    useApi && slip.fySummary?.tax?.estimated_annual_tax != null
+      ? Math.round(Number(slip.fySummary.tax.estimated_annual_tax))
+      : null;
+  const roughAnnualTax =
+    taxRegime === "old"
+      ? oldRegimeTaxOnTaxable(
+          Math.max(
+            0,
+            roughAnnualEarn -
+              50000 -
+              Math.min(
+                clientRecurring > 0 ? Math.round(clientRecurring * 0.27 * 12) : 0,
+                Math.round(clientRecurring * 0.55 * 12 * 0.4),
+              ) -
+              Math.min(150000, (postedYtdPf ?? clientRecurringDed) > 0
+                ? Math.round(
+                    ((postedYtdPf ?? 0) + clientRecurringDed * Math.max(0, monthsLeft)) ||
+                      clientRecurringDed * 12,
+                  )
+                : 0),
+          ),
+        )
+      : tdsForTheYear(roughAnnualEarn);
+  const estimatedAnnualTax = Math.max(apiAnnualTax ?? 0, roughAnnualTax);
+  const reconstructed =
+    pool.length > 0
+      ? reconstructPoolYtdTds(pool, {
+          fiscalStart,
+          estimatedAnnualTax,
+          recurringEarnings: clientRecurring,
+          currentMonth: month,
+        })
+      : {
+          ytdTds: 0,
+          missingTaxPrior: 0,
+          tdsByMonth: new Map<string, number>(),
+        };
+  // Client reconstruct is fallback only — never Math.max over a valid API fy_summary.
+  const clientYtdTds = pool.length
+    ? Math.max(labeledPoolTds, reconstructed.ytdTds)
+    : null;
+  const apiTdsRaw =
+    useApi && apiYtd?.tds != null && Number.isFinite(Number(apiYtd.tds))
+      ? Math.round(Number(apiYtd.tds))
+      : null;
+  const apiDedRaw =
+    useApi && apiYtd?.deductions != null && Number.isFinite(Number(apiYtd.deductions))
+      ? Math.round(Number(apiYtd.deductions))
+      : null;
+  const apiNetRaw =
+    useApi && apiYtd?.net != null && Number.isFinite(Number(apiYtd.net))
+      ? Math.round(Number(apiYtd.net))
+      : null;
+  const apiLopRaw =
+    useApi && apiYtd?.lop != null && Number.isFinite(Number(apiYtd.lop))
+      ? Math.round(Number(apiYtd.lop))
+      : 0;
+  const apiPfRaw =
+    useApi && apiYtd?.pf_employee != null && Number.isFinite(Number(apiYtd.pf_employee))
+      ? Math.round(Number(apiYtd.pf_employee))
+      : 0;
+  const apiEstimatedTdsRaw = useApi
+    ? Math.round(
+        Number(
+          slip.fySummary?.tax?.ytd_tds_estimated ?? slip.fySummary?.ytd?.tds_estimated ?? 0,
+        ),
+      )
+    : 0;
+  const missingTaxPrior = reconstructed.missingTaxPrior;
+  const apiMonthTds =
+    useApi && apiProj?.month_tds != null && Number.isFinite(Number(apiProj.month_tds))
+      ? Math.max(0, Math.round(Number(apiProj.month_tds)))
+      : null;
+  // Prefer API month TDS for Deduction (B) injection; client reconstruct is fallback.
+  const effectiveMonthTds =
+    apiMonthTds != null && apiMonthTds > 0
+      ? apiMonthTds
+      : (reconstructed.tdsByMonth.get(month) ?? slipMonthTds(slip) ?? null);
+
+  const ytdEarnings = useApi
+    ? (apiYtd?.earnings ?? null)
+    : postedYtdEarnings == null
+      ? null
+      : postedYtdEarnings + clientGapEarn;
+  // Cash EE only (PF/PT/Tax/other) — never fold informational YTD LOP into deductions.
+  const clientYtdDedCash =
+    postedYtdDeductions == null ? null : postedYtdDeductions + clientGapDed;
+  const clientYtdDed =
+    clientYtdDedCash == null ? null : clientYtdDedCash + missingTaxPrior;
+  // LOP-inflated when API deductions ≈ cash EE + ytd.lop, or exceed earnings.
+  const apiDedLooksInflated =
+    apiDedRaw != null &&
+    ((ytdEarnings != null &&
+      Number(apiDedRaw) > Number(ytdEarnings) + 1 &&
+      clientYtdDedCash != null &&
+      clientYtdDedCash < Number(apiDedRaw)) ||
+      (apiLopRaw > 100 &&
+        clientYtdDedCash != null &&
+        Math.abs(Number(apiDedRaw) - (clientYtdDedCash + apiLopRaw)) <= 50) ||
+      (apiLopRaw > 100 &&
+        apiTdsRaw != null &&
+        Number(apiDedRaw) >= apiPfRaw + apiTdsRaw + apiLopRaw - 50 &&
+        Number(apiDedRaw) > apiPfRaw + apiTdsRaw + 100));
+  const resolvedYtdTds = useApi && apiTdsRaw != null ? apiTdsRaw : clientYtdTds;
+  // API-first: trust fy_summary deductions/net/tds; do not re-fold missingTaxPrior.
+  const ytdDeductions = apiDedLooksInflated
+    ? clientYtdDedCash
+    : useApi && apiDedRaw != null
+      ? apiDedRaw
+      : clientYtdDed;
+  // Canonical YTD identity: Net = Earnings − Deductions (roll-forward never drifts).
+  const ytdNet =
+    ytdEarnings != null && ytdDeductions != null
+      ? Math.max(0, Math.round(Number(ytdEarnings) - Number(ytdDeductions)))
+      : useApi && apiNetRaw != null && !apiDedLooksInflated
+        ? apiNetRaw
+        : postedYtdNet == null
+          ? null
+          : Math.max(0, postedYtdNet + clientGapEarn - clientGapDed - missingTaxPrior);
 
   return {
     employeeCode: clean(record?.employeeCode || option?.code || slip.employeeCode),
@@ -434,22 +722,18 @@ export function payslipPdfContext(
     projectionLabel,
     missingMonths,
     ytdLabel,
-    ytdEarnings: useApi
-      ? (apiYtd?.earnings ?? null)
-      : postedYtdEarnings == null
-        ? null
-        : postedYtdEarnings + clientGapEarn,
-    ytdDeductions: useApi
-      ? (apiYtd?.deductions ?? null)
-      : postedYtdDeductions == null
-        ? null
-        : postedYtdDeductions + clientGapDed,
-    ytdNet: useApi
-      ? (apiYtd?.net ?? null)
-      : postedYtdNet == null
-        ? null
-        : postedYtdNet + clientGapEarn - clientGapDed,
-    ytdTds: useApi ? (apiYtd?.tds ?? null) : sumOrNull((row) => lineAmount(row, /tds|income tax/)),
+    ytdEarnings,
+    ytdDeductions,
+    ytdNet,
+    ytdTds: resolvedYtdTds,
+    // API-first estimated flag; client missingTaxPrior only when fy_summary absent.
+    ytdTdsEstimated: useApi
+      ? apiEstimatedTdsRaw
+      : missingTaxPrior > 0
+        ? missingTaxPrior
+        : null,
+    effectiveMonthTds:
+      effectiveMonthTds != null && effectiveMonthTds > 0 ? effectiveMonthTds : null,
     ytdPf: useApi
       ? (apiYtd?.pf_employee ?? null)
       : postedYtdPf == null && missingMonths <= 0
@@ -468,7 +752,9 @@ export function payslipPdfContext(
       if (ytdLopClient != null && ytdLopClient > 0) return ytdLopClient;
       return fromApi != null ? Number(fromApi) : null;
     })(),
-    ytdFromApi: useApi,
+    // Valid fy_summary wins even when client reconstruct finds missing Tax labels.
+    // Only drop API projection when deductions look LOP-inflated.
+    ytdFromApi: useApi && !apiDedLooksInflated,
     ytdMonths: useApi
       ? Number(apiYtd?.months ?? pool.length + missingMonths)
       : pool.length + missingMonths,
@@ -506,8 +792,26 @@ function fmtDayPdf(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);
 }
 
+/** Indian grouping with ASCII commas only (avoids locale 3.000.00 OCR misreads). */
+function formatInrGrouped(value: number): string {
+  const n = Number.isFinite(value) ? value : 0;
+  const neg = n < 0;
+  const abs = Math.abs(n);
+  const [intRaw, dec = "00"] = abs.toFixed(2).split(".");
+  let grouped: string;
+  if (intRaw.length <= 3) {
+    grouped = intRaw;
+  } else {
+    const last3 = intRaw.slice(-3);
+    const head = intRaw.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+    grouped = `${head},${last3}`;
+  }
+  return `${neg ? "-" : ""}${grouped}.${dec}`;
+}
+
 function money(value: number): string {
-  return `Rs. ${formatInrPdf(value)}`;
+  // "Rs " (no trailing dot after Rs) + comma thousands — OCR-safe vs "Rs. 3.000.00".
+  return `Rs ${formatInrGrouped(value)}`;
 }
 
 function moneyOrBlank(value: number | null): string {
@@ -578,8 +882,29 @@ export type PayslipTaxSummary = {
   taxableIncome: number;
   estimatedAnnualTax: number;
   ytdTds: number;
+  /** Reconstructed portion of YTD TDS (not cash deposited). */
+  ytdTdsEstimated: number;
   balanceTds: number;
 };
+
+/** Labels + audit note when YTD TDS includes reconstructed (non-cash) amounts. */
+export function payslipEstimatedTdsCopy(estimated: number, moneyFmt: (n: number) => string) {
+  const amount = Math.max(0, Math.round(estimated));
+  const incl = amount > 0;
+  return {
+    ytdTaxDeductionLabel: incl
+      ? "Tax Deduction (TDS, incl. estimated)"
+      : "Tax Deduction (TDS)",
+    taxSummaryYtdLabel: incl
+      ? "TDS Deducted (YTD, incl. estimated)"
+      : "TDS Deducted (YTD)",
+    estimatedLineLabel: incl ? "Estimated TDS (not cash deposited)" : null,
+    estimatedAmount: amount,
+    auditNote: incl
+      ? `YTD TDS includes estimated TDS of ${moneyFmt(amount)} for month(s) where Deduction (B) had no Tax line. Estimated amounts are for projection only and are not cash TDS deposited — reconcile Form 26AS/24Q against posted Tax lines only.`
+      : null,
+  };
+}
 
 export type PayslipProjection = {
   earnings: number;
@@ -590,6 +915,8 @@ export type PayslipProjection = {
   nextTds: number;
   nextNet: number | null;
   tax: PayslipTaxSummary;
+  /** Per-month TDS schedule summing exactly to nextTds / Balance TDS. */
+  nextTdsSchedule?: number[];
 };
 
 function isEmployerLabel(label: string): boolean {
@@ -647,7 +974,7 @@ export function resolveTotalWorkingDays(
 }
 
 function isTdsLabel(label: string): boolean {
-  return /tds|income tax|^tax$/i.test(label);
+  return TDS_LABEL_RE.test(label);
 }
 
 function isEmployeePfLabel(label: string): boolean {
@@ -778,6 +1105,7 @@ function buildTaxSummary(input: {
     taxableIncome,
     estimatedAnnualTax,
     ytdTds,
+    ytdTdsEstimated: 0,
     balanceTds,
   };
 }
@@ -848,7 +1176,9 @@ export function payslipFigures(
     (row) =>
       row.amount > 0 &&
       row.label.toLowerCase() !== "pf (total)" &&
-      !isEmployerLabel(row.label),
+      !isEmployerLabel(row.label) &&
+      // LOP is earnings proration only — never show as Deduction (B).
+      !/leave without pay|\blop\b/i.test(row.label),
   );
   const employerFromLines = reconciled.deductions
     .filter((row) => row.amount > 0 && isEmployerLabel(row.label))
@@ -881,14 +1211,29 @@ export function payslipFigures(
     Number(monthKey.slice(5, 7)),
     0,
   ).getDate();
-  const startIso = `${monthKey}-01`;
-  const endIso = `${monthKey}-${String(daysInMonth).padStart(2, "0")}`;
+  // Prefer payslip_json.period; else configured 21→20 cycle for the pay month.
+  // Never fall back to calendar 1→EOM — that made Sep ER ₹2,360 while EE stayed ₹1,955.
+  const cycleFallback = buildPayrollCycle(monthKey, readPayrollCutoverDay());
+  const cycleStart = String(slip.periodStart || "").slice(0, 10);
+  const cycleEnd = String(slip.periodEnd || "").slice(0, 10);
+  const startIso =
+    /^\d{4}-\d{2}-\d{2}$/.test(cycleStart) && /^\d{4}-\d{2}-\d{2}$/.test(cycleEnd)
+      ? cycleStart
+      : cycleFallback.start;
+  const endIso =
+    /^\d{4}-\d{2}-\d{2}$/.test(cycleStart) && /^\d{4}-\d{2}-\d{2}$/.test(cycleEnd)
+      ? cycleEnd
+      : cycleFallback.end;
+  const paidForPf = payable > 0 ? payable : daysInMonth;
   // PF wage base = full-month code wages; paid days = payable (LOP-aware).
   const pf = calculatePf(
     codeWages || fullBasic + fullSpecial,
     startIso,
     endIso,
-    payable > 0 ? payable : daysInMonth,
+    paidForPf,
+    true,
+    slip.preChangePaidDays,
+    slip.postChangePaidDays,
   );
   const earnedCode = (codeWages || fullBasic + fullSpecial) * (payable / Math.max(periodDays, 1));
   const esi = calculateEsi(
@@ -900,6 +1245,8 @@ export function payslipFigures(
   const employerEpf = pf.erEpf;
   const employerEdli = pf.erEdli;
   const employerAdmin = pf.erAdmin;
+  // EPS/EPF always from the same cycle calculatePf as EE (parity). Ignore stale
+  // posted employerContribution when it matches the wrong calendar-month EE (e.g. 2360).
   let employerPf =
     employerEps + employerEpf > 0
       ? employerEps + employerEpf
@@ -912,16 +1259,15 @@ export function payslipFigures(
     employerPf = Math.round(postedEmployer);
   }
   const employerEsi = esi.erEsi > 0 ? esi.erEsi : Math.round(labeledEmployerEsi);
-  // Prefer posted slip employerContribution, else statutory 12% (+ ESI). Do not trust
-  // labeled "Employer PF" deduction rows (often stale / include EDLI+Admin).
   const postedEmployerField = Math.round(
     Number(reconciled.employerContribution ?? slip.employerContribution ?? 0),
   );
+  const statutoryEmployer = employerPf + employerEsi;
   const employerContribution =
-    postedEmployerField > 0
-      ? postedEmployerField
-      : employerPf + employerEsi > 0
-        ? employerPf + employerEsi
+    statutoryEmployer > 0
+      ? statutoryEmployer
+      : postedEmployerField > 0
+        ? postedEmployerField
         : Math.round(postedEmployer);
 
   // Employee deduction lines. Rename TDS → Tax (once). Drop EDLI. PF Admin → Other / Allowance
@@ -997,8 +1343,16 @@ export function payslipFigures(
     lopAmount: Math.max(0, fullMonthGross - monthlyGross),
     monthlyDeductions,
     yearlyDeductions,
-    // Reconciled net keeps list + slip aligned after LOP proration repair.
-    net: Math.round(reconciled.net),
+    // Net = Gross − Deduction (B). Prefer that when stored net is 0 / drifted
+    // (list used to show ₹0 while View rebuilt from lines).
+    net: (() => {
+      const expected = Math.max(0, monthlyGross - monthlyDeductions);
+      const posted = Math.round(Number(reconciled.net ?? 0));
+      if (monthlyGross > 0 && (posted <= 0 || Math.abs(posted - expected) > 1)) {
+        return expected;
+      }
+      return Math.max(0, posted);
+    })(),
     employerPf,
     employerEps,
     employerEpf,
@@ -1055,11 +1409,16 @@ export function payslipProjection(
   const earnedRecurringDed = figures.deductions
     .filter((row) => row.recurring && !isTdsLabel(row.label) && !isEmployerLabel(row.label))
     .reduce((sum, row) => sum + row.monthly, 0);
-  const recurringDeductionsExTds = Math.round(
-    earningsAlreadyFullMonth || !(factor > 0 && factor < 0.999)
-      ? earnedRecurringDed
-      : earnedRecurringDed / factor,
-  );
+  const needsUnscale = !earningsAlreadyFullMonth && factor > 0 && factor < 0.999;
+  // Cap EE PF only when LOP-unscaling — do not rewrite posted full-month PF packages.
+  const eePfEarned = deductionAmount(figures, isEmployeePfLabel);
+  const otherExTds = Math.max(0, earnedRecurringDed - eePfEarned);
+  const eePfCap = statutoryEePfCap((ctx.nextMonths[0] || "2026-09").slice(0, 7));
+  const eePfForProjection = needsUnscale
+    ? Math.min(Math.round(eePfEarned / factor), eePfCap)
+    : eePfEarned;
+  const otherForProjection = needsUnscale ? Math.round(otherExTds / factor) : otherExTds;
+  const recurringDeductionsExTds = eePfForProjection + otherForProjection;
 
   // Joining month → FY end: YTD (incl. gap-fill) + remaining FY months only.
   const remaining = Math.max(0, ctx.monthsLeft);
@@ -1072,6 +1431,7 @@ export function payslipProjection(
   // Posted Tax only — display-only estimated Tax is added later in buildPayslipView.
   const postedMonthTds = deductionAmount(figures, isTdsLabel);
   const hadTdsLine = postedMonthTds > 0;
+  const hintMonthTds = Math.max(0, Math.round(Number(ctx.effectiveMonthTds ?? 0)));
   const provisionalYearTds =
     regime === "old"
       ? oldRegimeTaxOnTaxable(
@@ -1084,8 +1444,17 @@ export function payslipProjection(
           ),
         )
       : tdsForTheYear(earnings);
-  const ytdPosted = ctx.ytdTds ?? 0;
-  const balanceBeforeCurrent = Math.max(0, provisionalYearTds - ytdPosted);
+  // ctx.ytdTds is cumulative through the current slip (pool includes this month) when
+  // Tax was labeled/residual/reconstructed; otherwise it is prior-only.
+  const ytdCumulative = Math.max(0, Math.round(ctx.ytdTds ?? 0));
+  const knownCurrent = hadTdsLine ? postedMonthTds : hintMonthTds;
+  // ctx.ytdTds is cumulative through this month when reconstructed/labeled.
+  const ytdTdsIncludesCurrent =
+    knownCurrent > 0 && ytdCumulative >= knownCurrent;
+  const priorYtdTds = ytdTdsIncludesCurrent
+    ? Math.max(0, ytdCumulative - knownCurrent)
+    : ytdCumulative;
+  const balanceBeforeCurrent = Math.max(0, provisionalYearTds - priorYtdTds);
   const computedMonthTds = monthlyTdsByIncomeShare({
     balanceTax: balanceBeforeCurrent,
     currentMonthGross: figures.monthlyGross,
@@ -1095,32 +1464,46 @@ export function payslipProjection(
       deductionAmount(figures, (label) => /professional tax/i.test(label)),
     isLastMonth: remaining === 0,
   });
-  const monthTds = hadTdsLine ? postedMonthTds : computedMonthTds;
+  const monthTds = hadTdsLine
+    ? postedMonthTds
+    : hintMonthTds > 0
+      ? hintMonthTds
+      : computedMonthTds;
 
   const figuresWithTds = ensurePayslipTds(figures, monthTds);
-  const tax = buildTaxSummary({
+  const taxBase = buildTaxSummary({
     regime,
     annualGross: earnings,
     figures: figuresWithTds,
-    ytdTdsPosted: ytdPosted,
+    ytdTdsPosted: ytdTdsIncludesCurrent ? ytdCumulative : priorYtdTds,
     ytdPfPosted: ctx.ytdPf,
     monthsLeft: remaining,
     currentMonthTds: monthTds,
-    currentMonthHadTds: hadTdsLine,
+    currentMonthHadTds: ytdTdsIncludesCurrent,
   });
+  const tax: PayslipTaxSummary = {
+    ...taxBase,
+    ytdTdsEstimated: Math.max(0, Math.round(Number(ctx.ytdTdsEstimated ?? 0))),
+  };
 
   // Projected deductions = YTD (+ injected current TDS) + remaining recurring EE + balance TDS.
   // Gap-month recurring EE is already inside ctx.ytdDeductions.
+  // ctx.ytdDeductions holds prior missing Tax only — current display Tax is added here
+  // unless a labeled Tax line already sits in the posted EE pool.
   const ytdDeductionsBase = ctx.ytdDeductions ?? 0;
-  const ytdWithCurrentTds = hadTdsLine ? ytdDeductionsBase : ytdDeductionsBase + monthTds;
+  const ytdWithCurrentTds = hadTdsLine
+    ? ytdDeductionsBase
+    : ytdDeductionsBase + monthTds;
   const deductions =
     ctx.ytdDeductions == null
       ? figuresWithTds.yearlyDeductions
       : ytdWithCurrentTds + recurringDeductionsExTds * remaining + tax.balanceTds;
 
-  const nextCount = Math.min(remaining, ctx.nextMonths.length);
-  const futureMonthTds = remaining > 0 ? roundUpRupee(tax.balanceTds / remaining) : 0;
-  const remainingNetMonthly = recurringEarnings - recurringDeductionsExTds - futureMonthTds;
+  const displayCount = Math.min(remaining, ctx.nextMonths.length, NEXT_MONTHS_TDS_CAP);
+  // Balance TDS distributed across full FY remainder; table shows only next 3 installments.
+  const schedule = distributeExactRupees(tax.balanceTds, remaining);
+  const avgMonthTds = remaining > 0 ? tax.balanceTds / remaining : 0;
+  const remainingNetMonthly = recurringEarnings - recurringDeductionsExTds - avgMonthTds;
 
   return {
     earnings,
@@ -1128,9 +1511,10 @@ export function payslipProjection(
     net: earnings - deductions,
     tdsYear: tax.estimatedAnnualTax,
     monthTds,
-    nextTds: nextCount > 0 ? futureMonthTds * nextCount : 0,
-    nextNet: nextCount > 0 ? remainingNetMonthly * nextCount : null,
+    nextTds: remaining > 0 ? tax.balanceTds : 0,
+    nextNet: remaining > 0 ? Math.round(remainingNetMonthly * remaining) : null,
     tax,
+    nextTdsSchedule: schedule.slice(0, displayCount),
   };
 }
 
@@ -1144,13 +1528,22 @@ function projectionFromApi(
   const monthTds = Math.max(0, Math.round(Number(api.projection.month_tds ?? 0)));
   const figuresWithTds = ensurePayslipTds(figures, monthTds);
   const taxRegime = String(api.tax.regime || regime).includes("old") ? "old" : "new";
+  const balanceTds = Math.round(Number(api.tax.balance_tds ?? 0));
+  const remainingMonths = Math.max(
+    0,
+    Math.round(Number(api.projection.balance_months ?? 0)),
+  );
+  // Prefer Balance TDS as canonical remaining total (avoids stale ceil×n remaining_tds_total).
+  const nextTds = balanceTds > 0 || api.tax.balance_tds != null
+    ? balanceTds
+    : Math.round(Number(api.projection.remaining_tds_total ?? 0));
   return {
     earnings: Math.round(Number(api.projection.earnings ?? 0)),
     deductions: Math.round(Number(api.projection.deductions ?? 0)),
     net: Math.round(Number(api.projection.net ?? 0)),
     tdsYear: Math.round(Number(api.projection.tds_year ?? api.tax.estimated_annual_tax ?? 0)),
     monthTds,
-    nextTds: Math.round(Number(api.projection.remaining_tds_total ?? 0)),
+    nextTds,
     nextNet:
       api.projection.remaining_net_total == null
         ? null
@@ -1165,49 +1558,87 @@ function projectionFromApi(
       taxableIncome: Math.round(Number(api.tax.taxable_income ?? 0)),
       estimatedAnnualTax: Math.round(Number(api.tax.estimated_annual_tax ?? 0)),
       ytdTds: Math.round(Number(api.tax.ytd_tds ?? 0)),
-      balanceTds: Math.round(Number(api.tax.balance_tds ?? 0)),
+      ytdTdsEstimated: Math.max(
+        0,
+        Math.round(
+          Number(
+            api.tax.ytd_tds_estimated ??
+              api.ytd?.tds_estimated ??
+              0,
+          ),
+        ),
+      ),
+      balanceTds,
     },
+    nextTdsSchedule: distributeExactRupees(nextTds, remainingMonths).slice(
+      0,
+      Math.min(remainingMonths, NEXT_MONTHS_TDS_CAP),
+    ),
   };
 }
 
 /**
- * Slip view = posted payroll record. Net stays posted (list Net = slip Net).
- * When payroll omitted TDS, show computed month Tax as a display-only Deduction (B)
- * line — same treatment as Other/Allowance (visible, not in Total Deduction / Net).
+ * Slip view = single source of truth for Deduction (B), Tax, and Net Payable.
+ * India default: Tax is always in Deduction (B) and Net = Gross − Total (B).
+ * When payroll omitted TDS, inject computed month Tax into (B) and reduce Net.
+ * Other/Allowance is labeled "(none)" when unused and never summed.
  */
 export function buildPayslipView(slip: PayslipRecord, ctx: PayslipPdfContext) {
   let figures = payslipFigures(slip, ctx.structureParts);
   const regime = (slip.taxRegime === "old" || ctx.taxRegime === "old" ? "old" : "new") as TaxRegime;
-  // Use the API projection only when YTD also came from the API — otherwise the two
-  // halves of the card disagree (different gap-fill / TDS treatment).
-  const fromApi = ctx.ytdFromApi === false ? null : projectionFromApi(slip, figures, regime);
-  const projection = fromApi ?? payslipProjection(figures, ctx, regime);
+  // API-first: valid fy_summary projection is authoritative — no client TDS Math.max override.
+  const apiProj = ctx.ytdFromApi === false ? null : projectionFromApi(slip, figures, regime);
+  const clientProj = payslipProjection(figures, ctx, regime);
+  const projection = apiProj ?? clientProj;
   const hasTaxLine = figures.deductions.some((row) => isTdsLabel(row.label));
+  // Prefer API month_tds (via projectionFromApi / ctx.effectiveMonthTds) over heuristic share.
   const displayTax = Math.max(0, Math.round(Number(projection.monthTds ?? 0)));
   // Tax row is always present (₹0.00 when nothing is deducted this month).
+  // Fold into Net Payable so Net = Gross − Deduction (B) including Tax.
   if (!hasTaxLine) {
+    const nextDed = figures.monthlyDeductions + displayTax;
     figures = {
       ...figures,
       deductions: [...figures.deductions, moneyRow("Tax", displayTax, true)],
-      // monthlyDeductions / net unchanged — display-only estimate
+      monthlyDeductions: nextDed,
+      yearlyDeductions: figures.yearlyDeductions + displayTax,
+      // Always Gross − (B incl. display Tax) — never subtract Tax from a stale ₹0 net.
+      net: Math.max(0, figures.monthlyGross - nextDed),
     };
+  } else {
+    // Posted Tax already in (B): reconcile Net to Gross − Total (B) when drift exists.
+    const expectedNet = Math.max(0, figures.monthlyGross - figures.monthlyDeductions);
+    if (Math.abs(figures.net - expectedNet) > 1) {
+      figures = { ...figures, net: expectedNet };
+    }
   }
-  // Other / Allowance: label always present, amount left empty (never summed).
+  // Other / Allowance: explicit unused label; never summed into Total (B).
   if (!figures.deductions.some((row) => isEmployerLabel(row.label) && /other/i.test(row.label))) {
     figures = {
       ...figures,
       deductions: [
         ...figures.deductions,
-        { ...moneyRow("Other / Allowance", 0, false), blank: true },
+        {
+          label: "Other / Allowance (none)",
+          monthly: 0,
+          yearly: 0,
+          recurring: false,
+          blank: true,
+        },
       ],
     };
   }
-  // YTD Total Deductions / Net must include this month's Tax (API summary already does).
-  // Client-built YTD excludes the display-only Tax, so fold it in to match Projected Deductions.
+  // YTD Total Deductions must include this month's Tax when display-only and client YTD.
+  // Net always = Earnings − Deductions so month-to-month roll-forward cannot drift.
   const foldTax = !hasTaxLine && displayTax > 0 && ctx.ytdFromApi === false;
   const ytdDeductions =
     ctx.ytdDeductions == null ? null : ctx.ytdDeductions + (foldTax ? displayTax : 0);
-  const ytdNet = ctx.ytdNet == null ? null : ctx.ytdNet - (foldTax ? displayTax : 0);
+  const ytdNet =
+    ctx.ytdEarnings != null && ytdDeductions != null
+      ? Math.max(0, Math.round(ctx.ytdEarnings - ytdDeductions))
+      : ctx.ytdNet == null
+        ? null
+        : Math.max(0, ctx.ytdNet - (foldTax ? displayTax : 0));
   return { figures, projection, ytdDeductions, ytdNet };
 }
 
@@ -1269,9 +1700,14 @@ function drawSlipPage(
     ["Employee Name", capitalizeWords(dash(slip.employeeName)), "Employee Code", dash(ctx.employeeCode)],
     ["Designation", dash(ctx.designation), "Department", dash(ctx.department)],
     ["Location", dash(ctx.location), "Date Of Joining", dash(ctx.joiningDate)],
-    ["UAN", dash(ctx.uan), "PAN", dash(ctx.pan)],
-    ["Bank Account Number", dash(ctx.bankAccountNumber), "Bank Name", dash(ctx.bankName)],
-    ["IFSC", dash(ctx.ifsc), "Late Count", fmtDayPdf(figures.lateCount)],
+    ["UAN", masterFieldOrMissing(ctx.uan), "PAN", masterFieldOrMissing(ctx.pan)],
+    [
+      "Bank Account Number",
+      masterFieldOrMissing(ctx.bankAccountNumber),
+      "Bank Name",
+      masterFieldOrMissing(ctx.bankName),
+    ],
+    ["IFSC", masterFieldOrMissing(ctx.ifsc), "Late Count", fmtDayPdf(figures.lateCount)],
     [
       "Total Working Days",
       fmtDayPdf(figures.totalWorkingDays),
@@ -1431,19 +1867,42 @@ function drawSlipPage(
   strokeRect(doc, margin, y, contentW, summaryH);
   y += summaryH + 2;
 
+  const estimatedTds = payslipEstimatedTdsCopy(
+    Math.max(projection.tax.ytdTdsEstimated, ctx.ytdTdsEstimated ?? 0),
+    money,
+  );
+  const ytdRows: Array<[string, string]> = [
+    ["Total Earnings", moneyOrBlank(ctx.ytdEarnings)],
+    ["Total Deductions", moneyOrBlank(ytdDeductions)],
+    ["Net Salary Paid", moneyOrBlank(ytdNet)],
+    [estimatedTds.ytdTaxDeductionLabel, money(projection.tax.ytdTds)],
+  ];
+  if (estimatedTds.estimatedLineLabel) {
+    ytdRows.push([estimatedTds.estimatedLineLabel, money(estimatedTds.estimatedAmount)]);
+  }
+  ytdRows.push(
+    ["PF (Employee)", moneyOrBlank(ctx.ytdPf)],
+    ["Professional Tax", moneyOrBlank(ctx.ytdProfessionalTax)],
+  );
+  const taxRows: Array<[string, string]> = [
+    ["Annual Gross Salary", money(projection.tax.annualGross)],
+    ["Standard Deduction", money(projection.tax.standardDeduction)],
+    ["HRA Exemption", money(projection.tax.hraExemption)],
+    ["Section 80C", money(projection.tax.section80C)],
+    ["Section 80D", money(projection.tax.section80D)],
+    ["Taxable Income", money(projection.tax.taxableIncome)],
+    ["Estimated Annual Tax", money(projection.tax.estimatedAnnualTax)],
+    [estimatedTds.taxSummaryYtdLabel, money(projection.tax.ytdTds)],
+  ];
+  if (estimatedTds.estimatedLineLabel) {
+    taxRows.push([estimatedTds.estimatedLineLabel, money(estimatedTds.estimatedAmount)]);
+  }
+  taxRows.push(["Balance TDS", money(projection.tax.balanceTds)]);
   const columns: Array<{ title: string; subtitle: string; rows: Array<[string, string]> }> = [
     {
       title: "Year To Date",
       subtitle: (ctx.ytdLabel || ctx.yearLabel || "").trim(),
-      rows: [
-        ["Total Earnings", moneyOrBlank(ctx.ytdEarnings)],
-        ["Total Deductions", moneyOrBlank(ytdDeductions)],
-        ["Net Salary Paid", moneyOrBlank(ytdNet)],
-        ["Tax Deduction (TDS)", money(projection.tax.ytdTds)],
-        ["PF (Employee)", moneyOrBlank(ctx.ytdPf)],
-        ["Professional Tax", moneyOrBlank(ctx.ytdProfessionalTax)],
-        ["LOP Deduction", moneyOrBlank(ctx.ytdLop)],
-      ],
+      rows: ytdRows,
     },
     {
       title: "Annual Projection",
@@ -1454,16 +1913,9 @@ function drawSlipPage(
         ["Projected Net Salary", money(projection.net)],
         ["Projected TDS", money(projection.tdsYear)],
         ["Balance Months", String(ctx.monthsLeft)],
+        ["Estimated Remaining TDS", money(projection.nextTds)],
         [
-          ctx.monthsLeft === 1
-            ? "TDS, Next Month"
-            : `TDS, Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`,
-          money(projection.nextTds),
-        ],
-        [
-          ctx.monthsLeft === 1
-            ? "Net, Next Month"
-            : `Net, Next ${ctx.nextMonths.length || ctx.monthsLeft} Months`,
+          "Estimated Remaining Net",
           projection.nextNet == null ? "—" : money(projection.nextNet),
         ],
       ],
@@ -1471,17 +1923,7 @@ function drawSlipPage(
     {
       title: "Tax Summary",
       subtitle: "",
-      rows: [
-        ["Annual Gross Salary", money(projection.tax.annualGross)],
-        ["Standard Deduction", money(projection.tax.standardDeduction)],
-        ["HRA Exemption", money(projection.tax.hraExemption)],
-        ["Section 80C", money(projection.tax.section80C)],
-        ["Section 80D", money(projection.tax.section80D)],
-        ["Taxable Income", money(projection.tax.taxableIncome)],
-        ["Estimated Annual Tax", money(projection.tax.estimatedAnnualTax)],
-        ["TDS Deducted (YTD)", money(projection.tax.ytdTds)],
-        ["Balance TDS", money(projection.tax.balanceTds)],
-      ],
+      rows: taxRows,
     },
   ];
   const columnHeadH = 6.4;
@@ -1540,8 +1982,14 @@ function drawSlipPage(
   doc.text("Amount", margin + contentW - 1.4, y + nextHeadH - 1.6, { align: "right" });
   gridLine(doc, margin, y + nextHeadH, margin + contentW, y + nextHeadH);
   gridLine(doc, nextValueX, y, nextValueX, y + nextH);
-  const nextMonthTds =
-    nextRows.length > 0 ? Math.round(projection.nextTds / nextRows.length) : 0;
+  const nextSchedule =
+    projection.nextTdsSchedule && projection.nextTdsSchedule.length === nextRows.length
+      ? projection.nextTdsSchedule
+      : distributeExactRupees(
+          projection.nextTds,
+          Math.max(ctx.monthsLeft, nextRows.length || 0),
+        ).slice(0, nextRows.length);
+  const nextShownTotal = nextSchedule.reduce((sum, amount) => sum + amount, 0);
   if (!nextRows.length) {
     doc.setFont("helvetica", "normal");
     doc.text("—", margin + 1.4, y + nextHeadH + nextRowH - 1.5);
@@ -1554,7 +2002,9 @@ function drawSlipPage(
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
       doc.text(monthName(key), margin + 1.4, baseline);
-      doc.text(money(nextMonthTds), margin + contentW - 1.4, baseline, { align: "right" });
+      doc.text(money(nextSchedule[index] ?? 0), margin + contentW - 1.4, baseline, {
+        align: "right",
+      });
     });
   }
   const totalTop = y + nextHeadH + Math.max(nextRows.length, 1) * nextRowH;
@@ -1562,7 +2012,7 @@ function drawSlipPage(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
   doc.text("Total", margin + 1.4, totalTop + nextRowH - 1.5);
-  doc.text(money(projection.nextTds), margin + contentW - 1.4, totalTop + nextRowH - 1.5, {
+  doc.text(money(nextShownTotal), margin + contentW - 1.4, totalTop + nextRowH - 1.5, {
     align: "right",
   });
   strokeRect(doc, margin, y, contentW, nextH);
@@ -1571,16 +2021,20 @@ function drawSlipPage(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(90);
-  const notes = [
+  const baseNotes = [
     "This is a system generated payslip and does not require a signature.",
     "Salary is processed based on attendance and company policies.",
     "Tax calculations are based on current declarations and may change subject to actual investments.",
     "For any discrepancies, contact HR within 7 days.",
   ];
+  const notes = estimatedTds.auditNote
+    ? [...baseNotes.slice(0, 3), estimatedTds.auditNote, baseNotes[3]]
+    : baseNotes;
   for (const note of notes) {
-    ensure(4);
-    doc.text(note, margin, y);
-    y += 3.1;
+    const lines = doc.splitTextToSize(note, contentW);
+    ensure(lines.length * 3.1 + 0.5);
+    doc.text(lines, margin, y);
+    y += lines.length * 3.1;
   }
   doc.setTextColor(0);
 }
@@ -1596,16 +2050,22 @@ export async function downloadPayslipPdf(
   slip: PayslipRecord,
   ctx: PayslipPdfContext,
   fileName?: string,
-): Promise<void> {
+): Promise<{ slipId: string; monthTds: number }> {
+  const { projection } = buildPayslipView(slip, ctx);
   const doc = createPayslipPdf(slip, ctx);
   doc.save(fileName || `${slip.payslipCode || "salary-slip"}.pdf`);
+  return { slipId: slip.id, monthTds: Math.max(0, Math.round(projection.monthTds)) };
 }
 
 export async function downloadPayslipsPdf(
   rows: Array<{ slip: PayslipRecord; ctx: PayslipPdfContext }>,
   fileName: string,
-): Promise<void> {
-  if (!rows.length) return;
+): Promise<Array<{ slipId: string; monthTds: number }>> {
+  if (!rows.length) return [];
+  const taxRows = rows.map(({ slip, ctx }) => {
+    const { projection } = buildPayslipView(slip, ctx);
+    return { slipId: slip.id, monthTds: Math.max(0, Math.round(projection.monthTds)) };
+  });
   const doc = createPayslipPdf(rows[0].slip, rows[0].ctx);
   rows.slice(1).forEach((row) => {
     doc.addPage();
@@ -1613,4 +2073,5 @@ export async function downloadPayslipsPdf(
     drawSlipPage(doc, row.slip, row.ctx, logo);
   });
   doc.save(fileName);
+  return taxRows;
 }

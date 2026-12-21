@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { PayslipRecord } from "@/types/payroll-management";
+import { monthLabel } from "@/types/payroll-management";
 import {
   buildPayslipView,
   createPayslipPdf,
+  distributeExactRupees,
+  payslipEstimatedTdsCopy,
   payslipFigures,
   payslipPdfContext,
   monthlyTdsByIncomeShare,
@@ -12,7 +15,9 @@ import {
   resolveTotalWorkingDays,
   type PayslipPdfContext,
 } from "@/utils/payslip-pdf";
+import { calculatePf } from "@/lib/payroll-statutory";
 import { tdsForTheYear } from "@/lib/salary-structure-excel";
+import { formatInrPdf } from "@/utils/purchase-order-amount-words";
 
 function slip(overrides: Partial<PayslipRecord> = {}): PayslipRecord {
   return {
@@ -80,6 +85,7 @@ function context(overrides: Partial<PayslipPdfContext> = {}): PayslipPdfContext 
     ytdDeductions: 3800,
     ytdNet: 66200,
     ytdTds: null,
+    ytdTdsEstimated: null,
     ytdPf: 3600,
     ytdProfessionalTax: 200,
     ytdLop: null,
@@ -420,7 +426,7 @@ describe("payslipProjection", () => {
       ytdLop: 3283,
       ytdMonths: 1,
       monthsLeft: 4,
-      nextMonths: ["2026-12", "2027-01", "2027-02", "2027-03"],
+      nextMonths: ["2026-12", "2027-01", "2027-02"],
       yearLabel: "April 2026 – March 2027",
       ytdLabel: "April 2026 – November 2026",
     });
@@ -429,7 +435,8 @@ describe("payslipProjection", () => {
     expect(projection.earnings).not.toBe(2360717);
     expect(projection.tax.estimatedAnnualTax).not.toBe(282286);
     expect(projection.tax.annualGross).toBe(projection.earnings);
-    expect(ctx.nextMonths).toHaveLength(4);
+    expect(ctx.nextMonths).toHaveLength(3);
+    expect(projection.nextTdsSchedule).toHaveLength(3);
   });
 
   it("aggregates YTD from multiple processed slips (Scenario B)", () => {
@@ -512,7 +519,8 @@ describe("payslipProjection", () => {
     expect(ctx.ytdEarnings).toBe(197000 * 3 + 193717);
     expect(ctx.ytdTds).toBe(10000 * 3 + 56458);
     expect(ctx.monthsLeft).toBe(4);
-    expect(ctx.nextMonths).toEqual(["2026-12", "2027-01", "2027-02", "2027-03"]);
+    // Next Months TDS table capped at 3 (full FY remainder still in monthsLeft).
+    expect(ctx.nextMonths).toEqual(["2026-12", "2027-01", "2027-02"]);
     // Joined 11 Aug 2026 → projection/YTD labels start August, not April.
     expect(ctx.projectionLabel).toBe("August 2026 – March 2027");
     expect(ctx.ytdLabel).toBe("August 2026 – November 2026");
@@ -588,10 +596,11 @@ describe("payslipProjection", () => {
       ytdLabel: "April 2026 – September 2026",
     });
     const { figures, projection } = buildPayslipView(high, ctx);
-    // Computed Tax is display-only in Deduction (B); Net / Total Deduction stay posted.
+    // Computed Tax is in Deduction (B) and folded into Net Payable (Gross − B).
     expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
-    expect(figures.net).toBe(high.net);
-    expect(figures.monthlyDeductions).toBe(1800);
+    expect(figures.monthlyDeductions).toBe(1800 + projection.monthTds);
+    expect(figures.net).toBe(high.net - projection.monthTds);
+    expect(figures.net).toBe(figures.monthlyGross - figures.monthlyDeductions);
     expect(projection.earnings).toBe(197000 * 5 + 197000 * 6);
     expect(projection.monthTds).toBeGreaterThan(0);
     expect(projection.tax.annualGross).toBe(projection.earnings);
@@ -643,10 +652,10 @@ describe("payslipProjection", () => {
     expect(projection.tax.balanceTds).toBe(
       Math.max(0, projection.tax.estimatedAnnualTax - 78750),
     );
-    expect(projection.nextTds).toBe(
-      Math.round(projection.tax.balanceTds / 3) * 3 ||
-        Math.ceil(projection.tax.balanceTds / 3) * 3,
-    );
+    // Next Months TDS total equals Balance TDS exactly (no ceil×n drift).
+    expect(projection.nextTds).toBe(projection.tax.balanceTds);
+    const schedule = distributeExactRupees(projection.tax.balanceTds, 3);
+    expect(schedule.reduce((a, b) => a + b, 0)).toBe(projection.tax.balanceTds);
   });
 
   it("excludes void/draft slips from YTD (Scenario F)", () => {
@@ -781,12 +790,12 @@ describe("payslipProjection", () => {
     const { figures, projection } = view;
     expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
     const other = figures.deductions.find((row) => /other/i.test(row.label));
-    expect(other?.label).toBe("Other / Allowance");
+    expect(other?.label).toBe("Other / Allowance (none)");
     expect(other?.blank).toBe(true);
     expect(payslipRowAmount(other!, (n) => `Rs. ${n}`)).toBe("");
     expect(figures.deductions[figures.deductions.length - 1]).toBe(other);
-    expect(figures.monthlyDeductions).toBe(3000);
-    expect(figures.net).toBe(194000);
+    expect(figures.monthlyDeductions).toBe(3000 + projection.monthTds);
+    expect(figures.net).toBe(194000 - projection.monthTds);
     expect(projection.monthTds).toBeGreaterThan(0);
     expect(projection.earnings).toBe((ctx.ytdEarnings ?? 0) + 197000 * 4);
     // YTD Total Deductions = 4 months PF + this month's Tax; Projected = YTD + 4×PF + balance TDS.
@@ -816,7 +825,7 @@ describe("payslipProjection", () => {
     );
     expect(projection.monthTds).toBe(0);
     const labels = figures.deductions.map((row) => row.label);
-    expect(labels).toEqual(["Employee PF", "Tax", "Other / Allowance"]);
+    expect(labels).toEqual(["Employee PF", "Tax", "Other / Allowance (none)"]);
     expect(figures.deductions.find((row) => row.label === "Tax")?.monthly).toBe(0);
     expect(figures.monthlyDeductions).toBe(1096);
   });
@@ -921,5 +930,829 @@ describe("payslipProjection", () => {
     expect(projection.earnings).toBe(1572717);
     expect(projection.tax.estimatedAnnualTax).toBe(108844);
     expect(projection.monthTds).toBe(20000);
+    expect(projection.nextTds).toBe(22844);
+    // Schedule shows next 3 installments only; full Balance TDS stays on nextTds.
+    const full = distributeExactRupees(22844, 4);
+    expect(projection.nextTdsSchedule).toEqual(full.slice(0, 3));
+    expect((projection.nextTdsSchedule ?? []).reduce((a, b) => a + b, 0)).toBe(
+      full.slice(0, 3).reduce((a, b) => a + b, 0),
+    );
   });
 });
+
+describe("distributeExactRupees", () => {
+  it("sums exactly to Balance TDS with no ceil drift", () => {
+    expect(distributeExactRupees(22844, 4).reduce((a, b) => a + b, 0)).toBe(22844);
+    expect(distributeExactRupees(100, 3)).toEqual([34, 33, 33]);
+    expect(distributeExactRupees(0, 5)).toEqual([0, 0, 0, 0, 0]);
+  });
+});
+
+describe("Sep 2026 split-month PF period inputs", () => {
+  it("uses cycle periodStart/periodEnd (21→20) not calendar Sep 1–30", () => {
+    const wage = 137000;
+    const cycle = calculatePf(wage, "2026-08-21", "2026-09-20", 30);
+    const calendar = calculatePf(wage, "2026-09-01", "2026-09-30", 30);
+    expect(cycle.eePf).not.toBe(calendar.eePf);
+    const figures = payslipFigures(
+      slip({
+        month: "2026-09",
+        periodStart: "2026-08-21",
+        periodEnd: "2026-09-20",
+        payableDays: 30,
+        periodDays: 30,
+        earnings: [
+          { label: "Basic", amount: 120000 },
+          { label: "HRA", amount: 60000 },
+          { label: "Special Allowance", amount: 17000 },
+        ],
+        deductions: [{ label: "Employee PF", amount: cycle.eePf }],
+        gross: 197000,
+        totalDeductions: cycle.eePf,
+        net: 197000 - cycle.eePf,
+        employerContribution: cycle.erEps + cycle.erEpf,
+      }),
+    );
+    // Employer EPS+EPF on the slip must match cycle-period calculatePf, not calendar month.
+    expect(figures.employerEps + figures.employerEpf).toBe(cycle.erEps + cycle.erEpf);
+    expect(figures.employerEps + figures.employerEpf).not.toBe(
+      calendar.erEps + calendar.erEpf,
+    );
+  });
+});
+
+describe("YTD Tax label + Net/Deduction (B) consistency", () => {
+  it("includes renamed Tax label in YTD TDS rollup", () => {
+    const aug = slip({
+      id: "a",
+      employeeCode: "VPL5381",
+      month: "2026-08",
+      status: "issued",
+      gross: 131333,
+      totalDeductions: 1800,
+      net: 129533,
+      deductions: [{ label: "Employee PF", amount: 1800 }],
+    });
+    const sep = slip({
+      id: "b",
+      employeeCode: "VPL5381",
+      month: "2026-09",
+      status: "issued",
+      gross: 197000,
+      totalDeductions: 11955,
+      net: 185045,
+      deductions: [
+        { label: "Employee PF", amount: 1955 },
+        { label: "Tax", amount: 10000 },
+      ],
+    });
+    const oct = slip({
+      id: "c",
+      employeeCode: "VPL5381",
+      month: "2026-10",
+      status: "issued",
+      gross: 197000,
+      totalDeductions: 23000,
+      net: 174000,
+      deductions: [
+        { label: "Employee PF", amount: 3000 },
+        { label: "Tax", amount: 20000 },
+      ],
+    });
+    const ctx = payslipPdfContext(
+      oct,
+      [],
+      [
+        {
+          id: "emp-1",
+          employeeCode: "VPL5381",
+          displayName: "Navin",
+          joiningDate: "2026-08-11",
+          departmentName: "Technical",
+          designationName: "VP",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "co-1",
+          companyName: "Co",
+          extension: {
+            employment: { joiningDate: "2026-08-11", employmentType: "permanent", location: "Delhi" },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: { incomeTaxRegime: "new" },
+          },
+        } as never,
+      ],
+      [
+        {
+          id: "co-1",
+          legalName: "Co",
+          companyName: "Co",
+          pan: "",
+          tan: "",
+          logoUrl: "",
+          addressLines: [],
+          fiscalStartMonth: 4,
+        },
+      ],
+      [aug, sep, oct],
+    );
+    expect(ctx.ytdTds).toBe(10000 + 20000);
+  });
+
+  it("keeps Net Payable = Gross − Deduction (B) when Tax is posted", () => {
+    const withTax = slip({
+      month: "2026-10",
+      gross: 197000,
+      totalDeductions: 23000,
+      net: 174000,
+      deductions: [
+        { label: "Employee PF", amount: 3000 },
+        { label: "Income Tax (TDS)", amount: 20000 },
+      ],
+      earnings: [
+        { label: "Basic", amount: 120000 },
+        { label: "HRA", amount: 60000 },
+        { label: "Special Allowance", amount: 17000 },
+      ],
+    });
+    const { figures } = buildPayslipView(withTax, context({ monthsLeft: 5, ytdTds: 30000 }));
+    expect(figures.deductions.some((row) => row.label === "Tax")).toBe(true);
+    expect(figures.monthlyDeductions).toBe(23000);
+    expect(figures.net).toBe(figures.monthlyGross - figures.monthlyDeductions);
+  });
+});
+
+describe("VPL5381 Aug–Dec 2026 YTD TDS cumulative", () => {
+  const taxes = [4967, 16729, 19517, 21894, 26840] as const;
+  const months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] as const;
+
+  function navinSlips(): PayslipRecord[] {
+    return months.map((month, i) => {
+      const tax = taxes[i];
+      const pf = month === "2026-08" ? 1800 : month === "2026-09" ? 1955 : 3000;
+      const gross = month === "2026-08" ? 71612 : 222000;
+      return slip({
+        id: `navin-${month}`,
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        employeeName: "Navin Narayanan Nair",
+        month,
+        monthLabel: monthLabel(month),
+        status: "issued",
+        gross,
+        totalDeductions: pf + tax,
+        net: gross - pf - tax,
+        deductions: [
+          { label: "Employee PF", amount: pf },
+          { label: "Tax", amount: tax },
+        ],
+        earnings: [
+          { label: "Basic", amount: Math.round(gross * 0.55) },
+          { label: "HRA", amount: Math.round(gross * 0.27) },
+          { label: "Special Allowance", amount: gross - Math.round(gross * 0.55) - Math.round(gross * 0.27) },
+        ],
+        periodStart:
+          month === "2026-09"
+            ? "2026-08-21"
+            : undefined,
+        periodEnd: month === "2026-09" ? "2026-09-20" : undefined,
+      });
+    });
+  }
+
+  it("Dec YTD TDS = sum of Aug–Dec Tax (₹89,947), not current month only", () => {
+    const all = navinSlips();
+    const dec = all[4];
+    const ctx = payslipPdfContext(
+      dec,
+      [],
+      [
+        {
+          id: "emp-navin",
+          employeeCode: "VPL5381",
+          displayName: "Navin Narayanan Nair",
+          joiningDate: "2026-08-11",
+          departmentName: "Technical",
+          designationName: "VP",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "co-1",
+          companyName: "Co",
+          extension: {
+            employment: { joiningDate: "2026-08-11", employmentType: "permanent", location: "Delhi" },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: { incomeTaxRegime: "new" },
+          },
+        } as never,
+      ],
+      [
+        {
+          id: "co-1",
+          legalName: "Co",
+          companyName: "Co",
+          pan: "",
+          tan: "",
+          logoUrl: "",
+          addressLines: [],
+          fiscalStartMonth: 4,
+        },
+      ],
+      all,
+    );
+    const expectedYtdTds = taxes.reduce((a, b) => a + b, 0);
+    expect(expectedYtdTds).toBe(89947);
+    expect(ctx.ytdTds).toBe(89947);
+    const { projection, ytdDeductions, ytdNet } = buildPayslipView(dec, ctx);
+    expect(projection.tax.ytdTds).toBe(89947);
+    expect(projection.tax.balanceTds).toBe(
+      Math.max(0, projection.tax.estimatedAnnualTax - 89947),
+    );
+    expect(projection.nextTds).toBe(projection.tax.balanceTds);
+    // YTD deductions include cumulative Tax (not PF_YTD + current Tax only).
+    const pfYtd = 1800 + 1955 + 3000 + 3000 + 3000;
+    expect(ytdDeductions).toBeGreaterThanOrEqual(pfYtd + expectedYtdTds - 5);
+    expect(ytdNet).not.toBeNull();
+    expect((ytdDeductions ?? 0) + (ytdNet ?? 0)).toBeCloseTo(ctx.ytdEarnings ?? 0, -1);
+  });
+
+  it("reconstructs cumulative YTD TDS when Tax was never stored on slip JSON", () => {
+    // Real bug: Tax is PDF-injected only — stored deductions are PF-only, net = gross − PF.
+    const all = months.map((month, i) => {
+      const pf = month === "2026-08" ? 1800 : month === "2026-09" ? 1955 : 3000;
+      const gross =
+        month === "2026-08"
+          ? 71612
+          : month === "2026-11"
+            ? 211258
+            : month === "2026-12"
+              ? 207200
+              : 222000;
+      return slip({
+        id: `navin-notax-${month}`,
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        employeeName: "Navin Narayanan Nair",
+        month,
+        monthLabel: monthLabel(month),
+        status: "issued",
+        gross,
+        totalDeductions: pf,
+        net: gross - pf,
+        deductions: [{ label: "Employee PF", amount: pf }],
+        earnings: [
+          { label: "Basic", amount: Math.round(gross * 0.55) },
+          { label: "HRA", amount: Math.round(gross * 0.27) },
+          {
+            label: "Special Allowance",
+            amount: gross - Math.round(gross * 0.55) - Math.round(gross * 0.27),
+          },
+        ],
+      });
+    });
+    const dec = all[4];
+    const ctx = payslipPdfContext(
+      dec,
+      [],
+      [
+        {
+          id: "emp-navin",
+          employeeCode: "VPL5381",
+          displayName: "Navin Narayanan Nair",
+          joiningDate: "2026-08-11",
+          departmentName: "Technical",
+          designationName: "VP",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "co-1",
+          companyName: "Co",
+          extension: {
+            employment: {
+              joiningDate: "2026-08-11",
+              employmentType: "permanent",
+              location: "Delhi",
+            },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: { incomeTaxRegime: "new" },
+          },
+        } as never,
+      ],
+      [
+        {
+          id: "co-1",
+          legalName: "Co",
+          companyName: "Co",
+          pan: "",
+          tan: "",
+          logoUrl: "",
+          addressLines: [],
+          fiscalStartMonth: 4,
+        },
+      ],
+      all,
+    );
+    // Must not collapse to Dec-only Tax (~26k); cumulative across Aug–Dec.
+    expect(ctx.ytdTds).toBeGreaterThan(50000);
+    expect(ctx.effectiveMonthTds).toBeGreaterThan(0);
+    const { projection, figures, ytdDeductions } = buildPayslipView(dec, ctx);
+    expect(projection.tax.ytdTds).toBe(ctx.ytdTds);
+    const monthTax =
+      figures.deductions.find((r) => r.label === "Tax" || /tds/i.test(r.label))?.monthly ?? 0;
+    expect(projection.tax.ytdTds).toBeGreaterThan(monthTax);
+    expect(projection.tax.balanceTds).toBe(
+      Math.max(0, projection.tax.estimatedAnnualTax - (projection.tax.ytdTds ?? 0)),
+    );
+    const pfYtd = 1800 + 1955 + 3000 + 3000 + 3000;
+    // YTD deductions = PF_YTD + prior reconstructed Tax + current display Tax.
+    expect(ytdDeductions).toBeGreaterThanOrEqual(pfYtd + (ctx.ytdTds ?? 0) - 5);
+  });
+
+  it("keeps API fy_summary TDS when client pool reconstructs a higher figure", () => {
+    const all = navinSlips();
+    const dec = {
+      ...all[4],
+      fySummary: {
+        ytd: {
+          earnings: 900000,
+          deductions: 3000 + 26840,
+          net: 870000,
+          tds: 26840,
+          tds_estimated: 0,
+          pf_employee: 12755,
+          months: 5,
+        },
+        projection: {
+          earnings: 1600000,
+          deductions: 200000,
+          net: 1400000,
+          tds_year: 120000,
+          month_tds: 26840,
+          balance_months: 3,
+          remaining_tds_total: 93000,
+          next_months: ["2027-01", "2027-02", "2027-03"],
+        },
+        tax: {
+          regime: "new",
+          annual_gross: 1600000,
+          standard_deduction: 75000,
+          estimated_annual_tax: 120000,
+          ytd_tds: 26840,
+          ytd_tds_estimated: 0,
+          balance_tds: 93160,
+        },
+      },
+    };
+    const ctx = payslipPdfContext(
+      dec,
+      [],
+      [
+        {
+          id: "emp-navin",
+          employeeCode: "VPL5381",
+          displayName: "Navin",
+          joiningDate: "2026-08-11",
+          departmentName: "Technical",
+          designationName: "VP",
+          locationName: "Delhi",
+          employmentType: "permanent",
+          companyId: "co-1",
+          companyName: "Co",
+          extension: {
+            employment: { joiningDate: "2026-08-11", employmentType: "permanent", location: "Delhi" },
+            governmentIds: {},
+            bank: {},
+            companyBank: {},
+            salary: { incomeTaxRegime: "new" },
+          },
+        } as never,
+      ],
+      [
+        {
+          id: "co-1",
+          legalName: "Co",
+          companyName: "Co",
+          pan: "",
+          tan: "",
+          logoUrl: "",
+          addressLines: [],
+          fiscalStartMonth: 4,
+        },
+      ],
+      all,
+    );
+    // API-first: do not Math.max client reconstruct over fy_summary.
+    expect(ctx.ytdFromApi).toBe(true);
+    expect(ctx.ytdTds).toBe(26840);
+    const { projection } = buildPayslipView(dec, ctx);
+    expect(projection.tax.ytdTds).toBe(26840);
+    expect(projection.tax.balanceTds).toBe(93160);
+  });
+});
+
+describe("Sep 2026 EE/ER PF parity without stored period dates", () => {
+  it("falls back to 21→20 cycle so ER matches EE wage base", () => {
+    const wage = 137000;
+    const cycle = calculatePf(wage, "2026-08-21", "2026-09-20", 30);
+    const figures = payslipFigures(
+      slip({
+        month: "2026-09",
+        // No periodStart/End — must still use cutover cycle, not calendar Sep.
+        payableDays: 30,
+        periodDays: 30,
+        earnings: [
+          { label: "Basic", amount: 120000 },
+          { label: "HRA", amount: 60000 },
+          { label: "Special Allowance", amount: 17000 },
+        ],
+        deductions: [{ label: "Employee PF", amount: cycle.eePf }],
+        gross: 197000,
+        totalDeductions: cycle.eePf,
+        net: 197000 - cycle.eePf,
+        employerContribution: 2360, // stale calendar EE — must not drive EPS/EPF lines
+      }),
+    );
+    expect(figures.employerEps + figures.employerEpf).toBe(cycle.erEps + cycle.erEpf);
+    expect(figures.employerEps + figures.employerEpf).not.toBe(2360);
+  });
+});
+
+describe("payslip INR formatting", () => {
+  it("formats thousands with commas not dots", () => {
+    expect(formatInrPdf(3000)).toBe("3,000.00");
+    expect(formatInrPdf(3000)).not.toMatch(/3\.000/);
+    expect(formatInrPdf(89947)).toBe("89,947.00");
+  });
+});
+
+describe("VPL5381 API-first PDF path (Aug–Dec 2026)", () => {
+  const structure = { basic: 135000, hra: 67500, specialAllowance: 19500 };
+  const joining = {
+    id: "emp-navin",
+    employeeCode: "VPL5381",
+    displayName: "Navin Narayanan Nair",
+    joiningDate: "2026-08-11",
+    departmentName: "Technical",
+    designationName: "VP",
+    locationName: "Delhi",
+    employmentType: "permanent",
+    companyId: "co-1",
+    companyName: "Co",
+    extension: {
+      employment: {
+        joiningDate: "2026-08-11",
+        employmentType: "permanent",
+        location: "Delhi",
+      },
+      governmentIds: {},
+      bank: {},
+      companyBank: {},
+      salary: { incomeTaxRegime: "new" },
+    },
+  } as never;
+  const company = {
+    id: "co-1",
+    legalName: "Co",
+    companyName: "Co",
+    pan: "",
+    tan: "",
+    logoUrl: "",
+    addressLines: [],
+    fiscalStartMonth: 4,
+  };
+
+  function navinLivePool() {
+    return [
+      slip({
+        id: "013",
+        payslipCode: "PAYS-000013",
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        month: "2026-08",
+        monthLabel: "August 2026",
+        status: "issued",
+        lopDays: 21,
+        payableDays: 9,
+        periodDays: 30,
+        earnings: [
+          { label: "Basic", amount: 40500 },
+          { label: "HRA", amount: 20250 },
+          { label: "Special Allowance", amount: 5850 },
+        ],
+        deductions: [{ label: "Employee PF", amount: 1800 }],
+        gross: 66600,
+        totalDeductions: 1800,
+        net: 64800,
+      }),
+      slip({
+        id: "014",
+        payslipCode: "PAYS-000014",
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        month: "2026-09",
+        status: "issued",
+        earnings: [
+          { label: "Basic", amount: 135000 },
+          { label: "HRA", amount: 67500 },
+          { label: "Special Allowance", amount: 19500 },
+        ],
+        deductions: [
+          { label: "Employee PF", amount: 1955 },
+          { label: "Income Tax (TDS)", amount: 16616 },
+        ],
+        gross: 222000,
+        totalDeductions: 18571,
+        net: 203429,
+      }),
+      slip({
+        id: "015",
+        payslipCode: "PAYS-000015",
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        month: "2026-10",
+        status: "issued",
+        deductions: [
+          { label: "Employee PF", amount: 3000 },
+          { label: "Income Tax (TDS)", amount: 16616 },
+        ],
+        gross: 222000,
+        totalDeductions: 19616,
+        net: 202384,
+      }),
+      slip({
+        id: "016",
+        payslipCode: "PAYS-000016",
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        month: "2026-11",
+        status: "issued",
+        lopDays: 1.5,
+        payableDays: 28.5,
+        periodDays: 30,
+        deductions: [
+          { label: "Employee PF", amount: 3000 },
+          { label: "Income Tax (TDS)", amount: 14886 },
+        ],
+        gross: 210900,
+        totalDeductions: 17886,
+        net: 193014,
+      }),
+      slip({
+        id: "017",
+        payslipCode: "PAYS-000017",
+        employeeId: "emp-navin",
+        employeeCode: "VPL5381",
+        month: "2026-12",
+        status: "issued",
+        lopDays: 1,
+        payableDays: 29,
+        periodDays: 30,
+        earnings: [
+          { label: "Basic", amount: 130500 },
+          { label: "HRA", amount: 65250 },
+          { label: "Special Allowance", amount: 18850 },
+        ],
+        deductions: [
+          { label: "Employee PF", amount: 3000 },
+          { label: "Income Tax (TDS)", amount: 15461 },
+        ],
+        gross: 214600,
+        totalDeductions: 18461,
+        net: 196139,
+      }),
+    ];
+  }
+
+  it("PAYS-000013 injects API month_tds 4,780 — not heuristic 14,539", () => {
+    const pool = navinLivePool();
+    const aug = {
+      ...pool[0],
+      fySummary: {
+        fiscal_start_month: 4,
+        tax_regime: "new",
+        ytd: {
+          earnings: 66600,
+          deductions: 6580,
+          net: 60020,
+          tds: 4780,
+          tds_estimated: 4780,
+          pf_employee: 1800,
+          lop: 155400,
+          months: 1,
+        },
+        projection: {
+          earnings: 1620600,
+          deductions: 130710,
+          net: 1489890,
+          tds_year: 116310,
+          month_tds: 4780,
+          balance_months: 7,
+          remaining_tds_total: 111530,
+          next_months: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
+        },
+        tax: {
+          regime: "new",
+          estimated_annual_tax: 116310,
+          ytd_tds: 4780,
+          ytd_tds_estimated: 4780,
+          balance_tds: 111530,
+        },
+      },
+    };
+    const ctx = payslipPdfContext(aug, [], [joining], [company], [aug], structure);
+    expect(ctx.ytdFromApi).toBe(true);
+    expect(ctx.effectiveMonthTds).toBe(4780);
+    expect(ctx.ytdTds).toBe(4780);
+    expect(ctx.ytdTdsEstimated).toBe(4780);
+    expect(ctx.ytdDeductions).toBe(6580);
+    expect(ctx.ytdLop).toBe(155400);
+    const { figures, projection, ytdDeductions } = buildPayslipView(aug, ctx);
+    const taxLine = figures.deductions.find((r) => r.label === "Tax" || /tds/i.test(r.label));
+    expect(taxLine?.monthly).toBe(4780);
+    expect(taxLine?.monthly).not.toBe(14539);
+    expect(projection.monthTds).toBe(4780);
+    expect(projection.tax.ytdTds).toBe(4780);
+    expect(ytdDeductions).toBe(6580);
+    expect(ytdDeductions).not.toBe(6580 + 155400);
+  });
+
+  it("PAYS-000017 matches live API YTD / projection / tax (no LOP in deductions)", () => {
+    const pool = navinLivePool();
+    const dec = {
+      ...pool[4],
+      fySummary: {
+        fiscal_start_month: 4,
+        tax_regime: "new",
+        ytd_label: "August 2026 – December 2026",
+        projection_label: "August 2026 – March 2027",
+        ytd: {
+          earnings: 936100,
+          deductions: 81114,
+          net: 854986,
+          tds: 68359,
+          tds_estimated: 4780,
+          tds_includes_estimated: true,
+          pf_employee: 12755,
+          lop: 173900,
+          months: 5,
+        },
+        projection: {
+          earnings: 1602100,
+          deductions: 135185,
+          net: 1466915,
+          tds_year: 113430,
+          month_tds: 15461,
+          balance_months: 3,
+          remaining_tds_total: 45071,
+          remaining_net_total: 611965,
+          next_months: ["2027-01", "2027-02", "2027-03"],
+        },
+        tax: {
+          regime: "new",
+          annual_gross: 1602100,
+          standard_deduction: 75000,
+          estimated_annual_tax: 113430,
+          ytd_tds: 68359,
+          ytd_tds_estimated: 4780,
+          ytd_tds_includes_estimated: true,
+          balance_tds: 45071,
+        },
+      },
+    };
+    const ctx = payslipPdfContext(dec, [], [joining], [company], pool, structure);
+    expect(ctx.ytdFromApi).toBe(true);
+    expect(ctx.ytdDeductions).toBe(81114);
+    expect(ctx.ytdDeductions).not.toBe(255050);
+    expect(ctx.ytdNet).toBe(854986);
+    expect(ctx.ytdTds).toBe(68359);
+    expect(ctx.ytdTdsEstimated).toBe(4780);
+    expect(ctx.ytdLop).toBe(173900);
+    const { projection, ytdDeductions, ytdNet } = buildPayslipView(dec, ctx);
+    expect(ytdDeductions).toBe(81114);
+    expect(ytdNet).toBe(854986);
+    expect(projection.tax.ytdTds).toBe(68359);
+    expect(projection.tax.ytdTdsEstimated).toBe(4780);
+    expect(projection.tax.balanceTds).toBe(45071);
+    expect(projection.deductions).toBe(135185);
+    expect(projection.net).toBe(1466915);
+    expect(projection.deductions).not.toBe(309085);
+  });
+
+  it("strips LOP-inflated API deductions back to cash EE", () => {
+    const pool = navinLivePool();
+    const dec = {
+      ...pool[4],
+      fySummary: {
+        ytd: {
+          earnings: 936100,
+          // Bug shape: cash 81,114 + LOP 1,73,900
+          deductions: 255014,
+          net: 681086,
+          tds: 68359,
+          pf_employee: 12755,
+          lop: 173900,
+          months: 5,
+        },
+        projection: {
+          earnings: 1602100,
+          deductions: 309085,
+          net: 1293015,
+          tds_year: 113430,
+          month_tds: 15461,
+          balance_months: 3,
+          remaining_tds_total: 45071,
+          next_months: ["2027-01", "2027-02", "2027-03"],
+        },
+        tax: {
+          estimated_annual_tax: 113430,
+          ytd_tds: 68359,
+          balance_tds: 45071,
+        },
+      },
+    };
+    const ctx = payslipPdfContext(dec, [], [joining], [company], pool, structure);
+    expect(ctx.ytdFromApi).toBe(false);
+    expect(ctx.ytdDeductions).toBeLessThan(100000);
+    expect(ctx.ytdDeductions).not.toBe(255014);
+    expect((ctx.ytdDeductions ?? 0) + (ctx.ytdLop ?? 0)).toBeGreaterThan(200000);
+  });
+});
+
+describe("estimated TDS audit labels", () => {
+  it("labels YTD TDS as estimated and builds Form 26AS audit note", () => {
+    const copy = payslipEstimatedTdsCopy(4780, (n) => `₹${n.toLocaleString("en-IN")}`);
+    expect(copy.ytdTaxDeductionLabel).toBe("Tax Deduction (TDS, incl. estimated)");
+    expect(copy.taxSummaryYtdLabel).toBe("TDS Deducted (YTD, incl. estimated)");
+    expect(copy.estimatedLineLabel).toBe("Estimated TDS (not cash deposited)");
+    expect(copy.estimatedAmount).toBe(4780);
+    expect(copy.auditNote).toMatch(/estimated TDS of ₹4,780/);
+    expect(copy.auditNote).toMatch(/Form 26AS\/24Q/);
+  });
+
+  it("keeps plain labels when no estimated TDS", () => {
+    const copy = payslipEstimatedTdsCopy(0, String);
+    expect(copy.ytdTaxDeductionLabel).toBe("Tax Deduction (TDS)");
+    expect(copy.taxSummaryYtdLabel).toBe("TDS Deducted (YTD)");
+    expect(copy.estimatedLineLabel).toBeNull();
+    expect(copy.auditNote).toBeNull();
+  });
+
+  it("propagates API ytd_tds_estimated into tax summary", () => {
+    const row = slip({
+      month: "2026-08",
+      deductions: [{ label: "Employee PF", amount: 1800 }],
+      gross: 66600,
+      totalDeductions: 1800,
+      net: 64800,
+      fySummary: {
+        tax_regime: "new",
+        ytd: {
+          earnings: 66600,
+          deductions: 6580,
+          net: 60020,
+          tds: 4780,
+          tds_estimated: 4780,
+          tds_includes_estimated: true,
+          months: 1,
+        },
+        projection: {
+          earnings: 1602100,
+          deductions: 135185,
+          net: 1466915,
+          tds_year: 113430,
+          month_tds: 4780,
+          balance_months: 7,
+          remaining_tds_total: 108650,
+          remaining_net_total: 0,
+          next_months: ["2026-09", "2026-10", "2026-11"],
+        },
+        tax: {
+          regime: "new",
+          annual_gross: 1602100,
+          standard_deduction: 75000,
+          estimated_annual_tax: 113430,
+          ytd_tds: 4780,
+          ytd_tds_estimated: 4780,
+          ytd_tds_includes_estimated: true,
+          balance_tds: 108650,
+        },
+      },
+    });
+    const { projection } = buildPayslipView(
+      row,
+      context({
+        ytdTds: 4780,
+        ytdTdsEstimated: 4780,
+        ytdFromApi: true,
+        monthsLeft: 7,
+        nextMonths: ["2026-09", "2026-10", "2026-11"],
+      }),
+    );
+    expect(projection.tax.ytdTds).toBe(4780);
+    expect(projection.tax.ytdTdsEstimated).toBe(4780);
+  });
+});
+

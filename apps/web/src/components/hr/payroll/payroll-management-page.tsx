@@ -48,6 +48,8 @@ import {
   importStructuresCsv,
   loadPayrollDirectory,
   findPayrollRunForMonth,
+  persistPayslipTaxAmounts,
+  payslipDisplayNet,
   resetStructuresToCacheDigitech,
   structurePartsForEmployee,
   uniqueRunsByMonth,
@@ -77,6 +79,7 @@ import {
   RUN_STATUS_LABELS,
   structureCtc,
 } from "@/types/payroll-management";
+import { buildPayrollCycle, readPayrollCutoverDay } from "@/lib/payroll-cycle";
 
 const SLIP_PAGE = 15;
 
@@ -245,6 +248,8 @@ export function PayrollManagementPage() {
   }, [section, searchParams, router]);
 
   const payrollMonths = useMemo(() => {
+    const cutover = readPayrollCutoverDay();
+    const cycleFor = (ym: string) => buildPayrollCycle(ym, cutover).label;
     const byMonth = new Map<
       string,
       {
@@ -260,10 +265,12 @@ export function PayrollManagementPage() {
     >();
     for (const r of uniqueRunsByMonth(dir?.runs ?? [])) {
       const month = r.month.slice(0, 7);
+      // Always derive 21→20 (or configured cutover) from pay month — do not trust
+      // stale run.cycleLabel (Sep/Oct were showing shifted windows like 20 Sep–19 Oct).
       byMonth.set(month, {
         month,
         label: monthLabel(month),
-        cycleLabel: r.cycleLabel || r.monthLabel,
+        cycleLabel: cycleFor(month),
         employeeCount: r.employeeCount,
         netTotal: r.netTotal,
         runId: r.id,
@@ -279,10 +286,10 @@ export function PayrollManagementPage() {
         if (!month) continue;
         byMonth.set(month, {
           month,
-          label: p.monthLabel || monthLabel(month),
-          cycleLabel: p.monthLabel || monthLabel(month),
+          label: monthLabel(month),
+          cycleLabel: cycleFor(month),
           employeeCount: 1,
-          netTotal: p.net,
+          netTotal: payslipDisplayNet(p),
           runId: p.runId,
           slipCount: 1,
           status: "generated",
@@ -344,6 +351,7 @@ export function PayrollManagementPage() {
       toast(`Generated ${slips.length} payslips for ${monthLabel(ym)}`);
       setGenerateOpen(false);
       setSlipOpenMonth(run.month.slice(0, 7));
+      // Keep other months; replace only this run/month — then refresh from API/cache.
       setDir((d) =>
         d
           ? {
@@ -357,7 +365,7 @@ export function PayrollManagementPage() {
             }
           : d,
       );
-      refresh();
+      await load();
     } catch (e) {
       toast(formatApiError(e, "Couldn't complete that action. Try again."), "error");
     } finally {
@@ -440,13 +448,14 @@ export function PayrollManagementPage() {
                   disabled={!slipOpenMonth || !filteredPayslips.length}
                   onClick={async () => {
                     try {
-                      await downloadPayslipsPdf(
+                      const taxRows = await downloadPayslipsPdf(
                         filteredPayslips.map((p) => ({
                           slip: p,
                           ctx: slipContext(p),
                         })),
                         `salary-slips-${slipOpenMonth}.pdf`,
                       );
+                      persistPayslipTaxAmounts(taxRows);
                       toast("PDF downloaded");
                     } catch {
                       toast("Could not download PDF", "error");
@@ -926,7 +935,7 @@ export function PayrollManagementPage() {
                                   </td>
                                   <td className="px-3 py-2 font-medium">{p.employeeName}</td>
                                   <td className="px-3 py-2 text-xs">{p.monthLabel}</td>
-                                  <td className="px-3 py-2 tabular-nums">{formatInr(p.net)}</td>
+                                  <td className="px-3 py-2 tabular-nums">{formatInr(payslipDisplayNet(p))}</td>
                                   <td className="px-3 py-2">
                                     <div className="flex flex-wrap gap-1.5">
                                       <Button
@@ -944,10 +953,11 @@ export function PayrollManagementPage() {
                                         className="h-7 cursor-pointer text-xs"
                                         onClick={async () => {
                                           try {
-                                            await downloadPayslipPdf(
+                                            const taxRow = await downloadPayslipPdf(
                                               p,
                                               slipContext(p),
                                             );
+                                            persistPayslipTaxAmounts([taxRow]);
                                             toast("PDF downloaded");
                                           } catch {
                                             toast("Could not download PDF", "error");
@@ -1095,7 +1105,11 @@ export function PayrollManagementPage() {
               className="cursor-pointer"
               onClick={async () => {
                 try {
-                  await downloadPayslipPdf(viewSlip, slipContext(viewSlip));
+                  const taxRow = await downloadPayslipPdf(
+                    viewSlip,
+                    slipContext(viewSlip),
+                  );
+                  persistPayslipTaxAmounts([taxRow]);
                   toast("PDF downloaded");
                 } catch {
                   toast("Could not download PDF", "error");

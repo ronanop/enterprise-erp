@@ -185,6 +185,9 @@ def test_attendance_half_day_present_and_lop_and_fixed_30_basis():
     assert att["net_payable_days"] == 21.5
     assert "Paid leave" not in doc["export_text"]
     assert "Unpaid leave" not in doc["export_text"]
+    # LOP days stay on attendance; never a Deduction (B) line.
+    assert not any(row.get("code") == "lop" for row in doc["deductions"])
+    assert "LOP Deduction" not in doc["export_text"]
 
 
 def test_variable_pay_is_listed_when_it_is_outside_the_split():

@@ -112,17 +112,7 @@ def build_payslip_document(
     paid = _f(paid_days)
     if paid <= 0:
         paid = max(0.0, present_display + paid_leave)
-    # Surface LOP as its own deduction row for YTD / projection (earnings stay prorated).
-    if lop_display > 0 and paid > 0 and period_n > paid:
-        gross_f = _f(gross_earnings or bd.get("gross"))
-        factor = paid / period_n if period_n > 0 else 1.0
-        if factor > 0 and factor < 0.999:
-            full_gross = gross_f / factor
-            lop_amount = max(0.0, round(full_gross - gross_f, 2))
-            if lop_amount > 0:
-                deductions.append(
-                    {"code": "lop", "label": "LOP Deduction", "amount": lop_amount}
-                )
+    # LOP is applied via earnings proration only — never list "LOP Deduction" in Deduction (B).
     attendance = {
         "period_days": period_n,
         "paid_days": paid,

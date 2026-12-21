@@ -192,7 +192,8 @@ def test_scenario_c_lop_counted_once_in_projection():
     # YTD = Nov (LOP-reduced) + Aug–Oct gap at full recurring earn/ded; LOP not subtracted again.
     assert summary["ytd"]["earnings"] == 193_717 + 197_000 * 3
     assert summary["ytd"]["deductions"] == 5_083 + 1_800 * 3 + summary["ytd"]["tds"]
-    assert summary["ytd"]["net"] == 191_917 + (197_000 - 1_800) * 3 - summary["ytd"]["tds"]
+    # Canonical: Net = Earnings − Deductions (B).
+    assert summary["ytd"]["net"] == summary["ytd"]["earnings"] - summary["ytd"]["deductions"]
     assert summary["ytd"]["lop"] == 3_283
     assert summary["projection"]["earnings"] == summary["ytd"]["earnings"] + 197_000 * 4
     assert summary["projection"]["earnings"] != summary["ytd"]["earnings"] + 197_000 * 4 - 3_283
@@ -219,9 +220,14 @@ def test_scenario_d_tds_balance_and_remaining_schedule():
     )
     assert summary["projection"]["balance_months"] == 4
     assert len(summary["projection"]["next_months"]) == 4
-    assert summary["projection"]["remaining_tds_total"] == (
-        summary["projection"]["next_month_tds"] * 4
-    )
+    # Remaining TDS schedule totals Balance TDS exactly (no ceil×n drift).
+    assert summary["projection"]["remaining_tds_total"] == summary["tax"]["balance_tds"]
+    assert summary["projection"]["next_month_tds"] >= 0
+    if summary["tax"]["balance_tds"] > 0:
+        assert (
+            summary["projection"]["next_month_tds"] * 4
+            >= summary["tax"]["balance_tds"] - 3
+        )
 
 
 def test_scenario_e_historical_salary_preserved():
@@ -304,7 +310,7 @@ def _sept_posted():
 
 
 def test_low_pay_month_has_zero_tds_and_defers_balance():
-    """Sept slip: net before TDS 12,037 < 20,000 -> TDS 0; whole balance spread over Oct-Mar."""
+    """Sept slip: net before TDS 12,037 < 20,000 -> this month TDS 0; prior months keep reconstructed TDS."""
     summary = compute_fy_summary(
         ProjectionInput(
             current_month="2026-09",
@@ -317,10 +323,12 @@ def test_low_pay_month_has_zero_tds_and_defers_balance():
     annual = summary["tax"]["estimated_annual_tax"]
     assert annual > 0
     assert summary["projection"]["month_tds"] == 0
-    assert summary["tax"]["ytd_tds"] == 0
-    assert summary["tax"]["balance_tds"] == annual
+    # Apr–Aug had no Tax line but full pay — reconstruct so YTD does not stay 0.
+    assert summary["tax"]["ytd_tds"] > 0
+    assert summary["tax"]["balance_tds"] == annual - summary["tax"]["ytd_tds"]
     assert summary["projection"]["carry_forward_shortfall"] == 0
-    assert summary["projection"]["next_month_tds"] == -(-annual // 6)
+    bal = summary["tax"]["balance_tds"]
+    assert summary["projection"]["next_month_tds"] == -(-bal // 6)
 
 
 def test_month_tds_income_share_when_net_at_or_above_threshold():
@@ -415,3 +423,210 @@ def test_march_recovers_full_balance_on_actual_income():
     assert summary["projection"]["balance_months"] == 0
     assert summary["projection"]["month_tds"] == max(0, annual - deducted)
     assert summary["tax"]["balance_tds"] == 0
+
+
+def test_tax_label_counts_in_ytd_tds_snapshot():
+    """Renamed slip label 'Tax' must roll into YTD TDS (not dropped)."""
+    from modules.payroll.domain.payslip_projection_calculator import snapshot_from_payslip_payload
+
+    snap = snapshot_from_payslip_payload(
+        month_key="2026-10",
+        status="issued",
+        gross=Decimal("197000"),
+        net=Decimal("175000"),
+        total_deductions=Decimal("22000"),
+        payslip_json={
+            "earnings": [{"label": "Basic", "amount": 120000}],
+            "deductions": [
+                {"code": "pf_employee", "label": "Employee PF", "amount": 3000},
+                {"code": "tds", "label": "Tax", "amount": 19000},
+            ],
+        },
+    )
+    assert snap.tds == Decimal("19000")
+    assert snap.pf_employee == Decimal("3000")
+
+
+def test_remaining_tds_equals_balance_no_ceil_drift():
+    posted = (
+        _month("2026-11", gross=197_000, net=194_000, deductions=3_000, pf=3_000, tds=20_000),
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-11",
+            joining_date=date(2026, 8, 11),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("197000"),
+            recurring_deductions_ex_tds=Decimal("3000"),
+            current_month_tds=Decimal("20000"),
+        )
+    )
+    assert summary["projection"]["remaining_tds_total"] == summary["tax"]["balance_tds"]
+
+
+def test_projected_pf_capped_after_lop_unscale():
+    """LOP-month PF unscale must not project above statutory ₹3,000 post Sep-2026."""
+    posted = (
+        _month("2026-11", gross=100_000, net=97_500, deductions=2_500, pf=2_500),
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-11",
+            joining_date=date(2026, 8, 1),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("197000"),
+            # Simulated unscaled PF above ceiling (would be wrong without cap).
+            recurring_deductions_ex_tds=Decimal("4500"),
+        )
+    )
+    # 4 remaining months × ₹3,000 cap (not × ₹4,500).
+    rem = summary["projection"]["deductions"] - summary["ytd"]["deductions"] - summary["tax"]["balance_tds"]
+    assert rem == 3000 * 4
+
+
+def test_vpl5381_aug_dec_ytd_tds_cumulative():
+    """FY Aug–Dec 2026: YTD TDS is cumulative across slips, including 'Tax' label months."""
+    posted = (
+        _month("2026-08", gross=131_333, net=129_533, deductions=1_800, pf=1_800, tds=0),
+        _month("2026-09", gross=197_000, net=185_045, deductions=11_955, pf=1_955, tds=10_000),
+        _month("2026-10", gross=197_000, net=174_000, deductions=23_000, pf=3_000, tds=20_000),
+        _month("2026-11", gross=197_000, net=174_000, deductions=23_000, pf=3_000, tds=20_000),
+        _month("2026-12", gross=197_000, net=174_000, deductions=23_000, pf=3_000, tds=20_000),
+    )
+    summary = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-12",
+            joining_date=date(2026, 8, 11),
+            tax_regime="new",
+            posted=posted,
+            recurring_earnings=Decimal("197000"),
+            recurring_deductions_ex_tds=Decimal("3000"),
+            current_month_tds=Decimal("20000"),
+        )
+    )
+    # Aug had no Tax line — reconstruct estimates it so it is not dropped from Dec YTD.
+    posted_only = 10_000 + 20_000 * 3
+    assert summary["ytd"]["tds"] >= posted_only
+    assert summary["ytd"]["tds"] > posted_only  # Aug reconstructed > 0
+    assert summary["ytd"]["months"] == 5
+    assert summary["tax"]["balance_tds"] == max(
+        0, summary["tax"]["estimated_annual_tax"] - summary["ytd"]["tds"]
+    )
+    assert summary["projection"]["remaining_tds_total"] == summary["tax"]["balance_tds"]
+
+
+def test_aug_estimated_tds_rolls_into_sep_ytd():
+    """Aug display Tax must not vanish from Sep YTD when Sep posts Tax."""
+    aug = _month("2026-08", gross=66_600, net=64_800, deductions=1_800, pf=1_800, tds=0)
+    sep = _month(
+        "2026-09",
+        gross=222_000,
+        net=203_429,
+        deductions=18_571,
+        pf=1_955,
+        tds=16_616,
+    )
+    aug_only = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-08",
+            joining_date=date(2026, 8, 11),
+            tax_regime="new",
+            posted=(aug,),
+            recurring_earnings=Decimal("222000"),
+            recurring_deductions_ex_tds=Decimal("1800"),
+        )
+    )
+    sep_fy = compute_fy_summary(
+        ProjectionInput(
+            current_month="2026-09",
+            joining_date=date(2026, 8, 11),
+            tax_regime="new",
+            posted=(aug, sep),
+            recurring_earnings=Decimal("222000"),
+            recurring_deductions_ex_tds=Decimal("1955"),
+        )
+    )
+    aug_tds = aug_only["ytd"]["tds"]
+    assert aug_tds > 0
+    # Aug had no Tax line — entire YTD TDS is estimated (audit / Form 26AS flag).
+    assert aug_only["ytd"]["tds_estimated"] == aug_tds
+    assert aug_only["ytd"]["tds_includes_estimated"] is True
+    assert aug_only["tax"]["ytd_tds_estimated"] == aug_tds
+    assert aug_only["tax"]["ytd_tds_includes_estimated"] is True
+    assert sep_fy["ytd"]["tds"] == aug_tds + 16_616
+    # Sep still carries Aug's estimated portion for reconciliation labeling.
+    assert sep_fy["ytd"]["tds_estimated"] == aug_tds
+    assert sep_fy["ytd"]["tds_includes_estimated"] is True
+    assert sep_fy["ytd"]["deductions"] == 1_800 + aug_tds + 18_571
+    assert sep_fy["ytd"]["net"] == sep_fy["ytd"]["earnings"] - sep_fy["ytd"]["deductions"]
+
+
+def test_snapshot_recovers_residual_tds_from_totals():
+    from modules.payroll.domain.payslip_projection_calculator import snapshot_from_payslip_payload
+
+    snap = snapshot_from_payslip_payload(
+        month_key="2026-12",
+        status="issued",
+        gross=Decimal("207200"),
+        net=Decimal("177360"),
+        total_deductions=Decimal("29840"),
+        payslip_json={
+            "earnings": [{"label": "Basic", "amount": 114000}],
+            "deductions": [
+                {"code": "pf_employee", "label": "Employee PF", "amount": 3000},
+            ],
+        },
+    )
+    assert snap.tds == Decimal("26840")
+    assert snap.employee_deductions == Decimal("29840")
+
+
+def test_snapshot_does_not_fold_phantom_lop_into_ytd_deductions():
+    """Full-month CTC + low payable days must not invent LOP cash deduction (Navin Aug)."""
+    from modules.payroll.domain.payslip_projection_calculator import (
+        recurring_from_payslip_json,
+        snapshot_from_payslip_payload,
+    )
+
+    payload = {
+        "earnings": [
+            {"label": "Basic", "amount": 40500},
+            {"label": "HRA", "amount": 20250},
+            {"label": "Special Allowance", "amount": 5850},
+        ],
+        "deductions": [
+            {"code": "pf_employee", "label": "Employee PF", "amount": 1800},
+            {"code": "tds", "label": "Tax", "amount": 4780},
+        ],
+        "attendance": {
+            "period_days": 30,
+            "payable_days": 9,
+            "lop_days": 21,
+        },
+        "component_breakdown": {
+            "monthly_ctc": 68400,
+            "structure_employer_contribution": 1800,
+            "paid_days": 9,
+            "period_days": 30,
+        },
+        "employer_contribution": 1800,
+    }
+    snap = snapshot_from_payslip_payload(
+        month_key="2026-08",
+        status="issued",
+        gross=Decimal("66600"),
+        net=Decimal("60020"),
+        total_deductions=Decimal("6580"),
+        payslip_json=payload,
+    )
+    assert snap.employee_deductions == Decimal("6580")
+    assert snap.tds == Decimal("4780")
+    assert snap.net == Decimal("60020")
+    # Informational LOP only — not folded into employee_deductions.
+    assert snap.lop == Decimal("46620")  # 66600/30*21
+
+    recurring, ded_ex_tds, *_rest = recurring_from_payslip_json(payload, Decimal("66600"))
+    assert recurring == Decimal("66600")
+    assert ded_ex_tds == Decimal("1800")

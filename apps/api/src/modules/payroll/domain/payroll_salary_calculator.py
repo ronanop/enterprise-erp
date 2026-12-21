@@ -165,7 +165,13 @@ def compute_net_and_deductions(
     *,
     deduction_adjustments: Decimal,
 ) -> tuple[Decimal, Decimal, Decimal]:
-    """Returns (total_deductions, net_pay, employer_contribution)."""
+    """Returns (total_deductions, net_pay, employer_contribution).
+
+    Run-line Net uses ``net_pay_formula`` (India default: gross − EE PF / ESI / PT).
+    Month TDS is NOT applied here — ``PayslipService`` folds TDS into slip
+    ``total_deductions`` / ``net_pay`` and the PDF Deduction (B) / Net Payable so
+    list, API, and PDF share one Tax-inclusive Net for India slips.
+    """
     ee = _money(_dec(statutory.get("pf_employee")))
     er = _money(_dec(statutory.get("pf_employer")))
     esi_ee = _money(_dec(statutory.get("esi_employee")))

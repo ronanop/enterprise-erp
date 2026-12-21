@@ -450,6 +450,9 @@ export type PayslipFySummary = {
     deductions?: number | null;
     net?: number | null;
     tds?: number | null;
+    /** Reconstructed TDS when Deduction (B) had no Tax line — not cash deposited. */
+    tds_estimated?: number | null;
+    tds_includes_estimated?: boolean;
     pf_employee?: number | null;
     professional_tax?: number | null;
     lop?: number | null;
@@ -480,6 +483,9 @@ export type PayslipFySummary = {
     taxable_income?: number;
     estimated_annual_tax?: number;
     ytd_tds?: number;
+    /** Reconstructed portion of YTD TDS (projection/audit only). */
+    ytd_tds_estimated?: number;
+    ytd_tds_includes_estimated?: boolean;
     balance_tds?: number;
   };
 };
@@ -509,6 +515,14 @@ export type PayslipRecord = {
   lateCount?: number;
   payableDays?: number;
   periodDays?: number;
+  /** Payroll cycle start (ISO date) from payslip_json.period.start — used for split-month PF. */
+  periodStart?: string;
+  /** Payroll cycle end (ISO date) from payslip_json.period.end — used for split-month PF. */
+  periodEnd?: string;
+  /** Optional paid days before PF ceiling change (Sep 17 2026) when cycle spans the boundary. */
+  preChangePaidDays?: number;
+  /** Optional paid days on/after PF ceiling change. */
+  postChangePaidDays?: number;
   lopDays?: number;
   /** Sandwich LOP days (offs converted to LOP). */
   sandwichLopDays?: number;

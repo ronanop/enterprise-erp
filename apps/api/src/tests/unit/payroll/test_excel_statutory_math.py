@@ -73,6 +73,24 @@ def test_sep_2026_ceiling_blend():
     assert employee_pf_amount(used) == Decimal("2136")
 
 
+def test_sep_2026_cycle_span_21_to_20_boundary():
+    """Payroll cycle 21 Aug–20 Sep 2026 spans PF ceiling change on 2026-09-17."""
+    cycle_start, cycle_end = date(2026, 8, 21), date(2026, 9, 20)
+    cal_start, cal_end = date(2026, 9, 1), date(2026, 9, 30)
+    wage = Decimal("137000")
+    paid = Decimal("30")
+    cycle_pf = calculate_pf(wage, cycle_start, cycle_end, paid)
+    cal_pf = calculate_pf(wage, cal_start, cal_end, paid)
+    # Cycle vs calendar month must not silently reuse Sep 1–30 for a 21→20 period.
+    assert cycle_pf.ee_pf != cal_pf.ee_pf or cycle_pf.er_total_excel_13pct != cal_pf.er_total_excel_13pct
+    # EE 12% and ER 13% share the same capped wage base for the cycle.
+    assert cycle_pf.ee_pf == employee_pf_amount(cycle_pf.epf_wage)
+    assert cycle_pf.er_total_excel_13pct == employer_pf_amount(cycle_pf.epf_wage)
+    # Post-change days exist inside the cycle (17–20 Sep).
+    assert cycle_pf.ee_pf > Decimal("1800")
+    assert cycle_pf.ee_pf < Decimal("3000")
+
+
 def test_esi_not_applicable_above_ceiling():
     esi = calculate_esi(
         full_month_code_wages=Decimal("25000"),
