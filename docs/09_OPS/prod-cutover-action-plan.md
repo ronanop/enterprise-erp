@@ -82,6 +82,8 @@ External (endpoint connect from Coolify env, not local compose DB/MinIO):
 Done: prod `cloudflared-ess-api` on network `ol4dqgpzjehkaalrxewcpmcd`; test connector stopped; public health 200 → prod API logs.
 
 **Regression 2026-12-16:** test-app `cloudflared-ess-api` was running again (44h). Public `ess` mixed to old Next “Employee Portal” and `ess-api` 502’d because CF load-balanced connectors. Fixed: stopped + renamed container on `.154`, `restart=no`, `block-ess-tunnel-on-test.timer` keeps it down; prod auto-heal via `/opt/heal-ess-tunnel.sh`.
+
+**Regression 2026-12-17:** public `ess` / `ess-api` returned Cloudflare **Error 1033** (HTTP 530) — tunnel connector offline. Permanent fix in-repo: `scripts/ops/install-heal-ess-tunnel.sh` (boot unit + 45s timer + docker-event watch + token-based recreate + `restart=unless-stopped` + public 1033 probe). Test-app: `scripts/ops/install-block-ess-tunnel-on-test.sh`.
 17. Smoke mobile app login against the same URL (no store rebuild).
 
 ### E. Cutover hygiene

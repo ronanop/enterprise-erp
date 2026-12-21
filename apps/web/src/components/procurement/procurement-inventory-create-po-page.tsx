@@ -131,6 +131,8 @@ export function ProcurementInventoryCreatePoPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentTerms, setPaymentTerms] = useState("Net 30 days");
+  const [customerName, setCustomerName] = useState("");
+  const [vendorEdd, setVendorEdd] = useState("");
   const [approvedByName, setApprovedByName] = useState("");
   const [nextPo, setNextPo] = useState("");
   const [peekBusy, setPeekBusy] = useState(false);
@@ -174,7 +176,7 @@ export function ProcurementInventoryCreatePoPage() {
     () => companyPoLocationByEntityCode(entityCode),
     [entityCode],
   );
-  const showShippingDropdown = !companyLocation.lockShippingToEntity;
+  const showShippingDropdown = true;
   const shippingSelectOptions = useMemo(
     () => shippingOptionsForLocation(companyLocation),
     [companyLocation],
@@ -244,6 +246,18 @@ export function ProcurementInventoryCreatePoPage() {
         unitCost: data.unitCost,
       })),
     );
+  }, [selectedKeys, stockRows]);
+
+  useEffect(() => {
+    const names = new Set<string>();
+    stockRows.forEach((row, index) => {
+      if (!selectedKeys.has(stockRowKey(row, index))) return;
+      const name = (row.customer_name || "").trim();
+      if (name) names.add(name);
+    });
+    if (names.size !== 1) return;
+    const only = [...names][0]!;
+    setCustomerName((current) => current.trim() || only);
   }, [selectedKeys, stockRows]);
 
   function onShippingAddressChange(shippingId: string) {
@@ -387,6 +401,14 @@ export function ProcurementInventoryCreatePoPage() {
       setError("Select a vendor.");
       return;
     }
+    if (!vendorEdd) {
+      setError("EDD is required.");
+      return;
+    }
+    if (!customerName.trim()) {
+      setError("Customer name is required.");
+      return;
+    }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
       supplyStateOnForm: vendorSupplyState,
     });
@@ -442,11 +464,15 @@ export function ProcurementInventoryCreatePoPage() {
         entity_code: entityCode,
         document_date: documentDate,
         payment_terms: paymentTerms,
+        expected_delivery_date: vendorEdd || null,
         approved_by_name: approvedByName,
         lines,
         stock_unit_ids: stockUnitIds,
         import_line_ids: importLineIds,
         source_of_supply: vendorSupplyState || null,
+        billing_address: stripGstPanFromAddress(billingAddress.trim()),
+        shipping_address: stripGstPanFromAddress(shippingAddress.trim()),
+        customer_name: customerName.trim(),
       });
       router.push(`/procurement/orders/${order.id}`);
     } catch (err) {
@@ -595,6 +621,29 @@ export function ProcurementInventoryCreatePoPage() {
               value={paymentTerms}
               disabled={busy}
               onChange={(e) => setPaymentTerms(e.target.value)}
+            />
+          </FinanceField>
+
+          <FinanceField label="EDD *">
+            <Input
+              type="date"
+              required
+              className="h-8 cursor-pointer transition-colors duration-200"
+              value={vendorEdd}
+              disabled={busy}
+              onChange={(e) => setVendorEdd(e.target.value)}
+              aria-label="Expected delivery date"
+            />
+          </FinanceField>
+
+          <FinanceField label="Customer name *">
+            <Input
+              className="h-8"
+              value={customerName}
+              disabled={busy}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Customer for this PO"
+              aria-label="Customer name"
             />
           </FinanceField>
 

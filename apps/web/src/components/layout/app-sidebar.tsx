@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo } from "react";
-import { ChevronLeft } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft } from "lucide-react";
 
 import { FEEDBACK_FORM_URL, navigation } from "@/config/navigation";
 import { filterNavigationGroups, hasModuleAssignments } from "@/lib/module-access";
@@ -26,6 +26,7 @@ function isActivePath(pathname: string, href: string) {
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
   const { collapsed, layoutCollapsed, toggle: toggleCollapsed } = useSidebarCollapse();
   const {
     user,
@@ -154,45 +155,97 @@ export function AppSidebar() {
                 </p>
                 <ul className="space-y-0.5">
                   {group.items.map((item) => {
+                    const kids = item.children ?? [];
+                    const childActive = kids.some((child) => isActivePath(pathname, child.href));
                     const active = isActivePath(pathname, item.href);
+                    const override = openMenus[item.href];
+                    const expanded =
+                      kids.length > 0 && (override ?? (childActive || active));
                     const Icon = item.icon;
                     const href = item.href;
                     return (
                       <li key={item.href}>
-                        <Link
-                          href={href}
-                          {...(item.inApp
-                            ? {}
-                            : { target: "_blank", rel: "noopener noreferrer" })}
-                          title={item.title}
-                          className={cn(
-                            "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px]",
-                            "transition-colors duration-200",
-                            active
-                              ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-                              : "text-sidebar-foreground/90 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-                          )}
-                        >
-                          {active ? (
-                            <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" />
+                        <div className="relative flex items-center">
+                          <Link
+                            href={href}
+                            {...(item.inApp
+                              ? {}
+                              : { target: "_blank", rel: "noopener noreferrer" })}
+                            title={item.title}
+                            className={cn(
+                              "group relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px]",
+                              "cursor-pointer transition-colors duration-200",
+                              kids.length > 0 && "pr-9",
+                              active && !childActive
+                                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                                : "text-sidebar-foreground/90 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                            )}
+                          >
+                            {active && !childActive ? (
+                              <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" />
+                            ) : null}
+                            {Icon ? (
+                              <Icon
+                                className={cn(
+                                  "size-5 shrink-0",
+                                  active
+                                    ? "text-sidebar-primary"
+                                    : "text-sidebar-foreground/75 group-hover:text-sidebar-foreground",
+                                )}
+                                strokeWidth={1.75}
+                              />
+                            ) : (
+                              <span className="size-5 shrink-0" />
+                            )}
+                            <span className="min-w-0 flex-1 truncate font-medium tracking-tight">
+                              {item.title}
+                            </span>
+                          </Link>
+                          {kids.length > 0 ? (
+                            <button
+                              type="button"
+                              aria-label={expanded ? `Collapse ${item.title}` : `Expand ${item.title}`}
+                              aria-expanded={expanded}
+                              className="absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setOpenMenus((prev) => ({ ...prev, [item.href]: !expanded }));
+                              }}
+                            >
+                              <ChevronDown
+                                className={cn(
+                                  "size-3.5 transition-transform duration-200 motion-reduce:transition-none",
+                                  expanded && "rotate-180",
+                                )}
+                                aria-hidden
+                              />
+                            </button>
                           ) : null}
-                          {Icon ? (
-                            <Icon
-                              className={cn(
-                                "size-5 shrink-0",
-                                active
-                                  ? "text-sidebar-primary"
-                                  : "text-sidebar-foreground/75 group-hover:text-sidebar-foreground",
-                              )}
-                              strokeWidth={1.75}
-                            />
-                          ) : (
-                            <span className="size-5 shrink-0" />
-                          )}
-                          <span className="min-w-0 flex-1 truncate font-medium tracking-tight">
-                            {item.title}
-                          </span>
-                        </Link>
+                        </div>
+                        {expanded ? (
+                          <ul className="mt-0.5 ml-4 space-y-0.5 border-l border-sidebar-border/70 pl-2">
+                            {kids.map((child) => {
+                              const nestedActive = isActivePath(pathname, child.href);
+                              return (
+                                <li key={child.href}>
+                                  <Link
+                                    href={child.href}
+                                    title={child.title}
+                                    className={cn(
+                                      "flex cursor-pointer items-center rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors duration-150",
+                                      nestedActive
+                                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                                    )}
+                                  >
+                                    <span className="min-w-0 truncate">{child.title}</span>
+                                  </Link>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : null}
                       </li>
                     );
                   })}

@@ -26,6 +26,8 @@ export type DeliveryChallanRecord = {
   challanNumber: string;
   challanDate: string;
   entityName: string;
+  /** CDT | CT | CMT — issuing Cache entity, same as Create PO. */
+  entityCode?: string;
   entityAddressBlock: string;
   entityGstBlock: string;
   documentType: string;
@@ -99,6 +101,7 @@ function normalizeRecord(raw: DeliveryChallanRecord): DeliveryChallanRecord {
   return {
     ...raw,
     entityName: raw.entityName ?? "",
+    entityCode: (raw.entityCode || "").trim().toUpperCase() || undefined,
     entityAddressBlock: raw.entityAddressBlock ?? "",
     entityGstBlock: raw.entityGstBlock ?? "",
     documentType: raw.documentType ?? "DELIVERY CHALLAN",
@@ -185,6 +188,19 @@ export function listDeliveryChallansByOrderId(orderId: string): DeliveryChallanR
 /** Latest saved challan for a purchase order, if any. */
 export function findDeliveryChallanByOrderId(orderId: string): DeliveryChallanRecord | null {
   return listDeliveryChallansByOrderId(orderId)[0] ?? null;
+}
+
+/** Apply a later PO customer-name save onto saved challan records for that order. */
+export function patchCustomerNameForOrder(orderId: string, customerName: string): void {
+  const id = orderId.trim();
+  const name = customerName.trim();
+  if (!id || !name) return;
+  const now = new Date().toISOString();
+  writeAll(
+    readAll().map((row) =>
+      row.orderId === id ? { ...row, customerName: name, updatedAt: now } : row,
+    ),
+  );
 }
 
 import type { ProcurementInventoryRow } from "@/services/procurement-service";

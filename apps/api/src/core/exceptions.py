@@ -75,6 +75,10 @@ def conflict_from_integrity(exc: IntegrityError) -> ConflictException:
     detail = str(orig) if orig is not None else str(exc)
     lowered = detail.lower()
     if "CheckViolation" in name or "check constraint" in lowered:
+        if "ck_proc_ol_unit_cost" in lowered:
+            return ConflictException("Each PO line needs a rate greater than 0.")
+        if "ck_proc_ol_qty" in lowered:
+            return ConflictException("Each PO line needs a quantity greater than 0.")
         return ConflictException(
             "This status or value is not allowed for this record.",
         )
@@ -129,25 +133,35 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
-        _: Request,
+        request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
         from core.config import settings
 
-        # In production, avoid leaking detailed schema paths / validator internals (VAPT info).
-        if settings.is_development:
-            errors = [
-                f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
-                for err in exc.errors()
-            ]
-        else:
-            errors = ["One or more fields failed validation"]
+        # Field names + short msgs are OK for operators; omit raw input / URLs (VAPT).
+        errors: list[str] = []
+        for err in exc.errors():
+            loc = err.get("loc") or ()
+            # Skip leading "body" / "query" / "path" from FastAPI.
+            parts = [str(p) for p in loc if p not in ("body", "query", "path")]
+            field = ".".join(parts) if parts else "request"
+            msg = str(err.get("msg") or "invalid")
+            errors.append(f"{field}: {msg}")
+        logger.info(
+            "request validation failed path=%s errors=%s",
+            request.url.path,
+            errors[:12],
+        )
+        if not settings.is_development:
+            # Keep messages actionable but drop overly long internals.
+            errors = [e[:180] for e in errors[:20]] or ["One or more fields failed validation"]
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content=ErrorResponse(
                 message="Validation error",
                 errors=errors,
             ).model_dump(),
+            headers=_cors_headers_for_request(request),
         )
 
     @app.exception_handler(DatabaseUnavailableException)
@@ -223,12 +237,28 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unhandled exception on %s %s", request.method, request.url.path)
         origin = request.headers.get("origin")
         headers: dict[str, str] = {}
         if origin:
             headers["Access-Control-Allow-Origin"] = origin
             headers["Access-Control-Allow-Credentials"] = "true"
+        # ClientDisconnect / ExceptionGroup from aborted uploads must not surface
+        # as opaque HTML 500s ("Server error while saving").
+        exc_name = type(exc).__name__
+        if exc_name in {"ClientDisconnect", "ExceptionGroup", "BaseExceptionGroup"} or (
+            "ClientDisconnect" in repr(exc)
+        ):
+            logger.warning(
+                "client disconnected on %s %s", request.method, request.url.path
+            )
+            return JSONResponse(
+                status_code=408,
+                content=ErrorResponse(
+                    message="Upload was interrupted (timed out or cancelled). Try again."
+                ).model_dump(),
+                headers=headers,
+            )
+        logger.exception("unhandled exception on %s %s", request.method, request.url.path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=ErrorResponse(message="Internal server error").model_dump(),

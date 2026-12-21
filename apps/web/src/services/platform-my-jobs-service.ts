@@ -57,11 +57,19 @@ export type PlatformMyJobRow = {
   showPoDownload?: boolean;
   /** Download quote print PDF (CRM quote approvals). */
   showQuoteDownload?: boolean;
+  /** Download OVF print PDF (CRM OVF approvals). */
+  showOvfDownload?: boolean;
   quoteId?: string;
+  /** Who raised the job (CRM). */
+  requestedByName?: string | null;
+  /** What the job is for (CRM purpose / entity). */
+  purpose?: string | null;
   actionKind?: PlatformMyJobActionKind;
   /** CRM approval task id (without crm- prefix). */
   crmTaskId?: string;
   crmAction?: string | null;
+  crmEntityType?: string | null;
+  crmEntityId?: string | null;
   approveLabel?: string;
   /** Brief / notes from the requester (e.g. OVF freight request). */
   remarks?: string | null;
@@ -159,6 +167,7 @@ function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
       ]
         .filter(Boolean)
         .join(" · ");
+      const purpose = (task.purpose || task.entity_label || "").trim();
       return {
         id: `proc-ovf-freight-${task.id}`,
         title: task.title || "Provide freight charges",
@@ -176,6 +185,11 @@ function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
         actionKind: "crm_provide_freight" as const,
         crmTaskId: task.id,
         crmAction: FREIGHT_PROVIDE_ACTION,
+        crmEntityType: task.entity_type,
+        crmEntityId: task.entity_id,
+        requestedByName: task.requested_by_name ?? null,
+        purpose: purpose || null,
+        showOvfDownload: task.entity_type === "ovf",
         approveLabel: "Submit freight",
         ...(perPo
           ? {
@@ -186,6 +200,14 @@ function ovfFreightRequestRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
           : {}),
       };
     });
+}
+
+function crmJobDetail(task: ApprovalTask): string {
+  const purpose = (task.purpose || task.entity_label || "").trim();
+  if (purpose) return purpose;
+  return (
+    [task.action_label, task.entity_type, task.team_role].filter(Boolean).join(" · ") || "Approval"
+  );
 }
 
 function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
@@ -204,7 +226,7 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
         id: `crm-${task.id}`,
         title: task.title || task.task_code,
         reference: task.task_code,
-        detail: [task.entity_type, task.team_role].filter(Boolean).join(" · ") || "Approval",
+        detail: crmJobDetail(task),
         status: task.status,
         // Complex CRM actions (BOQ/SOW attach, …) need the CRM job workspace UI.
         href: complex ? "/crm/job-workspace" : href,
@@ -215,9 +237,15 @@ function crmRows(tasks: ApprovalTask[]): PlatformMyJobRow[] {
             : ("crm_approve" as const),
         crmTaskId: task.id,
         crmAction: action,
+        crmEntityType: task.entity_type,
+        crmEntityId: task.entity_id,
+        requestedByName: task.requested_by_name ?? null,
+        purpose: task.purpose ?? task.entity_label ?? null,
         approveLabel: crmApproveLabel(action),
         showQuoteDownload: task.entity_type === "quote",
+        showOvfDownload: task.entity_type === "ovf",
         quoteId: task.entity_type === "quote" ? task.entity_id : undefined,
+        ovfId: task.entity_type === "ovf" ? task.entity_id : undefined,
       };
     });
 }

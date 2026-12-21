@@ -37,6 +37,8 @@ export type PendingGrnChallan = {
   sourceChallanId?: string;
   /** GRN receipt vs OVF stock allocation (no GRN). */
   source?: PendingGrnChallanSource;
+  /** Warehouse units to consume when the DC is saved (not on Continue). */
+  stockUnitIds?: string[];
 };
 
 const STORAGE_KEY = "erp.procurement.grn-challan-pending";
@@ -246,6 +248,16 @@ export function removePendingGrnChallan(
       if (kind && row.kind !== kind) return true;
       return false;
     }),
+  );
+}
+
+/** Apply a later PO customer-name save onto every Billing/DC queue row for that order. */
+export function patchCustomerNameForOrder(orderId: string, customerName: string): void {
+  const id = orderId.trim();
+  const name = customerName.trim();
+  if (!id || !name) return;
+  writeAll(
+    readAll().map((row) => (row.orderId === id ? { ...row, customerName: name } : row)),
   );
 }
 

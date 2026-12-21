@@ -1553,6 +1553,10 @@ export type Ovf = {
   blueprint_state: string;
   locked: boolean;
   shared_to_scm: boolean;
+  scm_rejected_at?: string | null;
+  scm_rejected_by?: string | null;
+  scm_reject_reason?: string | null;
+  cloned_from_ovf_id?: string | null;
   deal_won: boolean;
   deal_won_amount: number | null;
   vendor_payment_days: number;
@@ -1877,6 +1881,12 @@ export async function shareOvfToScm(id: string): Promise<Ovf> {
   return unwrap(await apiClient<Ovf>(`${CRM_OVF_API}/${id}/share-to-scm`, { method: "POST", body: {} }));
 }
 
+export async function cloneOvf(id: string): Promise<Ovf> {
+  return unwrap(
+    await apiClient<Ovf>(`${CRM_OVF_API}/${id}/clone`, { method: "POST", body: {} }),
+  );
+}
+
 export async function markOvfDealWon(id: string, dealWonAmount: number): Promise<Ovf> {
   return unwrap(
     await apiClient<Ovf>(`${CRM_OVF_API}/${id}/deal-won`, {
@@ -1957,6 +1967,13 @@ export type ApprovalTask = {
   escalated_at?: string | null;
   escalation_level?: number;
   created_at?: string | null;
+  /** Display name of the user who raised the job. */
+  requested_by_name?: string | null;
+  /** Human label for the linked lead / quote / opportunity / OVF. */
+  entity_label?: string | null;
+  /** Short “what this job is for” line (action + entity). */
+  purpose?: string | null;
+  action_label?: string | null;
 };
 
 export async function listMyJobs(params?: {
@@ -2216,20 +2233,39 @@ export async function fetchAttachmentContentBase64(
   };
 }
 
-/** Open an attachment: external links/cloud URLs open directly; uploads stream via API. */
-export async function openAttachmentInNewTab(attachment: Attachment | string): Promise<void> {
+/** Open an attachment in the in-app preview dialog (download stays a separate action). */
+export async function openAttachmentInNewTab(
+  attachment: Attachment | string,
+  options?: { fileName?: string },
+): Promise<void> {
+  const { requestAttachmentPreview } = await import("@/lib/crm/attachment-preview");
+
   if (typeof attachment !== "string") {
+    const handled = requestAttachmentPreview({
+      fileName: options?.fileName || attachment.file_name || "document",
+      attachmentId: attachment.id,
+      attachment,
+    });
+    if (handled) return;
+
     const source = attachment.source ?? "upload";
     const path = attachment.file_path?.trim() ?? "";
     if (source !== "upload" || /^https?:\/\//i.test(path)) {
       window.open(path, "_blank", "noopener,noreferrer");
       return;
     }
+  } else {
+    const handled = requestAttachmentPreview({
+      fileName: options?.fileName || "document",
+      attachmentId: attachment,
+    });
+    if (handled) return;
   }
 
   const attachmentId = typeof attachment === "string" ? attachment : attachment.id;
   const knownName =
-    typeof attachment === "string" ? "download" : attachment.file_name || "download";
+    options?.fileName ||
+    (typeof attachment === "string" ? "download" : attachment.file_name || "download");
   const token = getAccessToken();
   const response = await fetch(`${env.apiUrl}${CRM_ATTACHMENTS_API}/${attachmentId}/content`, {
     headers: {
@@ -2243,13 +2279,28 @@ export async function openAttachmentInNewTab(attachment: Attachment | string): P
     throw new Error(`Failed to open attachment (${response.status})`);
   }
   const blob = await response.blob();
-  if (!isInlineSafeAttachment(knownName, blob.type)) {
-    triggerBlobDownload(blob, knownName);
+  // Fallback when preview host is not mounted: still prefer inline open over silent download.
+  if (isInlineSafeAttachment(knownName, blob.type)) {
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return;
   }
-  const url = URL.createObjectURL(blob);
-  // Do not fall back to same-tab navigation: with `noopener`, `window.open` often
-  // returns `null` even when the new tab opened successfully.
+  // Last resort — keep download available but do not auto-trigger for unsafe types
+  // without a preview shell (host should normally handle this).
+  triggerBlobDownload(blob, knownName);
+}
+
+/** Preview a local File (e.g. Outlook export before upload) in the attachment dialog. */
+export async function openLocalFilePreview(file: File): Promise<void> {
+  const { requestAttachmentPreview } = await import("@/lib/crm/attachment-preview");
+  const handled = requestAttachmentPreview({
+    fileName: file.name || "document",
+    mimeType: file.type || undefined,
+    blob: file,
+  });
+  if (handled) return;
+  const url = URL.createObjectURL(file);
   window.open(url, "_blank", "noopener,noreferrer");
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -2560,7 +2611,7 @@ export async function listEmployeeOptions(): Promise<Option[]> {
   }));
 }
 
-/** CRM module-assigned users with linked employee records (for owner/assignee pickers). */
+/** All active tenant users with linked employee records (for owner/assignee/PreSales pickers). */
 export async function listCrmMemberOptions(): Promise<Option[]> {
   const res = await resourceService.list("/crm/members");
   const rows = asArray(res.data as Record<string, unknown>[] | Record<string, unknown> | null);

@@ -410,7 +410,8 @@ class OvfService:
         return self._lines.list_for_ovf(ctx, ovf_id)
 
     def delete(self, ctx: TenantContext, ovf_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         ovf = self.get(ctx, ovf_id)
         if ovf.locked:
             raise ConflictException("OVF is locked pending approval")
@@ -668,6 +669,8 @@ class OvfService:
                 else None
             ),
             "scm_charge_requested_at": getattr(ovf, "scm_charge_requested_at", None),
+            "scm_reject_reason": getattr(ovf, "scm_reject_reason", None),
+            "scm_rejected_at": getattr(ovf, "scm_rejected_at", None),
             "freight": freight,
             "additional_charges": float(ovf.additional_charges or 0),
             "vendor_payment_days": int(ovf.vendor_payment_days or 0),
@@ -1012,10 +1015,11 @@ class OvfService:
                 "or create the opportunity OVF from the deal."
             )
 
-        existing = self._repo.list_ovfs(ctx, opp.company_id, opportunity_id=opp.id)
+        existing = self._active_ovfs_for_opportunity(ctx, opp.company_id, opp.id)
         if existing:
             raise ConflictException(
-                "An OVF already exists for this opportunity. Open that OVF to continue."
+                "An active OVF already exists for this opportunity. "
+                "Open that OVF to continue, or clone after SCM rejects the prior OVF."
             )
         sales_blueprint_engine.assert_not_locked(opp)
 
@@ -1191,11 +1195,33 @@ class OvfService:
         )
         return row
 
+    # Active commercial OVFs (rejected_scm history rows do not block a clone).
+    _ACTIVE_OVF_STATES = frozenset(
+        {"draft", "approval", "approved", "shared_scm", "deal_won"}
+    )
+
+    def _active_ovfs_for_opportunity(
+        self, ctx: TenantContext, company_id: UUID, opportunity_id: UUID
+    ) -> list[CrmOvf]:
+        rows = self._repo.list_ovfs(ctx, company_id, opportunity_id=opportunity_id)
+        return [
+            row
+            for row in rows
+            if (row.blueprint_state or "").strip().lower() in self._ACTIVE_OVF_STATES
+        ]
+
+    def _assert_crm_header_editable(self, ovf: CrmOvf) -> None:
+        sales_blueprint_engine.assert_not_locked(ovf)
+        state = (ovf.blueprint_state or "").strip().lower()
+        if ovf.deal_won or ovf.shared_to_scm or state == "rejected_scm":
+            raise ConflictException(
+                "OVF cannot be edited after it is shared to SCM, rejected by SCM, "
+                "or marked Deal Won"
+            )
+
     def update(self, ctx: TenantContext, ovf_id: UUID, **fields) -> CrmOvf:
         ovf = self.get(ctx, ovf_id)
-        sales_blueprint_engine.assert_not_locked(ovf)
-        if ovf.deal_won or ovf.shared_to_scm:
-            raise ConflictException("OVF cannot be edited after it is shared to SCM or marked Deal Won")
+        self._assert_crm_header_editable(ovf)
 
         # Freight is written only via Ask SCM / SCM charges — ignore Sales payload.
         fields.pop("freight", None)
@@ -1551,6 +1577,251 @@ class OvfService:
         )
         return row
 
+    def reject_by_scm(
+        self,
+        ctx: TenantContext,
+        ovf_id: UUID,
+        *,
+        reason: str,
+    ) -> CrmOvf:
+        """SCM commercial reject — keep this OVF immutable; CRM clones a new draft."""
+        ovf = self.get(ctx, ovf_id)
+        if not ovf.shared_to_scm:
+            raise ConflictException("OVF has not been shared to SCM")
+        state = (ovf.blueprint_state or "").strip().lower()
+        if state == "rejected_scm":
+            return ovf
+        if state != "shared_scm":
+            raise ConflictException(
+                f"OVF cannot be rejected by SCM from state '{ovf.blueprint_state}'"
+            )
+        reason_text = (reason or "").strip()
+        if not reason_text:
+            raise ConflictException("SCM reject reason is required")
+        if len(reason_text) > 4000:
+            raise ConflictException("SCM reject reason is too long")
+
+        next_state = sales_blueprint_engine.transition("ovf", ovf.blueprint_state, "scm_reject")
+        now = datetime.now(timezone.utc)
+        update_fields: dict[str, Any] = {
+            "blueprint_state": next_state,
+            "scm_rejected_at": now,
+            "scm_rejected_by": ctx.user_id,
+            "scm_reject_reason": reason_text,
+            "locked": False,
+            # Clear hold parking so queue KPIs do not keep a rejected OVF "on hold".
+            "scm_on_hold": False,
+            "scm_on_hold_at": None,
+            "scm_on_hold_remark": None,
+            "scm_hold_request_status": None,
+            "scm_hold_request_remark": None,
+            "scm_hold_requested_at": None,
+            "scm_hold_requested_by": None,
+            "scm_charge_request_status": None,
+        }
+        row = self._repo.update(ctx, ovf_id, **update_fields)
+        self._log(ctx, ovf, ovf.blueprint_state, next_state, "scm_reject", reason_text)
+        self._notify_owner_scm_rejected(ctx, row, reason_text)
+        return row
+
+    def clone(
+        self,
+        ctx: TenantContext,
+        ovf_id: UUID,
+    ) -> CrmOvf:
+        """Clone a rejected_scm OVF into a new editable draft (pricing refresh)."""
+        source = self.get(ctx, ovf_id)
+        state = (source.blueprint_state or "").strip().lower()
+        if state != "rejected_scm":
+            raise ConflictException(
+                "Only an OVF rejected by SCM can be cloned. "
+                "Ask SCM to reject this OVF first, then clone."
+            )
+        opp = self._opportunities.get(ctx, source.opportunity_id)
+        if opp is None:
+            raise NotFoundException("Opportunity not found")
+        active = self._active_ovfs_for_opportunity(ctx, opp.company_id, opp.id)
+        if active:
+            raise ConflictException(
+                "An active OVF already exists for this opportunity. "
+                "Finish or remove it before cloning the rejected OVF."
+            )
+        sales_blueprint_engine.assert_not_locked(opp)
+
+        code = self._numbers.generate_for_deal(
+            CrmEntityType.OVF,
+            opp.company_id,
+            CrmOvf,
+            "ovf_no",
+            deal_number=getattr(opp, "deal_reg_number", None),
+            tag="OVF",
+        )
+        custom = dict(source.custom_fields or {})
+        custom.pop("approved_by_name", None)
+        custom["cloned_from_ovf_no"] = source.ovf_no
+        custom["cloned_from_scm_reject_reason"] = source.scm_reject_reason
+
+        row = self._repo.create(
+            ctx,
+            company_id=source.company_id,
+            branch_id=source.branch_id,
+            ovf_no=code,
+            quote_id=source.quote_id,
+            opportunity_id=source.opportunity_id,
+            company_account_id=source.company_account_id,
+            po_number=source.po_number,
+            po_date=source.po_date,
+            delivery_period=source.delivery_period,
+            customer_name=source.customer_name,
+            quote_name=source.quote_name,
+            billing_address=source.billing_address,
+            billing_state=source.billing_state,
+            billing_country=source.billing_country,
+            owner_name=source.owner_name,
+            billing_contact_person=source.billing_contact_person,
+            shipping_address=source.shipping_address,
+            shipping_state=source.shipping_state,
+            shipping_country=source.shipping_country,
+            shipping_contact_person=source.shipping_contact_person,
+            account_name=source.account_name,
+            technology_segment=source.technology_segment,
+            sub_technology_segment=source.sub_technology_segment,
+            installation_details=source.installation_details,
+            approval_status="not_required",
+            blueprint_state="draft",
+            locked=False,
+            shared_to_scm=False,
+            shared_to_scm_at=None,
+            deal_won=False,
+            deal_won_amount=None,
+            vendor_payment_days=int(source.vendor_payment_days or 0),
+            customer_payment_days=int(source.customer_payment_days or 0),
+            finance_cost_pct=Decimal(str(source.finance_cost_pct or 0)),
+            additional_charges=Decimal(str(source.additional_charges or 0)),
+            freight=Decimal(str(source.freight or 0)),
+            total_margin_pct=Decimal(str(source.total_margin_pct or 0)),
+            total_margin_amount=Decimal(str(source.total_margin_amount or 0)),
+            delivery_weeks_min=source.delivery_weeks_min,
+            delivery_weeks_max=source.delivery_weeks_max,
+            expected_delivery_date=source.expected_delivery_date,
+            negotiated_by=source.negotiated_by,
+            negotiation_remark=source.negotiation_remark,
+            original_vendor_total=source.original_vendor_total,
+            freight_medium=source.freight_medium,
+            freight_weight_kg=source.freight_weight_kg,
+            freight_insurance=bool(source.freight_insurance),
+            early_payment_discount_pct=Decimal(str(source.early_payment_discount_pct or 0)),
+            cloned_from_ovf_id=source.id,
+            custom_fields=custom,
+            # Fresh commercial cycle — do not copy SCM negotiation / live margin closure.
+            scm_savings_amount=Decimal("0"),
+            scm_negotiated_vendor_total=None,
+            margin_at_approval_amount=None,
+            margin_at_approval_pct=None,
+            execution_expense_total=Decimal("0"),
+            overdue_finance_cost=Decimal("0"),
+            holding_cost=Decimal("0"),
+            live_margin_amount=None,
+            live_margin_pct=None,
+            live_margin_as_of=None,
+            full_payment_received=False,
+            closed_at=None,
+            invoice_channel=source.invoice_channel,
+            invoice_submitted_portal=False,
+            invoice_submitted_at=None,
+            invoice_submitted_by=None,
+            invoice_reference=None,
+            payment_due_date=None,
+            payment_received_date=None,
+            payment_delay_reason=None,
+        )
+
+        # Customer POs first so lines can remount customer_po_id.
+        source_pos = self._pos.list_for_ovf(ctx, source.id)
+        po_id_map: dict[UUID, UUID] = {}
+        if source_pos:
+            for index, po in enumerate(source_pos, start=1):
+                new_po = self._pos.create(
+                    ctx,
+                    company_id=row.company_id,
+                    branch_id=row.branch_id,
+                    ovf_id=row.id,
+                    seq=index,
+                    po_number=po.po_number,
+                    po_date=po.po_date,
+                    shipping_address=po.shipping_address,
+                    shipping_state=po.shipping_state,
+                    shipping_country=po.shipping_country,
+                    shipping_contact_person=po.shipping_contact_person,
+                    notes=po.notes,
+                    needs_review=False,
+                    # Freight must be re-confirmed for the new commercial version.
+                    freight_amount=None,
+                    freight_medium=None,
+                    freight_weight_kg=None,
+                    freight_insurance=False,
+                    freight_requested_at=None,
+                    freight_provided_at=None,
+                )
+                po_id_map[po.id] = new_po.id
+            self._sync_header_from_pos(ctx, row)
+        else:
+            self._apply_customer_pos(
+                ctx,
+                row,
+                [
+                    {
+                        "po_number": row.po_number,
+                        "po_date": row.po_date,
+                        "shipping_address": row.shipping_address,
+                        "shipping_state": row.shipping_state,
+                        "shipping_country": row.shipping_country,
+                        "shipping_contact_person": row.shipping_contact_person,
+                    }
+                ],
+                strict=False,
+            )
+            seeded = self._pos.list_for_ovf(ctx, row.id)
+            if len(seeded) == 1:
+                # No source PO rows — lines stay unassigned or single-PO default below.
+                pass
+
+        for line in self._lines.list_for_ovf(ctx, source.id):
+            mapped_po = None
+            if line.customer_po_id is not None:
+                mapped_po = po_id_map.get(line.customer_po_id)
+            self._lines.create(
+                ctx,
+                company_id=row.company_id,
+                branch_id=row.branch_id,
+                ovf_id=row.id,
+                side=line.side,
+                line_no=line.line_no,
+                product_name=line.product_name,
+                item_code=line.item_code,
+                description=line.description,
+                distributor_name=line.distributor_name,
+                contact_person=line.contact_person,
+                contact_number=line.contact_number,
+                qty=line.qty,
+                unit_price=line.unit_price,
+                gst_pct=line.gst_pct,
+                line_total=line.line_total,
+                source_line_id=line.source_line_id,
+                customer_po_id=mapped_po,
+            )
+
+        self._recompute_margin(ctx, row.id)
+        self._log(
+            ctx,
+            row,
+            "new",
+            "draft",
+            "clone",
+            f"Cloned from {source.ovf_no} (SCM reject)",
+        )
+        return self.get(ctx, row.id)
+
     def set_scm_on_hold(
         self,
         ctx: TenantContext,
@@ -1563,6 +1834,8 @@ class OvfService:
         ovf = self.get(ctx, ovf_id)
         if not ovf.shared_to_scm:
             raise ConflictException("OVF has not been shared to SCM")
+        if (ovf.blueprint_state or "").strip().lower() == "rejected_scm":
+            raise ConflictException("Rejected OVFs cannot be placed on hold")
         now = datetime.now(timezone.utc)
         if on_hold:
             if bool(ovf.scm_on_hold):
@@ -1615,6 +1888,8 @@ class OvfService:
         ovf = self.get(ctx, ovf_id)
         if not ovf.shared_to_scm:
             raise ConflictException("OVF has not been shared to SCM")
+        if (ovf.blueprint_state or "").strip().lower() == "rejected_scm":
+            raise ConflictException("Rejected OVFs cannot be placed on hold")
         if bool(ovf.scm_on_hold):
             raise ConflictException("OVF is already on SCM hold")
         if (getattr(ovf, "scm_hold_request_status", None) or "") == "pending":
@@ -2334,6 +2609,29 @@ class OvfService:
             created_by=ctx.user_id,
         )
 
+    def _notify_owner_scm_rejected(self, ctx: TenantContext, ovf: CrmOvf, reason: str) -> None:
+        from modules.crm.service.crm_notification_service import notify_crm_user, resolve_employee_user_id
+
+        opp = self._opportunities.get(ctx, ovf.opportunity_id)
+        user_id = resolve_employee_user_id(self._db, ctx.tenant_id, opp.owner_employee_id if opp else None)
+        if user_id is None:
+            return
+        notify_crm_user(
+            self._db,
+            tenant_id=ctx.tenant_id,
+            recipient_user_id=user_id,
+            event_type="crm.ovf.scm_rejected",
+            title=f"OVF {ovf.ovf_no} rejected by SCM",
+            body=(
+                f"SCM rejected OVF {ovf.ovf_no}. Reason: {reason.strip()}. "
+                "Clone it in CRM, update vendor pricing, and resubmit."
+            ),
+            entity_type="ovf",
+            entity_id=ovf.id,
+            href=f"/crm/ovf/{ovf.id}",
+            created_by=ctx.user_id,
+        )
+
     # -- vendor PO summary break ----------------------------------------------
     def split_vendor_line(
         self,
@@ -2350,8 +2648,10 @@ class OvfService:
         """
         ovf = self.get(ctx, ovf_id)
         sales_blueprint_engine.assert_not_locked(ovf)
-        if ovf.shared_to_scm or ovf.deal_won:
-            raise ConflictException("Vendor lines cannot be changed after the OVF is shared to SCM")
+        if ovf.shared_to_scm or ovf.deal_won or (ovf.blueprint_state or "") == "rejected_scm":
+            raise ConflictException(
+                "Vendor lines cannot be changed after the OVF is shared to SCM or rejected by SCM"
+            )
         lines = self._lines.list_for_ovf(ctx, ovf_id)
         customer_line = next(
             (ln for ln in lines if ln.id == customer_line_id and ln.side == "customer_po"), None
@@ -2423,8 +2723,10 @@ class OvfService:
             raise NotFoundException("OVF line not found")
         ovf = self.get(ctx, line.ovf_id)
         sales_blueprint_engine.assert_not_locked(ovf)
-        if ovf.shared_to_scm or ovf.deal_won:
-            raise ConflictException("OVF lines cannot be removed after the OVF is shared to SCM")
+        if ovf.shared_to_scm or ovf.deal_won or (ovf.blueprint_state or "") == "rejected_scm":
+            raise ConflictException(
+                "OVF lines cannot be removed after the OVF is shared to SCM or rejected by SCM"
+            )
         self._lines.soft_delete(ctx, line)
         self._recompute_margin(ctx, ovf.id)
 
@@ -2439,9 +2741,10 @@ class OvfService:
         """Replace the ordered customer PO / ship-to list (seq 1..N follows list order)."""
         ovf = self.get(ctx, ovf_id)
         sales_blueprint_engine.assert_not_locked(ovf)
-        if ovf.deal_won or ovf.shared_to_scm:
+        if ovf.deal_won or ovf.shared_to_scm or (ovf.blueprint_state or "") == "rejected_scm":
             raise ConflictException(
-                "Customer POs cannot be edited after the OVF is shared to SCM or marked Deal Won"
+                "Customer POs cannot be edited after the OVF is shared to SCM, "
+                "rejected by SCM, or marked Deal Won"
             )
         self._apply_customer_pos(ctx, ovf, [dict(item) for item in items], strict=True)
         return self._pos.list_for_ovf(ctx, ovf_id)

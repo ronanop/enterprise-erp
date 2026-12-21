@@ -24,10 +24,14 @@ export class ApiClientError extends Error {
 
 export function formatApiError(err: unknown, fallback: string): string {
   if (err instanceof ApiClientError) {
+    const message = err.message.trim();
     if (err.errors.length > 0) {
-      return `${err.message}: ${err.errors.join("; ")}`;
+      const generic = !message || /^(validation error|request validation failed|error|api request failed)$/i.test(message);
+      if (generic) return err.errors.join("; ");
+      if (err.errors.every((e) => message.includes(String(e)))) return message;
+      return `${message}: ${err.errors.join("; ")}`;
     }
-    return err.message;
+    return message || fallback;
   }
   if (err instanceof Error && err.message.trim()) {
     return err.message;
@@ -310,8 +314,20 @@ function resolveErrorMessage(payload: {
   detail?: unknown;
   errors?: string[];
 }): string {
-  if (typeof payload.message === "string" && payload.message.trim()) {
-    return payload.message;
+  const message = typeof payload.message === "string" ? payload.message.trim() : "";
+  const fieldErrors = Array.isArray(payload.errors)
+    ? payload.errors.map((e) => String(e).trim()).filter(Boolean)
+    : [];
+  // Generic FastAPI wrapper alone is useless in the UI — prefer field errors.
+  if (message && fieldErrors.length > 0) {
+    const generic = /^(validation error|request validation failed|error)$/i.test(message);
+    if (generic) {
+      return fieldErrors.join("; ");
+    }
+    return `${message}: ${fieldErrors.join("; ")}`;
+  }
+  if (message) {
+    return message;
   }
   const detail = payload.detail;
   if (typeof detail === "string" && detail.trim()) {

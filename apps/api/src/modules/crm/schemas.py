@@ -1734,6 +1734,19 @@ class OvfCustomerPoResponse(OrmModel):
     version: int = 1
 
 
+def _coerce_delivery_weeks(value: Any) -> Any:
+    """Drop out-of-range lead times (e.g. PO '350W' misread as weeks) instead of 422."""
+    if value is None or value == "":
+        return None
+    try:
+        weeks = int(value)
+    except (TypeError, ValueError):
+        return value
+    if weeks < 1 or weeks > 260:
+        return None
+    return weeks
+
+
 class OvfCreate(BaseModel):
     quote_id: UUID
     branch_id: UUID
@@ -1773,6 +1786,11 @@ class OvfCreate(BaseModel):
     early_payment_discount_pct: Decimal | None = None
     custom_fields: dict[str, Any] | None = None
 
+    @field_validator("delivery_weeks_min", "delivery_weeks_max", mode="before")
+    @classmethod
+    def _delivery_weeks_or_none(cls, value: Any) -> Any:
+        return _coerce_delivery_weeks(value)
+
 
 class OvfUpdate(BaseModel):
     po_number: str | None = None
@@ -1808,6 +1826,11 @@ class OvfUpdate(BaseModel):
     early_payment_discount_pct: Decimal | None = None
     version: int | None = None
 
+    @field_validator("delivery_weeks_min", "delivery_weeks_max", mode="before")
+    @classmethod
+    def _delivery_weeks_or_none(cls, value: Any) -> Any:
+        return _coerce_delivery_weeks(value)
+
 
 class OvfResponse(OrmModel):
     id: UUID
@@ -1840,6 +1863,10 @@ class OvfResponse(OrmModel):
     locked: bool
     shared_to_scm: bool
     shared_to_scm_at: datetime | None = None
+    scm_rejected_at: datetime | None = None
+    scm_rejected_by: UUID | None = None
+    scm_reject_reason: str | None = None
+    cloned_from_ovf_id: UUID | None = None
     deal_won: bool
     deal_won_amount: Decimal | None
     vendor_payment_days: int
@@ -2324,6 +2351,11 @@ class ApprovalTaskResponse(OrmModel):
     escalated_at: datetime | None = None
     escalation_level: int = 0
     created_at: datetime | None = None
+    # Enriched for My Jobs UI (not ORM columns).
+    requested_by_name: str | None = None
+    entity_label: str | None = None
+    purpose: str | None = None
+    action_label: str | None = None
 
 
 class ApprovalTaskRespondRequest(BaseModel):

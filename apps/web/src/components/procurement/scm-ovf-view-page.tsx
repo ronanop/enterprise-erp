@@ -37,12 +37,13 @@ import {
   scmHoldDayCountDisplay,
   scmHoldSinceDisplay,
 } from "@/utils/scm-ovf-hold";
-import { downloadScmOvfPdf } from "@/utils/scm-ovf-pdf";
+import { crmOvfVendorDisplayName, downloadScmOvfPdf } from "@/utils/scm-ovf-pdf";
 import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
 import { ApiClientError } from "@/services/api-client";
 import {
   getScmOvfPreview,
   listProcurementInventory,
+  rejectScmOvf,
   releaseScmOvfHold,
   updateScmOvfCharges,
   type ProcurementInventoryRow,
@@ -650,6 +651,9 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
   const [inventorySelection, setInventorySelection] = useState<InventoryLineSelection>({});
   const [unholdDialogOpen, setUnholdDialogOpen] = useState(false);
   const [unholdBusy, setUnholdBusy] = useState(false);
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [rejectBusy, setRejectBusy] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
   const [freightDialogOpen, setFreightDialogOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [ovfDocsRefreshKey, setOvfDocsRefreshKey] = useState(0);
@@ -790,6 +794,26 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
     }
   }
 
+  async function confirmRejectOvf() {
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setError("Reject reason is required.");
+      return;
+    }
+    setRejectBusy(true);
+    setError(null);
+    try {
+      const row = await rejectScmOvf(ovfId, reason);
+      setPreview(row);
+      setRejectDialogOpen(false);
+      setRejectReason("");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to reject OVF");
+    } finally {
+      setRejectBusy(false);
+    }
+  }
+
   async function confirmUnhold() {
     setUnholdBusy(true);
     setError(null);
@@ -838,6 +862,13 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
   const canUnholdOvf = Boolean(
     preview?.can_create_po && preview?.scm_on_hold && !chargesLockedByPo,
   );
+  const ovfRejectedByScm = String(preview?.blueprint_state || "").toLowerCase() === "rejected_scm";
+  const canRejectOvf = Boolean(
+    preview &&
+      !ovfRejectedByScm &&
+      String(preview.blueprint_state || "").toLowerCase() === "shared_scm" &&
+      !chargesLockedByPo,
+  );
   const fulfillmentRows = useMemo(
     () => (preview ? buildOvfFulfillmentRows(preview) : []),
     [preview],
@@ -853,6 +884,10 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
     [preview?.open_distributor_names],
   );
   const ovfOnHold = Boolean(preview?.scm_on_hold);
+  const crmVendorLabel = useMemo(
+    () => (preview ? crmOvfVendorDisplayName(preview) : "-"),
+    [preview],
+  );
   const linkedPos = useMemo(() => {
     if (!preview?.purchase_orders?.length) {
       if (!preview?.purchase_order_id) return [];
@@ -1053,7 +1088,7 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                 {pdfBusy ? "Preparing…" : "Download PDF"}
               </Button>
             ) : null}
-            {preview ? (
+            {preview && !ovfRejectedByScm ? (
               <Button
                 type="button"
                 variant="outline"
@@ -1081,6 +1116,21 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                 Unhold
               </Button>
             ) : null}
+            {canRejectOvf ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="cursor-pointer border-destructive/40 text-destructive transition-colors duration-200 hover:bg-destructive/5"
+                disabled={loading || rejectBusy || unholdBusy}
+                onClick={() => {
+                  setError(null);
+                  setRejectDialogOpen(true);
+                }}
+              >
+                Reject OVF
+              </Button>
+            ) : null}
           </div>
         }
       />
@@ -1088,6 +1138,18 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      ) : null}
+
+      {ovfRejectedByScm ? (
+        <div className="rounded-md border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p className="font-medium">This OVF was rejected by SCM.</p>
+          {preview?.scm_reject_reason ? (
+            <p className="mt-1 text-amber-900/90">Reason: {preview.scm_reject_reason}</p>
+          ) : null}
+          <p className="mt-1 text-amber-900/80">
+            CRM will clone this OVF, update pricing, and resubmit. Do not create POs on this copy.
+          </p>
         </div>
       ) : null}
 
@@ -1133,26 +1195,7 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
               </dl>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DetailItem label="Vendor name">
-                  {textOrDash(
-                    (() => {
-                      const linked = (preview.vendor_name || "").trim();
-                      if (linked) return linked;
-                      const distributor = (preview.distributor_name || "").trim();
-                      if (distributor) return distributor;
-                      const fromLines = [
-                        ...new Set(
-                          (preview.vendor_lines || [])
-                            .map((ln) => (ln.distributor_name || "").trim())
-                            .filter(Boolean),
-                        ),
-                      ];
-                      if (fromLines.length > 0) return fromLines.join(", ");
-                      const open = (preview.open_distributor_names || [])
-                        .map((name) => String(name || "").trim())
-                        .filter(Boolean);
-                      return open.length > 0 ? open.join(", ") : null;
-                    })(),
-                  )}
+                  {textOrDash(crmVendorLabel)}
                 </DetailItem>
                 <DetailItem label="Project title">
                   {textOrDash(preview.project_title)}
@@ -1356,7 +1399,14 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
             </div>
           </SectionCard>
 
-          <SectionCard title="Vendor purchase" icon={Package}>
+          <SectionCard
+            title={
+              crmVendorLabel !== "-"
+                ? `Vendor purchase — ${crmVendorLabel}`
+                : "Vendor purchase"
+            }
+            icon={Package}
+          >
             <VendorPurchaseTable
               rows={preview.vendor_lines || []}
               customerRows={preview.customer_lines || []}
@@ -1551,6 +1601,40 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
       >
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>After this, you can create the purchase order.</p>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={rejectDialogOpen}
+        title="Reject this OVF?"
+        confirmLabel="Reject OVF"
+        tone="destructive"
+        busy={rejectBusy}
+        confirmDisabled={!rejectReason.trim()}
+        onConfirm={() => void confirmRejectOvf()}
+        onCancel={() => {
+          if (!rejectBusy) {
+            setRejectDialogOpen(false);
+            setRejectReason("");
+          }
+        }}
+      >
+        <div className="mt-1.5 space-y-3 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            The original OVF stays locked as history. CRM will clone it, update vendor prices, and
+            send a new OVF for approval.
+          </p>
+          <label className="block space-y-1.5">
+            <span className="font-medium text-foreground">Reason</span>
+            <textarea
+              className="min-h-[88px] w-full cursor-pointer rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="e.g. Vendor unit prices changed after OVF was shared"
+              disabled={rejectBusy}
+              maxLength={4000}
+            />
+          </label>
         </div>
       </ConfirmDialog>
 

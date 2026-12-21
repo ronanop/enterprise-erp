@@ -62,10 +62,12 @@ def test_ovf_create_rejects_when_ovf_already_exists() -> None:
     service._opportunities.get = MagicMock(return_value=opportunity)
     service._quotes.list_quotes = MagicMock(return_value=[quote])
     service._repo.list_ovfs = MagicMock(
-        return_value=[SimpleNamespace(id=uuid4(), quote_id=quote.id)]
+        return_value=[
+            SimpleNamespace(id=uuid4(), quote_id=quote.id, blueprint_state="shared_scm")
+        ]
     )
 
-    with pytest.raises(ConflictException, match="already exists for this opportunity"):
+    with pytest.raises(ConflictException, match="active OVF already exists"):
         service.create(ctx, quote_id=quote.id, branch_id=uuid4())
 
 
@@ -137,12 +139,79 @@ def test_ovf_create_rejects_second_ovf_on_same_opportunity() -> None:
     service._quotes.get = MagicMock(return_value=quote_b)
     service._opportunities.get = MagicMock(return_value=opportunity)
     service._repo.list_ovfs = MagicMock(
-        return_value=[SimpleNamespace(id=uuid4(), quote_id=quote_a.id)]
+        return_value=[
+            SimpleNamespace(id=uuid4(), quote_id=quote_a.id, blueprint_state="draft")
+        ]
     )
     service._quotes.list_quotes = MagicMock(return_value=[quote_a, quote_b])
 
-    with pytest.raises(ConflictException, match="already exists for this opportunity"):
+    with pytest.raises(ConflictException, match="active OVF already exists"):
         service.create(ctx, quote_id=quote_b.id, branch_id=opportunity.branch_id)
+
+
+def test_ovf_create_allows_when_only_rejected_scm_exists() -> None:
+    """Rejected OVFs are history; a new create/clone slot opens on the opportunity."""
+    service = OvfService(MagicMock())
+    ctx = MagicMock()
+    opportunity = SimpleNamespace(
+        id=uuid4(),
+        company_id=uuid4(),
+        branch_id=uuid4(),
+        blueprint_state="ovf_ready",
+        customer_po_approved=True,
+        locked=False,
+        company_account_id=None,
+        deal_reg_number="D-1",
+    )
+    quote = SimpleNamespace(
+        id=uuid4(),
+        opportunity_id=opportunity.id,
+        quote_stage="accepted",
+        parent_quote_id=None,
+        quote_no="Q-1",
+    )
+    service._quotes.get = MagicMock(return_value=quote)
+    service._opportunities.get = MagicMock(return_value=opportunity)
+    service._quotes.list_quotes = MagicMock(return_value=[quote])
+    service._repo.list_ovfs = MagicMock(
+        return_value=[
+            SimpleNamespace(id=uuid4(), quote_id=quote.id, blueprint_state="rejected_scm")
+        ]
+    )
+    # Fail later in create (numbers/repo) — we only assert the active-OVF gate opens.
+    service._numbers = MagicMock()
+    service._numbers.generate_for_deal = MagicMock(side_effect=RuntimeError("passed-active-gate"))
+    service._companies = MagicMock()
+    service._companies.get = MagicMock(return_value=None)
+    service._snapshot_fields_from_related = MagicMock(return_value={})
+    service._normalize_commercial_fields = MagicMock()
+    service._delivery_fields = MagicMock(return_value={})
+
+    with pytest.raises(RuntimeError, match="passed-active-gate"):
+        service.create(ctx, quote_id=quote.id, branch_id=uuid4())
+
+
+def test_ovf_clone_requires_rejected_scm() -> None:
+    service = OvfService(MagicMock())
+    ctx = MagicMock()
+    ovf_id = uuid4()
+    service.get = MagicMock(
+        return_value=SimpleNamespace(
+            id=ovf_id,
+            blueprint_state="shared_scm",
+            opportunity_id=uuid4(),
+        )
+    )
+    with pytest.raises(ConflictException, match="Only an OVF rejected by SCM"):
+        service.clone(ctx, ovf_id)
+
+
+def test_ovf_scm_reject_transition() -> None:
+    from modules.crm.service.engines import sales_blueprint_engine
+
+    assert (
+        sales_blueprint_engine.transition("ovf", "shared_scm", "scm_reject") == "rejected_scm"
+    )
 
 
 def test_ovf_create_merges_accepted_split_children() -> None:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { CircleDot, Eye, FileSpreadsheet, PackageCheck, RefreshCw } from "lucide-react";
 
 import { FinanceKpiCard } from "@/components/finance/finance-kpi-card";
@@ -41,9 +42,8 @@ function isPartialOrDelivered(grnStatus: string | null | undefined): boolean {
   return value === "partial" || value === "closed" || value === "delivered";
 }
 
-function formatPoCreatedDate(row: ScmVendorPo): string {
-  const raw = row.created_at || row.document_date;
-  if (!raw) return "-";
+function formatDisplayDate(raw: string | null | undefined): string {
+  if (!raw) return "";
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) {
     return String(raw).slice(0, 10);
@@ -53,6 +53,10 @@ function formatPoCreatedDate(row: ScmVendorPo): string {
     month: "short",
     year: "numeric",
   });
+}
+
+function formatPoCreatedDate(row: ScmVendorPo): string {
+  return formatDisplayDate(row.created_at || row.document_date) || "-";
 }
 
 function buildGrnPdfContext(row: ScmVendorPo, vendor?: VendorOption): GrnReceiptPdfContext {
@@ -72,6 +76,8 @@ function buildGrnPdfContext(row: ScmVendorPo, vendor?: VendorOption): GrnReceipt
     vendorName: vendor?.label,
     vendorAddressLines,
     vendorGstNumber: vendorEntry?.gstNumber || vendor?.taxNumber,
+    entityCode: row.entity_code,
+    billingAddress: row.billing_address,
   };
 }
 
@@ -326,10 +332,22 @@ export function GrnsListPage() {
                   Number(row.subtotal_amount) ||
                   Math.max(0, totalAmount - gstAmount);
                 const grnLabel = formatGrnStatusBadgeLabel(row.grn_status);
+                const latestGrnDate = formatDisplayDate(
+                  row.current_receipt_batch_at || row.receipt_saved_at,
+                );
                 return (
                   <tr key={row.id} className="border-b border-border/70">
                     <td className="px-3 py-2 font-medium tabular-nums">
-                      {row.company_po_number || row.document_number || "-"}
+                      {row.company_po_number || row.document_number ? (
+                        <Link
+                          href={`/procurement/orders/${row.id}`}
+                          className="cursor-pointer text-primary underline-offset-2 transition-colors duration-200 hover:text-primary/80 hover:underline"
+                        >
+                          {row.company_po_number || row.document_number}
+                        </Link>
+                      ) : (
+                        "-"
+                      )}
                     </td>
                     <td className="px-3 py-2 tabular-nums">{formatPoCreatedDate(row)}</td>
                     <td className="px-3 py-2">
@@ -354,6 +372,9 @@ export function GrnsListPage() {
                       {row.current_grn_number ? (
                         <div className="text-[11px] text-muted-foreground/80">
                           Latest {row.current_grn_number}
+                          {latestGrnDate ? (
+                            <span className="tabular-nums"> · {latestGrnDate}</span>
+                          ) : null}
                         </div>
                       ) : null}
                     </td>

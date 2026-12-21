@@ -42,6 +42,7 @@ from modules.crm.routers.customer_ledgers import customer_ledgers_router
 from modules.crm.routers.lookups import lookups_router
 from modules.crm.routers.settings import settings_router
 from modules.crm.routers.sales_targets import sales_targets_router
+from modules.crm.routers.recycle_bin import recycle_bin_router
 
 crm_router = APIRouter(prefix="/crm")
 crm_router.include_router(members_router)
@@ -81,6 +82,7 @@ crm_router.include_router(quotes_router)
 crm_router.include_router(ovf_router)
 crm_router.include_router(my_jobs_router)
 crm_router.include_router(attachments_router)
+crm_router.include_router(recycle_bin_router)
 crm_router.include_router(blueprint_router)
 crm_router.include_router(kyc_records_router)
 crm_router.include_router(customer_ledgers_router)

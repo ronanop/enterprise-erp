@@ -58,8 +58,13 @@ export type InventoryStockLedgerRow = {
   invoiceNumber: string;
   invoiceDate: string | null;
   partNo: string;
+  /** Remaining on-hand quantity. */
   stockQty: number;
+  /** Quantity taken out of this lot (DC / book / consume). */
+  qtyOut: number;
   unitPrice: number;
+  /** Weighted unit cost of the quantity that went out; null when qtyOut is 0. */
+  outUnitPrice: number | null;
   amount: number;
   ageingDays: number | null;
   /** (amount x 10% x ageingDays) / 365; null when aging is unknown. */
@@ -152,12 +157,26 @@ export function groupInventoryStockLedgerRows(
   return Array.from(map.entries())
     .map(([rowKey, lines]) => {
       const stockQty = lines.reduce((sum, row) => sum + nonBilledStockQuantity(row), 0);
+      const qtyOut = lines.reduce((sum, row) => sum + consumedStockQuantity(row), 0);
       const stockValue = lines.reduce(
         (sum, row) => sum + unitCostOf(row) * nonBilledStockQuantity(row),
         0,
       );
+      const outValue = lines.reduce(
+        (sum, row) => sum + unitCostOf(row) * consumedStockQuantity(row),
+        0,
+      );
       const roundedQty = Math.round(stockQty * 1e6) / 1e6;
-      const unitPrice = roundedQty > 0 ? stockValue / roundedQty : 0;
+      const roundedOut = Math.round(qtyOut * 1e6) / 1e6;
+      const lotQty = roundedQty + roundedOut;
+      const lotValue = stockValue + outValue;
+      const unitPrice =
+        roundedQty > 0
+          ? stockValue / roundedQty
+          : lotQty > 0
+            ? lotValue / lotQty
+            : 0;
+      const outUnitPrice = roundedOut > 0 ? outValue / roundedOut : null;
       const descriptions = lines
         .map((row) => (row.description || row.product_name || "").trim())
         .filter(Boolean);
@@ -203,7 +222,9 @@ export function groupInventoryStockLedgerRows(
             lines.map((row) => (row.part_no || "").trim()).filter(Boolean),
           ) || "-",
         stockQty: roundedQty,
+        qtyOut: roundedOut,
         unitPrice,
+        outUnitPrice,
         amount,
         ageingDays,
         financeCost: inventoryFinanceCost(amount, ageingDays),
@@ -224,7 +245,7 @@ export function groupInventoryStockLedgerRows(
         lines,
       };
     })
-    .filter((row) => Math.abs(row.stockQty) > 1e-9)
+    .filter((row) => Math.abs(row.stockQty) > 1e-9 || Math.abs(row.qtyOut) > 1e-9)
     .sort((a, b) => {
       const byCode = compareInventoryItemCodes(a.itemCode, b.itemCode);
       if (byCode !== 0) return byCode;
@@ -426,7 +447,7 @@ function unitCostOf(row: ProcurementInventoryRow): number {
 
 /** Stock on hand from GRN receipts only - units received but not yet billed. */
 export function isGrnNonBilledStockRow(row: ProcurementInventoryRow): boolean {
-  return row.source === "grn";
+  return row.source === "grn" && !row.is_consumed;
 }
 
 /** GRN units, imported / manual stock, plus reversal ledger rows for net available stock. */
@@ -442,6 +463,7 @@ function hasTrackedSerial(serial: string | null | undefined): boolean {
 
 /** Quantity received on GRN but not yet billed (stock on hand), including negative reversals. */
 export function nonBilledStockQuantity(row: ProcurementInventoryRow): number {
+  if (row.is_consumed) return 0;
   const received = Number(row.received_quantity);
   const billing = Number(row.billing_quantity);
   if (Number.isFinite(received)) {
@@ -452,6 +474,16 @@ export function nonBilledStockQuantity(row: ProcurementInventoryRow): number {
       const billed = Number.isFinite(billing) ? billing : 0;
       return Math.max(0, Math.round((received - billed) * 1e6) / 1e6);
     }
+  }
+  return 1;
+}
+
+/** Quantity taken out of on-hand stock for this unit/line. */
+export function consumedStockQuantity(row: ProcurementInventoryRow): number {
+  if (!row.is_consumed) return 0;
+  const received = Number(row.received_quantity);
+  if (Number.isFinite(received) && received > 0) {
+    return Math.round(received * 1e6) / 1e6;
   }
   return 1;
 }

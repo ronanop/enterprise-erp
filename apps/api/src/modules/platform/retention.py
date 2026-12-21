@@ -28,9 +28,20 @@ RETENTION_DAYS: dict[str, int] = {
     "notification": 365,
     "outbox_processed": 90,
     "session": 30,
+    # Windows-style recycle bin restore window (CRM / SCM trash UX).
+    # Soft-deleted rows remain in DB for operational retention; the bin only
+    # lists / restores items deleted within this window.
+    "recycle_bin": 30,
 }
+
+RECYCLE_BIN_DAYS = RETENTION_DAYS["recycle_bin"]
 
 
 def purge_cutoff(table_class: str) -> datetime:
     days = RETENTION_DAYS.get(table_class, RETENTION_DAYS["operational"])
     return datetime.now(timezone.utc) - timedelta(days=days)
+
+
+def recycle_bin_cutoff() -> datetime:
+    """Items with deleted_at older than this leave the recycle bin (no restore)."""
+    return purge_cutoff("recycle_bin")

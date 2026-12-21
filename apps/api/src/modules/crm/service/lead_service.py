@@ -580,33 +580,35 @@ class LeadService:
                 aligned = entry.get("aligned")
                 contact_name = str(entry.get("contact_name") or "").strip()
                 contact_user_id = str(entry.get("contact_user_id") or "").strip()
-                if aligned is not True and aligned is not False:
+                # PreSales alignment is mandatory — "No" is not allowed.
+                if aligned is False:
                     raise ConflictException(
-                        f"Select Yes or No for PreSales call alignment on {product}"
+                        f"PreSales alignment is required for {product}; select a contact person"
                     )
-                if aligned is True and not contact_user_id:
+                if aligned is not True:
                     raise ConflictException(
-                        f"Select a PreSales contact user for {product} when Call aligned is Yes"
+                        f"Select a PreSales contact person for {product}"
                     )
-                if aligned is True and contact_user_id:
-                    try:
-                        UUID(contact_user_id)
-                    except ValueError as exc:
-                        raise ConflictException(
-                            f"Invalid PreSales contact user for {product}"
-                        ) from exc
+                if not contact_user_id:
+                    raise ConflictException(
+                        f"Select a PreSales contact person for {product}"
+                    )
+                try:
+                    UUID(contact_user_id)
+                except ValueError as exc:
+                    raise ConflictException(
+                        f"Invalid PreSales contact user for {product}"
+                    ) from exc
+                entry["aligned"] = True
                 entry["contact_name"] = contact_name
                 entry["contact_user_id"] = contact_user_id
                 by_product[product] = entry
             fields["presales_call_by_product"] = (
                 json.dumps(by_product, separators=(",", ":")) if by_product else None
             )
-            all_yes = bool(product_types) and all(
+            all_aligned = bool(product_types) and all(
                 (by_product.get(product) or {}).get("aligned") is True
-                for product in product_types
-            )
-            any_no = any(
-                (by_product.get(product) or {}).get("aligned") is False
+                and _presales_entry_has_contact(by_product.get(product) or {})
                 for product in product_types
             )
             contacts = [
@@ -616,7 +618,7 @@ class LeadService:
                 if (by_product.get(product) or {}).get("aligned") is True
                 and _presales_entry_has_contact(by_product.get(product) or {})
             ]
-            fields["presales_call_aligned"] = True if all_yes else False if any_no else None
+            fields["presales_call_aligned"] = True if all_aligned else None
             fields["presales_call_contact_name"] = "; ".join(contacts) if contacts else None
         elif "presales_call_aligned" in fields or "presales_call_contact_name" in fields:
             aligned = fields.get("presales_call_aligned", lead.presales_call_aligned)
@@ -624,9 +626,13 @@ class LeadService:
                 "presales_call_contact_name",
                 lead.presales_call_contact_name,
             )
+            if aligned is False:
+                raise ConflictException(
+                    "PreSales alignment is required; select a contact person"
+                )
             if aligned is True and not str(contact or "").strip():
                 raise ConflictException(
-                    "PreSales call contact person name is required when Call aligned is Yes"
+                    "PreSales contact person is required when aligning PreSales"
                 )
             if aligned is not True:
                 fields["presales_call_contact_name"] = (
@@ -777,7 +783,7 @@ class LeadService:
 
     @staticmethod
     def _presales_call_ready(lead: CrmLead) -> bool:
-        """BOQ/SOW My Jobs unlock only after Yes + contact for every product type."""
+        """BOQ/SOW My Jobs unlock only after PreSales contact for every product type."""
         if not LeadService._boq_sow_mandatory(lead):
             return True
         product_types = _lead_product_types(lead)
@@ -1086,7 +1092,8 @@ class LeadService:
                     blueprint._auto_raise_doc_approval(ctx, opp, doc="sow")
 
     def delete(self, ctx: TenantContext, lead_id: UUID) -> None:
-        self._crm_admin.ensure_admin(ctx)
+        # Soft-delete → recycle bin. Any user with record access may delete;
+        # restore / permanent purge remain CRM-admin only.
         lead = self.get(ctx, lead_id)
         if lead.locked:
             raise ConflictException("Lead is locked pending approval")

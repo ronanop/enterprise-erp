@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { CRM_TABLE_HEAD_CELL, CRM_TABLE_HEAD_ROW, CrmSection } from "@/components/crm/crm-ui";
+import { CrmAdminAccountManagerField } from "@/components/crm/sales/crm-admin-account-manager-field";
 import { CrmCustomFieldsReadOnly } from "@/components/crm/sales/crm-custom-fields-section";
 import { FinanceField } from "@/components/finance/journals/finance-form-field";
 import {
@@ -132,6 +133,7 @@ type Props = {
   /** Show PreSales call gate above Lead Information (lead detail only). */
   showPresalesCallGate?: boolean;
   onLeadUpdated?: (lead: SalesLead) => void;
+  onCompanyUpdated?: (company: Company) => void;
 };
 
 export function LeadDetailsCard({
@@ -145,6 +147,7 @@ export function LeadDetailsCard({
   mergeFullName = false,
   showPresalesCallGate = false,
   onLeadUpdated,
+  onCompanyUpdated,
 }: Props) {
   const { settings } = useCrmSettingsEffective();
   const showSummary = pageSectionVisible(settings, "lead_detail", "summary", true);
@@ -256,12 +259,20 @@ export function LeadDetailsCard({
                   value={displayLeadSourcingChannels(lead.deal_type, lead.product_type)}
                 />
               ) : null}
-              <LeadReadOnlyField
-                label="Account Manager *"
-                value={(() => {
-                  const resolved = employeeName(company?.account_owner_id ?? lead.owner_employee_id);
-                  return resolved === "-" ? company?.account_owner_name?.trim() || "-" : resolved;
-                })()}
+              <CrmAdminAccountManagerField
+                label="Account Manager Owner"
+                companyId={company?.id ?? lead.company_account_id}
+                ownerId={company?.account_owner_id ?? lead.owner_employee_id}
+                ownerName={company?.account_owner_name}
+                employees={employees}
+                onSaved={({ ownerId, ownerName }) => {
+                  if (!company) return;
+                  onCompanyUpdated?.({
+                    ...company,
+                    account_owner_id: ownerId,
+                    account_owner_name: ownerName,
+                  });
+                }}
               />
 
               <LeadReadOnlyField

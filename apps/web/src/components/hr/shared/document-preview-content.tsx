@@ -23,6 +23,11 @@ type DocumentPreviewContentProps = {
   frameClassName?: string;
   /** Hide PDF toolbar / download actions (confidential company documents). */
   viewOnly?: boolean;
+  /**
+   * Skip pdf.js canvas rendering (slow / can hang when the worker chunk 404s).
+   * Use the browser PDF embed — right for generated PO previews.
+   */
+  nativePdf?: boolean;
 };
 
 export function DocumentPreviewContent({
@@ -32,6 +37,7 @@ export function DocumentPreviewContent({
   className,
   frameClassName,
   viewOnly = false,
+  nativePdf = false,
 }: DocumentPreviewContentProps) {
   const kind = classifyDocumentPreview(fileName, mimeType);
   const mime = resolveDocumentMime(fileName, mimeType);
@@ -73,8 +79,9 @@ export function DocumentPreviewContent({
         />
       );
     }
-    // View-only: render pages with pdf.js (no browser download/print toolbar).
-    if (viewOnly) {
+    // View-only: pdf.js canvases hide the browser toolbar, but the worker often
+    // never loads in the production Next image — preview sits on "Loading document…".
+    if (viewOnly && !nativePdf) {
       return (
         <ViewOnlyPdfPages
           fileName={fileName}
@@ -166,6 +173,7 @@ function ViewOnlyPdfPages({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [nativeFallback, setNativeFallback] = useState(false);
   const [pageCount, setPageCount] = useState(0);
 
   useBlockPrintAndContext();
@@ -177,8 +185,13 @@ function ViewOnlyPdfPages({
 
     setLoading(true);
     setFailed(false);
+    setNativeFallback(false);
     setPageCount(0);
     host.replaceChildren();
+
+    const watchdog = window.setTimeout(() => {
+      if (!cancelled) setNativeFallback(true);
+    }, 4000);
 
     void (async () => {
       try {
@@ -188,20 +201,25 @@ function ViewOnlyPdfPages({
           "pdfjs-dist/build/pdf.worker.min.mjs",
           import.meta.url,
         ).toString();
-        const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise;
+        const loadingTask = pdfjs.getDocument({ data: bytes.slice(0) });
+        const doc = await Promise.race([
+          loadingTask.promise,
+          new Promise<never>((_, reject) => {
+            window.setTimeout(() => reject(new Error("pdf-timeout")), 4000);
+          }),
+        ]);
         if (cancelled) {
           await doc.destroy();
           return;
         }
         setPageCount(doc.numPages);
         const width = Math.max(host.clientWidth || 640, 320);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         for (let pageNo = 1; pageNo <= doc.numPages; pageNo += 1) {
           if (cancelled) break;
           const page = await doc.getPage(pageNo);
           const base = page.getViewport({ scale: 1 });
-          // Render sharp enough for screen (avoid CSS stretch blur from low-res canvases).
-          const cssScale = Math.min(2.25, width / base.width);
+          const cssScale = Math.min(1.5, width / base.width);
           const viewport = page.getViewport({ scale: cssScale * dpr });
           const canvas = document.createElement("canvas");
           canvas.width = Math.floor(viewport.width);
@@ -214,23 +232,38 @@ function ViewOnlyPdfPages({
           const ctx = canvas.getContext("2d");
           if (!ctx) continue;
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-          if (!cancelled) host.appendChild(canvas);
+          if (!cancelled) {
+            host.appendChild(canvas);
+            if (pageNo === 1) setLoading(false);
+          }
         }
         await doc.destroy();
         if (!cancelled) setLoading(false);
       } catch {
-        if (!cancelled) {
-          setFailed(true);
-          setLoading(false);
-        }
+        if (!cancelled) setNativeFallback(true);
+      } finally {
+        window.clearTimeout(watchdog);
       }
     })();
 
     return () => {
       cancelled = true;
+      window.clearTimeout(watchdog);
       host.replaceChildren();
     };
   }, [dataUrl, fileName]);
+
+  if (nativeFallback) {
+    return (
+      <PdfFrame
+        fileName={fileName}
+        dataUrl={dataUrl}
+        className={className}
+        frameClassName={frameClassName}
+        viewOnly
+      />
+    );
+  }
 
   if (failed) {
     return (
@@ -262,7 +295,7 @@ function ViewOnlyPdfPages({
             Loading document…
           </div>
         ) : null}
-        <div ref={hostRef} className={loading ? "hidden" : undefined} />
+        <div ref={hostRef} className={loading ? "sr-only" : undefined} />
       </div>
       <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
         Confidential · view only
@@ -348,7 +381,7 @@ function PdfFrame({
       <div className="relative overflow-hidden rounded-md border border-border/60 bg-white">
         <embed
           title={fileName}
-          src={src}
+          src={viewOnly ? `${src}#toolbar=0&navpanes=0` : src}
           type="application/pdf"
           className={cn("h-[65vh] w-full bg-white", frameClassName)}
         />

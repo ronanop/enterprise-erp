@@ -29,7 +29,6 @@ from modules.crm.service.quote_service import QuoteService
 from modules.crm.service import report_catalog
 from modules.crm.service.selling_entity_service import SellingEntityService
 from modules.foundation.domain.value_objects import TenantContext
-from modules.foundation.repository.user_repository import UserRepository
 from modules.master_data.repository.employee_repository import EmployeeRepository
 
 _EMPLOYEE_NAME_COLUMNS = frozenset(
@@ -103,6 +102,20 @@ class _ReportRow:
         if found:
             return last
         return None
+
+
+def _usable_person_label(value) -> bool:
+    """True when value is a real display name (not blank / UUID residue)."""
+    if value is None:
+        return False
+    text = str(value).strip()
+    if not text:
+        return False
+    try:
+        UUID(text)
+        return False
+    except ValueError:
+        return True
 
 
 class CRMReportService:
@@ -344,6 +357,8 @@ class CRMReportService:
             "in",
             "gte",
             "lte",
+            "in_month",
+            "in_year",
         }
     )
 
@@ -447,6 +462,16 @@ class CRMReportService:
                     return False
                 return ln >= rn if op == "gte" else ln <= rn
 
+            if op in {"in_month", "in_year"}:
+                left = parse_dt(actual)
+                needle = as_text(expected)
+                if left is None or not needle:
+                    return False
+                iso = left.date().isoformat()
+                if op == "in_year":
+                    return iso.startswith(needle[:4])
+                return iso.startswith(needle[:7])
+
             if op == "in":
                 values = expected if isinstance(expected, list) else [expected]
                 needle = {as_text(v).lower() for v in values if v is not None and as_text(v)}
@@ -480,6 +505,11 @@ class CRMReportService:
         return [row for row in rows if all(matches(row, spec) for spec in normalized)]
 
     def _employee_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
+        """Resolve owner/assign columns to names — includes soft-deleted employees.
+
+        Zoho ISR / sales owners are often soft-deleted later; reports still need
+        their historical name instead of a blank / UUID cell.
+        """
         needed = _EMPLOYEE_NAME_COLUMNS.intersection(columns)
         if not needed:
             return {}
@@ -495,17 +525,55 @@ class CRMReportService:
                     continue
         if not ids:
             return {}
+
+        from modules.foundation.models.security import SecUser
+        from modules.master_data.models.employee import MasterEmployee
+
         out: dict[str, str] = {}
-        for emp_id in ids:
-            emp = self._employees.get_by_id(ctx, emp_id)
-            if emp is None:
-                continue
-            label = " ".join(
-                part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
-            ).strip()
-            if not label:
-                label = getattr(emp, "employee_code", None) or str(emp_id)
-            out[str(emp_id)] = label
+        emp_rows = list(
+            self._db.scalars(
+                select(MasterEmployee).where(
+                    MasterEmployee.id.in_(list(ids)),
+                    MasterEmployee.tenant_id == ctx.tenant_id,
+                )
+            ).all()
+        )
+        user_ids = {row.user_id for row in emp_rows if row.user_id is not None}
+        user_labels: dict[UUID, str] = {}
+        if user_ids:
+            for user in self._db.scalars(
+                select(SecUser).where(
+                    SecUser.id.in_(list(user_ids)),
+                    SecUser.tenant_id == ctx.tenant_id,
+                )
+            ).all():
+                label = (user.display_name or user.email or "").strip()
+                if label:
+                    user_labels[user.id] = label
+        for emp in emp_rows:
+            name = f"{emp.first_name or ''} {emp.last_name or ''}".strip()
+            if not name and emp.user_id is not None:
+                name = user_labels.get(emp.user_id, "")
+            label = name or (emp.employee_code or "")
+            if label:
+                out[str(emp.id)] = label
+
+        # Fallback: some legacy rows store user_id in an employee-id column.
+        missing = [uid for uid in ids if str(uid) not in out]
+        if missing:
+            for emp in self._db.scalars(
+                select(MasterEmployee).where(
+                    MasterEmployee.user_id.in_(missing),
+                    MasterEmployee.tenant_id == ctx.tenant_id,
+                )
+            ).all():
+                if emp.user_id is None:
+                    continue
+                name = f"{emp.first_name or ''} {emp.last_name or ''}".strip() or (
+                    emp.employee_code or ""
+                )
+                if name:
+                    out[str(emp.user_id)] = name
         return out
 
     def _user_name_map(self, ctx: TenantContext, rows: list, columns: list[str]) -> dict[str, str]:
@@ -526,25 +594,40 @@ class CRMReportService:
         if not ids:
             return {}
 
-        users = UserRepository(self._db)
+        from modules.foundation.models.security import SecUser
+        from modules.master_data.models.employee import MasterEmployee
+
         out: dict[str, str] = {}
-        for user_id in ids:
-            label = ""
-            emp = self._employees.get_by_user_id(ctx, user_id)
-            if emp is not None:
-                label = " ".join(
-                    part for part in [getattr(emp, "first_name", None), getattr(emp, "last_name", None)] if part
-                ).strip()
-                if not label:
-                    label = getattr(emp, "employee_code", None) or ""
-            if not label:
-                user = users.get_by_id(ctx.tenant_id, user_id)
-                if user is not None:
-                    label = (getattr(user, "display_name", None) or "").strip() or (
-                        getattr(user, "email", None) or ""
-                    )
+        emp_rows = list(
+            self._db.scalars(
+                select(MasterEmployee).where(
+                    MasterEmployee.user_id.in_(list(ids)),
+                    MasterEmployee.tenant_id == ctx.tenant_id,
+                    MasterEmployee.is_deleted.is_(False),
+                )
+            ).all()
+        )
+        for emp in emp_rows:
+            if emp.user_id is None:
+                continue
+            label = f"{emp.first_name or ''} {emp.last_name or ''}".strip() or (
+                emp.employee_code or ""
+            )
             if label:
-                out[str(user_id)] = label
+                out[str(emp.user_id)] = label
+
+        missing = [uid for uid in ids if str(uid) not in out]
+        if missing:
+            for user in self._db.scalars(
+                select(SecUser).where(
+                    SecUser.id.in_(missing),
+                    SecUser.tenant_id == ctx.tenant_id,
+                    SecUser.is_deleted.is_(False),
+                )
+            ).all():
+                label = (user.display_name or user.email or "").strip()
+                if label:
+                    out[str(user.id)] = label
         return out
 
     def _next_report_code(self, company_id: UUID) -> str:
@@ -628,9 +711,9 @@ class CRMReportService:
         if module_key == "opportunities":
             return self._enrich_opportunities_with_lead(ctx, company_id, columns=columns)
         if module_key == "quotes":
-            return QuoteService(self._db).list(ctx, company_id)
+            return self._enrich_quotes_for_report(ctx, company_id)
         if module_key == "ovf":
-            return OvfService(self._db).list(ctx, company_id)
+            return self._enrich_ovfs_for_report(ctx, company_id)
         if module_key == "contacts":
             return ContactService(self._db).list(ctx, company_id)
         if module_key == "products":
@@ -664,18 +747,180 @@ class CRMReportService:
     def _companies_by_id(self, ctx: TenantContext, company_id: UUID) -> dict[str, object]:
         return {str(c.id): c for c in self._list_companies_for_report(ctx, company_id)}
 
+    def _companies_by_account_ids(
+        self, ctx: TenantContext, company_id: UUID, account_ids: set[UUID]
+    ) -> dict[str, object]:
+        """Label lookup for report enrichment — bypasses visibility trim.
+
+        Visibility may hide a company row while the user still sees a linked
+        lead/opportunity; name columns must still resolve.
+        """
+        if not account_ids:
+            return {}
+        from modules.crm.repository.company_repository import CompanyRepository
+
+        rows = CompanyRepository(self._db).list_companies(
+            ctx, company_id, account_ids=list(account_ids)
+        )
+        return {str(c.id): c for c in rows}
+
+    @staticmethod
+    def _account_label(account) -> str | None:
+        if account is None:
+            return None
+        name = _row_get(account, "customer_name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        return None
+
+    def _opportunity_owner_and_account_maps(
+        self, ctx: TenantContext, company_id: UUID, opportunity_ids: set[UUID]
+    ) -> tuple[dict[str, UUID | None], dict[str, UUID | None]]:
+        """Map opportunity_id → owner_employee_id / company_account_id."""
+        if not opportunity_ids:
+            return {}, {}
+        from modules.crm.models.opportunity import CrmOpportunity
+
+        owner_by_opp: dict[str, UUID | None] = {}
+        account_by_opp: dict[str, UUID | None] = {}
+        for row in self._db.scalars(
+            select(CrmOpportunity).where(
+                CrmOpportunity.tenant_id == ctx.tenant_id,
+                CrmOpportunity.company_id == company_id,
+                CrmOpportunity.id.in_(list(opportunity_ids)),
+                CrmOpportunity.is_deleted.is_(False),
+            )
+        ).all():
+            owner_by_opp[str(row.id)] = row.owner_employee_id
+            account_by_opp[str(row.id)] = row.company_account_id
+        return owner_by_opp, account_by_opp
+
+    def _names_for_employee_ids(self, ctx: TenantContext, employee_ids: set[UUID]) -> dict[str, str]:
+        """Resolve employee display names including soft-deleted rows."""
+        if not employee_ids:
+            return {}
+        rows = [SimpleNamespace(owner_employee_id=eid) for eid in employee_ids]
+        return self._employee_name_map(ctx, rows, ["owner_employee_id"])
+
+    def _enrich_quotes_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
+        quotes = QuoteService(self._db).list(ctx, company_id)
+        opp_ids = {
+            oid if isinstance(oid, UUID) else UUID(str(oid))
+            for quote in quotes
+            for oid in [_row_get(quote, "opportunity_id")]
+            if oid is not None
+        }
+        owner_by_opp, account_by_opp = self._opportunity_owner_and_account_maps(ctx, company_id, opp_ids)
+        account_ids: set[UUID] = set()
+        for quote in quotes:
+            for raw in (
+                _row_get(quote, "company_account_id"),
+                account_by_opp.get(str(_row_get(quote, "opportunity_id") or "")),
+            ):
+                if raw is None:
+                    continue
+                try:
+                    account_ids.add(raw if isinstance(raw, UUID) else UUID(str(raw)))
+                except ValueError:
+                    continue
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
+        owner_ids = {oid for oid in owner_by_opp.values() if oid is not None}
+        name_map = self._names_for_employee_ids(ctx, owner_ids)
+        rows: list = []
+        for quote in quotes:
+            opp_key = str(_row_get(quote, "opportunity_id") or "")
+            account_id = _row_get(quote, "company_account_id") or account_by_opp.get(opp_key)
+            account = companies.get(str(account_id)) if account_id else None
+            label = self._account_label(account)
+            owner_id = owner_by_opp.get(opp_key)
+            owner_label = name_map.get(str(owner_id)) if owner_id else None
+            if not _usable_person_label(owner_label):
+                owner_label = None
+            if _usable_person_label(_row_get(quote, "owner_name")):
+                owner_label = None  # keep stored snapshot via quote-first lookup
+            extras = SimpleNamespace(
+                account_name=label,
+                company_name=label,
+                company_account_name=label,
+                owner_name=owner_label,
+                owner_employee_id=owner_id,
+            )
+            if owner_label:
+                rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), quote, extras))
+            else:
+                rows.append(_ReportRow(quote, extras))
+        return rows
+
+    def _enrich_ovfs_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
+        ovfs = OvfService(self._db).list(ctx, company_id)
+        opp_ids = {
+            oid if isinstance(oid, UUID) else UUID(str(oid))
+            for ovf in ovfs
+            for oid in [_row_get(ovf, "opportunity_id")]
+            if oid is not None
+        }
+        owner_by_opp, account_by_opp = self._opportunity_owner_and_account_maps(ctx, company_id, opp_ids)
+        account_ids: set[UUID] = set()
+        for ovf in ovfs:
+            for raw in (
+                _row_get(ovf, "company_account_id"),
+                account_by_opp.get(str(_row_get(ovf, "opportunity_id") or "")),
+            ):
+                if raw is None:
+                    continue
+                try:
+                    account_ids.add(raw if isinstance(raw, UUID) else UUID(str(raw)))
+                except ValueError:
+                    continue
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
+        owner_ids = {oid for oid in owner_by_opp.values() if oid is not None}
+        name_map = self._names_for_employee_ids(ctx, owner_ids)
+        rows: list = []
+        for ovf in ovfs:
+            opp_key = str(_row_get(ovf, "opportunity_id") or "")
+            account_id = _row_get(ovf, "company_account_id") or account_by_opp.get(opp_key)
+            account = companies.get(str(account_id)) if account_id else None
+            label = self._account_label(account)
+            owner_id = owner_by_opp.get(opp_key)
+            owner_label = name_map.get(str(owner_id)) if owner_id else None
+            if not _usable_person_label(owner_label):
+                owner_label = None
+            if _usable_person_label(_row_get(ovf, "owner_name")):
+                owner_label = None
+            extras = SimpleNamespace(
+                account_name=label,
+                customer_name=label,
+                company_name=label,
+                company_account_name=label,
+                owner_name=owner_label,
+                owner_employee_id=owner_id,
+            )
+            if owner_label:
+                rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), ovf, extras))
+            else:
+                rows.append(_ReportRow(ovf, extras))
+        return rows
+
     def _enrich_meetings_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
         meetings = MeetingService(self._db).list(ctx, company_id)
-        companies = self._companies_by_id(ctx, company_id)
+        account_ids = {
+            aid if isinstance(aid, UUID) else UUID(str(aid))
+            for meeting in meetings
+            for aid in [_row_get(meeting, "company_account_id")]
+            if aid is not None
+        }
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
         rows: list = []
         for meeting in meetings:
             account_id = _row_get(meeting, "company_account_id")
             account = companies.get(str(account_id)) if account_id else None
+            label = self._account_label(account)
             rows.append(
                 _ReportRow(
                     meeting,
                     SimpleNamespace(
-                        company_account_name=_row_get(account, "customer_name") if account else None,
+                        company_account_name=label,
+                        company_name=label,
                     ),
                 )
             )
@@ -683,16 +928,25 @@ class CRMReportService:
 
     def _enrich_leads_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
         leads = self._leads.list(ctx, company_id)
-        companies = self._companies_by_id(ctx, company_id)
+        account_ids = {
+            aid if isinstance(aid, UUID) else UUID(str(aid))
+            for lead in leads
+            for aid in [_row_get(lead, "company_account_id")]
+            if aid is not None
+        }
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
         rows: list = []
         for lead in leads:
             account_id = _row_get(lead, "company_account_id")
             account = companies.get(str(account_id)) if account_id else None
+            label = self._account_label(account)
             rows.append(
                 _ReportRow(
                     lead,
                     SimpleNamespace(
-                        company_account_name=_row_get(account, "customer_name") if account else None,
+                        company_account_name=label,
+                        # Fill Company Name when lead.company_name is blank (Zoho).
+                        company_name=label,
                     ),
                 )
             )
@@ -722,9 +976,29 @@ class CRMReportService:
             str(lead.id): lead
             for lead in LeadRepository(self._db).list_by_ids(ctx, company_id, lead_ids)
         }
-        companies = self._companies_by_id(ctx, company_id)
+        account_ids: set[UUID] = set()
+        for opp in opps:
+            for raw in (
+                _row_get(opp, "company_account_id"),
+                (
+                    _row_get(leads_by_id.get(str(opp.lead_id)), "company_account_id")
+                    if getattr(opp, "lead_id", None)
+                    else None
+                ),
+            ):
+                if raw is None:
+                    continue
+                try:
+                    account_ids.add(raw if isinstance(raw, UUID) else UUID(str(raw)))
+                except ValueError:
+                    continue
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
         need_timeline_stage = "current_stage" in set(columns or [])
-        timeline = OpportunityTimelineService(self._db) if need_timeline_stage else None
+        stage_by_opp: dict[UUID, str | None] = {}
+        if need_timeline_stage and opps:
+            stage_by_opp = OpportunityTimelineService(self._db).current_milestone_titles_batch(
+                ctx, company_id, opps
+            )
         rows: list = []
         for opp in opps:
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
@@ -732,22 +1006,21 @@ class CRMReportService:
                 _row_get(lead, "company_account_id") if lead is not None else None
             )
             account = companies.get(str(account_id)) if account_id else None
+            label = self._account_label(account)
             extras = SimpleNamespace(
-                company_account_name=_row_get(account, "customer_name") if account else None,
+                company_account_name=label,
+                # Zoho opportunities often have no lead_id — still fill Company Name.
+                company_name=label,
             )
             sources: list = [opp, extras]
             if lead is not None:
                 # Prefer opportunity values when both exist (e.g. product_type);
                 # lead-only fields fill via fallback on _ReportRow.
                 sources.append(lead)
-            if timeline is not None:
-                try:
-                    stage_title = timeline.current_milestone_title(ctx, opp.id)
-                except Exception:
-                    stage_title = None
-                if stage_title:
-                    # First source wins — put timeline stage ahead of ORM current_stage.
-                    sources.insert(0, SimpleNamespace(current_stage=stage_title))
+            stage_title = stage_by_opp.get(opp.id) if need_timeline_stage else None
+            if stage_title:
+                # First source wins — put timeline stage ahead of ORM current_stage.
+                sources.insert(0, SimpleNamespace(current_stage=stage_title))
             rows.append(_ReportRow(*sources))
         return rows
 
@@ -800,7 +1073,11 @@ class CRMReportService:
         if isinstance(value, UUID):
             return str(value)
         if isinstance(value, Decimal):
-            return str(value)
+            # Emit JSON numbers so Excel export can Sum amount columns.
+            try:
+                return float(value)
+            except (TypeError, ValueError, OverflowError):
+                return str(value)
         if isinstance(value, datetime):
             return value.isoformat()
         if isinstance(value, date):

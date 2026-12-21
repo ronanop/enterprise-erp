@@ -128,7 +128,13 @@ export function ShipInventoryLinePicker({
                     className="h-7 w-16 cursor-pointer px-1.5 text-right text-xs tabular-nums"
                     aria-label={`Quantity for ${line.product_name}`}
                   />
-                  <span className="text-[10px] text-muted-foreground">/ {line.max_qty}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    / {line.max_qty}
+                    {line.warehouse_qty != null &&
+                    line.warehouse_qty > line.max_qty + 1e-9
+                      ? ` (WH ${line.warehouse_qty})`
+                      : ""}
+                  </span>
                 </div>
               </li>
             );

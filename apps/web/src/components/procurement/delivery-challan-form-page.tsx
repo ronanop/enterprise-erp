@@ -45,6 +45,7 @@ import {
   listVendorOptions,
   openReceiptBatchAttachment,
   saveReceiptBatchVendorInvoice,
+  upsertScmDeliveryChallan,
   type ProcInvoiceGenerationTask,
   type ProcOrder,
   type ReceiptBatchAttachment,
@@ -53,6 +54,8 @@ import {
   type VendorOption,
 } from "@/services/procurement-service";
 import { fileToBase64 } from "@/services/sales-crm-service";
+import { canonicalEntityCode } from "@/config/company-entities";
+import { COMPANY_PO_LOCATIONS } from "@/utils/company-po-locations";
 import {
   expandGrnNumberList,
   fullPoChallanLines,
@@ -84,6 +87,7 @@ import {
 import { formatInrPdf } from "@/utils/purchase-order-amount-words";
 import {
   emptyChallanLine,
+  formatChallanItemsSummary,
   getDeliveryChallan,
   peekNextDeliveryChallanNumber,
   upsertDeliveryChallan,
@@ -92,7 +96,11 @@ import {
   type GrnChallanKind,
 } from "@/utils/delivery-challan-storage";
 import { resolveChallanBillStatus } from "@/utils/delivery-challan-bill";
-import { patchPendingGrnChallan, upsertPendingGrnChallan } from "@/utils/grn-challan-pending";
+import {
+  listPendingGrnChallans,
+  patchPendingGrnChallan,
+  upsertPendingGrnChallan,
+} from "@/utils/grn-challan-pending";
 import { ensureDeliveryStatusForChallan, getDeliveryStatus } from "@/utils/delivery-status-storage";
 import { syncOvfTimelineForChallan, syncOvfTimelineForDeliveryStatus } from "@/utils/ovf-timeline-sync";
 import {
@@ -111,6 +119,17 @@ function todayIso(): string {
 
 const READ_ONLY_INPUT =
   "h-8 cursor-default bg-muted/40 text-foreground read-only:opacity-100";
+
+function inferEntityCodeFromChallan(
+  entityName: string | undefined,
+  addressBlock: string | undefined,
+): string {
+  const addr = `${entityName || ""}\n${addressBlock || ""}`.toUpperCase();
+  if (addr.includes("MUMBAI") || addr.includes("400057") || addr.includes("CMT")) return "CMT";
+  if (addr.includes("TECHNOLOG") && !addr.includes("DIGITECH")) return "CT";
+  if (addr.includes("DIGITECH") || addr.includes("CDT")) return "CDT";
+  return "";
+}
 
 function pickBillingInvoiceTask(
   tasks: ProcInvoiceGenerationTask[],
@@ -147,6 +166,12 @@ function safeProcurementReturnTo(raw: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function looksLikeUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value.trim(),
+  );
 }
 
 function challanBackLabel(backHref: string, kind?: GrnChallanKind | "" | null): string {
@@ -210,6 +235,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
     isNew ? peekNextDeliveryChallanNumber() : "",
   );
   const [challanDate, setChallanDate] = useState(todayIso());
+  const [entityCode, setEntityCode] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerBillTo, setCustomerBillTo] = useState("");
   const [customerShipTo, setCustomerShipTo] = useState("");
@@ -323,9 +349,21 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
         loadedOrder,
         purchaseOrderNumber.trim(),
         ovfContext,
+        entityCode,
       ),
-    [loadedOrder, ovfContext, purchaseOrderNumber],
+    [entityCode, loadedOrder, ovfContext, purchaseOrderNumber],
   );
+
+  useEffect(() => {
+    if (!loadedOrder) return;
+    setEntityCode((current) => {
+      if (current) return current;
+      return canonicalEntityCode(
+        loadedOrder.entity_code,
+        loadedOrder.company_po_number || loadedOrder.document_number,
+      );
+    });
+  }, [loadedOrder]);
 
   const taxPercentagePdf = useMemo(() => {
     const fromOvf = ovfContext?.tax_percentage;
@@ -334,8 +372,8 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
   }, [ovfContext]);
 
   const taxPlaceStates = useMemo(
-    () => resolveChallanTaxSupplyStates(loadedOrder, ovfContext),
-    [loadedOrder, ovfContext],
+    () => resolveChallanTaxSupplyStates(loadedOrder, ovfContext, entityCode),
+    [entityCode, loadedOrder, ovfContext],
   );
 
   const taxSummary = useMemo(() => {
@@ -562,6 +600,10 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
     setOrderId(saved.orderId);
     setChallanNumber(saved.challanNumber);
     setChallanDate(saved.challanDate);
+    setEntityCode(
+      (saved.entityCode || "").trim().toUpperCase() ||
+        inferEntityCodeFromChallan(saved.entityName, saved.entityAddressBlock),
+    );
     setCustomerName(saved.customerName);
     setCustomerBillTo(saved.customerBillTo);
     setCustomerShipTo(saved.customerShipTo);
@@ -719,7 +761,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
             (batchKeyParam ? takePoGrnPendingShipSelection(batchKeyParam) : null);
           const [{ order, vendor, batches, ovf, poNumber }, inventory] = await Promise.all([
             loadOrderContext(orderIdParam),
-            listProcurementInventory(),
+            listProcurementInventory({ orderId: orderIdParam, onHandOnly: true }),
           ]);
           if (cancelled) return;
           setOrderId(orderIdParam);
@@ -1117,6 +1159,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
       loadedOrder,
       purchaseOrderNumber.trim(),
       ovfContext,
+      entityCode,
     );
     const resolvedKind: GrnChallanKind =
       grnKind === "billing" || grnKind === "delivery_challan"
@@ -1134,6 +1177,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
           ? invoiceDate.trim() || challanDate
           : challanDate,
       entityName: entity.entityName,
+      entityCode: entityCode || undefined,
       entityAddressBlock: entity.entityAddressBlock,
       entityGstBlock: entity.entityGstBlock,
       documentType:
@@ -1172,17 +1216,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
     };
   }
 
-  function onSave() {
-    if (grnKind === "billing") {
-      if (!invoiceNumber.trim()) {
-        setLoadError("Invoice number is required for billing GRNs.");
-        return;
-      }
-      if (!invoiceDate.trim()) {
-        setLoadError("Invoice date is required for billing GRNs.");
-        return;
-      }
-    }
+  async function onSave() {
     let numberToSave = challanNumber.trim();
     if (grnKind === "billing") {
       numberToSave = invoiceNumber.trim() || numberToSave;
@@ -1194,18 +1228,8 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
       setChallanNumber(numberToSave);
     }
     if (!numberToSave) {
-      setLoadError(
-        grnKind === "billing" ? "Invoice number is required." : "Challan number is required.",
-      );
-      return;
-    }
-    if (!purchaseOrderNumber.trim()) {
-      setLoadError("Customer PO number is required.");
-      return;
-    }
-    if (!customerName.trim()) {
-      setLoadError("Customer name is required.");
-      return;
+      numberToSave = `DC/${new Date().getFullYear()}/1`;
+      setChallanNumber(numberToSave);
     }
     setLoadError(null);
     const existingChallan = recordId ? getDeliveryChallan(recordId) : null;
@@ -1250,6 +1274,20 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
     } else if (batchKey.startsWith("po-grn-stock:")) {
       source = "po_grn_stock";
     }
+    const queued = listPendingGrnChallans().find(
+      (row) => row.batchKey === batchKey && row.kind === resolvedKind,
+    );
+    const shipSelection =
+      source === "po_grn_stock" ? takePoGrnPendingShipSelection(batchKey) : null;
+    const stockUnitIds = [
+      ...new Set(
+        (queued?.stockUnitIds || []).concat(
+          (shipSelection?.lines || []).flatMap((line) =>
+            (line.stock_unit_ids || []).concat(line.stock_unit_id ? [line.stock_unit_id] : []),
+          ),
+        ).filter(Boolean),
+      ),
+    ];
     upsertPendingGrnChallan({
       orderId: pendingOrderId,
       batchKey,
@@ -1278,7 +1316,38 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
           : challanDate.trim(),
       savedRecordId: saved.id,
       source,
+      stockUnitIds,
     });
+    try {
+      await upsertScmDeliveryChallan({
+        batch_key: batchKey,
+        kind: resolvedKind,
+        status: "saved",
+        source,
+        order_id: looksLikeUuid(pendingOrderId) ? pendingOrderId : null,
+        id: looksLikeUuid(saved.id) ? saved.id : null,
+        challan_number:
+          resolvedKind === "billing"
+            ? invoiceNumber.trim() || numberToSave
+            : numberToSave,
+        challan_date:
+          resolvedKind === "billing"
+            ? invoiceDate.trim() || challanDate.trim()
+            : challanDate.trim(),
+        purchase_order_number: purchaseOrderNumber.trim(),
+        vendor_name: vendorName.trim(),
+        customer_name: customerName.trim(),
+        items_summary: formatChallanItemsSummary(saved.lines),
+        grn_number:
+          selectedGrnNumbers.length > 0 ? selectedGrnNumbers.join(", ") : queued?.grnNumber || "",
+        stock_unit_ids: stockUnitIds,
+        payload: saved as unknown as Record<string, unknown>,
+        consume_units: resolvedKind === "delivery_challan" && source === "po_grn_stock",
+        company_id: loadedOrder?.company_id || null,
+      });
+    } catch (err) {
+      setLoadError(formatApiError(err, "Saved on this browser, but could not sync the DC list."));
+    }
     if (source === "po_grn_stock" || batchKey.startsWith("po-grn-stock:")) {
       clearPoGrnPendingShipSelection(batchKey);
     }
@@ -1524,7 +1593,7 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
           size="sm"
           className="cursor-pointer transition-colors duration-200"
           disabled={prefillBusy || !recordId}
-          onClick={onSave}
+          onClick={() => void onSave()}
         >
           Save
         </Button>
@@ -1605,9 +1674,22 @@ export function DeliveryChallanFormPage({ challanId, embedded }: DeliveryChallan
           title={grnKind === "billing" ? "Invoice details" : "Challan & purchase order"}
           icon={FileText}
         >
-          {loadedOrder ? (
-            <p className="mb-3 text-sm font-medium text-foreground">{entityPdf.entityName}</p>
-          ) : null}
+          <div className="mb-3 max-w-md">
+            <FinanceField label="Entity">
+              <FinanceSelect
+                value={entityCode}
+                disabled={isLocked || hasSaved}
+                onChange={(e) => setEntityCode(e.target.value)}
+              >
+                <option value="">Select entity…</option>
+                {COMPANY_PO_LOCATIONS.map((opt) => (
+                  <option key={opt.entityCode} value={opt.entityCode}>
+                    {opt.label}
+                  </option>
+                ))}
+              </FinanceSelect>
+            </FinanceField>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {grnKind === "billing" ? (
               <>

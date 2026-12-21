@@ -33,6 +33,7 @@ import {
   PROCUREMENT_APPROVAL_NOTIFICATIONS_EVENT,
   type PoApprovalDecisionNotification,
 } from "@/lib/procurement-approval-notifications";
+import { setPoApprovalCustomerName } from "@/lib/procurement-approvals";
 import { ApiClientError } from "@/services/api-client";
 import {
   cancelPurchaseOrder,
@@ -44,6 +45,7 @@ import {
   listOrderReceiptBatches,
   listVendorOptions,
   requestScmFinalizeApproval,
+  updateScmOrderCustomerName,
   reopenScmFinalizeApproval,
   withdrawScmFinalizeApproval,
   listVendorPos,
@@ -56,6 +58,7 @@ import {
 import {
   isIssuedPoAwaitingVendorSend,
   poLifecycleBadgeClass,
+  poNeedsDraftWatermark,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
 import { deriveGrnStatus } from "@/utils/procurement-po-buckets";
@@ -70,9 +73,11 @@ import { buildScmPoPrintPdfAttachment } from "@/utils/scm-po-pdf-attach";
 import {
   formatChallanGrnSummary,
   listDeliveryChallansByOrderId,
+  patchCustomerNameForOrder as patchDeliveryChallanCustomerNameForOrder,
   type DeliveryChallanRecord,
 } from "@/utils/delivery-challan-storage";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
+import { vendorAddressForState } from "@/utils/vendor-oem-match";
 import {
   getDeliveryStatus,
   shipmentStatusBadgeVariant,
@@ -80,6 +85,7 @@ import {
 import { receiptBatchKey } from "@/utils/delivery-challan-grn";
 import {
   addPendingGrnChallan,
+  patchCustomerNameForOrder as patchPendingCustomerNameForOrder,
   upsertBillingQueueForOrder,
 } from "@/utils/grn-challan-pending";
 import { parseVendorQuoteNo } from "@/components/crm/sales/ovf-order-lines-section";
@@ -350,6 +356,8 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const [viewMode, setViewMode] = useState<PoDetailView>(() =>
     searchParams.get("tab") === "grn" ? "grn" : "po",
   );
+  const [customerDraft, setCustomerDraft] = useState("");
+  const [customerSaving, setCustomerSaving] = useState(false);
 
   useEffect(() => {
     setViewMode(searchParams.get("tab") === "grn" ? "grn" : "po");
@@ -442,7 +450,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           const matched = vendors.find((v) => v.id === row.vendor_id);
           setVendorName(matched?.label || row.vendor_id);
           const entry = matched?.addressEntries?.[0];
-          setVendorAddress(entry?.address || matched?.address || "");
+          setVendorAddress(
+            vendorAddressForState(matched, row.source_of_supply) ||
+              matched?.address ||
+              "",
+          );
           setVendorGst(entry?.gstNumber || matched?.taxNumber || "");
         })
         .catch(() => {
@@ -461,6 +473,10 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setCustomerDraft((order?.customer_name || "").trim());
+  }, [order?.id, order?.customer_name]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -483,6 +499,31 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       window.removeEventListener("storage", sync);
     };
   }, [isAdmin, orderId]);
+
+  async function onSaveCustomerName() {
+    if (!order) return;
+    const name = customerDraft.trim();
+    if (!name) {
+      setError("Customer name is required.");
+      return;
+    }
+    setCustomerSaving(true);
+    setError(null);
+    try {
+      const updated = await updateScmOrderCustomerName(order.id, name);
+      setOrder(updated);
+      const savedName = updated.customer_name?.trim() || name;
+      setPoApprovalCustomerName(order.id, savedName);
+      patchPendingCustomerNameForOrder(order.id, savedName);
+      patchDeliveryChallanCustomerNameForOrder(order.id, savedName);
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Failed to save customer name",
+      );
+    } finally {
+      setCustomerSaving(false);
+    }
+  }
 
   async function onFinalize() {
     if (!order) return;
@@ -570,12 +611,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     setPdfBusy(true);
     setError(null);
     try {
-      const draft = (order.status || "").toLowerCase() === "draft";
       await downloadOrderPdf(
         order,
         { name: vendorName, address: vendorAddress, gstin: vendorGst },
         undefined,
-        { watermark: draft },
+        { watermark: poNeedsDraftWatermark(order) },
       );
     } catch (err) {
       const message =
@@ -903,6 +943,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const orderKind = (order?.order_kind || "product").toLowerCase();
   const isInternalServicePo = orderKind === "internal_service";
   const isVendorServicePo = orderKind === "vendor_service";
+  const createdWithoutOvf =
+    (order?.source_document_type || "").toLowerCase() === "inventory_initiated";
+  const canEditCustomerName = Boolean(isAdmin && createdWithoutOvf);
   // Fulfillment wizard for CRM product/OVF and Create-PO (inventory) POs (not Cache Service).
   const fulfillmentApplies = Boolean(
     order &&
@@ -1139,6 +1182,8 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
       vendorName: vendorName || undefined,
       vendorAddressLines,
       vendorGstNumber: vendorGst || undefined,
+      entityCode: order.entity_code,
+      billingAddress: order.billing_address,
     };
   }, [order, vendorAddress, vendorName, vendorGst]);
   const receiptGrnLabel = useMemo(
@@ -1208,7 +1253,11 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                 onClick={() => void onDownloadPdf()}
               >
                 <FileDown className="mr-1.5 size-3.5" />
-                {pdfBusy ? "Preparing…" : "Download PO PDF"}
+                {pdfBusy
+                  ? "Preparing…"
+                  : poNeedsDraftWatermark(order)
+                    ? "Download Draft PO PDF"
+                    : "Download PO PDF"}
               </Button>
             ) : null}
             {canEditDraftPo && !showGrnWorkspace ? (
@@ -1469,7 +1518,35 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                       );
                     })()}
                   </DetailItem>
-                  <DetailItem label="Customer">{order.customer_name?.trim() || "-"}</DetailItem>
+                  <DetailItem label="Customer">
+                    {canEditCustomerName ? (
+                      <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center">
+                        <Input
+                          className="h-8 min-w-0 flex-1"
+                          value={customerDraft}
+                          disabled={customerSaving}
+                          placeholder="Add customer name"
+                          aria-label="Customer name"
+                          onChange={(e) => setCustomerDraft(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 shrink-0 cursor-pointer bg-primary text-primary-foreground transition-colors duration-200 hover:bg-primary/90"
+                          disabled={
+                            customerSaving ||
+                            !customerDraft.trim() ||
+                            customerDraft.trim() === (order.customer_name || "").trim()
+                          }
+                          onClick={() => void onSaveCustomerName()}
+                        >
+                          {customerSaving ? "Saving…" : "Save"}
+                        </Button>
+                      </div>
+                    ) : (
+                      order.customer_name?.trim() || "-"
+                    )}
+                  </DetailItem>
                   <DetailItem label="Vendor">{vendorName || "-"}</DetailItem>
                   <DetailItem label="Vendor GST">{vendorGst?.trim() || "-"}</DetailItem>
                   <DetailItem label="Vendor payment terms">
@@ -1823,8 +1900,16 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                                       variant="outline"
                                       className="h-8 w-8 cursor-pointer border-border p-0 text-[#0369A1] transition-colors duration-200 hover:bg-sky-50 hover:text-[#0369A1]"
                                       disabled={pdfBusy || lineCount === 0}
-                                      title="Download PO PDF"
-                                      aria-label="Download PO PDF"
+                                      title={
+                                        poNeedsDraftWatermark(order)
+                                          ? "Download Draft PO PDF with watermark"
+                                          : "Download PO PDF"
+                                      }
+                                      aria-label={
+                                        poNeedsDraftWatermark(order)
+                                          ? "Download Draft PO PDF"
+                                          : "Download PO PDF"
+                                      }
                                       onClick={() => void onDownloadPdf()}
                                     >
                                       <FileDown className="size-4 stroke-[2]" />

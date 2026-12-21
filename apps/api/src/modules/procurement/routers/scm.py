@@ -54,6 +54,8 @@ from modules.procurement.schemas import (
     ScmFulfillmentVendorResponseRequest,
     ScmVendorDispatchCreateRequest,
     ScmInventoryConsumeUnitsRequest,
+    ScmDeliveryChallanUpsertRequest,
+    ScmDeliveryChallanResponse,
     ScmInventoryDescriptionUpdate,
     ScmInventoryImportRequest,
     ScmInventorySerialUpdate,
@@ -63,7 +65,9 @@ from modules.procurement.schemas import (
     ScmNegotiationResponse,
     ScmNegotiationSubmitRequest,
     ScmNextCompanyPoResponse,
+    ScmOrderCustomerNameUpdate,
     ScmOvfHoldRequest,
+    ScmOvfRejectRequest,
     ScmOvfPreviewResponse,
     ScmInventoryItemCodeCatalogResponse,
     ScmProcurementInventoryRowResponse,
@@ -83,6 +87,7 @@ from modules.procurement.schemas import (
 )
 from modules.procurement.service.approval_step_owner_service import ProcApprovalStepOwnerService
 from modules.procurement.service.customer_delivery_service import CustomerDeliveryService
+from modules.procurement.service.delivery_challan_service import ProcDeliveryChallanService
 from modules.procurement.service.invoice_generation_task_service import (
     ProcInvoiceGenerationTaskService,
 )
@@ -420,6 +425,22 @@ def release_scm_ovf_hold(
     )
 
 
+@scm_router.post("/ovf/{ovf_id}/reject", response_model=APIResponse[ScmOvfPreviewResponse])
+def reject_scm_ovf(
+    ovf_id: UUID,
+    body: ScmOvfRejectRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmOvfPreviewResponse]:
+    """Reject a shared OVF commercially. CRM clones + resubmits; original stays history."""
+    row = ScmHandoffService(db).reject_ovf(ctx, ovf_id, reason=body.reason)
+    db.commit()
+    return APIResponse(
+        message="OVF rejected by SCM — CRM can clone and resubmit with updated pricing",
+        data=ScmOvfPreviewResponse.model_validate(row),
+    )
+
+
 @scm_router.patch("/ovf/{ovf_id}/charges", response_model=APIResponse[ScmOvfPreviewResponse])
 def update_scm_ovf_charges(
     ovf_id: UUID,
@@ -543,7 +564,34 @@ def create_po_from_ovf(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:create"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[OrderResponse]:
-    row = ScmHandoffService(db).create_po_from_ovf(ctx, ovf_id=ovf_id, **body.model_dump())
+    row = ScmHandoffService(db).create_po_from_ovf(
+        ctx,
+        ovf_id=ovf_id,
+        vendor_id=body.vendor_id,
+        document_date=body.document_date,
+        currency_code=body.currency_code,
+        payment_terms=body.payment_terms,
+        expected_delivery_date=body.expected_delivery_date,
+        customer_promised_delivery_date=body.customer_promised_delivery_date,
+        entity_code=body.entity_code,
+        order_ref_cache=body.order_ref_cache,
+        finalize=body.finalize,
+        hold=body.hold,
+        lines=(
+            [line.model_dump() for line in body.lines]
+            if body.lines is not None
+            else None
+        ),
+        distributor_name=body.distributor_name,
+        force_new=body.force_new,
+        existing_order_id=body.existing_order_id,
+        freight_amount=body.freight_amount,
+        freight_tax_rate=body.freight_tax_rate,
+        source_of_supply=body.source_of_supply,
+        billing_address=body.billing_address,
+        shipping_address=body.shipping_address,
+        additional_ovf_ids=list(body.additional_ovf_ids or []),
+    )
     db.commit()
     return APIResponse(
         message="Vendor purchase order created from OVF",
@@ -602,6 +650,28 @@ def decide_scm_negotiation(
     return APIResponse(
         message=f"Negotiated price {body.decision}",
         data=ScmNegotiationResponse.model_validate(row),
+    )
+
+
+@scm_router.patch(
+    "/orders/{order_id}/customer-name",
+    response_model=APIResponse[OrderResponse],
+)
+def update_scm_order_customer_name(
+    order_id: UUID,
+    body: ScmOrderCustomerNameUpdate,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[OrderResponse]:
+    row = ScmHandoffService(db).update_non_ovf_customer_name(
+        ctx,
+        order_id,
+        customer_name=body.customer_name,
+    )
+    db.commit()
+    return APIResponse(
+        message="Customer name updated",
+        data=OrderService(db).get_order_response(ctx, row.id),
     )
 
 
@@ -1241,8 +1311,20 @@ def accept_scm_po_approval(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:approve"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[OrderResponse]:
-    row = ScmHandoffService(db).accept_po_approval(ctx, order_id)
+    svc = ScmHandoffService(db)
+    row = svc.accept_po_approval(ctx, order_id)
     db.commit()
+    # Email Management after commit, without re-downloading the PO PDF (that
+    # was already attached on submit). Keeps Accept PO from blocking on MinIO/SMTP.
+    try:
+        svc._notify_po_step_owners(
+            ctx,
+            row,
+            step_key="management_po",
+            remarks="Accepted by SCM — awaiting Management issue",
+        )
+    except Exception:
+        pass
     return APIResponse(
         message="PO accepted — sent to Management for approval",
         data=OrderResponse.model_validate(row),
@@ -1339,10 +1421,15 @@ def list_procurement_inventory(
     ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
     db: Annotated[Session, Depends(get_db)],
     company_id: UUID | None = None,
+    order_id: UUID | None = None,
+    on_hand_only: bool = False,
 ) -> APIResponse[list[ScmProcurementInventoryRowResponse]]:
-    rows = ScmHandoffService(db).list_procurement_inventory(ctx, company_id)
-    # Persist wave-GRN repairs and any ITM-### catalog allocations from the read path.
-    db.commit()
+    rows = ScmHandoffService(db).list_procurement_inventory(
+        ctx,
+        company_id,
+        order_id=order_id,
+        on_hand_only=on_hand_only,
+    )
     return APIResponse(
         message="Procurement inventory retrieved",
         data=[ScmProcurementInventoryRowResponse.model_validate(r) for r in rows],
@@ -1401,6 +1488,59 @@ def consume_procurement_inventory_units(
     return APIResponse(
         message="Inventory units consumed for billing / delivery challan",
         data={"removed": removed},
+    )
+
+
+@scm_router.get(
+    "/delivery-challans",
+    response_model=APIResponse[list[ScmDeliveryChallanResponse]],
+)
+def list_scm_delivery_challans(
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    kind: str | None = Query(default=None),
+    company_id: UUID | None = None,
+) -> APIResponse[list[ScmDeliveryChallanResponse]]:
+    rows = ProcDeliveryChallanService(db).list_rows(ctx, kind=kind, company_id=company_id)
+    return APIResponse(
+        message="Delivery challans retrieved",
+        data=[ScmDeliveryChallanResponse.model_validate(r) for r in rows],
+    )
+
+
+@scm_router.post(
+    "/delivery-challans",
+    response_model=APIResponse[ScmDeliveryChallanResponse],
+)
+def upsert_scm_delivery_challan(
+    body: ScmDeliveryChallanUpsertRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmDeliveryChallanResponse]:
+    row = ProcDeliveryChallanService(db).upsert(
+        ctx,
+        batch_key=body.batch_key,
+        kind=body.kind,
+        status=body.status,
+        source=body.source or "po_grn_stock",
+        order_id=body.order_id,
+        challan_number=body.challan_number,
+        challan_date=body.challan_date,
+        purchase_order_number=body.purchase_order_number or "",
+        vendor_name=body.vendor_name or "",
+        customer_name=body.customer_name or "",
+        items_summary=body.items_summary or "",
+        grn_number=body.grn_number or "",
+        stock_unit_ids=body.stock_unit_ids,
+        payload=body.payload,
+        consume_units=body.consume_units,
+        company_id=body.company_id,
+        record_id=body.id,
+    )
+    db.commit()
+    return APIResponse(
+        message="Delivery challan saved",
+        data=ScmDeliveryChallanResponse.model_validate(row),
     )
 
 
@@ -1508,6 +1648,9 @@ def create_po_from_inventory(
         freight_amount=body.freight_amount,
         freight_tax_rate=body.freight_tax_rate,
         source_of_supply=body.source_of_supply,
+        billing_address=body.billing_address,
+        shipping_address=body.shipping_address,
+        customer_name=body.customer_name,
     )
     db.commit()
     return APIResponse(

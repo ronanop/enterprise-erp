@@ -182,6 +182,8 @@ export type PoReceiptBreakdownRow = {
   grnCount: number;
   qtyOrdered: number;
   qtyReceived: number;
+  entityCode?: string | null;
+  billingAddress?: string | null;
 };
 
 /** One row per vendor PO for the analytics GRN/receipt breakdown dialog. */
@@ -214,8 +216,8 @@ export function buildPoReceiptBreakdown(
             : "awaiting");
 
     const poNumber =
-      String(po.document_number || "").trim() ||
       String(po.company_po_number || "").trim() ||
+      String(po.document_number || "").trim() ||
       id;
 
     rows.push({
@@ -225,6 +227,8 @@ export function buildPoReceiptBreakdown(
       grnCount: countGrnDocumentsForPo(po),
       qtyOrdered,
       qtyReceived,
+      entityCode: po.entity_code,
+      billingAddress: po.billing_address,
     });
   }
 

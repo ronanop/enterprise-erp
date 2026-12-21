@@ -216,6 +216,8 @@ export function ProcurementManualCreatePoPage() {
     new Date().toISOString().slice(0, 10),
   );
   const [paymentTerms, setPaymentTerms] = useState("Net 30 days");
+  const [customerName, setCustomerName] = useState("");
+  const [vendorEdd, setVendorEdd] = useState("");
   const [nextPo, setNextPo] = useState("");
   const [peekBusy, setPeekBusy] = useState(false);
   const [peekError, setPeekError] = useState<string | null>(null);
@@ -239,7 +241,9 @@ export function ProcurementManualCreatePoPage() {
       const [vendorRows, scope, inventory] = await Promise.all([
         listVendorOptions(),
         resolveVendorOrgScope().catch(() => null),
-        listProcurementInventory().catch(() => [] as ProcurementInventoryRow[]),
+        fromInventory
+          ? listProcurementInventory().catch(() => [] as ProcurementInventoryRow[])
+          : Promise.resolve([] as ProcurementInventoryRow[]),
       ]);
       setVendors(vendorRows);
       setOrgScope(scope);
@@ -255,6 +259,8 @@ export function ProcurementManualCreatePoPage() {
           (order.document_date || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
         );
         setPaymentTerms(order.payment_terms || "Net 30 days");
+        setCustomerName((order.customer_name || "").trim());
+        setVendorEdd((order.expected_delivery_date || "").slice(0, 10));
         setNextPo((order.company_po_number || order.document_number || "").trim());
         const mapped = (order.lines || [])
           .filter((ln) => Number(ln.quantity) > 0)
@@ -274,11 +280,23 @@ export function ProcurementManualCreatePoPage() {
     } finally {
       setLoading(false);
     }
-  }, [orderIdParam]);
+  }, [fromInventory, orderIdParam]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const names = new Set<string>();
+    stockRows.forEach((row, index) => {
+      if (!selectedKeys.has(stockRowKey(row, index))) return;
+      const name = (row.customer_name || "").trim();
+      if (name) names.add(name);
+    });
+    if (names.size !== 1) return;
+    const only = [...names][0]!;
+    setCustomerName((current) => current.trim() || only);
+  }, [selectedKeys, stockRows]);
 
   const stockSummary = useMemo(
     () => buildProcurementInventoryStockSummary(stockRows),
@@ -428,8 +446,7 @@ export function ProcurementManualCreatePoPage() {
     );
     return [...presets, ...extras];
   }, [companyLocation, poShippingExtras]);
-  const showShippingDropdown =
-    !companyLocation.lockShippingToEntity || poShippingExtras.length > 0;
+  const showShippingDropdown = true;
 
   useEffect(() => {
     const location = companyPoLocationByEntityCode(entityCode);
@@ -686,6 +703,10 @@ export function ProcurementManualCreatePoPage() {
       setError("Select a vendor before previewing the PO PDF.");
       return;
     }
+    if (!vendorEdd) {
+      setError("Enter EDD before previewing the PO PDF.");
+      return;
+    }
 
     const taxPct =
       previewLines.reduce((sum, line) => sum + (Number(line.tax_rate) || 0), 0) /
@@ -698,6 +719,7 @@ export function ProcurementManualCreatePoPage() {
         {
           document_number: nextPo || "DRAFT-PO",
           document_date: documentDate,
+          expected_delivery_date: vendorEdd || null,
           company_po_number: nextPo || "DRAFT-PO",
           payment_terms: paymentTerms,
           entity_code: companyLocation.entityCode,
@@ -749,6 +771,14 @@ export function ProcurementManualCreatePoPage() {
   async function onCreatePo(mode: "draft" | "finalize") {
     if (!vendorId) {
       setError("Select a vendor.");
+      return;
+    }
+    if (!vendorEdd) {
+      setError("EDD is required.");
+      return;
+    }
+    if (!customerName.trim()) {
+      setError("Customer name is required.");
       return;
     }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
@@ -804,10 +834,15 @@ export function ProcurementManualCreatePoPage() {
           else if (row.import_line_id) importLineIds.push(row.import_line_id);
         }
         if (consume.length === 0 && available.length === 0) continue;
+        const stockUnitCost = Math.max(0, line.unitCost);
+        if (stockUnitCost <= 0) {
+          setError(`Line '${product}' needs a rate greater than 0.`);
+          return;
+        }
         lines.push({
           product_name: productName,
           quantity: consume.length > 0 ? consume.length : qty,
-          unit_cost: Math.max(0, line.unitCost),
+          unit_cost: stockUnitCost,
           tax_rate: taxRate,
         });
         continue;
@@ -815,10 +850,15 @@ export function ProcurementManualCreatePoPage() {
 
       const quantity = Math.max(0, line.quantity);
       if (quantity <= 0) continue;
+      const unitCost = Math.max(0, line.unitCost);
+      if (unitCost <= 0) {
+        setError(`Line '${product}' needs a rate greater than 0.`);
+        return;
+      }
       lines.push({
         product_name: productName,
         quantity,
-        unit_cost: Math.max(0, line.unitCost),
+        unit_cost: unitCost,
         tax_rate: taxRate,
       });
     }
@@ -840,6 +880,7 @@ export function ProcurementManualCreatePoPage() {
         entity_code: entityCode,
         document_date: documentDate,
         payment_terms: paymentTerms,
+        expected_delivery_date: vendorEdd || null,
         approved_by_name: null,
         lines,
         stock_unit_ids: stockUnitIds,
@@ -848,6 +889,9 @@ export function ProcurementManualCreatePoPage() {
         freight_amount: freight,
         freight_tax_rate: freightTaxable ? 18 : 0,
         source_of_supply: normalizeIndianState(vendorSupplyState) || null,
+        billing_address: stripGstPanFromAddress(billingAddress.trim()),
+        shipping_address: stripGstPanFromAddress(shippingAddress.trim()),
+        customer_name: customerName.trim(),
       });
       if (mode === "draft") {
         router.replace(`/procurement/orders/${order.id}`);
@@ -910,6 +954,29 @@ export function ProcurementManualCreatePoPage() {
               value={paymentTerms}
               disabled={busy}
               onChange={(e) => setPaymentTerms(e.target.value)}
+            />
+          </FinanceField>
+
+          <FinanceField label="EDD *">
+            <Input
+              type="date"
+              required
+              className="h-8 cursor-pointer transition-colors duration-200"
+              value={vendorEdd}
+              disabled={busy}
+              onChange={(e) => setVendorEdd(e.target.value)}
+              aria-label="Expected delivery date"
+            />
+          </FinanceField>
+
+          <FinanceField label="Customer name *">
+            <Input
+              className="h-8"
+              value={customerName}
+              disabled={busy}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Customer for this PO"
+              aria-label="Customer name"
             />
           </FinanceField>
         </div>
@@ -1049,22 +1116,6 @@ export function ProcurementManualCreatePoPage() {
               ))}
             </FinanceSelect>
           </FinanceField>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <FinanceField label="GST number">
-              <Input
-                value={companyLocation.gstin}
-                readOnly
-                className="h-8 cursor-default bg-muted/30 font-mono"
-              />
-            </FinanceField>
-            <FinanceField label="PAN number">
-              <Input
-                value={companyLocation.pan}
-                readOnly
-                className="h-8 cursor-default bg-muted/30 font-mono"
-              />
-            </FinanceField>
-          </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-x-6">
           <FinanceField label="Billing address">
@@ -1613,6 +1664,7 @@ export function ProcurementManualCreatePoPage() {
                   dataUrl={pdfPreviewDataUrl}
                   mimeType="application/pdf"
                   viewOnly
+                  nativePdf
                   frameClassName="max-h-[70vh]"
                 />
               </div>

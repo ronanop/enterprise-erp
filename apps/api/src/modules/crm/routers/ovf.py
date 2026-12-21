@@ -426,6 +426,19 @@ def share_ovf_to_scm(
     return APIResponse(message="OK", data=OvfService(db).share_to_scm(ctx, ovf_id))
 
 
+@ovf_router.post("/{ovf_id}/clone", response_model=APIResponse[OvfResponse])
+def clone_ovf(
+    ovf_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("crm.ovf:create"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Clone an SCM-rejected OVF into a new draft for pricing refresh + resubmit."""
+    return APIResponse(
+        message="OVF cloned — update vendor pricing and send for approval",
+        data=OvfService(db).clone(ctx, ovf_id),
+    )
+
+
 @ovf_router.post("/{ovf_id}/deal-won", response_model=APIResponse[OvfResponse])
 def mark_ovf_deal_won(
     ovf_id: UUID,

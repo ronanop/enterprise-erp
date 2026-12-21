@@ -50,6 +50,9 @@ class ProcurementCrmAdapter:
     def request_scm_hold(self, ctx: TenantContext, ovf_id: UUID, *, remark: str) -> Any:
         return self._ovfs.request_scm_hold(ctx, ovf_id, remark=remark)
 
+    def reject_by_scm(self, ctx: TenantContext, ovf_id: UUID, *, reason: str) -> Any:
+        return self._ovfs.reject_by_scm(ctx, ovf_id, reason=reason)
+
     def decide_scm_hold(self, ctx: TenantContext, ovf_id: UUID, *, accept: bool) -> Any:
         return self._ovfs.decide_scm_hold(ctx, ovf_id, accept=accept)
 

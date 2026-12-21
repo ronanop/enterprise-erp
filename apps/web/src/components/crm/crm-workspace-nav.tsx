@@ -15,6 +15,7 @@ import {
   ListTodo,
   Package,
   Target,
+  Trash2,
   UserCog,
   UserPlus,
   UsersRound,
@@ -142,6 +143,7 @@ export function CrmSidebar() {
         { title: "OEM Settings", href: "/crm/oem-settings", icon: Package },
         { title: "Sales Targets", href: "/crm/sales-targets", icon: Gauge },
         { title: "Owner Dashboard", href: "/crm/owner-dashboard", icon: UsersRound },
+        { title: "Recycle Bin", href: "/crm/recycle-bin", icon: Trash2 },
       );
       const usersVisible = !paneVisibility.size || paneVisibility.get("/crm/users") !== false;
       if (usersVisible) {

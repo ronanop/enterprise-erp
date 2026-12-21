@@ -13,7 +13,9 @@ export type ReportFilterOp =
   | "is_not_empty"
   | "in"
   | "gte"
-  | "lte";
+  | "lte"
+  | "in_month"
+  | "in_year";
 
 export type ReportFilterDraft = {
   id: string;
@@ -32,6 +34,18 @@ export const REPORT_FILTER_OPS: { value: ReportFilterOp; label: string; needsVal
   { value: "is_not_empty", label: "is not empty", needsValue: false },
   { value: "gte", label: "on/after (≥)", needsValue: true },
   { value: "lte", label: "on/before (≤)", needsValue: true },
+  { value: "in_month", label: "in month (YYYY-MM)", needsValue: true },
+  { value: "in_year", label: "in year (YYYY)", needsValue: true },
+];
+
+export const REPORT_DATE_FILTER_OPS: { value: ReportFilterOp; label: string; needsValue: boolean }[] = [
+  { value: "eq", label: "on day", needsValue: true },
+  { value: "gte", label: "on/after", needsValue: true },
+  { value: "lte", label: "on/before", needsValue: true },
+  { value: "in_month", label: "in month", needsValue: true },
+  { value: "in_year", label: "in year", needsValue: true },
+  { value: "is_empty", label: "is empty", needsValue: false },
+  { value: "is_not_empty", label: "is not empty", needsValue: false },
 ];
 
 export const REPORT_PAGE_SIZES = [50, 100, 200, 500, 2000] as const;
@@ -136,6 +150,21 @@ function rowMatchesFilter(row: Record<string, unknown>, filter: CrmReportFilter)
   if (op === "neq") return left !== String(right);
   if (op === "gte") return compareValues(actual, expected) >= 0;
   if (op === "lte") return compareValues(actual, expected) <= 0;
+  if (op === "in_month" || op === "in_year") {
+    const actualDate = parseComparable(actual);
+    if (!(actualDate instanceof Date) && typeof actualDate !== "string") return false;
+    const iso =
+      actualDate instanceof Date
+        ? actualDate.toISOString().slice(0, 10)
+        : cellText(actualDate).slice(0, 10);
+    const needle = cellText(expected);
+    if (op === "in_year") {
+      const year = needle.slice(0, 4);
+      return Boolean(year) && iso.startsWith(year);
+    }
+    const month = needle.slice(0, 7);
+    return Boolean(month) && iso.startsWith(month);
+  }
   return left === String(right);
 }
 

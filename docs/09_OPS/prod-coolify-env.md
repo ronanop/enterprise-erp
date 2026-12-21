@@ -69,6 +69,7 @@ After Coolify gives you Traefik / sslip (or you set domains):
 
 ```bash
 FRONTEND_URL=http://erp-prod.172.16.200.157.sslip.io
+EMAIL_FRONTEND_URL=https://erp.iconnectplus.in
 NEXT_PUBLIC_API_URL=http://api-prod.172.16.200.157.sslip.io/api/v1
 CORS_ORIGINS=["http://erp-prod.172.16.200.157.sslip.io","http://localhost:8081","http://127.0.0.1:8081"]
 ```
@@ -80,9 +81,10 @@ Exact hostnames must match whatever Coolify assigns / you configure on the **web
 Use real DNS + Coolify Let’s Encrypt **or** Cloudflare Tunnel public hostnames:
 
 ```bash
-FRONTEND_URL=https://iconnectplus.in
+FRONTEND_URL=https://erp.iconnectplus.in
+EMAIL_FRONTEND_URL=https://erp.iconnectplus.in
 NEXT_PUBLIC_API_URL=https://api.iconnectplus.in/api/v1
-CORS_ORIGINS=["https://iconnectplus.in","https://www.iconnectplus.in","https://ess.iconnectplus.in"]
+CORS_ORIGINS=["https://iconnectplus.in","https://www.iconnectplus.in","https://erp.iconnectplus.in","https://ess.iconnectplus.in"]
 ```
 
 Mobile ESS (already HTTPS, no app rebuild):
@@ -91,7 +93,14 @@ Mobile ESS (already HTTPS, no app rebuild):
 https://ess-api.iconnectplus.in/api/v1
 ```
 
-Keep that hostname; move the **same tunnel token** connector to prod-app after API is healthy.
+Keep that hostname. On **prod** Coolify resource, enable in-compose tunnel so redeploys stay healthy:
+
+```bash
+COMPOSE_PROFILES=ess-public-tunnel
+CLOUDFLARE_TUNNEL_TOKEN=<same token as /etc/cloudflared/ess-tunnel.token on prod-app>
+```
+
+Do **not** set these on test-app. After first successful deploy: `scripts/ops/migrate-ess-tunnel-into-compose.sh`. Details: `docs/09_OPS/ess-tunnel-autoheal.md`.
 
 ---
 
@@ -127,6 +136,7 @@ Keep that hostname; move the **same tunnel token** connector to prod-app after A
 
 ```bash
 FRONTEND_URL=https://erp.iconnectplus.in
+EMAIL_FRONTEND_URL=https://erp.iconnectplus.in
 NEXT_PUBLIC_API_URL=https://api.iconnectplus.in/api/v1
 CORS_ORIGINS=["https://erp.iconnectplus.in","https://ess.iconnectplus.in"]
 ```
@@ -190,6 +200,8 @@ RUN_MIGRATIONS=true
 CORS_ORIGINS=["http://erp-prod.172.16.200.157.sslip.io","http://ess-prod.172.16.200.157.sslip.io","http://localhost:8081","http://127.0.0.1:8081","http://localhost:8082","http://127.0.0.1:8082"]
 CORS_ORIGIN_REGEX=https://([a-z0-9-]+\.)?iconnectplus\.in|https?://(localhost|127\.0\.0\.1)(:\d+)?|https?://([a-z0-9-]+\.)?172\.16\.200\.157\.sslip\.io
 FRONTEND_URL=http://erp-prod.172.16.200.157.sslip.io
+# Outbound email deep links — never sslip (recipients cannot open LAN hosts).
+EMAIL_FRONTEND_URL=https://erp.iconnectplus.in
 ORG_EMAIL_DOMAIN=cachedigitech.com
 ACCESS_CODE_DEMO=ICP-DEMO-0D394EF9
 ACCESS_CODE_CONNECTPLUS=ICP-CONNECT-0BC8B649

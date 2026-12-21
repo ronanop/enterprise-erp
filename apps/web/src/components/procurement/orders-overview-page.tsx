@@ -104,16 +104,23 @@ export function OrdersOverviewPage() {
   const filtered = useMemo(() => {
     let list = filterOrdersByPoBucket(enriched, bucket);
     const q = query.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((row) => {
-      const vendor = vendors[row.vendor_id]?.label || "";
-      return (
-        textTokenMatch(row.company_po_number || "", q) ||
-        textTokenMatch(row.customer_name || "", q) ||
-        textTokenMatch(row.approved_by_name || "", q) ||
-        textTokenMatch(row.document_number, q) ||
-        textTokenMatch(vendor, q)
-      );
+    if (q) {
+      list = list.filter((row) => {
+        const vendor = vendors[row.vendor_id]?.label || "";
+        return (
+          textTokenMatch(row.company_po_number || "", q) ||
+          textTokenMatch(row.customer_name || "", q) ||
+          textTokenMatch(row.approved_by_name || "", q) ||
+          textTokenMatch(row.document_number, q) ||
+          textTokenMatch(vendor, q)
+        );
+      });
+    }
+    return [...list].sort((a, b) => {
+      const createdA = Date.parse(String(a.created_at || a.document_date || "")) || 0;
+      const createdB = Date.parse(String(b.created_at || b.document_date || "")) || 0;
+      if (createdA !== createdB) return createdB - createdA;
+      return String(b.id).localeCompare(String(a.id));
     });
   }, [enriched, bucket, query, vendors]);
 

@@ -16,6 +16,7 @@ from modules.procurement.routers import (
     vendor_quotations_router,
 )
 from modules.procurement.routers.inventory_ownership import inventory_ownership_router
+from modules.procurement.routers.recycle_bin import recycle_bin_router
 from modules.procurement.routers.service_projects import service_projects_router
 from modules.procurement.routers.sheet_trackers import sheet_tracker_router
 
@@ -34,3 +35,4 @@ procurement_router.include_router(invoices_router)
 procurement_router.include_router(returns_router)
 procurement_router.include_router(contracts_router)
 procurement_router.include_router(performance_router)
+procurement_router.include_router(recycle_bin_router)

@@ -892,7 +892,7 @@ export function LeadFormPage({
       ) : (
         <BlueprintActions
           allowedActions={[]}
-          currentStageLabel="New"
+          currentStageLabel="Lead Open"
           onAction={async () => { }}
         />
       )}

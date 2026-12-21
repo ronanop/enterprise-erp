@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
+import { AttachmentPreviewHost } from "@/components/crm/sales/attachment-preview-host";
 import { ElevenLabsConvaiWidget } from "@/components/elevenlabs/convai-widget";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { ShellSidebar } from "@/components/layout/module-sidebar-registry";
@@ -63,6 +64,7 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
       <ElevenLabsConvaiWidget />
+      <AttachmentPreviewHost />
     </div>
   );
 }

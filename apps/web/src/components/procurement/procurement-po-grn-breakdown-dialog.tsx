@@ -254,8 +254,10 @@ function PoGrnDetailPanel({
       poNumber: row.poNumber,
       documentDate: new Date().toISOString().slice(0, 10),
       vendorAddressLines: [],
+      entityCode: row.entityCode,
+      billingAddress: row.billingAddress,
     };
-  }, [row.poNumber]);
+  }, [row.poNumber, row.entityCode, row.billingAddress]);
 
   useEffect(() => {
     let cancelled = false;

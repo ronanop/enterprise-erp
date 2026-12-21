@@ -42,9 +42,15 @@ DNS: `erp` / `api` → `172.16.200.157` (grey cloud). `ess` / `ess-api` → Clou
 - Traefik: `coolify-proxy` — ACME **Cloudflare DNS-01**; sslip uses `sslip-only` cert
 - Helper: `/opt/apply-https.sh` (refreshes file routes + joins Traefik to ERP docker network)
 - Tunnel container: `cloudflared-ess-api` on **prod-app only** (public `ess` + `ess-api`)
-- Tunnel must stay on ERP Docker network `ol4dqgpzjehkaalrxewcpmcd` only (never `coolify` — DNS clash)
-- **Never** run a second connector (test-app `172.16.200.154` must stay stopped — CF load-balances to old Next PWA)
-- Auto-heal after Coolify recreate: `/opt/heal-ess-tunnel.sh` + `heal-ess-tunnel.timer` + `heal-ess-tunnel-watch.service` (also hooked from `/opt/apply-https.sh`)
+- Tunnel must stay on ERP Docker network only (auto-discovered; never `coolify` — DNS clash)
+- Restart policy **must** be `unless-stopped`; token persisted at `/etc/cloudflared/ess-tunnel.token` for recreate-after-prune
+- **Never** run a second connector (test-app `172.16.200.154` must stay stopped — CF load-balances / Error 1033)
+- **Fail-proof:** put tunnel **inside** Coolify compose (`cloudflared-ess`, profile `ess-public-tunnel`) so redeploy cannot leave a stale network — see `docs/09_OPS/ess-tunnel-autoheal.md`
+  - Prod Coolify env: `COMPOSE_PROFILES=ess-public-tunnel` + `CLOUDFLARE_TUNNEL_TOKEN`
+  - Then once: `scripts/ops/migrate-ess-tunnel-into-compose.sh` (drops host-managed duplicate)
+- Backup auto-heal (prod-app): `scripts/ops/install-heal-ess-tunnel.sh`
+  - `ess-tunnel-boot.service`, `heal-ess-tunnel.timer` (15s), network/container watch
+- Test-app guard: `scripts/ops/install-block-ess-tunnel-on-test.sh` on `.154` only — **never** enable the compose tunnel profile there
 - CF ingress: `ess` → `http://employee-app:3001` (Expo PWA), `ess-api` → `http://api:8000`
 - LE backups / rollback: `/data/coolify/proxy/backups/`
 

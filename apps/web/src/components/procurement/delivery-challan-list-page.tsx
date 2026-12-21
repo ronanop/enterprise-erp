@@ -20,6 +20,8 @@ import {
   listInvoiceGenerationTasksForOrder,
   listOrderReceiptBatches,
   listProcurementInventory,
+  listScmDeliveryChallans,
+  type ScmDeliveryChallanRow,
   listReceiptBatchAttachments,
   openReceiptBatchAttachment,
   pickVendorInvoiceAttachment,
@@ -48,6 +50,7 @@ import {
   listAllGrnChallansByKind,
   listDeliveryChallanQueueByKind,
   mergeBillingQueueWithApiRows,
+  patchCustomerNameForOrder,
   patchPendingGrnChallan,
   pendingGrnChallanHref,
   rememberBillingReceiptBatch,
@@ -124,6 +127,38 @@ async function resolveReceiptBatchId(row: PendingGrnChallan): Promise<string | n
   } catch {
     return null;
   }
+}
+
+function hydrateLocalChallanFromApi(row: ScmDeliveryChallanRow): void {
+  const payload = row.payload;
+  if (payload && typeof payload === "object" && typeof payload.id === "string") {
+    upsertDeliveryChallan(payload as unknown as DeliveryChallanRecord);
+  }
+  const source = row.source;
+  upsertPendingGrnChallan({
+    orderId: String(row.order_id || row.id),
+    batchKey: row.batch_key,
+    grnNumber: row.grn_number || "-",
+    purchaseOrderNumber: row.purchase_order_number || "",
+    vendorName: row.vendor_name || "",
+    customerName: row.customer_name || "",
+    itemsSummary: row.items_summary || "-",
+    kind: row.kind === "billing" ? "billing" : "delivery_challan",
+    status: row.status === "saved" ? "saved" : "pending",
+    docNumber: row.challan_number || undefined,
+    docDate: row.challan_date || undefined,
+    savedRecordId:
+      payload && typeof payload.id === "string" ? payload.id : String(row.id),
+    source:
+      source === "ovf_stock" ||
+      source === "ovf_grn_stock" ||
+      source === "po_grn_stock" ||
+      source === "grn"
+        ? source
+        : "po_grn_stock",
+    stockUnitIds: row.stock_unit_ids || [],
+    createdAt: row.created_at || undefined,
+  });
 }
 
 function looksLikeUuid(value: string): boolean {
@@ -635,6 +670,15 @@ export function DeliveryChallanListPage() {
       );
     }
 
+    try {
+      const remote = await listScmDeliveryChallans("delivery_challan");
+      for (const row of remote) {
+        hydrateLocalChallanFromApi(row);
+      }
+    } catch {
+      /* keep local DC queue if the shared list is unavailable */
+    }
+
     const localBilling = listDeliveryChallanQueueByKind("billing");
     const billing = mergeBillingQueueWithApiRows(localBilling, apiBillingRows);
     const dc = listDeliveryChallanQueueByKind("delivery_challan");
@@ -659,7 +703,7 @@ export function DeliveryChallanListPage() {
     const readiness: BillingInvoiceReadyMap = {};
     const orderIds = [
       ...new Set(
-        billingRowsForMeta
+        [...billingRowsForMeta, ...nextDc]
           .map((row) => row.orderId?.trim())
           .filter((id): id is string => Boolean(id) && looksLikeUuid(id)),
       ),
@@ -669,6 +713,7 @@ export function DeliveryChallanListPage() {
       string,
       { amount?: number; tax?: number; total?: number }
     >();
+    const customerNameByOrder = new Map<string, string>();
     await Promise.all(
       orderIds.map(async (orderId) => {
         try {
@@ -679,6 +724,8 @@ export function DeliveryChallanListPage() {
         }
         try {
           const order = await getPurchaseOrder(orderId, { includeCommercial: true });
+          const customerName = (order.customer_name || "").trim();
+          if (customerName) customerNameByOrder.set(orderId, customerName);
           const amount = Number(order.customer_total);
           const tax = Number(order.customer_tax_amount);
           const total = Number(order.customer_total_with_tax);
@@ -697,6 +744,21 @@ export function DeliveryChallanListPage() {
         }
       }),
     );
+    if (customerNameByOrder.size > 0) {
+      for (const [orderId, name] of customerNameByOrder) {
+        patchCustomerNameForOrder(orderId, name);
+      }
+      nextBilling = nextBilling.map((row) => {
+        const name = customerNameByOrder.get(row.orderId);
+        return name ? { ...row, customerName: name } : row;
+      });
+      nextDc = nextDc.map((row) => {
+        const name = customerNameByOrder.get(row.orderId);
+        return name ? { ...row, customerName: name } : row;
+      });
+      setPendingBilling(nextBilling);
+      setPendingDc(nextDc);
+    }
 
     await Promise.all(
       billingRowsForMeta.map(async (row) => {

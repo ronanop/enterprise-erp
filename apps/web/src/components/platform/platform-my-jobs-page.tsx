@@ -21,7 +21,7 @@ import { InvoiceGenerationTaskDialog } from "@/components/procurement/invoice-ge
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
-import { downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
 import { isErpAdmin } from "@/lib/module-access";
 import { cn } from "@/lib/utils";
 import {
@@ -194,6 +194,24 @@ export function PlatformMyJobsPage() {
         err instanceof Error && err.message.trim()
           ? err.message
           : "Failed to download quotation PDF",
+      );
+    } finally {
+      setPdfBusyKey(null);
+    }
+  }
+
+  async function onDownloadOvf(job: PlatformMyJobRow) {
+    if (!job.ovfId) return;
+    const key = `ovf-${job.id}`;
+    setPdfBusyKey(key);
+    setPdfError(null);
+    try {
+      await downloadOvfExportById(job.ovfId);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "Failed to download OVF PDF",
       );
     } finally {
       setPdfBusyKey(null);
@@ -672,9 +690,11 @@ export function PlatformMyJobsPage() {
                       {orderJobsByGroup(section.jobs).map((job, jobIndex, ordered) => {
                         const showPdf = Boolean(job.showPoDownload && job.orderId);
                         const showQuote = Boolean(job.showQuoteDownload && job.quoteId);
+                        const showOvf = Boolean(job.showOvfDownload && job.ovfId);
                         const poBusy = pdfBusyKey === `po-${job.id}`;
                         const grnBusy = pdfBusyKey === `grn-${job.id}`;
                         const quoteBusy = pdfBusyKey === `quote-${job.id}`;
+                        const ovfBusy = pdfBusyKey === `ovf-${job.id}`;
                         const startsGroup =
                           Boolean(job.groupKey) && ordered[jobIndex - 1]?.groupKey !== job.groupKey;
                         const groupSize = job.groupKey
@@ -704,7 +724,12 @@ export function PlatformMyJobsPage() {
                             )}
                           >
                             <td className="px-4 py-3 font-medium text-foreground sm:px-5">
-                              {job.title}
+                              <div>{job.title}</div>
+                              {job.requestedByName ? (
+                                <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                                  Requested by {job.requestedByName}
+                                </p>
+                              ) : null}
                             </td>
                             <td className="px-4 py-3 text-muted-foreground sm:px-5">
                               <div className="flex flex-wrap items-center gap-2">
@@ -722,6 +747,21 @@ export function PlatformMyJobsPage() {
                                   >
                                     <FileDown className="size-3.5" aria-hidden />
                                     {quoteBusy ? "PDF…" : "Quote"}
+                                  </Button>
+                                ) : null}
+                                {showOvf ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-200"
+                                    disabled={Boolean(pdfBusyKey)}
+                                    title="Download OVF print PDF"
+                                    aria-label="Download OVF print PDF"
+                                    onClick={() => void onDownloadOvf(job)}
+                                  >
+                                    <FileDown className="size-3.5" aria-hidden />
+                                    {ovfBusy ? "PDF…" : "OVF"}
                                   </Button>
                                 ) : null}
                                 {showPdf ? (
@@ -768,8 +808,15 @@ export function PlatformMyJobsPage() {
                                 ) : null}
                               </div>
                             </td>
-                            <td className="max-w-[280px] truncate px-4 py-3 text-muted-foreground sm:px-5">
-                              {job.detail || "—"}
+                            <td className="max-w-[320px] whitespace-normal px-4 py-3 text-sm leading-snug text-muted-foreground sm:px-5">
+                              {job.purpose && job.purpose !== job.detail ? (
+                                <div className="space-y-0.5">
+                                  <p className="text-foreground/90">{job.purpose}</p>
+                                  <p className="text-xs">{job.detail || "—"}</p>
+                                </div>
+                              ) : (
+                                (job.detail || job.purpose || "—")
+                              )}
                             </td>
                             <td className="px-4 py-3 sm:px-5">
                               <FinanceStatusBadge status={job.status} />

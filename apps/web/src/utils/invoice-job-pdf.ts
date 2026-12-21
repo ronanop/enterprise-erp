@@ -9,17 +9,15 @@ import {
   type GrnReceiptPdfContext,
 } from "@/utils/grn-batch-pdf-download";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
+import { vendorAddressForState } from "@/utils/vendor-oem-match";
 
 function vendorAddressLines(vendor?: VendorOption): string[] {
-  const entry = vendor?.addressEntries?.[0];
-  const raw = entry?.address || vendor?.address || "";
-  if (raw.includes("\n")) {
-    return raw
-      .split(/\r?\n/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-  return raw.trim() ? [raw.trim()] : [];
+  const raw = vendorAddressForState(vendor, vendor?.addressEntries?.[0]?.billing?.state);
+  if (!raw.trim()) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function resolveVendor(
@@ -88,11 +86,13 @@ export async function downloadInvoiceJobGrnPdf(
   const vendor = resolveVendor(vendors, order.vendor_id);
   const entry = vendor.option?.addressEntries?.[0];
   const pdfContext: GrnReceiptPdfContext = {
-    poNumber: order.document_number,
+    poNumber: order.company_po_number?.trim() || order.document_number,
     documentDate: order.document_date,
     vendorName: vendor.name,
     vendorAddressLines: vendorAddressLines(vendor.option),
     vendorGstNumber: entry?.gstNumber || vendor.option?.taxNumber,
+    entityCode: order.entity_code,
+    billingAddress: order.billing_address,
   };
   await downloadBatchGrnPdf(batch, pdfContext);
 }

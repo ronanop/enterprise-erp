@@ -1,0 +1,33 @@
+# Bypass Next.js ~30s rewrite for long CRM POSTs on erp.iconnectplus.in.
+# Install: copy to /data/coolify/proxy/dynamic/erp-long-crm-routes.yaml on prod-app.
+# Uses Docker DNS name `api` (coolify-proxy is on the ERP compose network).
+http:
+  serversTransports:
+    erp-long-crm:
+      forwardingTimeouts:
+        dialTimeout: 30s
+        responseHeaderTimeout: 180s
+        idleConnTimeout: 180s
+  routers:
+    erp-crm-long-https:
+      entryPoints:
+        - https
+      rule: "Host(`erp.iconnectplus.in`) && Method(`POST`) && (PathRegexp(`^/api/v1/crm/my-jobs/[0-9a-fA-F-]{36}/decide$`) || Path(`/api/v1/crm/reports/run`))"
+      priority: 500
+      service: erp-api-long-svc
+      tls:
+        certResolver: letsencrypt
+    erp-crm-long-http:
+      entryPoints:
+        - http
+      rule: "Host(`erp.iconnectplus.in`) && Method(`POST`) && (PathRegexp(`^/api/v1/crm/my-jobs/[0-9a-fA-F-]{36}/decide$`) || Path(`/api/v1/crm/reports/run`))"
+      priority: 500
+      service: erp-api-long-svc
+      middlewares:
+        - redirect-https
+  services:
+    erp-api-long-svc:
+      loadBalancer:
+        serversTransport: erp-long-crm
+        servers:
+          - url: "http://api:8000"

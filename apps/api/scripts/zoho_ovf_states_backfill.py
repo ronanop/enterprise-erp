@@ -54,8 +54,9 @@ def ovf_blueprint_from_zoho(stage: str, scm_flag: str, approval: str) -> str:
     ap = (approval or "").strip().lower()
 
     # 1) Terminal / SCM from Zoho stage or SCM flag
+    # Locked policy: Zoho Deal Won (after OVF) → iConnect CRM terminal shared_scm.
     if "deal won" in s:
-        return "deal_won"
+        return "shared_scm"
     if scm == "yes" or "sent to scm" in s or s == "send to scm":
         return "shared_scm"
 
@@ -125,7 +126,7 @@ def main() -> None:
             obj.blueprint_state = bp
             obj.approval_status = ap
             obj.shared_to_scm = bp == "shared_scm" or scm.lower() == "yes"
-            obj.deal_won = bp == "deal_won"
+            obj.deal_won = bp == "deal_won" or "deal won" in stage.lower()
             cf = dict(obj.custom_fields or {})
             cf["zoho_stage"] = stage
             cf["zoho_approval_status"] = approval_raw

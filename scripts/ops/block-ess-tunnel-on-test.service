@@ -1,0 +1,8 @@
+[Unit]
+Description=Ensure ESS Cloudflare tunnel stays stopped on test-app
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/block-ess-tunnel-on-test.sh

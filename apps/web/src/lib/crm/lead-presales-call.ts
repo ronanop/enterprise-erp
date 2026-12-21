@@ -4,7 +4,7 @@ export type PresalesCallProductEntry = {
   aligned: boolean | null;
   /** Display name of the selected CRM user (or legacy free-text). */
   contact_name: string;
-  /** SecUser id for My Jobs routing when Call aligned is Yes. */
+  /** SecUser id for My Jobs routing when PreSales is aligned. */
   contact_user_id: string;
 };
 
@@ -82,13 +82,12 @@ export function summarizePresalesCall(map: PresalesCallByProduct): {
 } {
   const entries = Object.values(map);
   if (entries.length === 0) return { aligned: null, contact_name: null };
-  const allYes = entries.every((entry) => entry.aligned === true);
-  const anyNo = entries.some((entry) => entry.aligned === false);
+  const allAligned = entries.every((entry) => entry.aligned === true && entryHasContact(entry));
   const contacts = entries
     .filter((entry) => entry.aligned === true && entryHasContact(entry))
     .map((entry) => entry.contact_name.trim() || entry.contact_user_id.trim());
   return {
-    aligned: allYes ? true : anyNo ? false : null,
+    aligned: allAligned ? true : null,
     contact_name: contacts.length > 0 ? contacts.join("; ") : null,
   };
 }

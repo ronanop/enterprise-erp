@@ -123,6 +123,7 @@ const CURRENT_STATE_TITLES = new Set([
   "Deal Won",
   "Deal Lost",
   "Lost Deal",
+  "Rejected by SCM",
 ]);
 
 /** Compact path from first → latest Current State milestone on this deal. */

@@ -64,6 +64,7 @@ import {
   listQuoteLines,
   formatMarginPctInput,
   openAttachmentInNewTab,
+  openLocalFilePreview,
   peekNextQuoteNumber,
   quoteLineMarkupPct,
   updateQuote,
@@ -641,9 +642,7 @@ export function QuoteFormPage({
         return;
       }
       if (row.file) {
-        const url = URL.createObjectURL(row.file);
-        window.open(url, "_blank", "noopener,noreferrer");
-        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        await openLocalFilePreview(row.file);
       }
     } catch {
       window.alert(`Could not open ${row.fileName}.`);

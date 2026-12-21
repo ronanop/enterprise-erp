@@ -71,7 +71,7 @@ export const COMPANY_PO_LOCATIONS: CompanyPoLocation[] = [
     gstin: "27AAACC4248H1ZS",
     pan: "AAACC4248H",
     addressLines: MUMBAI_ADDRESS_LINES,
-    lockShippingToEntity: true,
+    lockShippingToEntity: false,
   },
 ];
 
@@ -166,7 +166,7 @@ export function entityCodeFromCompanyPoNumber(poNumber: string | null | undefine
 }
 
 export function defaultShippingIdForLocation(location: CompanyPoLocation): string {
-  return location.lockShippingToEntity ? "mumbai-eastern-court" : "sultanpur";
+  return location.entityCode === "CMT" ? "mumbai-eastern-court" : "kailash-colony";
 }
 
 export function shippingOptionsForLocation(location: CompanyPoLocation): Array<{

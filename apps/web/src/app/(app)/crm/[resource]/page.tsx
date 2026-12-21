@@ -21,6 +21,7 @@ import { OwnerDashboardPage } from "@/components/crm/sales/owner-dashboard-page"
 import { OemSettingsPage } from "@/components/crm/sales/oem-settings-page";
 import { InventoryAgingPage } from "@/components/procurement/inventory-aging-page";
 import { ProcurementInventoryListPage } from "@/components/procurement/procurement-inventory-list-page";
+import { RecycleBinPage } from "@/components/shared/recycle-bin-page";
 import { ResourceListView } from "@/components/module/resource-list-view";
 import { getModule, getResource } from "@/config/modules";
 
@@ -77,6 +78,12 @@ export default async function CrmResourcePage({ params }: PageProps) {
       return (
         <CrmAdminOnly>
           <OemSettingsPage />
+        </CrmAdminOnly>
+      );
+    case "recycle-bin":
+      return (
+        <CrmAdminOnly>
+          <RecycleBinPage module="crm" />
         </CrmAdminOnly>
       );
     case "inventory":

@@ -1,0 +1,16 @@
+[Unit]
+Description=Ensure ESS Cloudflare tunnel is up after boot
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Coolify / compose stacks often need a short window after Docker starts.
+ExecStartPre=/bin/sleep 25
+ExecStart=/opt/heal-ess-tunnel.sh
+RemainAfterExit=yes
+TimeoutStartSec=240
+
+[Install]
+WantedBy=multi-user.target

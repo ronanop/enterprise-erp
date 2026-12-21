@@ -7,6 +7,10 @@ const NON_AMOUNT_HINT = /(percent|_pct$|probability|rate|qty|quantity|count|days
 
 const STAGE_COLUMN_RE = /(^|_)(stage|blueprint_state|quote_stage|current_stage)(_|$)/i;
 
+const DATE_COLUMN_RE =
+  /(^|_)(date|at|time|until|closure|close|created|updated|assigned|valid|won|lost|shared)(_|$)/i;
+const NON_DATE_COLUMN_RE = /(status|state|stage|code|id$|ids$|pct|percent|amount|name|title|notes)/i;
+
 const INR_FULL = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -24,6 +28,27 @@ export function isReportAmountColumn(key: string): boolean {
   const k = key.trim().toLowerCase();
   if (!k || NON_AMOUNT_HINT.test(k)) return false;
   return AMOUNT_HINT.test(k);
+}
+
+/** True when a report column is date/datetime-like for filter inputs. */
+export function isReportDateColumn(key: string): boolean {
+  const k = key.trim().toLowerCase();
+  if (!k || NON_DATE_COLUMN_RE.test(k)) return false;
+  if (/(^|_)(created_at|updated_at|deleted_at|followup_at|meeting_date|end_date|document_date|po_date|expected_close_date|expected_closure_date|assigned_date|converted_at|won_at|lost_at|shared_to_scm_at|valid_until)$/i.test(k)) {
+    return true;
+  }
+  return DATE_COLUMN_RE.test(k);
+}
+
+/** Parse a cell into a finite number for Excel export / totals. */
+export function parseReportAmountNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const cleaned = value.replace(/[₹,\s]/g, "").replace(/^\((.*)\)$/, "-$1");
+    const n = Number(cleaned);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
 }
 
 /**
@@ -45,13 +70,8 @@ export function formatReportCellValue(columnKey: string, value: unknown): string
   if (typeof value === "boolean") return value ? "Yes" : "No";
 
   if (isReportAmountColumn(columnKey)) {
-    const n =
-      typeof value === "number"
-        ? value
-        : typeof value === "string" && value.trim() !== ""
-          ? Number(value)
-          : NaN;
-    if (Number.isFinite(n)) return formatReportAmountInr(n);
+    const n = parseReportAmountNumber(value);
+    if (n != null) return formatReportAmountInr(n);
   }
 
   if (typeof value === "number") return String(value);
@@ -65,13 +85,8 @@ export function formatReportCellValue(columnKey: string, value: unknown): string
 
 export function formatReportCellTitle(columnKey: string, value: unknown): string {
   if (isReportAmountColumn(columnKey)) {
-    const n =
-      typeof value === "number"
-        ? value
-        : typeof value === "string" && value.trim() !== ""
-          ? Number(value)
-          : NaN;
-    if (Number.isFinite(n)) return formatReportAmountInrFull(n);
+    const n = parseReportAmountNumber(value);
+    if (n != null) return formatReportAmountInrFull(n);
   }
   return formatReportCellValue(columnKey, value);
 }
