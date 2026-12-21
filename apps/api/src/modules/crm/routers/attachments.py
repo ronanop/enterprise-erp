@@ -101,5 +101,9 @@ def delete_attachment(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.attachment:delete"))],
     db: Annotated[Session, Depends(get_db)],
 ):
+    # Soft-delete of CRM attachments is CRM module admin only (members keep upload/replace UX gated in UI).
+    from modules.crm.service.crm_module_admin import CrmModuleAdminService
+
+    CrmModuleAdminService(db).ensure_admin(ctx)
     AttachmentService(db).delete(ctx, attachment_id)
     return APIResponse(message="Deleted", data=None)

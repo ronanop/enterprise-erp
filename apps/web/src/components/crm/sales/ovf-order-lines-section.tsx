@@ -7,10 +7,12 @@ import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LeadDistributorMultiSelect } from "@/components/crm/sales/lead-distributor-multi-select";
+import { useAuthUser } from "@/hooks/use-auth-user";
 import {
   formatLeadDistributorNames,
   parseLeadDistributorNames,
 } from "@/lib/crm/lead-distributor-options";
+import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import {
   OUTLOOK_MAIL_ACCEPT,
   OUTLOOK_MAIL_HINT,
@@ -18,6 +20,7 @@ import {
 } from "@/lib/crm/outlook-mail-export";
 import { cn } from "@/lib/utils";
 import {
+  deleteAttachment,
   formatInrPrecise,
   openAttachmentInNewTab,
   openLocalFilePreview,
@@ -771,9 +774,8 @@ export function validateChargeAttachments(
   _customerRows: CustomerChargeRow[],
   _vendorRows: VendorChargeRow[],
 ): string | null {
-  // Customer PO stays opportunity-sourced (view-only). Vendor quotation files
-  // can be refreshed on the draft OVF form when market prices change.
-  // Distributor Name is optional.
+  // Customer PO and vendor quotation files can be added/removed per line on the
+  // OVF form without deleting the charge row. Distributor Name is optional.
   return null;
 }
 
@@ -897,15 +899,43 @@ function ChargesMultiFileUpload({
   outlookOnly?: boolean;
   onFilesChange?: (files: ChargeRowFile[]) => void;
 }) {
+  const { user, adminModuleKeys } = useAuthUser();
+  const canDeleteAttachment = isCrmModuleAdmin(adminModuleKeys, user?.userType);
   const inputRef = useRef<HTMLInputElement>(null);
   const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
   const hasFiles = files.some((file) => file.fileName.trim());
   const canUpload = allowUpload && !disabled && Boolean(onFilesChange);
   const missing = canUpload && required && !hasFiles;
 
-  function removeAt(index: number) {
+  async function removeAt(index: number) {
     if (!canUpload || !onFilesChange) return;
-    onFilesChange(files.filter((_, fileIndex) => fileIndex !== index));
+    const target = files[index];
+    if (!target) return;
+    const persisted = Boolean(target.attachmentId && !target.copyOnSave);
+    // Persisted CRM files: CRM admin only. Local / copy-on-save picks can still be cleared.
+    if (persisted && !canDeleteAttachment) {
+      window.alert("Only a CRM admin can delete a saved attachment.");
+      return;
+    }
+    const ok = window.confirm(
+      `Remove attachment "${target.fileName || "file"}"? The line item will stay; only this file is removed.`,
+    );
+    if (!ok) return;
+    const key = `${target.attachmentId ?? target.fileName}-${index}`;
+    setRemovingKey(key);
+    try {
+      // Soft-delete persisted OVF attachment only — never remove the charge line.
+      // copyOnSave files are sourced from opportunity/quote; drop locally, do not delete source.
+      if (persisted && target.attachmentId) {
+        await deleteAttachment(target.attachmentId);
+      }
+      onFilesChange(files.filter((_, fileIndex) => fileIndex !== index));
+    } catch {
+      window.alert(`Could not remove ${target.fileName || "attachment"}.`);
+    } finally {
+      setRemovingKey(null);
+    }
   }
 
   function addSelectedFiles(selected: FileList | null) {
@@ -976,12 +1006,15 @@ function ChargesMultiFileUpload({
                 {item.fileName}
               </span>
             )}
-            {canUpload ? (
+            {canUpload &&
+            (canDeleteAttachment || !item.attachmentId || item.copyOnSave) ? (
               <button
                 type="button"
-                aria-label={`Remove ${item.fileName}`}
-                onClick={() => removeAt(index)}
-                className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300"
+                aria-label={`Remove attachment ${item.fileName}`}
+                title="Remove attachment only"
+                disabled={removingKey === key}
+                onClick={() => void removeAt(index)}
+                className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-300 disabled:cursor-wait disabled:opacity-70"
               >
                 <X className="size-3.5" />
               </button>
@@ -1296,8 +1329,11 @@ export function OvfOrderLinesSection({
                       <ChargesMultiFileUpload
                         files={row.poFiles}
                         disabled={disabled}
-                        allowUpload={false}
-                        addLabel="Choose files"
+                        allowUpload={!disabled && Boolean(onCustomerRowsChange)}
+                        addLabel="Upload PO file"
+                        onFilesChange={(nextFiles) =>
+                          updateCustomerRow(row.key, { poFiles: nextFiles })
+                        }
                       />
                     </td>
                     {!linesLocked ? (
@@ -1307,7 +1343,8 @@ export function OvfOrderLinesSection({
                           variant="ghost"
                           size="icon-sm"
                           className="size-7 cursor-pointer text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          aria-label="Delete row"
+                          aria-label="Remove line item"
+                          title="Remove entire line item"
                           onClick={() => onRemoveCustomerRow(row.key)}
                         >
                           <Trash2 className="size-3.5" />
@@ -1488,7 +1525,7 @@ export function OvfOrderLinesSection({
                       <ChargesMultiFileUpload
                         files={row.quoteFiles}
                         disabled={disabled}
-                        allowUpload={!disabled}
+                        allowUpload={!disabled && Boolean(onVendorRowsChange)}
                         outlookOnly
                         addLabel="Attach vendor quotation"
                         onFilesChange={(files) =>
