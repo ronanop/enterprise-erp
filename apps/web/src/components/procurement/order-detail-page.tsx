@@ -73,6 +73,7 @@ import { buildScmPoPrintPdfAttachment } from "@/utils/scm-po-pdf-attach";
 import {
   formatChallanGrnSummary,
   listDeliveryChallansByOrderId,
+  patchCustomerNameForOrder as patchDeliveryChallanCustomerNameForOrder,
   type DeliveryChallanRecord,
 } from "@/utils/delivery-challan-storage";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
@@ -84,6 +85,7 @@ import {
 import { receiptBatchKey } from "@/utils/delivery-challan-grn";
 import {
   addPendingGrnChallan,
+  patchCustomerNameForOrder as patchPendingCustomerNameForOrder,
   upsertBillingQueueForOrder,
 } from "@/utils/grn-challan-pending";
 import { parseVendorQuoteNo } from "@/components/crm/sales/ovf-order-lines-section";
@@ -510,7 +512,10 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
     try {
       const updated = await updateScmOrderCustomerName(order.id, name);
       setOrder(updated);
-      setPoApprovalCustomerName(order.id, updated.customer_name?.trim() || name);
+      const savedName = updated.customer_name?.trim() || name;
+      setPoApprovalCustomerName(order.id, savedName);
+      patchPendingCustomerNameForOrder(order.id, savedName);
+      patchDeliveryChallanCustomerNameForOrder(order.id, savedName);
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to save customer name",

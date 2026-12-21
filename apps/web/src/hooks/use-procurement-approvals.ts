@@ -90,20 +90,20 @@ async function withOvfCommercialDocuments(
   return Promise.all(
     rows.map(async (row) => {
       const ovfId = String(row.ovfId || "").trim();
-      const isPending = row.status === "pending";
-      // Generate/persist OVF PDF only while the request is still open.
-      // Accepted/rejected rows must still list the same files the approver already saw.
-      if (ovfId && isPending) {
-        await ensureScmOvfPdfAttached(ovfId).catch(() => null);
-      }
-
       const hasOvfPdf = row.documents.some((doc) =>
         isScmOvfPdfAttachment({
           category: doc.category,
           fileName: doc.fileName,
         }),
       );
+      // Do not regenerate/upload OVF PDFs on every Accept refresh when files
+      // are already listed on the row.
       if (row.documents.length > 0 && hasOvfPdf) return row;
+
+      const isPending = row.status === "pending";
+      if (ovfId && isPending) {
+        await ensureScmOvfPdfAttached(ovfId).catch(() => null);
+      }
 
       const collected = await collectPoApprovalDocuments({
         orderId: row.orderId,
@@ -227,16 +227,20 @@ export function useProcurementApprovals(options?: { withDocuments?: boolean }) {
         ],
         localCreatePo,
       );
-      if (!withDocuments) {
-        setRows(merged);
-      } else {
-        // Attach OVF + PO files for pending, accepted, and rejected finalize rows.
-        // PDF generation stays pending-only inside withOvfCommercialDocuments.
-        const finalizeRows = merged.filter((row) => row.kind === "finalize");
-        const enriched = new Map(
-          (await withOvfCommercialDocuments(finalizeRows)).map((row) => [row.id, row] as const),
-        );
-        setRows(merged.map((row) => enriched.get(row.id) ?? row));
+      setRows((current) => {
+        const docsById = new Map(current.map((row) => [row.id, row.documents] as const));
+        return merged.map((row) => {
+          const docs = docsById.get(row.id);
+          return docs && docs.length > 0 ? { ...row, documents: docs } : row;
+        });
+      });
+      if (withDocuments) {
+        void withOvfCommercialDocuments(
+          merged.filter((row) => row.kind === "finalize" && row.status === "pending"),
+        ).then((enrichedRows) => {
+          const enriched = new Map(enrichedRows.map((row) => [row.id, row] as const));
+          setRows((current) => current.map((row) => enriched.get(row.id) ?? row));
+        });
       }
     } catch (err) {
       // Keep IN STOCK Create-PO requests visible even if the shared inbox fails.
@@ -328,7 +332,14 @@ export function useProcurementApprovals(options?: { withDocuments?: boolean }) {
         decision: status,
         kind: row.kind,
       });
-      await refresh();
+      setRows((current) =>
+        current.map((item) =>
+          item.id === row.id
+            ? { ...item, status, decidedAt: new Date().toISOString() }
+            : item,
+        ),
+      );
+      void refresh();
       return row;
     },
     [refresh],

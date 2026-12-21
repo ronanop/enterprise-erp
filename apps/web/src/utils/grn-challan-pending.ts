@@ -251,6 +251,16 @@ export function removePendingGrnChallan(
   );
 }
 
+/** Apply a later PO customer-name save onto every Billing/DC queue row for that order. */
+export function patchCustomerNameForOrder(orderId: string, customerName: string): void {
+  const id = orderId.trim();
+  const name = customerName.trim();
+  if (!id || !name) return;
+  writeAll(
+    readAll().map((row) => (row.orderId === id ? { ...row, customerName: name } : row)),
+  );
+}
+
 /** Update mutable fields on an existing queue entry without replacing it. */
 export function patchPendingGrnChallan(
   orderId: string,

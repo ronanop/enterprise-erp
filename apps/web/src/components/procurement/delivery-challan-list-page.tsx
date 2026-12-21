@@ -50,6 +50,7 @@ import {
   listAllGrnChallansByKind,
   listDeliveryChallanQueueByKind,
   mergeBillingQueueWithApiRows,
+  patchCustomerNameForOrder,
   patchPendingGrnChallan,
   pendingGrnChallanHref,
   rememberBillingReceiptBatch,
@@ -702,7 +703,7 @@ export function DeliveryChallanListPage() {
     const readiness: BillingInvoiceReadyMap = {};
     const orderIds = [
       ...new Set(
-        billingRowsForMeta
+        [...billingRowsForMeta, ...nextDc]
           .map((row) => row.orderId?.trim())
           .filter((id): id is string => Boolean(id) && looksLikeUuid(id)),
       ),
@@ -712,6 +713,7 @@ export function DeliveryChallanListPage() {
       string,
       { amount?: number; tax?: number; total?: number }
     >();
+    const customerNameByOrder = new Map<string, string>();
     await Promise.all(
       orderIds.map(async (orderId) => {
         try {
@@ -722,6 +724,8 @@ export function DeliveryChallanListPage() {
         }
         try {
           const order = await getPurchaseOrder(orderId, { includeCommercial: true });
+          const customerName = (order.customer_name || "").trim();
+          if (customerName) customerNameByOrder.set(orderId, customerName);
           const amount = Number(order.customer_total);
           const tax = Number(order.customer_tax_amount);
           const total = Number(order.customer_total_with_tax);
@@ -740,6 +744,21 @@ export function DeliveryChallanListPage() {
         }
       }),
     );
+    if (customerNameByOrder.size > 0) {
+      for (const [orderId, name] of customerNameByOrder) {
+        patchCustomerNameForOrder(orderId, name);
+      }
+      nextBilling = nextBilling.map((row) => {
+        const name = customerNameByOrder.get(row.orderId);
+        return name ? { ...row, customerName: name } : row;
+      });
+      nextDc = nextDc.map((row) => {
+        const name = customerNameByOrder.get(row.orderId);
+        return name ? { ...row, customerName: name } : row;
+      });
+      setPendingBilling(nextBilling);
+      setPendingDc(nextDc);
+    }
 
     await Promise.all(
       billingRowsForMeta.map(async (row) => {
