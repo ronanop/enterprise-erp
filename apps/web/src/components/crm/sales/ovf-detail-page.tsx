@@ -20,6 +20,8 @@ import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
+import { OvfDistributorMarginSection } from "@/components/crm/sales/ovf-distributor-margin-section";
+import { OvfOrderTrackingSection } from "@/components/crm/sales/ovf-order-tracking-section";
 import { OvfStockSuggestions } from "@/components/crm/sales/ovf-stock-suggestions";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
 import {
@@ -641,6 +643,12 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
       </CrmSection>
 
       <OvfStockSuggestions ovf={ovf} />
+
+      <OvfDistributorMarginSection ovf={ovf} onSaved={(row) => setOvf(row)} />
+
+      {ovf.shared_to_scm ? (
+        <OvfOrderTrackingSection ovf={ovf} onSaved={(row) => setOvf(row)} />
+      ) : null}
 
       <OvfOrderLinesSection
         customerRows={customerRows}

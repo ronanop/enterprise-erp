@@ -53,9 +53,8 @@ const PRICE_SUPPORTING_ACTION = "price_supporting_items";
 const SERVICE_VISITS_ACTION = "provide_service_visits";
 const ATTACHMENT_ACTIONS = new Set(["provide_boq_attachment", "provide_sow_attachment"]);
 const DOC_APPROVAL_ACTIONS = new Set(["approve_boq", "approve_sow"]);
-/** Finance → Legal → Management customer PO chain (same two docs on every stage). */
-const PO_APPROVAL_ACTIONS = new Set(["approve_po_finance", "approve_po_terms", "approve_po"]);
-const ACCEPTED_QUOTE_PRINT_NAME = "Accepted_Quote_Print.pdf";
+/** Finance → Legal customer PO chain (same two docs on every stage). */
+const PO_APPROVAL_ACTIONS = new Set(["approve_po_finance", "approve_po_terms", "approve_po"]);const ACCEPTED_QUOTE_PRINT_NAME = "Accepted_Quote_Print.pdf";
 
 type PoApprovalDocs = {
   quotePrint: Attachment | null;

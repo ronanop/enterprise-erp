@@ -907,7 +907,10 @@ export function QuoteFormPage({
       if (!line.product_name.trim()) missing.push(`${rowLabel}: Product Name`);
       if (!line.description.trim()) missing.push(`${rowLabel}: Item Description`);
       if (!line.qty.trim() || Number(line.qty) <= 0) missing.push(`${rowLabel}: Quantity`);
-      if (!line.unit_sell.trim() || Number(line.unit_sell) <= 0) missing.push(`${rowLabel}: Unit Price`);
+      // Zero unit price is allowed (free / bundled lines); reject only blank or negative.
+      if (!line.unit_sell.trim() || Number(line.unit_sell) < 0) {
+        missing.push(`${rowLabel}: Unit Price`);
+      }
       if (!line.margin_pct.trim()) missing.push(`${rowLabel}: Margin %`);
       if (!line.gst_pct.trim()) missing.push(`${rowLabel}: GST %`);
     }

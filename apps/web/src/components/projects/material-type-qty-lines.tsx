@@ -25,6 +25,7 @@ export type TypeQtyLineDraft = {
   iut_new_site_name: string;
   iut_original_site_name: string;
   iut_quantity: string;
+  iut_transferred_quantity: string;
 };
 
 export function emptyTypeQtyLine(): TypeQtyLineDraft {
@@ -40,6 +41,7 @@ export function emptyTypeQtyLine(): TypeQtyLineDraft {
     iut_new_site_name: "",
     iut_original_site_name: "",
     iut_quantity: "",
+    iut_transferred_quantity: "",
   };
 }
 
@@ -99,6 +101,11 @@ export function linesFromMaterial(
         line.iut_quantity != null && line.iut_quantity !== undefined
           ? String(line.iut_quantity)
           : "",
+      iut_transferred_quantity:
+        line.iut_transferred_quantity != null &&
+        line.iut_transferred_quantity !== undefined
+          ? String(line.iut_transferred_quantity)
+          : "",
     };
   });
 }
@@ -137,6 +144,11 @@ export function parseTypeQtyLines(raw: string | undefined): TypeQtyLineDraft[] {
           row.iut_quantity == null || row.iut_quantity === ""
             ? ""
             : String(row.iut_quantity),
+        iut_transferred_quantity:
+          row.iut_transferred_quantity == null ||
+          row.iut_transferred_quantity === ""
+            ? ""
+            : String(row.iut_transferred_quantity),
       };
     });
   } catch {
@@ -172,6 +184,10 @@ export function typeQtyLinesToMaterial(lines: TypeQtyLineDraft[]): MaterialLine[
         ? line.iut_original_site_name.trim() || line.site_name.trim() || null
         : null,
       iut_quantity: iutYes ? iutQty : null,
+      iut_transferred_quantity: (() => {
+        const n = Number(line.iut_transferred_quantity);
+        return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+      })(),
     });
   }
   return out;

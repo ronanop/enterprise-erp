@@ -1,10 +1,27 @@
 import { downloadXlsxMatrix, type SpreadsheetCellValue } from "@/lib/spreadsheet";
 import {
   formatReportCellValue,
+  formatReportPhoneZoho,
   isReportAmountColumn,
+  isReportDateColumn,
+  isReportDateTimeColumn,
+  isReportPhoneColumn,
   parseReportAmountNumber,
+  parseReportDateValue,
 } from "@/lib/crm/report-amount";
 import { ApiClientError, apiClient } from "@/services/api-client";
+
+/** Zoho CRM Excel export style constants. */
+const ZOHO_HEADER_FILL = "#F0F4FF";
+const ZOHO_DATA_FILL = "#FFFFFF";
+const ZOHO_BORDER = "#D0D0D0";
+const ZOHO_HEADER_FONT = "Calibri";
+const ZOHO_DATA_FONT = "Aptos Narrow";
+const ZOHO_FONT_SIZE = 11;
+const ZOHO_CURRENCY_FORMAT = '"₹"\\ #,##0.00';
+const ZOHO_DATE_FORMAT = "mmm d, yyyy";
+const ZOHO_DATETIME_FORMAT = "mmm d, yyyy hh:mm AM/PM";
+const ZOHO_COL_WIDTH = 22;
 
 const CRM_REPORTS_API = "/crm/reports";
 
@@ -204,6 +221,9 @@ function cellDisplayValue(columnKey: string, value: unknown): string | number | 
     // Keep currency text for CSV/human copy — Excel path uses numeric cells separately.
     return formatReportCellValue(columnKey, value);
   }
+  if (isReportPhoneColumn(columnKey)) {
+    return formatReportPhoneZoho(value);
+  }
   if (typeof value === "boolean" || typeof value === "number") return value;
   if (typeof value === "string") return value;
   try {
@@ -213,20 +233,75 @@ function cellDisplayValue(columnKey: string, value: unknown): string | number | 
   }
 }
 
-/** Excel cell: amounts as real numbers so Excel Sum / totals work. */
+function zohoDataBase(extra?: Partial<Extract<SpreadsheetCellValue, object>>): Partial<
+  Extract<SpreadsheetCellValue, object>
+> {
+  return {
+    fontFamily: ZOHO_DATA_FONT,
+    fontSize: ZOHO_FONT_SIZE,
+    backgroundColor: ZOHO_DATA_FILL,
+    borderColor: ZOHO_BORDER,
+    borderStyle: "thin",
+    align: "left",
+    alignVertical: "top",
+    wrap: true,
+    ...extra,
+  };
+}
+
+/** Excel cell styled like Zoho CRM report export. */
 function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue {
-  if (value == null) return null;
   if (isReportAmountColumn(columnKey)) {
     const n = parseReportAmountNumber(value);
-    if (n == null) return formatReportCellValue(columnKey, value);
-    return { value: Number(n.toFixed(2)), type: Number, align: "right" };
+    if (n == null) {
+      // write-excel-file only allows format `@` on String cells.
+      return {
+        value: "",
+        type: String,
+        ...zohoDataBase({ align: "right" }),
+      };
+    }
+    return {
+      value: Number(n.toFixed(2)),
+      type: Number,
+      format: ZOHO_CURRENCY_FORMAT,
+      ...zohoDataBase({ align: "right" }),
+    };
   }
-  if (typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return value;
+
+  if (isReportDateColumn(columnKey)) {
+    const d = parseReportDateValue(value);
+    if (d) {
+      const withTime = isReportDateTimeColumn(columnKey);
+      return {
+        value: d,
+        type: Date,
+        format: withTime ? ZOHO_DATETIME_FORMAT : ZOHO_DATE_FORMAT,
+        ...zohoDataBase(),
+      };
+    }
+    return { value: value == null ? "" : String(value), type: String, ...zohoDataBase() };
+  }
+
+  if (isReportPhoneColumn(columnKey)) {
+    const phone = formatReportPhoneZoho(value);
+    return { value: phone ?? "", type: String, ...zohoDataBase() };
+  }
+
+  if (value == null) return { value: "", type: String, ...zohoDataBase() };
+  if (typeof value === "boolean") {
+    return { value, type: Boolean, ...zohoDataBase() };
+  }
+  if (typeof value === "number") {
+    return { value, type: Number, ...zohoDataBase() };
+  }
+  if (typeof value === "string") {
+    return { value, type: String, ...zohoDataBase() };
+  }
   try {
-    return JSON.stringify(value);
+    return { value: JSON.stringify(value), type: String, ...zohoDataBase() };
   } catch {
-    return String(value);
+    return { value: String(value), type: String, ...zohoDataBase() };
   }
 }
 
@@ -237,6 +312,35 @@ function formatGeneratedOn(date = new Date()): string {
   });
 }
 
+function zohoMetaCell(text: string, bold = false): SpreadsheetCellValue {
+  return {
+    value: text,
+    type: String,
+    fontFamily: ZOHO_HEADER_FONT,
+    fontSize: ZOHO_FONT_SIZE,
+    fontWeight: bold ? "bold" : undefined,
+    align: "left",
+    alignVertical: "top",
+    wrap: true,
+  };
+}
+
+function zohoHeaderCell(label: string): SpreadsheetCellValue {
+  return {
+    value: label,
+    type: String,
+    fontFamily: ZOHO_HEADER_FONT,
+    fontSize: ZOHO_FONT_SIZE,
+    fontWeight: "bold",
+    backgroundColor: ZOHO_HEADER_FILL,
+    borderColor: ZOHO_BORDER,
+    borderStyle: "thin",
+    align: "left",
+    alignVertical: "top",
+    wrap: true,
+  };
+}
+
 function csvEscape(value: string): string {
   if (/[",\n\r]/.test(value)) {
     return `"${value.replaceAll('"', '""')}"`;
@@ -244,7 +348,7 @@ function csvEscape(value: string): string {
   return value;
 }
 
-/** Zoho-style Excel export for a CRM report run. */
+/** Zoho-style Excel export for a CRM report run (our columns / meta rows). */
 export async function exportCrmReportXlsx(opts: {
   reportName: string;
   userName: string;
@@ -253,33 +357,52 @@ export async function exportCrmReportXlsx(opts: {
   const { reportName, userName, run } = opts;
   const colCount = Math.max(run.columns.length, 1);
 
+  const emptyPad = (): SpreadsheetCellValue => ({
+    value: "",
+    type: String,
+    ...zohoDataBase(),
+  });
+
   const padRow = (cells: SpreadsheetCellValue[]): SpreadsheetCellValue[] => {
     if (cells.length >= colCount) return cells;
-    return [...cells, ...Array.from({ length: colCount - cells.length }, () => null)];
+    return [
+      ...cells,
+      ...Array.from({ length: colCount - cells.length }, () => emptyPad()),
+    ];
   };
 
-  const headerRow: SpreadsheetCellValue[] = run.columns.map((col) => ({
-    value: col.label,
-    fontWeight: "bold" as const,
-  }));
+  const headerRow: SpreadsheetCellValue[] =
+    run.columns.length > 0
+      ? run.columns.map((col) => zohoHeaderCell(col.label))
+      : [zohoHeaderCell("-")];
 
   const dataRows: SpreadsheetCellValue[][] = run.rows.map((row) =>
     run.columns.map((col) => cellExcelValue(col.key, row[col.key])),
   );
 
+  // Keep our report meta block; style the column table like Zoho.
   const matrix: SpreadsheetCellValue[][] = [
-    padRow([{ value: reportName, fontWeight: "bold" }]),
-    padRow([`Generated by ${userName} on ${formatGeneratedOn()}`]),
-    padRow([]),
-    padRow([`Record Count : ${run.record_count}`]),
-    padRow([]),
-    padRow(headerRow.length > 0 ? headerRow : ["-"]),
+    padRow([zohoMetaCell(reportName, true)]),
+    padRow([zohoMetaCell(`Generated by ${userName} on ${formatGeneratedOn()}`)]),
+    padRow([emptyPad()]),
+    padRow([zohoMetaCell(`Record Count : ${run.record_count}`)]),
+    padRow([emptyPad()]),
+    padRow(headerRow),
     ...dataRows.map((row) => padRow(row)),
   ];
 
-  await downloadXlsxMatrix(sanitizeReportFilename(reportName, "xlsx"), [
-    { name: "Report", data: matrix },
-  ]);
+  await downloadXlsxMatrix(
+    sanitizeReportFilename(reportName, "xlsx"),
+    [
+      {
+        name: "Report",
+        data: matrix,
+        zoomScale: 80,
+        columns: Array.from({ length: colCount }, () => ({ width: ZOHO_COL_WIDTH })),
+      },
+    ],
+    { fontFamily: ZOHO_DATA_FONT, fontSize: ZOHO_FONT_SIZE },
+  );
 }
 
 /** CSV export for a CRM report run (management follow-on work). */

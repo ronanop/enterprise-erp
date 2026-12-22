@@ -477,6 +477,8 @@ class SiteInstallationService:
                     "Delivery type can only change during Intake"
                 )
         self._apply_material_line_side_effects(fields)
+        self._merge_iut_stamps_from_existing(row, fields)
+        iut_transfers = self._maybe_apply_iut_transfers(ctx, project, row, fields)
         self._reject_completed_progress_with_remaining_qty(row, fields)
         self._stamp_assignee_dates(row, fields)
         self._stamp_progress_finished_dates(row, fields)
@@ -490,6 +492,7 @@ class SiteInstallationService:
         updated = self._repo.update(ctx, row_id, **fields)
         if updated is None:
             raise NotFoundException("Site installation not found")
+        setattr(updated, "iut_transfers_applied", iut_transfers or None)
         # Isolate each alert so one SMTP/savepoint failure cannot skip the rest
         # (assignment mail was previously dropped when a sibling notify failed).
         self._run_isolated_alert(
@@ -586,6 +589,13 @@ class SiteInstallationService:
                     line["iut_quantity"] = iut_qty if iut_qty >= 0 else None
                 except (TypeError, ValueError):
                     line["iut_quantity"] = None
+                try:
+                    transferred = int(item.get("iut_transferred_quantity"))
+                    line["iut_transferred_quantity"] = (
+                        transferred if transferred >= 0 else None
+                    )
+                except (TypeError, ValueError):
+                    line["iut_transferred_quantity"] = None
                 out.append(line)
         return out
 
@@ -792,6 +802,372 @@ class SiteInstallationService:
             fields["cloud_po_lines"] = self._normalize_cloud_po_lines(
                 fields["cloud_po_lines"]
             )
+
+    @staticmethod
+    def _iut_po_fingerprint(line: dict) -> tuple[str, str]:
+        return (
+            str(line.get("line_type") or "").strip().casefold(),
+            str(line.get("customer_po_number") or "").strip().casefold(),
+        )
+
+    @staticmethod
+    def _merge_iut_stamps_from_existing(
+        row: PrjSiteInstallation, fields: dict
+    ) -> None:
+        """Keep server-side transfer stamps when the client omits them."""
+        stamp_keys = (
+            "iut_transferred_quantity",
+            "iut_transfer_dest_project_id",
+            "iut_received_from_project_id",
+            "iut_received_from_site",
+        )
+
+        def merge_list(incoming: object, existing: object) -> list:
+            if not isinstance(incoming, list):
+                return list(incoming or []) if isinstance(incoming, list) else []
+            prior = existing if isinstance(existing, list) else []
+            out: list = []
+            for index, line in enumerate(incoming):
+                if not isinstance(line, dict):
+                    out.append(line)
+                    continue
+                next_line = dict(line)
+                match = prior[index] if index < len(prior) and isinstance(prior[index], dict) else None
+                if match is None:
+                    fp = (
+                        str(next_line.get("line_type") or next_line.get("type") or "")
+                        .strip()
+                        .casefold(),
+                        str(next_line.get("customer_po_number") or "").strip().casefold(),
+                    )
+                    for candidate in prior:
+                        if not isinstance(candidate, dict):
+                            continue
+                        cfp = (
+                            str(
+                                candidate.get("line_type") or candidate.get("type") or ""
+                            )
+                            .strip()
+                            .casefold(),
+                            str(candidate.get("customer_po_number") or "")
+                            .strip()
+                            .casefold(),
+                        )
+                        if cfp == fp and fp[0]:
+                            match = candidate
+                            break
+                if isinstance(match, dict):
+                    for key in stamp_keys:
+                        if next_line.get(key) is None and match.get(key) is not None:
+                            next_line[key] = match.get(key)
+                out.append(next_line)
+            return out
+
+        if "cloud_po_lines" in fields:
+            fields["cloud_po_lines"] = merge_list(
+                fields["cloud_po_lines"], getattr(row, "cloud_po_lines", None)
+            )
+        for attr in ("cable_lines", "industrial_socket_lines", "lug_lines"):
+            if attr in fields:
+                fields[attr] = merge_list(fields[attr], getattr(row, attr, None))
+
+    @classmethod
+    def _stamp_survey_material_iut_only(cls, lines: list | None) -> list:
+        """Survey materials: stamp transferred qty on source only — never push to dest SCM."""
+        if not isinstance(lines, list):
+            return []
+        out: list = []
+        for line in lines:
+            if not isinstance(line, dict):
+                out.append(line)
+                continue
+            next_line = dict(line)
+            if engine._iut_done_is_yes(next_line.get("iut_done")):
+                wanted = engine._parse_iut_quantity(next_line.get("iut_quantity")) or 0
+                cap = engine._material_iut_cap_qty(next_line)
+                if cap > 0:
+                    wanted = min(wanted, cap)
+                already = cls._line_qty_int(next_line.get("iut_transferred_quantity"))
+                if wanted > already:
+                    next_line["iut_transferred_quantity"] = wanted
+            out.append(next_line)
+        return out
+
+    @classmethod
+    def _build_dest_po_line_from_transfer(
+        cls,
+        source_line: dict,
+        *,
+        delta: int,
+        source_project: PrjProject,
+        source_row: PrjSiteInstallation,
+        dest_project: PrjProject,
+        dest_row: PrjSiteInstallation,
+    ) -> dict:
+        today = date.today().isoformat()
+        delivery_date = source_line.get("delivery_date") or today
+        dest_site = (
+            str(getattr(dest_row, "site_name", None) or "").strip()
+            or str(dest_project.project_name or "").strip()
+            or None
+        )
+        dest_circle = (
+            str(getattr(dest_row, "circle", None) or "").strip()
+            or source_line.get("circle_name")
+        )
+        return {
+            "project_name": str(dest_project.project_name or "").strip() or None,
+            "circle_name": dest_circle,
+            "site_name": dest_site,
+            "line_type": source_line.get("line_type"),
+            "quantity": delta,
+            "delivered_quantity": delta,
+            "onsite_delivered_quantity": 0,
+            "installed_quantity": 0,
+            "customer_po_number": source_line.get("customer_po_number"),
+            "document_date": source_line.get("document_date"),
+            "delivery_date": delivery_date,
+            "onsite_delivery_date": None,
+            "installed_date": None,
+            "delivery_waves": [
+                {
+                    "wave_no": 1,
+                    "scm_quantity": delta,
+                    "delivery_date": delivery_date,
+                    "onsite_quantity": 0,
+                    "onsite_iut_quantity": 0,
+                    "onsite_delivery_date": None,
+                    "installed_quantity": 0,
+                    "installed_iut_quantity": 0,
+                    "installed_date": None,
+                    "mo_request": None,
+                    "mo_request_date": None,
+                }
+            ],
+            "iut_done": None,
+            "iut_yes_at": None,
+            "iut_new_site_name": None,
+            "iut_original_site_name": None,
+            "iut_quantity": None,
+            "iut_transferred_quantity": None,
+            "iut_transfer_dest_project_id": None,
+            "iut_received_from_project_id": str(source_project.id),
+            "iut_received_from_site": str(
+                source_row.site_name
+                or source_line.get("iut_original_site_name")
+                or source_line.get("site_name")
+                or source_project.project_name
+                or ""
+            ).strip()
+            or None,
+        }
+
+    @classmethod
+    def _merge_iut_po_into_dest(cls, dest_lines: list, incoming: dict) -> list:
+        """Add SCM qty into an existing dest PO line when fingerprint matches; else append."""
+        fp = cls._iut_po_fingerprint(incoming)
+        out = [dict(line) if isinstance(line, dict) else line for line in dest_lines]
+        add_qty = cls._line_qty_int(incoming.get("quantity"))
+        if add_qty < 1 or not fp[0]:
+            out.append(incoming)
+            return out
+        for line in out:
+            if not isinstance(line, dict):
+                continue
+            if cls._iut_po_fingerprint(line) != fp:
+                continue
+            line["quantity"] = cls._line_qty_int(line.get("quantity")) + add_qty
+            line["delivered_quantity"] = (
+                cls._line_qty_int(line.get("delivered_quantity")) + add_qty
+            )
+            # Keep onsite/installed untouched — transferred qty is SCM-only.
+            waves = line.get("delivery_waves")
+            if isinstance(waves, list) and waves and isinstance(waves[0], dict):
+                wave = dict(waves[0])
+                wave["scm_quantity"] = cls._line_qty_int(wave.get("scm_quantity")) + add_qty
+                if not wave.get("delivery_date"):
+                    wave["delivery_date"] = incoming.get("delivery_date")
+                line["delivery_waves"] = [wave] + [
+                    dict(w) if isinstance(w, dict) else w for w in waves[1:]
+                ]
+            else:
+                line["delivery_waves"] = incoming.get("delivery_waves")
+                line["delivery_date"] = incoming.get("delivery_date")
+            if not line.get("iut_received_from_project_id"):
+                line["iut_received_from_project_id"] = incoming.get(
+                    "iut_received_from_project_id"
+                )
+                line["iut_received_from_site"] = incoming.get("iut_received_from_site")
+            return out
+        out.append(incoming)
+        return out
+
+    def _resolve_iut_dest_project(
+        self, ctx: TenantContext, project: PrjProject, dest_name: str
+    ) -> PrjProject:
+        dest = self._projects.find_by_project_name(
+            ctx, dest_name, company_id=project.company_id
+        )
+        if dest is None:
+            raise ValidationException(
+                f"IUT destination project not found for '{dest_name}'. "
+                "Pick an existing project from the New site list."
+            )
+        if dest.id == project.id:
+            raise ValidationException(
+                "IUT destination must be a different project than the source."
+            )
+        return dest
+
+    def _apply_iut_po_line_transfers(
+        self,
+        ctx: TenantContext,
+        project: PrjProject,
+        source_row: PrjSiteInstallation,
+        po_lines: list,
+    ) -> tuple[list, list[dict]]:
+        """Idempotently push untransferred PO IUT qty onto dest SCM (not onsite/install)."""
+        if not isinstance(po_lines, list) or not po_lines:
+            return list(po_lines or []), []
+
+        applied: list[dict] = []
+        # Cache dest project + site row per destination name
+        dest_cache: dict[str, tuple[PrjProject, PrjSiteInstallation, list]] = {}
+        out: list = []
+
+        for line in po_lines:
+            if not isinstance(line, dict):
+                out.append(line)
+                continue
+            next_line = dict(line)
+            if not engine._iut_done_is_yes(next_line.get("iut_done")):
+                if engine._iut_done_is_no(next_line.get("iut_done")):
+                    already = self._line_qty_int(
+                        next_line.get("iut_transferred_quantity")
+                    )
+                    if already > 0:
+                        raise ValidationException(
+                            "Cannot mark IUT No after quantity was already transferred "
+                            f"for PO line '{next_line.get('line_type') or '?'}'."
+                        )
+                out.append(next_line)
+                continue
+
+            dest_name = str(next_line.get("iut_new_site_name") or "").strip()
+            wanted = engine._parse_iut_quantity(next_line.get("iut_quantity"))
+            if not dest_name or wanted is None or wanted <= 0:
+                out.append(next_line)
+                continue
+
+            cap = engine._line_iut_cap_qty(next_line)
+            if cap > 0:
+                wanted = min(wanted, cap)
+            next_line["iut_quantity"] = wanted
+
+            already = self._line_qty_int(next_line.get("iut_transferred_quantity"))
+            stamped_dest = str(
+                next_line.get("iut_transfer_dest_project_id") or ""
+            ).strip()
+            delta = wanted - already
+            if delta <= 0:
+                out.append(next_line)
+                continue
+
+            dest_project = self._resolve_iut_dest_project(ctx, project, dest_name)
+            if stamped_dest and stamped_dest != str(dest_project.id) and already > 0:
+                raise ValidationException(
+                    f"PO line '{next_line.get('line_type') or '?'}' was already "
+                    "transferred to a different destination project. "
+                    "Keep the same New site or contact an admin."
+                )
+
+            cache_key = str(dest_project.id)
+            if cache_key not in dest_cache:
+                dest_site = self._repo.get_by_project(ctx, dest_project.id)
+                if dest_site is None:
+                    raise ValidationException(
+                        f"Destination project '{dest_project.project_name}' has no "
+                        "site installation record yet."
+                    )
+                dest_lines = list(dest_site.cloud_po_lines or [])
+                if not isinstance(dest_lines, list):
+                    dest_lines = []
+                dest_cache[cache_key] = (dest_project, dest_site, dest_lines)
+
+            dest_project, dest_site, dest_lines = dest_cache[cache_key]
+            incoming = self._build_dest_po_line_from_transfer(
+                next_line,
+                delta=delta,
+                source_project=project,
+                source_row=source_row,
+                dest_project=dest_project,
+                dest_row=dest_site,
+            )
+            dest_lines = self._merge_iut_po_into_dest(dest_lines, incoming)
+            dest_cache[cache_key] = (dest_project, dest_site, dest_lines)
+
+            next_line["iut_transferred_quantity"] = wanted
+            next_line["iut_transfer_dest_project_id"] = str(dest_project.id)
+            applied.append(
+                {
+                    "kind": "po",
+                    "line_label": str(next_line.get("line_type") or "PO"),
+                    "quantity": delta,
+                    "dest_project_id": str(dest_project.id),
+                    "dest_project_name": str(dest_project.project_name or dest_name),
+                }
+            )
+            out.append(next_line)
+
+        for dest_project, dest_site, dest_lines in dest_cache.values():
+            normalized = self._normalize_cloud_po_lines(dest_lines)
+            self._repo.update(ctx, dest_site.id, cloud_po_lines=normalized)
+
+        return out, applied
+
+    def _maybe_apply_iut_transfers(
+        self,
+        ctx: TenantContext,
+        project: PrjProject,
+        row: PrjSiteInstallation,
+        fields: dict,
+        *,
+        force: bool = False,
+    ) -> list[dict]:
+        """On IUT-stage save (or complete_iut), transfer new PO Yes qty to dest SCM."""
+        if not force and row.workflow_stage != SiteWorkflowStage.IUT.value:
+            return []
+
+        applied: list[dict] = []
+
+        if "cloud_po_lines" in fields or force:
+            po_lines = fields.get("cloud_po_lines")
+            if po_lines is None and force:
+                po_lines = getattr(row, "cloud_po_lines", None)
+            if isinstance(po_lines, list):
+                stamped, po_applied = self._apply_iut_po_line_transfers(
+                    ctx, project, row, po_lines
+                )
+                fields["cloud_po_lines"] = stamped
+                applied.extend(po_applied)
+
+        # Survey materials: stamp only — never inject into dest SCM / D&I.
+        for attr in ("cable_lines", "industrial_socket_lines", "lug_lines"):
+            if attr in fields or force:
+                material = fields.get(attr)
+                if material is None and force:
+                    material = getattr(row, attr, None)
+                if isinstance(material, list):
+                    fields[attr] = self._stamp_survey_material_iut_only(material)
+
+        if applied:
+            logger.info(
+                "IUT PO transfers applied project=%s count=%s details=%s",
+                project.id,
+                len(applied),
+                applied,
+            )
+        return applied
 
     @staticmethod
     def _reject_completed_progress_with_remaining_qty(
@@ -1809,6 +2185,7 @@ class SiteInstallationService:
             if getattr(row, "iut_assigned_date", None) is None:
                 updates["iut_assigned_date"] = date.today()
         # Apply per-line IUT site overwrite, then auto-assign Onsite Delivery to PM
+        iut_transfers: list[dict] = []
         if action == "complete_iut":
             lines = getattr(row, "cloud_po_lines", None) or []
             if isinstance(lines, list) and lines:
@@ -1823,6 +2200,10 @@ class SiteInstallationService:
                     updates[material_attr] = engine.apply_iut_site_overwrites(
                         material_lines, material=True
                     )
+            # Cross-project PO transfer (Survey materials stamped only).
+            iut_transfers = self._maybe_apply_iut_transfers(
+                ctx, project, row, updates, force=True
+            )
             if project.project_manager_employee_id:
                 if not getattr(row, "onsite_delivery_assignee_employee_id", None):
                     updates["onsite_delivery_assignee_employee_id"] = (
@@ -1850,6 +2231,8 @@ class SiteInstallationService:
         updated = self._repo.update(ctx, row.id, **updates)
         if updated is None:
             raise NotFoundException("Site installation not found")
+        if iut_transfers:
+            setattr(updated, "iut_transfers_applied", iut_transfers)
         self._audit.log_entity_change(
             tenant_id=ctx.tenant_id,
             entity_name="prj_site_installation",

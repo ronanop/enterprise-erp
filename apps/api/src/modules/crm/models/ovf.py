@@ -14,6 +14,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Integer,
     Numeric,
     SmallInteger,
     String,
@@ -204,6 +205,16 @@ class CrmOvf(Base, *CrmTransactionMixin):
     expected_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     delivery_date_history: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
+    # Distributor margin capture (tab on OVF) — list of {name, margin_pct, margin_amount, notes}
+    distributor_margins: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    # Post–share-to-SCM order tracking
+    so_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    edd_warehouse: Mapped[date | None] = mapped_column(Date, nullable=True)
+    edd_customer: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_delay_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     negotiated_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
     negotiation_remark: Mapped[str | None] = mapped_column(Text, nullable=True)

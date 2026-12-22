@@ -1,7 +1,7 @@
 /** Indian rupee display helpers for CRM report amount columns. */
 
 const AMOUNT_HINT =
-  /(amount|revenue|price|freight|charges|budget|grand_total|mrr|arr|unit_cost|sale_value|committed)/i;
+  /(amount|revenue|price|freight|charges|budget|grand_total|mrr|arr|unit_cost|sale_value|purchase_value|committed)/i;
 
 const NON_AMOUNT_HINT = /(percent|_pct$|probability|rate|qty|quantity|count|days|revision)/i;
 
@@ -38,6 +38,55 @@ export function isReportDateColumn(key: string): boolean {
     return true;
   }
   return DATE_COLUMN_RE.test(k);
+}
+
+/**
+ * True when a date column should export with time (Zoho Created/Modified Time style).
+ * Date-only columns (closure / document / PO dates) stay date-only.
+ */
+export function isReportDateTimeColumn(key: string): boolean {
+  if (!isReportDateColumn(key)) return false;
+  const k = key.trim().toLowerCase();
+  if (/(closure|close|document_date|po_date|meeting_date|end_date|valid_until|assigned_date)/i.test(k)) {
+    return false;
+  }
+  return /(^|_)(created_at|updated_at|deleted_at|followup_at|converted_at|won_at|lost_at|shared_to_scm_at|modified|time)(_|$)/i.test(
+    k,
+  );
+}
+
+/** True when a column is a phone/mobile field (Zoho-style display). */
+export function isReportPhoneColumn(key: string): boolean {
+  return /(^|_)(mobile|phone|contact_number|oem_contact_number|entity_contact)(_|$)/i.test(
+    key.trim(),
+  );
+}
+
+/** Parse ISO / Date / epoch into a Date for Excel export. */
+export function parseReportDateValue(value: unknown): Date | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const d = new Date(value.trim());
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+/** Format digits as Zoho-style `(986) 756-6032` when possible. */
+export function formatReportPhoneZoho(value: unknown): string | null {
+  if (value == null) return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+  if (local.length === 10) {
+    return `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}`;
+  }
+  return raw;
 }
 
 /** Parse a cell into a finite number for Excel export / totals. */

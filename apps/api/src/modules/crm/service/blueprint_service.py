@@ -179,18 +179,16 @@ _UNLOCKING_ACTIONS = {
 }
 
 # Customer PO validation chain: Finance checks tax/GST and commercial
-# correctness, Legal checks terms & conditions, Management gives the final
-# go-ahead. Each stage names the My Jobs team that owns it.
+# correctness, Legal checks terms & conditions, then OVF is ready.
+# Management was removed from the chain — Legal approval is the final sign-off.
 PO_VALIDATION_STAGES: tuple[tuple[str, str, str], ...] = (
     ("finance", "accounts", "approve_po_finance"),
     ("legal", "legal", "approve_po_terms"),
-    ("management", "management", "approve_po"),
 )
 
 _PO_STAGE_TITLES = {
     "finance": "Validate Customer PO (Finance - tax & commercials)",
     "legal": "Validate Customer PO Terms & Conditions (Legal)",
-    "management": "Approve Customer PO",
 }
 
 # Operations owners who receive the services/installation scope as soon as the
@@ -213,7 +211,6 @@ def _po_stage_user_ids(payload: dict[str, Any], stage: str) -> list[UUID]:
 PO_STAGE_TO_STEP_KEY = {
     "finance": "po_finance",
     "legal": "po_legal",
-    "management": "po_management",
     "operations": "service_scope",
 }
 
@@ -298,6 +295,8 @@ class OpportunityBlueprintService:
         opp = self._reconcile_post_lead_docs(ctx, opp)
         is_sales_blueprint = opp.blueprint_state is not None
         current = opp.blueprint_state or "open"
+        opp = self._heal_retired_po_management(ctx, opp, current=current)
+        current = opp.blueprint_state or current
         opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
         current = opp.blueprint_state or current
         overlay_transitions = self._blueprint_overlay_transitions(ctx)
@@ -418,6 +417,59 @@ class OpportunityBlueprintService:
         row = self._repo.update(ctx, opp.id, locked=False)
         return row or opp
 
+    def _heal_retired_po_management(
+        self,
+        ctx: TenantContext,
+        opp: CrmOpportunity,
+        *,
+        current: str,
+    ) -> CrmOpportunity:
+        """Promote Finance+Legal-approved POs that still wait on retired Management.
+
+        Older chain was Finance → Legal → Management → OVF. Management is gone;
+        Legal is final. Rows stuck in ``po_approval`` with both stages approved
+        (or a leftover ``approve_po`` My Job) advance to ``ovf_ready``.
+        """
+        finance_ok = (getattr(opp, "po_finance_status", None) or "") == "approved"
+        legal_ok = (getattr(opp, "po_terms_status", None) or "") == "approved"
+        if not (finance_ok and legal_ok):
+            return opp
+
+        approved = bool(getattr(opp, "customer_po_approved", False))
+        stuck_awaiting_management = current == "po_approval"
+        missing_flag_on_ready = current == "ovf_ready" and not approved
+        if not stuck_awaiting_management and not missing_flag_on_ready:
+            return opp
+
+        from modules.crm.repository.approval_task_repository import ApprovalTaskRepository
+
+        ApprovalTaskRepository(self._db).cancel_pending_siblings(
+            ctx,
+            "opportunity",
+            opp.id,
+            "approve_po",
+            tenant_wide=True,
+        )
+        ApprovalTaskRepository(self._db).cancel_pending_siblings(
+            ctx,
+            "opportunity",
+            opp.id,
+            "reject_po",
+            tenant_wide=True,
+        )
+        row = self._repo.update(
+            ctx,
+            opp.id,
+            blueprint_state="ovf_ready",
+            customer_po_approved=True,
+            locked=False,
+        )
+        healed = row or opp
+        if stuck_awaiting_management:
+            self._notify_operations_of_service_scope(ctx, healed)
+            self._spawn_service_po_from_opportunity(ctx, healed)
+        return healed
+
     def _reconcile_post_lead_docs(
         self, ctx: TenantContext, opp: CrmOpportunity
     ) -> CrmOpportunity:
@@ -468,16 +520,13 @@ class OpportunityBlueprintService:
         return row or opp
 
     @staticmethod
-    def _po_validation(opp: CrmOpportunity, current: str) -> dict[str, Any]:
-        """Finance → Legal (terms) → Management progress on the customer PO."""
+    def _po_validation(opp: CrmOpportunity, _current: str) -> dict[str, Any]:
+        """Finance → Legal (terms) progress on the customer PO.
+
+        Legal approval is the final sign-off and unlocks Create OVF.
+        """
         finance_status = getattr(opp, "po_finance_status", None) or "not_required"
         terms_status = getattr(opp, "po_terms_status", None) or "not_required"
-        if opp.customer_po_approved:
-            management_status = "approved"
-        elif terms_status == "approved" and current == "po_approval":
-            management_status = "pending"
-        else:
-            management_status = "not_required"
         return {
             "finance": {
                 "status": finance_status,
@@ -488,11 +537,6 @@ class OpportunityBlueprintService:
                 "status": terms_status,
                 "remark": getattr(opp, "po_terms_remark", None),
                 "decided_at": getattr(opp, "po_terms_at", None),
-            },
-            "management": {
-                "status": management_status,
-                "remark": None,
-                "decided_at": None,
             },
         }
 
@@ -699,7 +743,11 @@ class OpportunityBlueprintService:
                 team_role=payload.get("team_role", "presales"),
                 title=f"Attach BOQ - {opp.opportunity_name}",
                 remarks=payload.get("remarks"),
-                assigned_user_ids=_require_assigned_users(payload),
+                assigned_user_ids=(
+                    _require_assigned_users(payload)
+                    if payload.get("assigned_user_ids") or payload.get("assigned_user_id")
+                    else self._doc_route_assignee_ids(ctx, opp, doc="boq", payload=payload)
+                ),
             )
             updates["locked"] = True
         elif action == "send_sow_for_attachment":
@@ -861,7 +909,7 @@ class OpportunityBlueprintService:
                 updates["customer_po_attached"] = True
             elif not opp.customer_po_attached:
                 raise ConflictException("A file is required to attach customer PO")
-            # Attach + send for approval is one step (Finance → Legal → Management).
+            # Attach + send for approval is one step (Finance → Legal).
             po_updates = self._build_po_approval_updates(ctx, opp, payload)
             updates.update(po_updates)
             next_state = "po_approval"
@@ -888,14 +936,19 @@ class OpportunityBlueprintService:
             updates["po_finance_remark"] = payload.get("remark")
             updates["locked"] = False
         elif action == "approve_po_terms":
+            # Legal is the final PO sign-off — unlock OVF and notify Operations.
+            if opp.po_finance_status != "approved":
+                raise ConflictException(
+                    "Customer PO needs Finance validation before Legal approval"
+                )
             updates["po_terms_status"] = "approved"
             updates["po_terms_by"] = ctx.user_id
             updates["po_terms_at"] = utcnow()
             updates["po_terms_remark"] = payload.get("remark")
-            self._raise_po_stage(
-                ctx, opp, stage="management", chain=opp.po_approval_chain, remarks=None
-            )
-            updates["locked"] = True
+            updates["customer_po_approved"] = True
+            updates["locked"] = False
+            self._notify_operations_of_service_scope(ctx, opp)
+            self._spawn_service_po_from_opportunity(ctx, opp)
         elif action == "reject_po_terms":
             # T&C need revision - the PO stays attached so Sales can send the
             # amended terms back through the chain without re-uploading.
@@ -905,10 +958,10 @@ class OpportunityBlueprintService:
             updates["po_terms_remark"] = payload.get("remark")
             updates["locked"] = False
         elif action == "approve_po":
+            # Legacy in-flight Management My Jobs: same outcome as Legal approval.
             if opp.po_finance_status != "approved" or opp.po_terms_status != "approved":
                 raise ConflictException(
-                    "Customer PO needs Finance and Legal (terms & conditions) validation "
-                    "before Management approval"
+                    "Customer PO needs Finance and Legal (terms & conditions) validation first"
                 )
             updates["customer_po_approved"] = True
             updates["locked"] = False
@@ -1011,19 +1064,47 @@ class OpportunityBlueprintService:
             )
         return owners
 
-    def _services_sow_assignee_ids(self, ctx: TenantContext, opp: CrmOpportunity) -> list[UUID]:
-        """When Services is on the deal, SOW attach/approve goes only to the owner."""
-        from modules.crm.service.crm_notification_service import resolve_employee_user_id
+    def _doc_route_assignee_ids(
+        self,
+        ctx: TenantContext,
+        opp: CrmOpportunity,
+        *,
+        doc: str,
+        payload: dict[str, Any] | None = None,
+    ) -> list[UUID]:
+        """Hardware → Pre-Sales; Service → SOW team; both → Pre-Sales + Project."""
+        from modules.crm.domain.product_types import entity_has_hardware, entity_has_services
+        from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
 
-        owner_uid = resolve_employee_user_id(
-            self._db, ctx.tenant_id, getattr(opp, "owner_employee_id", None)
+        payload = payload or {}
+        if payload.get("assigned_user_ids") or payload.get("assigned_user_id"):
+            return _require_assigned_users(payload)
+
+        owners = ApprovalStepOwnerService(self._db)
+        step_key = "boq_approval" if doc == "boq" else "sow_approval"
+        attach_key = "boq_attachment" if doc == "boq" else "sow_attachment"
+        has_hw = entity_has_hardware(opp)
+        has_svc = entity_has_services(opp)
+
+        base = list(owners.list_user_ids(ctx, step_key)) or list(
+            owners.list_user_ids(ctx, attach_key)
         )
-        if owner_uid is None:
-            raise ConflictException(
-                "Opportunity owner must have a user login to receive SOW tasks "
-                "when Services is selected on the lead."
+        if has_hw and has_svc:
+            project = list(owners.list_user_ids(ctx, "service_scope")) or list(
+                owners.list_user_ids(ctx, "ovf_provide_supporting_items")
             )
-        return [owner_uid]
+            merged: list[UUID] = []
+            seen: set[UUID] = set()
+            for uid in base + project:
+                if uid in seen:
+                    continue
+                seen.add(uid)
+                merged.append(uid)
+            if merged:
+                return merged
+        if base:
+            return base
+        return self._default_doc_approver_ids(ctx, doc)
 
     def _sow_assignee_ids(
         self,
@@ -1031,28 +1112,14 @@ class OpportunityBlueprintService:
         opp: CrmOpportunity,
         payload: dict[str, Any] | None = None,
     ) -> list[UUID]:
-        """SOW recipients: owner-only for Services deals when Settings policy allows."""
-        from modules.crm.domain.product_types import entity_has_services
-        from modules.crm.service.crm_settings_service import CrmSettingsService
-
-        settings = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
-        route_to_owner = CrmSettingsService.policy_flag(
-            settings, "sow_route_to_owner_when_services", True
-        )
-        if entity_has_services(opp) and route_to_owner:
-            return self._services_sow_assignee_ids(ctx, opp)
-        payload = payload or {}
-        if payload.get("assigned_user_ids") or payload.get("assigned_user_id"):
-            return _require_assigned_users(payload)
-        return self._default_doc_approver_ids(ctx, "sow")
+        """SOW recipients by product mix (SOW team, or Pre-Sales+Project when both)."""
+        return self._doc_route_assignee_ids(ctx, opp, doc="sow", payload=payload)
 
     def _auto_raise_doc_approval(
         self, ctx: TenantContext, opp: CrmOpportunity, *, doc: str
     ) -> None:
-        """After BOQ/SOW attach, route study approval to Default task owners.
-
-        Services deals: SOW approval goes only to the opportunity owner (lead assignee).
-        """
+        """After BOQ/SOW attach, route study approval by product-type routing rules."""
+        from modules.crm.domain.product_types import entity_has_hardware, entity_has_services
         from modules.crm.service.approval_task_service import ApprovalTaskService
         from modules.crm.service.crm_settings_service import CrmSettingsService
 
@@ -1069,30 +1136,23 @@ class OpportunityBlueprintService:
         )
         if any(task.action == action for task in pending):
             return
-        from modules.crm.domain.product_types import entity_has_services
-        from modules.crm.service.crm_settings_service import CrmSettingsService
-
-        settings = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
-        route_to_owner = CrmSettingsService.policy_flag(
-            settings, "sow_route_to_owner_when_services", True
-        )
-        services_sow = doc == "sow" and entity_has_services(opp) and route_to_owner
-        assigned = (
-            self._sow_assignee_ids(ctx, opp)
-            if doc == "sow"
-            else self._default_doc_approver_ids(ctx, doc)
-        )
+        has_hw = entity_has_hardware(opp)
+        has_svc = entity_has_services(opp)
+        assigned = self._doc_route_assignee_ids(ctx, opp, doc=doc)
+        remark = "Auto-routed after document attachment"
+        if has_hw and has_svc:
+            remark = "Auto-routed to Pre-Sales + Project (Hardware and Service selected)"
+        elif doc == "sow":
+            remark = "Auto-routed to SOW team (Service selected)"
+        elif doc == "boq":
+            remark = "Auto-routed to Pre-Sales (Hardware selected)"
         self._raise_approval(
             ctx,
             opp,
             action=action,
             team_role=team_role,
             title=f"Approve {doc.upper()} - {opp.opportunity_name}",
-            remarks=(
-                "Auto-routed to opportunity owner (Services selected on lead)"
-                if services_sow
-                else "Auto-routed after document attachment"
-            ),
+            remarks=remark,
             assigned_user_ids=assigned,
         )
 
@@ -1271,7 +1331,7 @@ class OpportunityBlueprintService:
         opp: CrmOpportunity,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
-        """Confirm PO terms and start Finance → Legal → Management My Jobs chain."""
+        """Confirm PO terms and start Finance → Legal My Jobs chain."""
         if payload.get("terms_accepted") is not True:
             raise ConflictException(
                 "Confirm \"I have checked and verified all terms & conditions of the customer PO\" "
@@ -1287,10 +1347,6 @@ class OpportunityBlueprintService:
             ids = _po_stage_user_ids(payload, stage)
             if not ids:
                 ids = owners.list_user_ids(ctx, PO_STAGE_TO_STEP_KEY[stage])
-            if not ids and stage == "management":
-                ids = owners.list_user_ids(ctx, "quote_send_for_approval") or owners.list_user_ids(
-                    ctx, "ovf_send_for_approval"
-                )
             if not ids:
                 ids = list(admin_fallback)
             if not ids:

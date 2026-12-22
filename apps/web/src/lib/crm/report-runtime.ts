@@ -253,3 +253,52 @@ export function reportRecordHref(moduleKey: string, row: Record<string, unknown>
   const build = DETAIL_HREF[moduleKey];
   return build ? build(id) : null;
 }
+
+/** Stable id for report row selection / drag reorder. */
+export function reportRowId(row: Record<string, unknown>, fallbackIndex: number): string {
+  const id = cellText(row._record_id || row.id);
+  return id || `row:${fallbackIndex}`;
+}
+
+/** Keep prior order for ids that still exist; append newcomers at the end. */
+export function mergePreservedOrder(preferred: string[], available: string[]): string[] {
+  const avail = new Set(available);
+  const kept = preferred.filter((id) => avail.has(id));
+  const keptSet = new Set(kept);
+  for (const id of available) {
+    if (!keptSet.has(id)) kept.push(id);
+  }
+  return kept;
+}
+
+/** Move one item in a list (columns or rows). */
+export function moveListItem<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex || fromIndex >= items.length) {
+    return items;
+  }
+  const next = [...items];
+  const [item] = next.splice(fromIndex, 1);
+  if (item === undefined) return items;
+  const clampedTo = Math.min(Math.max(0, toIndex), next.length);
+  next.splice(clampedTo, 0, item);
+  return next;
+}
+
+/**
+ * Move a block of selected ids so they land starting at ``targetId``.
+ * Used for multi-select row drag.
+ */
+export function moveListBlock(order: string[], movingIds: readonly string[], targetId: string): string[] {
+  const movingSet = new Set(movingIds);
+  if (movingSet.size === 0 || !order.includes(targetId)) return order;
+  const moving = order.filter((id) => movingSet.has(id));
+  if (moving.length === 0) return order;
+  const rest = order.filter((id) => !movingSet.has(id));
+  let insertAt = rest.indexOf(targetId);
+  if (insertAt < 0) {
+    // Target was part of the moving block — insert where it sat among remaining.
+    const originalIndex = order.indexOf(targetId);
+    insertAt = order.slice(0, originalIndex).filter((id) => !movingSet.has(id)).length;
+  }
+  return [...rest.slice(0, insertAt), ...moving, ...rest.slice(insertAt)];
+}

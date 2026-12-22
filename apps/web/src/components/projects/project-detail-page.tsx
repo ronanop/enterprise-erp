@@ -13,7 +13,10 @@ import {
 
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
 import {
+  IutReceivedBadge,
   draftsFromCloudPoLines,
+  isLineReceivedViaIut,
+  iutReceivedBadgeTitle,
   remainingQty,
 } from "@/components/projects/cloud-po-delivery-lines";
 import {
@@ -140,6 +143,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   const cloudName = (site?.cloud_name || "").trim();
   const showCloudPoTable = Boolean(cloudName) || cloudPoLines.length > 0;
+  const isFromIut = (row: (typeof cloudPoLines)[number]) =>
+    isLineReceivedViaIut(row, project.project_name, cloudName);
 
   return (
     <ProjectsPage>
@@ -217,7 +222,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                             {row.project_name || "—"}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2">{row.circle_name || "—"}</td>
-                          <td className="max-w-[160px] truncate px-3 py-2">{row.site_name || "—"}</td>
+                          <td className="max-w-[160px] truncate px-3 py-2">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="truncate">{row.site_name || "—"}</span>
+                              {isFromIut(row) ? (
+                                <IutReceivedBadge title={iutReceivedBadgeTitle(row)} />
+                              ) : null}
+                            </span>
+                          </td>
                           <td className="whitespace-nowrap px-3 py-2">{row.line_type || "—"}</td>
                           <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                             {qty > 0 ? qty : "—"}
@@ -271,13 +283,19 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                         const onsite = Number(row.onsite_delivered_quantity) || 0;
                         const installed = Number(row.installed_quantity) || 0;
                         const remaining = remainingQty(qty, installed);
+                        const fromIut = isFromIut(row);
                         return (
                           <tr
                             key={`progress-${row.customer_po_number || "po"}-${row.line_type || ""}-${index}`}
                             className="border-b border-border/40"
                           >
                             <td className="whitespace-nowrap px-3 py-2 font-medium">
-                              {row.line_type || "—"}
+                              <span className="inline-flex items-center gap-1.5">
+                                {row.line_type || "—"}
+                                {fromIut ? (
+                                  <IutReceivedBadge title={iutReceivedBadgeTitle(row)} />
+                                ) : null}
+                              </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{qty}</td>
                             <td className="whitespace-nowrap px-3 py-2 tabular-nums">{scm}</td>

@@ -31,6 +31,7 @@ export function FinanceField({
   hint,
   className,
   children,
+  as = "label",
 }: {
   label: string;
   htmlFor?: string;
@@ -38,9 +39,16 @@ export function FinanceField({
   hint?: string;
   className?: string;
   children: ReactNode;
+  /**
+   * Use `div` when children include buttons / tables / nested controls.
+   * A wrapping `<label>` would treat clicks on those as activating the first
+   * labelable control (e.g. IUT "Mark all No").
+   */
+  as?: "label" | "div";
 }) {
-  return (
-    <label className={cn("block min-w-0 space-y-1.5", className)} htmlFor={htmlFor}>
+  const classNames = cn("block min-w-0 space-y-1.5", className);
+  const body = (
+    <>
       <span className="block text-[11px] font-medium tracking-wide text-muted-foreground uppercase break-words">
         <FieldLabelText label={label} />
       </span>
@@ -49,6 +57,16 @@ export function FinanceField({
         <span className="block text-[11px] leading-snug text-muted-foreground">{hint}</span>
       ) : null}
       {error ? <span className="block text-[11px] text-destructive">{error}</span> : null}
+    </>
+  );
+
+  if (as === "div") {
+    return <div className={classNames}>{body}</div>;
+  }
+
+  return (
+    <label className={classNames} htmlFor={htmlFor}>
+      {body}
     </label>
   );
 }

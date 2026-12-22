@@ -428,7 +428,7 @@ def default_crm_settings() -> dict[str, Any]:
                 {"key": "ovf_send_for_approval", "label": "OVF approval", "enabled": True},
                 {"key": "po_finance", "label": "PO Finance", "enabled": True},
                 {"key": "po_legal", "label": "PO Legal", "enabled": True},
-                {"key": "po_management", "label": "PO Management", "enabled": True},
+                {"key": "po_management", "label": "PO Management", "enabled": False},
             ]
         },
         "attachments": {

@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CrmDefaultTaskOwnersPanel } from "@/components/crm/crm-default-task-owners-panel";
+import { CrmTeamGroupsPanel } from "@/components/crm/crm-team-groups-panel";
 import { ProcurementApproversPanel } from "@/components/procurement/procurement-approvers-panel";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { canManageModuleUsers, moduleTitle } from "@/lib/module-access";
@@ -461,7 +462,12 @@ export function ModuleUsersPage({ moduleKey }: Props) {
         </div>
       </div>
 
-      {moduleKey === "crm" ? <CrmDefaultTaskOwnersPanel /> : null}
+      {moduleKey === "crm" ? (
+        <>
+          <CrmDefaultTaskOwnersPanel />
+          <CrmTeamGroupsPanel />
+        </>
+      ) : null}
       {moduleKey === "procurement" ? <ProcurementApproversPanel /> : null}
     </div>
   );

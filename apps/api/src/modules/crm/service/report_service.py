@@ -773,6 +773,24 @@ class CRMReportService:
             return name.strip()
         return None
 
+    @staticmethod
+    def _company_sales_owner_id(account) -> UUID | None:
+        """Salesperson the company is assigned to (not ISR working the lead).
+
+        Prefer Assigned Ownership, then Account Manager Owner.
+        """
+        if account is None:
+            return None
+        for key in ("account_ownership_id", "account_owner_id"):
+            raw = _row_get(account, key)
+            if raw is None:
+                continue
+            try:
+                return raw if isinstance(raw, UUID) else UUID(str(raw))
+            except ValueError:
+                continue
+        return None
+
     def _opportunity_owner_and_account_maps(
         self, ctx: TenantContext, company_id: UUID, opportunity_ids: set[UUID]
     ) -> tuple[dict[str, UUID | None], dict[str, UUID | None]]:
@@ -802,6 +820,24 @@ class CRMReportService:
         rows = [SimpleNamespace(owner_employee_id=eid) for eid in employee_ids]
         return self._employee_name_map(ctx, rows, ["owner_employee_id"])
 
+    def _resolve_report_sales_owner(
+        self,
+        *,
+        account,
+        fallback_owner_id: UUID | None,
+        name_map: dict[str, str],
+        stored_owner_name: str | None = None,
+    ) -> tuple[UUID | None, str | None]:
+        """Prefer company-assigned salesperson over ISR / deal-owner snapshot."""
+        owner_id = self._company_sales_owner_id(account) or fallback_owner_id
+        owner_label = name_map.get(str(owner_id)) if owner_id else None
+        if not _usable_person_label(owner_label):
+            owner_label = None
+        if owner_label is None and self._company_sales_owner_id(account) is None:
+            if _usable_person_label(stored_owner_name):
+                owner_label = str(stored_owner_name).strip()
+        return owner_id, owner_label
+
     def _enrich_quotes_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
         quotes = QuoteService(self._db).list(ctx, company_id)
         opp_ids = {
@@ -824,7 +860,11 @@ class CRMReportService:
                 except ValueError:
                     continue
         companies = self._companies_by_account_ids(ctx, company_id, account_ids)
-        owner_ids = {oid for oid in owner_by_opp.values() if oid is not None}
+        owner_ids: set[UUID] = {oid for oid in owner_by_opp.values() if oid is not None}
+        for account in companies.values():
+            sales_id = self._company_sales_owner_id(account)
+            if sales_id is not None:
+                owner_ids.add(sales_id)
         name_map = self._names_for_employee_ids(ctx, owner_ids)
         rows: list = []
         for quote in quotes:
@@ -832,12 +872,12 @@ class CRMReportService:
             account_id = _row_get(quote, "company_account_id") or account_by_opp.get(opp_key)
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
-            owner_id = owner_by_opp.get(opp_key)
-            owner_label = name_map.get(str(owner_id)) if owner_id else None
-            if not _usable_person_label(owner_label):
-                owner_label = None
-            if _usable_person_label(_row_get(quote, "owner_name")):
-                owner_label = None  # keep stored snapshot via quote-first lookup
+            owner_id, owner_label = self._resolve_report_sales_owner(
+                account=account,
+                fallback_owner_id=owner_by_opp.get(opp_key),
+                name_map=name_map,
+                stored_owner_name=_row_get(quote, "owner_name"),
+            )
             extras = SimpleNamespace(
                 account_name=label,
                 company_name=label,
@@ -846,10 +886,39 @@ class CRMReportService:
                 owner_employee_id=owner_id,
             )
             if owner_label:
+                # First source wins — company salesperson overrides ISR snapshot.
                 rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), quote, extras))
             else:
                 rows.append(_ReportRow(quote, extras))
         return rows
+
+    def _ovf_sale_purchase_totals(
+        self, ctx: TenantContext, ovf_ids: list[UUID]
+    ) -> dict[str, tuple[Decimal, Decimal]]:
+        """Batch Total Sale Value (customer) / Total Purchase Value (vendor) per OVF."""
+        if not ovf_ids:
+            return {}
+        from modules.crm.repository.ovf_repository import OvfLineRepository
+
+        totals: dict[str, list[Decimal]] = {
+            str(oid): [Decimal("0"), Decimal("0")] for oid in ovf_ids
+        }
+        for line in OvfLineRepository(self._db).list_for_ovf_ids(ctx, ovf_ids):
+            key = str(line.ovf_id)
+            bucket = totals.get(key)
+            if bucket is None:
+                continue
+            amount = (
+                Decimal(str(line.line_total))
+                if line.line_total is not None
+                else Decimal(str(line.qty or 0)) * Decimal(str(line.unit_price or 0))
+            )
+            side = (line.side or "").strip().lower()
+            if side == "customer_po":
+                bucket[0] += amount
+            elif side == "vendor":
+                bucket[1] += amount
+        return {key: (vals[0], vals[1]) for key, vals in totals.items()}
 
     def _enrich_ovfs_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
         ovfs = OvfService(self._db).list(ctx, company_id)
@@ -873,20 +942,34 @@ class CRMReportService:
                 except ValueError:
                     continue
         companies = self._companies_by_account_ids(ctx, company_id, account_ids)
-        owner_ids = {oid for oid in owner_by_opp.values() if oid is not None}
+        owner_ids: set[UUID] = {oid for oid in owner_by_opp.values() if oid is not None}
+        for account in companies.values():
+            sales_id = self._company_sales_owner_id(account)
+            if sales_id is not None:
+                owner_ids.add(sales_id)
         name_map = self._names_for_employee_ids(ctx, owner_ids)
+        ovf_ids = [
+            oid if isinstance(oid, UUID) else UUID(str(oid))
+            for ovf in ovfs
+            for oid in [_row_get(ovf, "id")]
+            if oid is not None
+        ]
+        sale_purchase = self._ovf_sale_purchase_totals(ctx, ovf_ids)
         rows: list = []
         for ovf in ovfs:
             opp_key = str(_row_get(ovf, "opportunity_id") or "")
             account_id = _row_get(ovf, "company_account_id") or account_by_opp.get(opp_key)
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
-            owner_id = owner_by_opp.get(opp_key)
-            owner_label = name_map.get(str(owner_id)) if owner_id else None
-            if not _usable_person_label(owner_label):
-                owner_label = None
-            if _usable_person_label(_row_get(ovf, "owner_name")):
-                owner_label = None
+            owner_id, owner_label = self._resolve_report_sales_owner(
+                account=account,
+                fallback_owner_id=owner_by_opp.get(opp_key),
+                name_map=name_map,
+                stored_owner_name=_row_get(ovf, "owner_name"),
+            )
+            sale_value, purchase_value = sale_purchase.get(
+                str(_row_get(ovf, "id") or ""), (Decimal("0"), Decimal("0"))
+            )
             extras = SimpleNamespace(
                 account_name=label,
                 customer_name=label,
@@ -894,13 +977,14 @@ class CRMReportService:
                 company_account_name=label,
                 owner_name=owner_label,
                 owner_employee_id=owner_id,
+                total_sale_value=sale_value,
+                total_purchase_value=purchase_value,
             )
             if owner_label:
                 rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), ovf, extras))
             else:
                 rows.append(_ReportRow(ovf, extras))
         return rows
-
     def _enrich_meetings_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
         meetings = MeetingService(self._db).list(ctx, company_id)
         account_ids = {
@@ -940,16 +1024,20 @@ class CRMReportService:
             account_id = _row_get(lead, "company_account_id")
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
-            rows.append(
-                _ReportRow(
-                    lead,
-                    SimpleNamespace(
-                        company_account_name=label,
-                        # Fill Company Name when lead.company_name is blank (Zoho).
-                        company_name=label,
-                    ),
+            sales_owner_id = self._company_sales_owner_id(account)
+            sources: list = []
+            if sales_owner_id is not None:
+                # Prefer company-assigned salesperson over ISR lead owner.
+                sources.append(SimpleNamespace(owner_employee_id=sales_owner_id))
+            sources.append(lead)
+            sources.append(
+                SimpleNamespace(
+                    company_account_name=label,
+                    # Fill Company Name when lead.company_name is blank (Zoho).
+                    company_name=label,
                 )
             )
+            rows.append(_ReportRow(*sources))
         return rows
 
     def _enrich_opportunities_with_lead(
@@ -1007,12 +1095,18 @@ class CRMReportService:
             )
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
+            sales_owner_id = self._company_sales_owner_id(account)
             extras = SimpleNamespace(
                 company_account_name=label,
                 # Zoho opportunities often have no lead_id — still fill Company Name.
                 company_name=label,
             )
-            sources: list = [opp, extras]
+            sources: list = []
+            if sales_owner_id is not None:
+                # Prefer company-assigned salesperson over ISR deal owner.
+                sources.append(SimpleNamespace(owner_employee_id=sales_owner_id))
+            sources.append(opp)
+            sources.append(extras)
             if lead is not None:
                 # Prefer opportunity values when both exist (e.g. product_type);
                 # lead-only fields fill via fallback on _ReportRow.
@@ -1023,12 +1117,23 @@ class CRMReportService:
                 sources.insert(0, SimpleNamespace(current_stage=stage_title))
             rows.append(_ReportRow(*sources))
         return rows
-
     def _derive_from_leads(self, ctx: TenantContext, company_id: UUID, *, kind: str) -> list:
         leads = self._leads.list(ctx, company_id)
+        account_ids = {
+            aid if isinstance(aid, UUID) else UUID(str(aid))
+            for lead in leads
+            for aid in [_row_get(lead, "company_account_id")]
+            if aid is not None
+        }
+        companies = self._companies_by_account_ids(ctx, company_id, account_ids)
         seen: set[str] = set()
         rows: list = []
         for lead in leads:
+            account_id = _row_get(lead, "company_account_id")
+            account = companies.get(str(account_id)) if account_id else None
+            owner_id = self._company_sales_owner_id(account) or getattr(
+                lead, "owner_employee_id", None
+            )
             if kind == "distributors":
                 name = (getattr(lead, "distributor_name", None) or "").strip()
                 if not name or name.lower() in seen:
@@ -1044,7 +1149,7 @@ class CRMReportService:
                         lead_code=getattr(lead, "lead_code", None),
                         company_name=getattr(lead, "company_name", None),
                         created_by=getattr(lead, "created_by", None),
-                        owner_employee_id=getattr(lead, "owner_employee_id", None),
+                        owner_employee_id=owner_id,
                     )
                 )
             else:
@@ -1061,7 +1166,7 @@ class CRMReportService:
                         oem_name=getattr(lead, "oem_name", None),
                         distributor_name=getattr(lead, "distributor_name", None),
                         created_by=getattr(lead, "created_by", None),
-                        owner_employee_id=getattr(lead, "owner_employee_id", None),
+                        owner_employee_id=owner_id,
                     )
                 )
         return rows

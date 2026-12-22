@@ -287,7 +287,7 @@ _OPPORTUNITY_STATE_LABELS: dict[str, str] = {
 _STAGE_ACTION_LABELS: dict[str, str] = {
     "approve_po_finance": "Finance PO validation",
     "approve_po_terms": "Legal terms validation",
-    "approve_po": "Management PO approval",
+    "approve_po": "Customer PO approval (legacy)",
     "approve_boq": "BOQ approval",
     "approve_sow": "SOW approval",
     "approve_cloud_discount": "Cloud discount approval",
