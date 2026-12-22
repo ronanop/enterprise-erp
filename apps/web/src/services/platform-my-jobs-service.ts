@@ -373,8 +373,10 @@ function invoiceGenerationRows(
       openMode: "invoice_generation_dialog" as const,
       invoiceTaskId: task.id,
       orderId: task.order_header_id,
+      ovfId: task.ovf_id || undefined,
       receiptBatchId: task.receipt_batch_id,
       showPoDownload: true,
+      showOvfDownload: Boolean(task.ovf_id),
       actionKind: "proc_invoice" as const,
       approveLabel: "Generate invoice",
     }));

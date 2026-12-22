@@ -239,7 +239,7 @@ export function VendorSearchSelect({
               : value.trim() || undefined
         }
         className={cn(
-          "flex h-8 w-full min-w-[160px] max-w-[280px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
+          "flex h-8 w-full min-w-[160px] max-w-[360px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
           "hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           disabled && "cursor-not-allowed opacity-70 hover:bg-background",
           !value.trim() && "text-muted-foreground",
@@ -253,7 +253,14 @@ export function VendorSearchSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className="min-w-0 truncate">{triggerText}</span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="min-w-0 truncate">{triggerText}</span>
+          {selectedStates.length > 0 ? (
+            <span className="max-w-[42%] shrink-0 truncate text-[10px] font-normal text-muted-foreground">
+              {selectedStates.join(", ")}
+            </span>
+          ) : null}
+        </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
 

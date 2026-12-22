@@ -2,17 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileUp, Paperclip, X } from "lucide-react";
+import { FileDown, FileUp, Paperclip, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { formatApiError } from "@/services/api-client";
 import {
+  downloadInvoiceJobSplitDoc,
   getInvoiceGenerationTask,
   submitInvoiceGenerationTask,
   type ProcInvoiceGenerationTask,
 } from "@/services/procurement-service";
+import { downloadOvfExportById } from "@/lib/crm/crm-record-actions";
+import {
+  downloadInvoiceJobGrnPdf,
+  downloadInvoiceJobPoPdf,
+} from "@/utils/invoice-job-pdf";
 
 type InvoiceGenerationTaskDialogProps = {
   open: boolean;
@@ -27,6 +33,21 @@ function formatScmQuantity(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(Number(value))) return "—";
   const n = Number(value);
   return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/\.?0+$/, "");
+}
+
+function splitDocNames(
+  split: {
+    invoice_file_name?: string | null;
+    dc_file_name?: string | null;
+    invoice_file_names?: string[];
+    dc_file_names?: string[];
+  },
+  kind: "invoice" | "dc",
+): string[] {
+  const many = kind === "invoice" ? split.invoice_file_names : split.dc_file_names;
+  if (many && many.length > 0) return many.filter(Boolean);
+  const one = kind === "invoice" ? split.invoice_file_name : split.dc_file_name;
+  return one ? [one] : [];
 }
 
 function formatScmAmount(value: number | null | undefined): string {
@@ -194,7 +215,7 @@ export function InvoiceGenerationTaskDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="invoice-generation-dialog-title"
-        className="flex w-full max-w-lg flex-col rounded-xl border border-border/80 bg-card shadow-lg"
+        className="flex w-full max-w-2xl flex-col rounded-xl border border-border/80 bg-card shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
@@ -303,6 +324,139 @@ export function InvoiceGenerationTaskDialog({
               <p id="inv-dialog-scm-hint" className="text-[11px] text-muted-foreground">
                 Quantity and amount come from the billed stock selection (or SCM Billing totals).
               </p>
+              <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+                <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  Vendor
+                </p>
+                <p className="mt-0.5 text-sm font-medium text-foreground">
+                  {task.vendor_name || "—"}
+                </p>
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  GSTIN {task.vendor_gstin?.trim() || "—"}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {task.ovf_id ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 cursor-pointer gap-1.5 transition-colors duration-200"
+                    disabled={saving}
+                    onClick={() => void downloadOvfExportById(task.ovf_id!)}
+                  >
+                    <FileDown className="size-3.5" aria-hidden />
+                    OVF
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 cursor-pointer gap-1.5 transition-colors duration-200"
+                  disabled={saving}
+                  onClick={() => void downloadInvoiceJobPoPdf(task.order_header_id)}
+                >
+                  <FileDown className="size-3.5" aria-hidden />
+                  PO PDF
+                </Button>
+                {task.receipt_batch_id ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 cursor-pointer gap-1.5 transition-colors duration-200"
+                    disabled={saving}
+                    onClick={() =>
+                      void downloadInvoiceJobGrnPdf(
+                        task.order_header_id,
+                        task.receipt_batch_id,
+                      )
+                    }
+                  >
+                    <FileDown className="size-3.5" aria-hidden />
+                    GRN PDF
+                  </Button>
+                ) : null}
+              </div>
+              {(task.document_splits || []).length > 0 ? (
+                <div className="overflow-x-auto rounded-lg border border-border/60">
+                  <p className="bg-muted/40 px-3 py-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Line / qty / vendor invoice
+                  </p>
+                  <table className="min-w-full text-left text-[12px]">
+                    <thead className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                      <tr>
+                        <th className="px-3 py-1.5">Product</th>
+                        <th className="px-3 py-1.5 text-right">Qty</th>
+                        <th className="px-3 py-1.5">Invoice</th>
+                        <th className="px-3 py-1.5">DC</th>
+                        <th className="px-3 py-1.5">Docs</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(task.document_splits || []).map((split) => (
+                        <tr key={split.id} className="border-t border-border/50">
+                          <td className="px-3 py-1.5">{split.product_name || "—"}</td>
+                          <td className="px-3 py-1.5 text-right tabular-nums">
+                            {formatScmQuantity(split.quantity)}
+                          </td>
+                          <td className="px-3 py-1.5 tabular-nums">
+                            {split.invoice_number || "—"}
+                          </td>
+                          <td className="px-3 py-1.5 tabular-nums">
+                            {split.dc_number || "—"}
+                          </td>
+                          <td className="px-3 py-1.5">
+                            <span className="inline-flex flex-wrap gap-1">
+                              {splitDocNames(split, "invoice").map((name, index) => (
+                                <button
+                                  key={`inv-${split.id}-${index}`}
+                                  type="button"
+                                  className="cursor-pointer text-primary underline-offset-2 transition-colors duration-200 hover:underline"
+                                  onClick={() =>
+                                    void downloadInvoiceJobSplitDoc(
+                                      task.id,
+                                      split.id,
+                                      "invoice",
+                                      name || "invoice",
+                                      index,
+                                    )
+                                  }
+                                >
+                                  {splitDocNames(split, "invoice").length > 1
+                                    ? `Invoice ${index + 1}`
+                                    : "Invoice"}
+                                </button>
+                              ))}
+                              {splitDocNames(split, "dc").map((name, index) => (
+                                <button
+                                  key={`dc-${split.id}-${index}`}
+                                  type="button"
+                                  className="cursor-pointer text-primary underline-offset-2 transition-colors duration-200 hover:underline"
+                                  onClick={() =>
+                                    void downloadInvoiceJobSplitDoc(
+                                      task.id,
+                                      split.id,
+                                      "dc",
+                                      name || "dc",
+                                      index,
+                                    )
+                                  }
+                                >
+                                  {splitDocNames(split, "dc").length > 1
+                                    ? `DC ${index + 1}`
+                                    : "DC"}
+                                </button>
+                              ))}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
 
               <div className="space-y-1.5">
                 <span className="text-xs font-medium text-foreground">Invoice document *</span>

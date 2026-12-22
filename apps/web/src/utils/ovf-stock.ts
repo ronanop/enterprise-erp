@@ -710,7 +710,65 @@ export function assignUniquePosToItemPlanRows(
       });
     }
   }
-  return out;
+
+  // Connected / leftover POs often don't share the OVF distributor name.
+  // If this OVF has one active PO, show that PO number on every still-open line.
+  const leftoverStamps = unused.map((po) => ({
+    id: String(po.id),
+    label:
+      (po.company_po_number || po.document_number || "").trim() || String(po.id),
+  }));
+  const activeStamps =
+    leftoverStamps.length > 0
+      ? leftoverStamps
+      : (purchaseOrders || [])
+          .filter(
+            (po) =>
+              Boolean(po?.id) &&
+              !rejectedIds.has(String(po.id)) &&
+              !isCancelledPoStatus(po.status) &&
+              !isRejectedVendorPo(po),
+          )
+          .map((po) => ({
+            id: String(po.id),
+            label:
+              (po.company_po_number || po.document_number || "").trim() ||
+              String(po.id),
+          }));
+  const reuseStamp =
+    leftoverStamps.length === 1
+      ? leftoverStamps[0]
+      : leftoverStamps.length === 0 && activeStamps.length === 1
+        ? activeStamps[0]
+        : null;
+  if (!reuseStamp && leftoverStamps.length === 0) return out;
+
+  return out.map((row) => {
+    if ((row.linked_po_id || "").trim()) return row;
+    const needle = ovfDistributorKey(row.distributor_name);
+    const matched =
+      leftoverStamps.find((po) => {
+        const source = unused.find((raw) => String(raw.id) === po.id);
+        const vendorName = ovfDistributorKey(source?.vendor_name || "");
+        return (
+          Boolean(needle) &&
+          Boolean(vendorName) &&
+          (vendorName === needle ||
+            vendorName.includes(needle) ||
+            needle.includes(vendorName))
+        );
+      }) ||
+      reuseStamp ||
+      leftoverStamps[0] ||
+      null;
+    if (!matched) return row;
+    return {
+      ...row,
+      po_started: true,
+      linked_po_id: matched.id,
+      linked_po_label: matched.label,
+    };
+  });
 }
 
 export function ovfPoSeedVendorLines(

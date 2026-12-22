@@ -11,6 +11,17 @@ export function vendorHasSupplyState(
   return vendorSupplyStates(vendor).length > 0;
 }
 
+/** Vendor name with address State(s) for Create PO pickers. */
+export function vendorLabelWithStates(
+  vendor: VendorOption | null | undefined,
+): string {
+  const name = (vendor?.label || "").trim();
+  if (!name) return "";
+  const states = vendorSupplyStates(vendor);
+  if (states.length === 0) return `${name} (State not defined)`;
+  return `${name} — ${states.join(", ")}`;
+}
+
 /**
  * Unique address States from the vendor master (full names, e.g. Haryana not HR).
  * IGST / CGST+SGST place-of-supply uses this State only — never Source of Supply.

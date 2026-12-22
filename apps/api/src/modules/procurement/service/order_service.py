@@ -16,8 +16,10 @@ from modules.procurement.domain.value_objects import LineTotals
 from modules.procurement.models.order import ProcOrderHeader
 from modules.procurement.repository.base import utcnow
 from modules.procurement.repository.order_repository import OrderRepository
+from modules.procurement.adapters.master_data_adapter import ProcurementMasterDataAdapter
 from modules.procurement.schemas import OrderResponse
 from modules.procurement.service.document_number_service import DocumentNumberService
+from modules.procurement.service.vendor_snapshot import vendor_print_fields
 from modules.procurement.service.engines.order_engine import OrderEngine
 from modules.procurement.service.governance_service import ProcurementGovernanceService
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
@@ -133,6 +135,8 @@ class OrderService:
         ]
         meta = self._crm.get_ovf_display_meta(ctx, ovf_ids) if ovf_ids else {}
         commercial_cache: dict[UUID, dict] = {}
+        vendor_cache: dict[UUID, dict] = {}
+        master = ProcurementMasterDataAdapter(self._db)
         out: list[OrderResponse] = []
         for row in rows:
             payload = OrderResponse.model_validate(row)
@@ -207,6 +211,27 @@ class OrderService:
                     update={
                         "vendor_total": vendor_total,
                         **({"customer_name": stored} if stored else {}),
+                    }
+                )
+            vendor_id = getattr(row, "vendor_id", None)
+            if vendor_id is not None and vendor_id not in vendor_cache:
+                try:
+                    vendor_cache[vendor_id] = vendor_print_fields(
+                        master.get_vendor(ctx, vendor_id)
+                    )
+                except Exception:
+                    vendor_cache[vendor_id] = {}
+            snap = vendor_cache.get(vendor_id) or {}
+            if snap:
+                payload = payload.model_copy(
+                    update={
+                        k: v
+                        for k, v in {
+                            "vendor_name": snap.get("vendor_name"),
+                            "vendor_gstin": snap.get("vendor_gstin"),
+                            "vendor_address": snap.get("vendor_address"),
+                        }.items()
+                        if v
                     }
                 )
             out.append(payload)
