@@ -787,6 +787,11 @@ def main() -> None:
         # Prefer super_admin so approvals/visibility pass end-to-end.
         sales_user = db.scalar(
             select(SecUser).where(
+                SecUser.email == "connectplus@cachedigitech.com",
+                SecUser.is_deleted.is_(False),
+            )
+        ) or db.scalar(
+            select(SecUser).where(
                 SecUser.email == "techbank@cachedigitech.com",
                 SecUser.is_deleted.is_(False),
             )

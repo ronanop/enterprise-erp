@@ -320,8 +320,8 @@ class ProcInvoiceGenerationTaskService:
                 approval_type=label,
                 record_title=f"{label} · {po_number or 'PO'}",
                 requested_by=ctx.user_id,
-                remarks="Billing GRN saved — fill invoice details in My Jobs",
-                jobs_path="/procurement/my-jobs",
+                remarks="Billing GRN saved — fill invoice details in Finance My Jobs",
+                jobs_path="/finance/my-jobs",
                 attachments=attachments or None,
             )
         except Exception:  # noqa: BLE001
@@ -336,6 +336,43 @@ class ProcInvoiceGenerationTaskService:
         if ctx.user_id is None:
             return []
         return self._repo.list_for_assignee(ctx, user_id=ctx.user_id, status=status)
+
+    def get_for_actor(
+        self, ctx: TenantContext, task_id: UUID
+    ) -> ProcInvoiceGenerationTask:
+        """Assignee (or Procurement admin) may load a single invoice job."""
+        task = self._repo.get(ctx, task_id)
+        if task is None:
+            raise NotFoundException("Invoice generation task not found")
+        if ctx.user_id is None:
+            raise ForbiddenException("Authentication required")
+        if task.assigned_user_id == ctx.user_id or self._admin.is_admin(ctx):
+            return task
+        raise ForbiddenException("This invoice generation job is not assigned to you")
+
+    def can_view_order_documents(self, ctx: TenantContext, order_id: UUID) -> bool:
+        """PO/GRN PDFs for an invoice job without granting Procurement module access."""
+        if self._has_order_read(ctx):
+            return True
+        if ctx.user_id is None:
+            return False
+        return self._repo.assignee_has_task_on_order(
+            ctx, user_id=ctx.user_id, order_header_id=order_id
+        )
+
+    def _has_order_read(self, ctx: TenantContext) -> bool:
+        from modules.foundation.dependencies import _module_assignment_unlocks
+        from modules.foundation.service.rbac_service import RBACService
+
+        if ctx.user_type in {"super_admin", "tenant_admin"}:
+            return True
+        if ctx.user_id is None:
+            return False
+        if RBACService(self._db).has_permission(
+            ctx.user_id, ctx.tenant_id, "procurement.order:read"
+        ):
+            return True
+        return _module_assignment_unlocks(self._db, ctx, "procurement.order:read")
 
     def list_for_order(
         self,

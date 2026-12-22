@@ -6,8 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from core.exceptions import ForbiddenException
 from database.session import get_db
-from modules.foundation.dependencies import require_permission
+from modules.foundation.dependencies import get_tenant_context, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.dependencies import (
     PaginationParams,
@@ -21,6 +22,9 @@ from modules.procurement.schemas import (
     OrderResponse,
     OrderUpdateRequest,
     WorkflowActionRequest,
+)
+from modules.procurement.service.invoice_generation_task_service import (
+    ProcInvoiceGenerationTaskService,
 )
 from modules.procurement.service.order_service import OrderService
 from shared.schemas import APIResponse
@@ -63,10 +67,12 @@ def create_order(
 @orders_router.get("/{order_id}", response_model=APIResponse[OrderResponse])
 def get_order(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     include_commercial: bool = True,
 ) -> APIResponse[OrderResponse]:
+    if not ProcInvoiceGenerationTaskService(db).can_view_order_documents(ctx, order_id):
+        raise ForbiddenException("Missing permission: procurement.order:read")
     row = OrderService(db).get_order_response(
         ctx, order_id, enrich_commercial=include_commercial
     )

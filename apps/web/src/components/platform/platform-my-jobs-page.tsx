@@ -7,6 +7,7 @@ import {
   FileDown,
   FolderKanban,
   Handshake,
+  Landmark,
   Package,
   RefreshCw,
   Users,
@@ -56,6 +57,7 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   crm: Handshake,
   projects: FolderKanban,
   hr: Users,
+  finance: Landmark,
   procurement: Package,
 };
 

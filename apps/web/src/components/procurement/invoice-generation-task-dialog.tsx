@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { formatApiError } from "@/services/api-client";
 import {
-  listMyInvoiceGenerationTasks,
+  getInvoiceGenerationTask,
   submitInvoiceGenerationTask,
   type ProcInvoiceGenerationTask,
 } from "@/services/procurement-service";
@@ -109,14 +109,8 @@ export function InvoiceGenerationTaskDialog({
     setError(null);
     void (async () => {
       try {
-        const rows = await listMyInvoiceGenerationTasks(null);
+        const found = await getInvoiceGenerationTask(id);
         if (cancelled) return;
-        const found = rows.find((row) => String(row.id) === id) || null;
-        if (!found) {
-          setTask(null);
-          setError("Invoice job not found or already completed.");
-          return;
-        }
         applyTask(found);
       } catch (err) {
         if (!cancelled) {

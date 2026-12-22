@@ -89,7 +89,7 @@ export type PlatformMyJobModuleSection = {
   error?: string;
 };
 
-const MODULE_ORDER = ["crm", "projects", "hr", "procurement"] as const;
+const MODULE_ORDER = ["crm", "projects", "hr", "finance", "procurement"] as const;
 
 const MODULE_META: Record<
   (typeof MODULE_ORDER)[number],
@@ -98,6 +98,7 @@ const MODULE_META: Record<
   crm: { title: "CRM", href: "/crm/my-jobs" },
   projects: { title: "Projects", href: "/projects/my-jobs" },
   hr: { title: "HR", href: "/hr/ess-inbox" },
+  finance: { title: "Finance", href: "/finance/my-jobs" },
   procurement: { title: "Procurement", href: "/procurement/my-jobs" },
 };
 
@@ -368,7 +369,7 @@ function invoiceGenerationRows(
           .filter(Boolean)
           .join(" · ") || "Accounts invoice",
       status: task.status,
-      href: "/procurement/my-jobs",
+      href: "/finance/my-jobs",
       openMode: "invoice_generation_dialog" as const,
       invoiceTaskId: task.id,
       orderId: task.order_header_id,
@@ -379,15 +380,19 @@ function invoiceGenerationRows(
     }));
 }
 
+async function financeInvoiceRows(): Promise<PlatformMyJobRow[]> {
+  const invoiceTasks = await listMyInvoiceGenerationTasks("pending").catch(
+    () => [] as ProcInvoiceGenerationTask[],
+  );
+  return invoiceGenerationRows(invoiceTasks);
+}
+
 async function procurementRows(currentUserId?: string | null): Promise<PlatformMyJobRow[]> {
-  const [finalizeRows, holdRows, chargeRows, invoiceTasks, crmMine, caps] =
+  const [finalizeRows, holdRows, chargeRows, crmMine, caps] =
     await Promise.all([
       listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
       listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
       listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
-      listMyInvoiceGenerationTasks("pending").catch(
-        () => [] as ProcInvoiceGenerationTask[],
-      ),
       // SCM freight requests are CRM tasks but owned by Procurement assignees.
       listMyJobs({ mine: true, status: "pending" }).catch(() => [] as ApprovalTask[]),
       getProcApprovalCapabilities().catch(() => ({
@@ -402,7 +407,6 @@ async function procurementRows(currentUserId?: string | null): Promise<PlatformM
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
-    ...invoiceGenerationRows(invoiceTasks),
   ];
 }
 
@@ -475,6 +479,10 @@ export async function loadPlatformMyJobs(input?: {
               href: inboxItemHref(item),
             }));
         },
+      },
+      {
+        key: "finance",
+        run: async () => financeInvoiceRows(),
       },
       {
         key: "procurement",
