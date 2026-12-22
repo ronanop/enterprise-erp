@@ -28,6 +28,8 @@ class AttendanceRepository(HrScopedRepository):
         employee_id: UUID | None = None,
         date_from: date | None = None,
         date_to: date | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         stmt = select(HrAttendance).where(HrAttendance.is_deleted.is_(False))
         if company_id is not None:
@@ -39,7 +41,11 @@ class AttendanceRepository(HrScopedRepository):
         if date_to is not None:
             stmt = stmt.where(HrAttendance.attendance_date <= date_to)
         stmt = self.apply_hr_filter(stmt, HrAttendance, ctx, branch_scoped=True)
-        stmt = stmt.order_by(HrAttendance.attendance_date.desc())
+        stmt = stmt.order_by(HrAttendance.attendance_date.desc(), HrAttendance.id.desc())
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def list_for_employee(
@@ -49,6 +55,8 @@ class AttendanceRepository(HrScopedRepository):
         employee_id: UUID,
         date_from: date | None = None,
         date_to: date | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         """Employee drill-down: ignore stamped company_id mismatches.
 
@@ -64,7 +72,11 @@ class AttendanceRepository(HrScopedRepository):
         if date_to is not None:
             stmt = stmt.where(HrAttendance.attendance_date <= date_to)
         stmt = self.apply_tenant_filter(stmt, HrAttendance, ctx)
-        stmt = stmt.order_by(HrAttendance.attendance_date.desc())
+        stmt = stmt.order_by(HrAttendance.attendance_date.desc(), HrAttendance.id.desc())
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def list_for_employee_period(

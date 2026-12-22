@@ -137,7 +137,11 @@ export function PayslipLetterhead({
         <div className="flex min-w-0 items-start gap-3">
           {ctx.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={ctx.logoUrl} alt="" className="h-12 w-auto max-w-[140px] object-contain" />
+            <img
+              src={ctx.logoUrl}
+              alt=""
+              className="size-12 shrink-0 object-contain object-center"
+            />
           ) : (
             <p className="text-[10px] text-muted-foreground">No company logo</p>
           )}

@@ -64,6 +64,8 @@ from modules.payroll.schemas import (
     GeneratePayslipsRequest,
     PayslipCreate,
     PayslipResponse,
+    PayslipSendRequest,
+    PayslipSendRetryRequest,
     PayslipUpdate,
     ReimbursementCreate,
     ReimbursementResponse,
@@ -101,6 +103,7 @@ from modules.payroll.service import (
     PayrollRunLineService,
     PayrollRunService,
     PayrollSummaryService,
+    PayslipSendService,
     PayslipService,
     ReimbursementService,
     SalaryComponentService,
@@ -746,6 +749,62 @@ def create_payslips(
     db: Annotated[Session, Depends(get_db)],
 ):
     return APIResponse(message="Created", data=PayslipService(db).create(ctx, **body.model_dump()))
+
+@payslips_router.get("/send-status", response_model=APIResponse[dict])
+def payslip_send_status(
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:read"))],
+    db: Annotated[Session, Depends(get_db)],
+    month: str,
+    company_id: UUID | None = None,
+):
+    return APIResponse(
+        message="OK",
+        data=PayslipSendService(db).month_status(ctx, month=month, company_id=company_id),
+    )
+
+@payslips_router.post("/send-batches", response_model=APIResponse[dict])
+def enqueue_payslip_send(
+    body: PayslipSendRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:issue"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    service = PayslipSendService(db)
+    data = service.enqueue(
+        ctx,
+        month=body.month,
+        company_id=body.company_id,
+        resend=body.resend,
+    )
+    db.commit()
+    if data.get("status") == "queued":
+        service.kick(UUID(str(data["id"])))
+    return APIResponse(message="Queued", data=data)
+
+@payslips_router.post("/send-batches/retry", response_model=APIResponse[dict])
+def retry_payslip_send(
+    body: PayslipSendRetryRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:issue"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    service = PayslipSendService(db)
+    data = service.enqueue(
+        ctx,
+        month=body.month,
+        company_id=body.company_id,
+        retry_failed=True,
+    )
+    db.commit()
+    if data.get("status") == "queued":
+        service.kick(UUID(str(data["id"])))
+    return APIResponse(message="Queued", data=data)
+
+@payslips_router.get("/send-batches/{batch_id}", response_model=APIResponse[dict])
+def get_payslip_send_batch(
+    batch_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("payroll.payslip:read"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(message="OK", data=PayslipSendService(db).get_batch(ctx, batch_id))
 
 @payslips_router.get("/{row_id}/export-text", response_model=APIResponse[dict])
 def export_payslip_text(

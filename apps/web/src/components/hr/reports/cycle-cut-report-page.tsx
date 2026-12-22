@@ -23,9 +23,7 @@ import {
   readPayrollCutoverDay,
 } from "@/lib/payroll-cycle";
 import { downloadXlsx } from "@/lib/spreadsheet";
-import { ApiClientError, formatApiError, resourceService } from "@/services/api-client";
-import { loadAttendanceDirectory } from "@/services/attendance-management-service";
-import { loadLeaveReportBasics } from "@/services/leave-report-basics";
+import { ApiClientError, apiClient, formatApiError } from "@/services/api-client";
 
 type CutMode = "snapshot_21" | "month_end";
 
@@ -56,39 +54,64 @@ type CycleCutRow = {
   payableLike: number;
 };
 
-type QueueRow = {
-  id: string;
-  employee_id?: string;
-  status?: string;
-  duty_date?: string;
-  attendance_date?: string;
-  created_at?: string;
-  [key: string]: unknown;
+type CycleCutApiRow = {
+  employee_id: string;
+  employee_code?: string;
+  employee_name?: string;
+  department?: string;
+  tags?: string[];
+  opening_leave_bal?: number;
+  closing_leave_bal?: number;
+  leave_applied?: number;
+  leave_applied_days?: number;
+  leave_approved?: number;
+  leave_approved_days?: number;
+  leave_rejected?: number;
+  leave_pending?: number;
+  leave_pending_days?: number;
+  regularization_applied?: number;
+  regularization_approved?: number;
+  regularization_rejected?: number;
+  regularization_pending?: number;
+  present?: number;
+  half?: number;
+  od?: number;
+  leave_days?: number;
+  absent?: number;
+  payable_like?: number;
 };
-
-function overlaps(from: string, to: string, start: string, end: string): boolean {
-  return from <= end && to >= start;
-}
-
-function statusBucket(status: string): "approved" | "rejected" | "pending" | "other" {
-  const s = status.toLowerCase();
-  if (s === "approved" || s === "manager_approved") return "approved";
-  if (s === "rejected" || s === "cancelled") return "rejected";
-  if (s === "draft" || s === "submitted" || s === "pending") return "pending";
-  return "other";
-}
 
 const thClass =
   "border border-border bg-muted/50 px-3 py-2 text-left align-bottom font-medium";
 const tdClass = "border border-border px-3 py-2 align-middle";
 
-async function listQueue(path: string): Promise<QueueRow[]> {
-  try {
-    const res = await resourceService.list<QueueRow>(path, { page_size: 500 });
-    return Array.isArray(res.data) ? res.data : [];
-  } catch {
-    return [];
-  }
+function mapCycleCutRow(row: CycleCutApiRow): CycleCutRow {
+  return {
+    employeeId: String(row.employee_id || ""),
+    employeeCode: row.employee_code || "—",
+    employeeName: row.employee_name || row.employee_code || row.employee_id,
+    department: row.department || "—",
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    openingLeaveBal: Number(row.opening_leave_bal ?? 0) || 0,
+    closingLeaveBal: Number(row.closing_leave_bal ?? 0) || 0,
+    leaveApplied: Number(row.leave_applied ?? 0) || 0,
+    leaveAppliedDays: Number(row.leave_applied_days ?? 0) || 0,
+    leaveApproved: Number(row.leave_approved ?? 0) || 0,
+    leaveApprovedDays: Number(row.leave_approved_days ?? 0) || 0,
+    leaveRejected: Number(row.leave_rejected ?? 0) || 0,
+    leavePending: Number(row.leave_pending ?? 0) || 0,
+    leavePendingDays: Number(row.leave_pending_days ?? 0) || 0,
+    regularizationApplied: Number(row.regularization_applied ?? 0) || 0,
+    regularizationApproved: Number(row.regularization_approved ?? 0) || 0,
+    regularizationRejected: Number(row.regularization_rejected ?? 0) || 0,
+    regularizationPending: Number(row.regularization_pending ?? 0) || 0,
+    present: Number(row.present ?? 0) || 0,
+    half: Number(row.half ?? 0) || 0,
+    od: Number(row.od ?? 0) || 0,
+    leaveDays: Number(row.leave_days ?? 0) || 0,
+    absent: Number(row.absent ?? 0) || 0,
+    payableLike: Number(row.payable_like ?? 0) || 0,
+  };
 }
 
 export function CycleCutReportPage() {
@@ -119,168 +142,11 @@ export function CycleCutReportPage() {
     setLoading(true);
     setAuthError(false);
     try {
-      const [attendance, leave, corrections, onDuty] = await Promise.all([
-        loadAttendanceDirectory(
-          { dateFrom: cycle.start, dateTo: cycle.end },
-          null,
-          { includePunches: false },
-        ),
-        loadLeaveReportBasics(),
-        listQueue("/hr/attendance-corrections"),
-        listQueue("/hr/on-duty-requests"),
-      ]);
-
-      const byId = new Map<string, CycleCutRow>();
-      const deptByEmp = new Map(
-        (attendance.options.employees ?? []).map((e) => [e.id, e.departmentName || "—"]),
-      );
-
-      for (const e of leave.employees) {
-        byId.set(e.id, {
-          employeeId: e.id,
-          employeeCode: e.code || "—",
-          employeeName: String(e.label || "").split(" · ")[0] || e.code || e.id,
-          department: deptByEmp.get(e.id) || "—",
-          tags: leave.employeeTags.get(e.id) ?? [],
-          openingLeaveBal: 0,
-          closingLeaveBal: 0,
-          leaveApplied: 0,
-          leaveAppliedDays: 0,
-          leaveApproved: 0,
-          leaveApprovedDays: 0,
-          leaveRejected: 0,
-          leavePending: 0,
-          leavePendingDays: 0,
-          regularizationApplied: 0,
-          regularizationApproved: 0,
-          regularizationRejected: 0,
-          regularizationPending: 0,
-          present: 0,
-          half: 0,
-          od: 0,
-          leaveDays: 0,
-          absent: 0,
-          payableLike: 0,
-        });
-      }
-
-      // Ensure attendance-only employees still appear.
-      for (const e of attendance.options.employees) {
-        if (byId.has(e.id)) continue;
-        byId.set(e.id, {
-          employeeId: e.id,
-          employeeCode: e.code || "—",
-          employeeName: String(e.label || "").split(" · ")[0] || e.code || e.id,
-          department: e.departmentName || "—",
-          tags: e.tags ?? leave.employeeTags.get(e.id) ?? [],
-          openingLeaveBal: 0,
-          closingLeaveBal: 0,
-          leaveApplied: 0,
-          leaveAppliedDays: 0,
-          leaveApproved: 0,
-          leaveApprovedDays: 0,
-          leaveRejected: 0,
-          leavePending: 0,
-          leavePendingDays: 0,
-          regularizationApplied: 0,
-          regularizationApproved: 0,
-          regularizationRejected: 0,
-          regularizationPending: 0,
-          present: 0,
-          half: 0,
-          od: 0,
-          leaveDays: 0,
-          absent: 0,
-          payableLike: 0,
-        });
-      }
-
-      for (const bal of leave.balances) {
-        const row = byId.get(bal.employeeId);
-        if (!row) continue;
-        row.closingLeaveBal += Number(bal.available ?? 0) || 0;
-        row.openingLeaveBal +=
-          (Number(bal.opening ?? 0) || 0) +
-          (Number(bal.carryForward ?? 0) || 0) +
-          (Number(bal.allocated ?? 0) || 0);
-      }
-
-      for (const r of leave.requests) {
-        const row = byId.get(r.employeeId);
-        if (!row) continue;
-        const from = (r.fromDate || "").slice(0, 10);
-        const to = (r.toDate || from).slice(0, 10);
-        if (!from || !overlaps(from, to, cycle.start, cycle.end)) continue;
-        const days = Number(r.totalDays ?? 0) || 0;
-        row.leaveApplied += 1;
-        row.leaveAppliedDays += days;
-        const bucket = statusBucket(r.status || "");
-        if (bucket === "approved") {
-          row.leaveApproved += 1;
-          row.leaveApprovedDays += days;
-        } else if (bucket === "rejected") {
-          row.leaveRejected += 1;
-        } else if (bucket === "pending") {
-          row.leavePending += 1;
-          row.leavePendingDays += days;
-        }
-      }
-
-      for (const r of attendance.records) {
-        const row = byId.get(r.employeeId);
-        if (!row) continue;
-        const d = (r.attendanceDate || "").slice(0, 10);
-        if (d < cycle.start || d > cycle.end) continue;
-        const st = (r.status || r.apiStatus || "").toLowerCase();
-        if (st === "present" || st === "late" || st === "work_from_home" || st === "early_exit") {
-          row.present += 1;
-        } else if (st === "half_day") {
-          row.half += 1;
-        } else if (st === "on_duty") {
-          row.od += 1;
-        } else if (st === "leave") {
-          row.leaveDays += 1;
-        } else if (st === "absent" || st === "missed_punch" || st === "miss_punch") {
-          row.absent += 1;
-        }
-      }
-
-      const odFromAttendance = new Set(
-        [...byId.values()].filter((r) => r.od > 0).map((r) => r.employeeId),
-      );
-      for (const od of onDuty) {
-        const empId = String(od.employee_id || "");
-        const row = byId.get(empId);
-        if (!row || odFromAttendance.has(empId)) continue;
-        const d = String(od.duty_date || "").slice(0, 10);
-        if (d && (d < cycle.start || d > cycle.end)) continue;
-        if (statusBucket(String(od.status || "")) === "approved") row.od += 1;
-      }
-
-      for (const c of corrections) {
-        const empId = String(c.employee_id || "");
-        const row = byId.get(empId);
-        if (!row) continue;
-        const d = String(c.attendance_date || c.created_at || "").slice(0, 10);
-        if (d && d.length >= 10 && (d < cycle.start || d > cycle.end)) continue;
-        row.regularizationApplied += 1;
-        const bucket = statusBucket(String(c.status || ""));
-        if (bucket === "approved") row.regularizationApproved += 1;
-        else if (bucket === "rejected") row.regularizationRejected += 1;
-        else if (bucket === "pending") row.regularizationPending += 1;
-      }
-
-      const next = [...byId.values()]
-        .map((row) => ({
-          ...row,
-          openingLeaveBal: Math.round(row.openingLeaveBal * 10) / 10,
-          closingLeaveBal: Math.round(row.closingLeaveBal * 10) / 10,
-          payableLike: Math.round((row.present + row.half * 0.5 + row.leaveDays) * 10) / 10,
-        }))
-        .sort((a, b) =>
-          a.employeeName.localeCompare(b.employeeName, undefined, { sensitivity: "base" }),
-        );
-      setRows(next);
+      const res = await apiClient<{ rows: CycleCutApiRow[] }>("/hr/reports/cycle-cut", {
+        query: { date_from: cycle.start, date_to: cycle.end },
+      });
+      const payload = res.data?.rows ?? [];
+      setRows(payload.map(mapCycleCutRow).filter((row) => row.employeeId));
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) setAuthError(true);
       else toast(formatApiError(err, "Couldn't load cycle cut report."), "error");

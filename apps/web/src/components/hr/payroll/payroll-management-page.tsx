@@ -7,8 +7,10 @@ import {
   Download,
   Eye,
   FileText,
+  Mail,
   Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -48,8 +50,13 @@ import {
   importStructuresCsv,
   loadPayrollDirectory,
   findPayrollRunForMonth,
+  loadPayslipSendStatus,
   persistPayslipTaxAmounts,
   payslipDisplayNet,
+  queuePayslipSend,
+  retryFailedPayslipSend,
+  type PayslipSendMonthStatus,
+  type PayslipSendStatus,
   resetStructuresToCacheDigitech,
   structurePartsForEmployee,
   uniqueRunsByMonth,
@@ -112,7 +119,7 @@ const SECTION_META: Record<PayrollSection, { title: string; description?: string
   },
   payslip: {
     title: "Payslip",
-    description: "Generate and download employee payslips after a payroll run.",
+    description: "Generate, download, and queue monthly salary-slip emails by entity.",
   },
   "revised-salary": {
     title: "Revised salary",
@@ -155,6 +162,12 @@ export function PayrollManagementPage() {
   const [viewSlip, setViewSlip] = useState<PayslipRecord | null>(null);
   const [slipQuery, setSlipQuery] = useState("");
   const [slipOpenMonth, setSlipOpenMonth] = useState("");
+  const [slipEntityId, setSlipEntityId] = useState("");
+  const [sendStatus, setSendStatus] = useState<PayslipSendMonthStatus | null>(null);
+  const [sendResend, setSendResend] = useState(false);
+  const [sendingSlips, setSendingSlips] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [confirmRetry, setConfirmRetry] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [generateMonth, setGenerateMonth] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -224,7 +237,7 @@ export function PayrollManagementPage() {
     }
   }, [router, searchParams]);
 
-  useEffect(() => setPage(1), [section, slipQuery, slipOpenMonth]);
+  useEffect(() => setPage(1), [section, slipQuery, slipOpenMonth, slipEntityId]);
 
   const filteredAssignSalaries = useMemo(() => {
     const rows = dir?.salaries ?? [];
@@ -316,9 +329,10 @@ export function PayrollManagementPage() {
         const sameRun = Boolean(openRun && p.runId && p.runId === openRun.id);
         if (!sameMonth && !sameRun) return false;
       }
+      if (slipEntityId && p.companyId && p.companyId !== slipEntityId) return false;
       return true;
     });
-  }, [dir, employees, slipOpenMonth, slipQuery]);
+  }, [dir, employees, slipOpenMonth, slipQuery, slipEntityId]);
 
   const pagePayslips = useMemo(() => {
     const s = (page - 1) * SLIP_PAGE;
@@ -332,6 +346,96 @@ export function PayrollManagementPage() {
 
   function refresh() {
     void load();
+  }
+
+  const refreshSendStatus = useCallback(async () => {
+    if (!slipOpenMonth) {
+      setSendStatus(null);
+      return;
+    }
+    try {
+      const next = await loadPayslipSendStatus(slipOpenMonth, slipEntityId || undefined);
+      setSendStatus(next);
+    } catch {
+      setSendStatus(null);
+    }
+  }, [slipOpenMonth, slipEntityId]);
+
+  useEffect(() => {
+    void refreshSendStatus();
+  }, [refreshSendStatus]);
+
+  useEffect(() => {
+    if (!slipOpenMonth) return;
+    const busy =
+      Boolean(sendStatus?.activeBatch) ||
+      Boolean(sendStatus?.counts.queued) ||
+      Boolean(sendStatus?.counts.sending);
+    if (!busy) return;
+    const timer = window.setInterval(() => {
+      void refreshSendStatus();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [slipOpenMonth, sendStatus, refreshSendStatus]);
+
+  const sendRowBySlip = useMemo(() => {
+    const map = new Map<string, PayslipSendMonthStatus["rows"][number]>();
+    for (const row of sendStatus?.rows ?? []) map.set(row.payslipId, row);
+    return map;
+  }, [sendStatus]);
+
+  function sendStatusLabel(status: PayslipSendStatus | undefined): string {
+    if (status === "sent") return "Sent";
+    if (status === "queued") return "Queued";
+    if (status === "sending") return "Sending";
+    if (status === "failed") return "Failed";
+    if (status === "skipped") return "Skipped";
+    return "Not sent";
+  }
+
+  function sendStatusClass(status: PayslipSendStatus | undefined): string {
+    if (status === "sent") return "border-transparent bg-emerald-50 text-emerald-800";
+    if (status === "failed") return "border-transparent bg-rose-50 text-rose-800";
+    if (status === "queued" || status === "sending") return "border-transparent bg-amber-50 text-amber-800";
+    if (status === "skipped") return "border-transparent bg-slate-100 text-slate-700";
+    return "border-transparent bg-sky-50 text-sky-800";
+  }
+
+  async function handleQueueSend() {
+    if (!slipOpenMonth) return;
+    setSendingSlips(true);
+    try {
+      await queuePayslipSend({
+        month: slipOpenMonth,
+        companyId: slipEntityId || undefined,
+        resend: sendResend,
+      });
+      toast("Payslip emails queued");
+      setConfirmSend(false);
+      await refreshSendStatus();
+    } catch (err) {
+      toast(formatApiError(err, "Could not queue payslip emails"), "error");
+    } finally {
+      setSendingSlips(false);
+    }
+  }
+
+  async function handleRetryFailed() {
+    if (!slipOpenMonth) return;
+    setSendingSlips(true);
+    try {
+      await retryFailedPayslipSend({
+        month: slipOpenMonth,
+        companyId: slipEntityId || undefined,
+      });
+      toast("Failed payslip emails queued again");
+      setConfirmRetry(false);
+      await refreshSendStatus();
+    } catch (err) {
+      toast(formatApiError(err, "Could not retry failed payslip emails"), "error");
+    } finally {
+      setSendingSlips(false);
+    }
   }
 
   function goSection(next: PayrollSection) {
@@ -440,6 +544,30 @@ export function PayrollManagementPage() {
                 >
                   <FileText className="size-3.5" />
                   Generate slip
+                </Button>
+                <Button
+                  size="sm"
+                  className="cursor-pointer"
+                  disabled={!slipOpenMonth || sendingSlips || Boolean(sendStatus?.activeBatch)}
+                  onClick={() => setConfirmSend(true)}
+                >
+                  <Mail className="size-3.5" />
+                  {sendingSlips ? "Queuing…" : "Send payslips"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="cursor-pointer"
+                  disabled={
+                    !slipOpenMonth ||
+                    sendingSlips ||
+                    Boolean(sendStatus?.activeBatch) ||
+                    !(sendStatus?.counts.failed)
+                  }
+                  onClick={() => setConfirmRetry(true)}
+                >
+                  <RotateCcw className="size-3.5" />
+                  Retry failed
                 </Button>
                 <Button
                   size="sm"
@@ -884,6 +1012,20 @@ export function PayrollManagementPage() {
                       All months
                     </Button>
                     <p className="text-sm font-medium">{monthLabel(slipOpenMonth)}</p>
+                    <div className="min-w-[180px]">
+                      <SetupSelect
+                        value={slipEntityId}
+                        onChange={(e) => setSlipEntityId(e.target.value)}
+                        aria-label="Legal entity"
+                      >
+                        <option value="">All entities</option>
+                        {payslipCompanies.map((company) => (
+                          <option key={company.id} value={company.id}>
+                            {company.legalName || company.companyName || company.id}
+                          </option>
+                        ))}
+                      </SetupSelect>
+                    </div>
                     <div className="min-w-[180px] flex-1">
                       <Input
                         className="h-8"
@@ -892,7 +1034,39 @@ export function PayrollManagementPage() {
                         onChange={(e) => setSlipQuery(e.target.value)}
                       />
                     </div>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        className="cursor-pointer"
+                        checked={sendResend}
+                        onChange={(e) => setSendResend(e.target.checked)}
+                      />
+                      Resend already sent
+                    </label>
                   </div>
+                  {sendStatus ? (
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {[
+                        ["Not sent", sendStatus.counts.not_sent],
+                        ["Queued", sendStatus.counts.queued + sendStatus.counts.sending],
+                        ["Sent", sendStatus.counts.sent],
+                        ["Failed", sendStatus.counts.failed],
+                        ["Skipped", sendStatus.counts.skipped],
+                      ].map(([label, value]) => (
+                        <span
+                          key={String(label)}
+                          className="rounded-md border border-border/70 bg-card px-2 py-1 tabular-nums text-muted-foreground"
+                        >
+                          {label}: <span className="font-medium text-foreground">{value}</span>
+                        </span>
+                      ))}
+                      {sendStatus.activeBatch ? (
+                        <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800">
+                          Queue running
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {filteredPayslips.length === 0 ? (
                     <HrEmptyState
                       title="No slips for this month"
@@ -917,14 +1091,30 @@ export function PayrollManagementPage() {
                             <tr>
                               <th className="px-3 py-2 font-medium">Employee code</th>
                               <th className="px-3 py-2 font-medium">Name</th>
+                              {!slipEntityId ? (
+                                <th className="px-3 py-2 font-medium">Entity</th>
+                              ) : null}
                               <th className="px-3 py-2 font-medium">Month</th>
                               <th className="px-3 py-2 font-medium">Net pay</th>
+                              <th className="px-3 py-2 font-medium">Email status</th>
                               <th className="px-3 py-2 font-medium">Actions</th>
                             </tr>
                           </thead>
                           <tbody>
                             {pagePayslips.map((p) => {
                               const code = payslipEmployeeCode(p, employees);
+                              const sendRow = sendRowBySlip.get(p.id);
+                              const rowStatus = (sendRow?.status ??
+                                (p.deliveryStatus === "emailed"
+                                  ? "sent"
+                                  : p.deliveryStatus === "failed"
+                                    ? "failed"
+                                    : "not_sent")) as PayslipSendStatus;
+                              const entityName =
+                                sendRow?.entityName ||
+                                payslipCompanies.find((c) => c.id === p.companyId)?.legalName ||
+                                payslipCompanies.find((c) => c.id === p.companyId)?.companyName ||
+                                "—";
                               return (
                                 <tr
                                   key={p.id}
@@ -934,8 +1124,19 @@ export function PayrollManagementPage() {
                                     {code || "—"}
                                   </td>
                                   <td className="px-3 py-2 font-medium">{p.employeeName}</td>
+                                  {!slipEntityId ? (
+                                    <td className="px-3 py-2 text-xs">{entityName}</td>
+                                  ) : null}
                                   <td className="px-3 py-2 text-xs">{p.monthLabel}</td>
                                   <td className="px-3 py-2 tabular-nums">{formatInr(payslipDisplayNet(p))}</td>
+                                  <td className="px-3 py-2">
+                                    <span
+                                      className={`inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${sendStatusClass(rowStatus)}`}
+                                      title={sendRow?.lastError || undefined}
+                                    >
+                                      {sendStatusLabel(rowStatus)}
+                                    </span>
+                                  </td>
                                   <td className="px-3 py-2">
                                     <div className="flex flex-wrap gap-1.5">
                                       <Button
@@ -1150,6 +1351,32 @@ export function PayrollManagementPage() {
               refresh();
             })
             .catch((e) => toast(formatApiError(e, "Couldn't complete that action. Try again."), "error"));
+        }}
+      />
+      <SetupConfirmDialog
+        open={confirmSend}
+        title="Queue salary-slip emails"
+        message={
+          slipEntityId
+            ? `Queue ${monthLabel(slipOpenMonth)} payslips for the selected entity. Already sent slips stay skipped unless Resend is checked. Missing emails are skipped.`
+            : `Queue ${monthLabel(slipOpenMonth)} payslips for all entities. Already sent slips stay skipped unless Resend is checked. Missing emails are skipped.`
+        }
+        confirmLabel="Queue send"
+        loading={sendingSlips}
+        onCancel={() => setConfirmSend(false)}
+        onConfirm={() => {
+          void handleQueueSend();
+        }}
+      />
+      <SetupConfirmDialog
+        open={confirmRetry}
+        title="Retry failed payslip emails"
+        message={`Queue failed ${monthLabel(slipOpenMonth)} payslip emails again. Sent slips are left unchanged.`}
+        confirmLabel="Retry failed"
+        loading={sendingSlips}
+        onCancel={() => setConfirmRetry(false)}
+        onConfirm={() => {
+          void handleRetryFailed();
         }}
       />
       <SetupConfirmDialog

@@ -293,7 +293,15 @@ def list_profiles(
     if employee_id is not None:
         row = svc.find_by_employee_id(ctx, employee_id)
         return APIResponse(message="OK", data=[row] if row is not None else [])
-    return APIResponse(message="OK", data=paginate(svc.list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=svc.list(
+            ctx,
+            company_id,
+            offset=pagination.offset,
+            limit=pagination.page_size,
+        ),
+    )
 
 
 @employee_profiles_router.post("", response_model=APIResponse[EmployeeProfileResponse])
@@ -411,7 +419,15 @@ def list_employment(
     if employee_id is not None:
         row = svc.get_for_employee(ctx, employee_id)
         return APIResponse(message="OK", data=[row] if row is not None else [])
-    return APIResponse(message="OK", data=paginate(svc.list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=svc.list(
+            ctx,
+            company_id,
+            offset=pagination.offset,
+            limit=pagination.page_size,
+        ),
+    )
 
 
 @employment_router.post("", response_model=APIResponse[EmploymentResponse])
@@ -838,7 +854,15 @@ def list_balances(
     pagination: Annotated[PaginationParams, Depends(get_pagination)],
     company_id: UUID | None = None,
 ):
-    return APIResponse(message="OK", data=paginate(LeaveBalanceService(db).list(ctx, company_id), pagination))
+    return APIResponse(
+        message="OK",
+        data=LeaveBalanceService(db).list(
+            ctx,
+            company_id,
+            offset=pagination.offset,
+            limit=pagination.page_size,
+        ),
+    )
 
 
 @leave_balances_router.post("", response_model=APIResponse[LeaveBalanceResponse])
@@ -1049,10 +1073,12 @@ def list_attendance(
         employee_id,
         date_from=date_from,
         date_to=date_to,
+        offset=pagination.offset,
+        limit=pagination.page_size,
     )
     return APIResponse(
         message="OK",
-        data=paginate(svc.serialize_rows(rows), pagination),
+        data=svc.serialize_rows(rows),
     )
 
 
@@ -2481,6 +2507,30 @@ def void_exit_agreement(
     return APIResponse(
         message="Exit agreement voided",
         data=ExitAgreementService(db).void(ctx, agreement_id, reason=body.reason),
+    )
+
+
+@reports_router.get("/cycle-cut", response_model=APIResponse[dict])
+def cycle_cut_report(
+    ctx: Annotated[
+        TenantContext,
+        Depends(require_any_permission("hr.report:read", "hr.attendance:read")),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+    date_from: date,
+    date_to: date,
+    company_id: UUID | None = None,
+):
+    from modules.hr.service.cycle_cut_report_service import CycleCutReportService
+
+    return APIResponse(
+        message="OK",
+        data=CycleCutReportService(db).build(
+            ctx,
+            date_from=date_from,
+            date_to=date_to,
+            company_id=company_id,
+        ),
     )
 
 

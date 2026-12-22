@@ -15,7 +15,7 @@ import type {
 
 type HrRow = Record<string, unknown>;
 
-async function listAllRows(apiPath: string, maxPages = 20): Promise<HrRow[]> {
+async function listAllRows(apiPath: string, maxPages = 40): Promise<HrRow[]> {
   const all: HrRow[] = [];
   const seenFirstIds = new Set<string>();
   for (let page = 1; page <= maxPages; page += 1) {

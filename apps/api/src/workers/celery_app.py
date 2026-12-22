@@ -59,6 +59,10 @@ celery_app.conf.update(
             "task": "platform.outbox_drain",
             "schedule": 15.0,
         },
+        "payroll.payslip_send_drain": {
+            "task": "payroll.payslip_send_drain",
+            "schedule": 15.0,
+        },
         "platform.outbox_purge": {
             "task": "platform.outbox_purge",
             "schedule": 3600.0,

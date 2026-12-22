@@ -187,9 +187,16 @@ class LeaveBalanceService:
         self._engine = LeaveBalanceEngine()
         self._audit = PlatformAuditFacade(db)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        return self._repo.list_rows(ctx, cid)
+        return self._repo.list_rows(ctx, cid, offset=offset, limit=limit)
 
     def get(self, ctx: TenantContext, row_id: UUID):
         row = self._repo.get(ctx, row_id)

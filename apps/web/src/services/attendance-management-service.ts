@@ -122,20 +122,47 @@ function inferDisplayStatus(
 async function listAllRows(
   apiPath: string,
   query: Record<string, string | number | boolean | null | undefined> = {},
-  maxPages = 30,
+  maxPages = 80,
 ): Promise<HrRow[]> {
   const all: HrRow[] = [];
   const seenFirstIds = new Set<string>();
-  for (let page = 1; page <= maxPages; page += 1) {
+  const fetchPage = async (page: number) => {
     const res = await resourceService
       .list(apiPath, { page, page_size: 200, ...query })
       .catch(() => ({ data: [] }));
-    const rows = (Array.isArray(res.data) ? res.data : []) as HrRow[];
-    const firstId = rows[0] ? String(rows[0].id ?? "") : "";
-    if (page > 1 && firstId && seenFirstIds.has(firstId)) break;
-    if (firstId) seenFirstIds.add(firstId);
-    all.push(...rows);
-    if (rows.length < 200) break;
+    return (Array.isArray(res.data) ? res.data : []) as HrRow[];
+  };
+
+  const first = await fetchPage(1);
+  const firstId = first[0] ? String(first[0].id ?? "") : "";
+  if (firstId) seenFirstIds.add(firstId);
+  all.push(...first);
+  if (first.length < 200) return all;
+
+  // Fetch remaining pages in small parallel windows. Sequential full-table
+  // reloads previously kept cycle-cut on "Loading…" for minutes.
+  const windowSize = 4;
+  for (let page = 2; page <= maxPages; page += windowSize) {
+    const pages = Array.from(
+      { length: Math.min(windowSize, maxPages - page + 1) },
+      (_, i) => page + i,
+    );
+    const chunks = await Promise.all(pages.map((p) => fetchPage(p)));
+    let stop = false;
+    for (const rows of chunks) {
+      const chunkFirstId = rows[0] ? String(rows[0].id ?? "") : "";
+      if (chunkFirstId && seenFirstIds.has(chunkFirstId)) {
+        stop = true;
+        break;
+      }
+      if (chunkFirstId) seenFirstIds.add(chunkFirstId);
+      all.push(...rows);
+      if (rows.length < 200) {
+        stop = true;
+        break;
+      }
+    }
+    if (stop) break;
   }
   return all;
 }
@@ -708,7 +735,7 @@ export async function loadAttendanceDirectory(
   const attPromise = listAllRows(
     "/hr/attendance",
     { date_from: dateFrom, date_to: dateTo },
-    20,
+    80,
   );
   const punchPromise = includePunches
     ? loadPunchesForRange(dateFrom, dateTo)

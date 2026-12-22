@@ -497,6 +497,8 @@ export type PayslipRecord = {
   employeeId: string;
   employeeName: string;
   employeeCode?: string;
+  companyId?: string;
+  deliveryStatus?: string;
   month: string;
   monthLabel: string;
   department: string;

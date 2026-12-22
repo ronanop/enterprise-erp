@@ -26,6 +26,17 @@ class EmployeeProfileService:
         self._master = HrMasterDataAdapter(db)
         self._audit = PlatformAuditFacade(db)
 
+    def _apply_employee(self, payload: EmployeeProfileResponse, emp) -> EmployeeProfileResponse:
+        if emp is None:
+            return payload
+        payload.employee_code = emp.employee_code
+        payload.first_name = emp.first_name
+        payload.last_name = emp.last_name
+        payload.employee_name = f"{emp.first_name} {emp.last_name}".strip()
+        payload.email = emp.email
+        payload.designation = emp.designation
+        return payload
+
     def _enrich(self, row) -> EmployeeProfileResponse:
         emp = self._db.scalar(
             select(EmployeeRead).where(
@@ -33,19 +44,39 @@ class EmployeeProfileService:
                 EmployeeRead.is_deleted.is_(False),
             )
         )
-        payload = EmployeeProfileResponse.model_validate(row)
-        if emp is not None:
-            payload.employee_code = emp.employee_code
-            payload.first_name = emp.first_name
-            payload.last_name = emp.last_name
-            payload.employee_name = f"{emp.first_name} {emp.last_name}".strip()
-            payload.email = emp.email
-            payload.designation = emp.designation
-        return payload
+        return self._apply_employee(EmployeeProfileResponse.model_validate(row), emp)
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None):
+    def _enrich_many(self, rows: list) -> list[EmployeeProfileResponse]:
+        if not rows:
+            return []
+        emp_ids = {row.employee_id for row in rows if getattr(row, "employee_id", None)}
+        employees = {
+            emp.id: emp
+            for emp in self._db.scalars(
+                select(EmployeeRead).where(
+                    EmployeeRead.id.in_(list(emp_ids)),
+                    EmployeeRead.is_deleted.is_(False),
+                )
+            ).all()
+        } if emp_ids else {}
+        return [
+            self._apply_employee(
+                EmployeeProfileResponse.model_validate(row),
+                employees.get(row.employee_id),
+            )
+            for row in rows
+        ]
+
+    def list(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        return [self._enrich(row) for row in self._repo.list_rows(ctx, cid)]
+        return self._enrich_many(self._repo.list_rows(ctx, cid, offset=offset, limit=limit))
 
     def get(self, ctx: TenantContext, row_id: UUID):
         row = self._repo.get(ctx, row_id)

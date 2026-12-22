@@ -19,13 +19,25 @@ class LeaveBalanceRepository(HrScopedRepository):
         stmt = self.apply_hr_filter(stmt, HrLeaveBalance, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def list_rows(self, ctx: TenantContext, company_id: UUID | None):
+    def list_rows(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         stmt = select(HrLeaveBalance).where(HrLeaveBalance.is_deleted.is_(False))
         if company_id is not None:
             stmt = stmt.where(HrLeaveBalance.company_id == company_id)
         # Company-scoped (not branch): balances are entitlements; branch filter hid rows
         # and made Assign look empty while uk_hr_lbal_emp_type_year still blocked create.
         stmt = self.apply_hr_filter(stmt, HrLeaveBalance, ctx, branch_scoped=False)
+        stmt = stmt.order_by(HrLeaveBalance.id)
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def find_by_natural_key(

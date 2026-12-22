@@ -418,6 +418,15 @@ class PayslipUpdate(BaseModel):
 class GeneratePayslipsRequest(BaseModel):
     issue: bool = False
 
+class PayslipSendRequest(BaseModel):
+    month: str
+    company_id: UUID | None = None
+    resend: bool = False
+
+class PayslipSendRetryRequest(BaseModel):
+    month: str
+    company_id: UUID | None = None
+
 class PayslipResponse(OrmModel):
     id: UUID
     document_number: str

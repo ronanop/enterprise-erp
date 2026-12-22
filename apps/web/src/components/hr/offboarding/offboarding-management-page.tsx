@@ -54,7 +54,6 @@ import {
   POST_HR_STEPS,
   SEPARATION_TYPE_LABELS,
   WORKFLOW_STEPS,
-  isDirectExit,
   isFnfPendingWork,
   isOnNotice,
   noticeServedLabel,
@@ -71,7 +70,7 @@ type TabId =
   | "documents"
   | "agreements"
   | "fnf";
-type KpiFilter = "all" | "on_notice" | "direct_exit" | "fnf_pending";
+type KpiFilter = "all" | "on_notice" | "ex_employee" | "fnf_pending";
 
 const TABS: HrTabItem[] = [
   { id: "resignations", label: "EX-Employee", icon: FileText },
@@ -608,25 +607,23 @@ export function OffboardingManagementPage() {
   }
 
   const onNoticeCount = listedCases.filter(isOnNotice).length;
-  const directExitCount = listedCases.filter(isDirectExit).length;
+  const exEmployeeCount = listedCases.length;
   const fnfPendingCount = listedCases.filter(isFnfPendingWork).length;
-  const exEmployeeSplit = `${directExitCount}/${onNoticeCount}`;
 
   const tabs: HrTabItem[] = useMemo(
     () =>
       TABS.map((t) =>
         t.id === "resignations"
-          ? { ...t, badge: exEmployeeSplit }
+          ? { ...t, badge: exEmployeeCount }
           : t.id === "on_notice"
             ? { ...t, badge: onNoticeCount }
             : t,
       ),
-    [exEmployeeSplit, onNoticeCount],
+    [exEmployeeCount, onNoticeCount],
   );
 
   const visibleCases = useMemo(() => {
     if (kpiFilter === "on_notice") return listedCases.filter(isOnNotice);
-    if (kpiFilter === "direct_exit") return listedCases.filter(isDirectExit);
     if (kpiFilter === "fnf_pending") return listedCases.filter(isFnfPendingWork);
     return listedCases;
   }, [listedCases, kpiFilter]);
@@ -643,6 +640,14 @@ export function OffboardingManagementPage() {
       setTab("on_notice");
       return;
     }
+    if (next === "ex_employee") {
+      if (tab === "resignations" && kpiFilter === "all") {
+        return;
+      }
+      setTab("resignations");
+      setKpiFilter("all");
+      return;
+    }
     if (kpiFilter === next && tab === "resignations") {
       setKpiFilter("all");
       return;
@@ -654,9 +659,11 @@ export function OffboardingManagementPage() {
   const kpiActiveKey =
     tab === "on_notice" || kpiFilter === "on_notice"
       ? "on_notice"
-      : kpiFilter === "direct_exit" || kpiFilter === "fnf_pending"
-        ? kpiFilter
-        : undefined;
+      : kpiFilter === "fnf_pending"
+        ? "fnf_pending"
+        : tab === "resignations"
+          ? "ex_employee"
+          : undefined;
 
   return (
     <div className="space-y-4 pb-2">
@@ -677,19 +684,20 @@ export function OffboardingManagementPage() {
         }
       />
       {authBlocked ? <HrAuthBanner /> : null}
-      {loading && cases.length === 0 ? <HrLoadingBlock /> : null}
-
-      {tab === "resignations" || tab === "on_notice" ? (
+      {loading && cases.length === 0 ? (
+        <HrLoadingBlock />
+      ) : (
+        <>
+          {tab === "resignations" || tab === "on_notice" ? (
         <HrKpiGrid
           activeKey={kpiActiveKey}
           onItemClick={onKpiClick}
           items={[
             { key: "on_notice", label: "On Notice", value: onNoticeCount },
             {
-              key: "direct_exit",
+              key: "ex_employee",
               label: "EX-Employee",
-              value: exEmployeeSplit,
-              hint: "exits / on notice",
+              value: exEmployeeCount,
             },
             { key: "fnf_pending", label: "FNF pending", value: fnfPendingCount },
           ]}
@@ -722,13 +730,11 @@ export function OffboardingManagementPage() {
           {visibleCases.length === 0 ? (
             <HrEmptyState
               title={
-                kpiFilter === "direct_exit"
-                  ? "No direct exits"
-                  : kpiFilter === "fnf_pending"
-                    ? "No FNF pending"
-                    : kpiFilter === "on_notice"
-                      ? "No employees On Notice"
-                      : "No offboarding cases"
+                kpiFilter === "fnf_pending"
+                  ? "No FNF pending"
+                  : kpiFilter === "on_notice"
+                    ? "No employees On Notice"
+                    : "No offboarding cases"
               }
               description={
                 kpiFilter === "all"
@@ -1252,6 +1258,8 @@ export function OffboardingManagementPage() {
           ) : null}
         </section>
       ) : null}
+        </>
+      )}
 
       <NewResignationDrawer
         open={newOpen}

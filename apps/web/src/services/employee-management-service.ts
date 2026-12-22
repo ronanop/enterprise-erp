@@ -612,7 +612,7 @@ let directoryInflight: Promise<EmployeeDirectoryResult> | null = null;
 
 /** API pagination max is `le=200` - larger page_size returns 422. */
 const API_PAGE_SIZE = 200;
-const API_MAX_PAGES = 25;
+const API_MAX_PAGES = 40;
 export const EMPLOYEE_LIST_PAGE_SIZE = 10;
 
 /** Clear cached HR directory after creates/updates (or wait for TTL in dev). */

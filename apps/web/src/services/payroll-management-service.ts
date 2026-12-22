@@ -1271,6 +1271,8 @@ function payslipRecordFromApi(row: Record<string, unknown>, monthFallback = ""):
         employeeId,
         employeeName: String(row.employee_name ?? emp.name ?? row.employee_id ?? "Employee"),
         employeeCode,
+        companyId: String(row.company_id ?? "") || undefined,
+        deliveryStatus: String(row.delivery_status ?? "") || undefined,
         month,
         monthLabel: monthLabel(month),
         department: "—",
@@ -3883,4 +3885,145 @@ export function importStructuresCsv(text: string): number {
     n += 1;
   }
   return n;
+}
+
+export type PayslipSendStatus =
+  | "not_sent"
+  | "queued"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "skipped";
+
+export type PayslipSendRow = {
+  payslipId: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  companyId: string;
+  entityName: string;
+  email: string | null;
+  status: PayslipSendStatus;
+  lastError: string | null;
+  sentAt: string | null;
+};
+
+export type PayslipSendBatch = {
+  id: string;
+  month: string;
+  entityScope: string;
+  companyId: string | null;
+  status: string;
+  totalCount: number;
+  queuedCount: number;
+  sentCount: number;
+  failedCount: number;
+  skippedCount: number;
+};
+
+export type PayslipSendMonthStatus = {
+  month: string;
+  companyId: string | null;
+  counts: {
+    not_sent: number;
+    queued: number;
+    sending: number;
+    sent: number;
+    failed: number;
+    skipped: number;
+    total: number;
+  };
+  activeBatch: PayslipSendBatch | null;
+  latestBatch: PayslipSendBatch | null;
+  rows: PayslipSendRow[];
+};
+
+function sendBatchFromApi(row: Record<string, unknown> | null | undefined): PayslipSendBatch | null {
+  if (!row || typeof row !== "object") return null;
+  return {
+    id: String(row.id ?? ""),
+    month: String(row.month ?? ""),
+    entityScope: String(row.entity_scope ?? ""),
+    companyId: row.company_id ? String(row.company_id) : null,
+    status: String(row.status ?? ""),
+    totalCount: Number(row.total_count ?? 0),
+    queuedCount: Number(row.queued_count ?? 0),
+    sentCount: Number(row.sent_count ?? 0),
+    failedCount: Number(row.failed_count ?? 0),
+    skippedCount: Number(row.skipped_count ?? 0),
+  };
+}
+
+export async function loadPayslipSendStatus(
+  month: string,
+  companyId?: string,
+): Promise<PayslipSendMonthStatus> {
+  const res = await resourceService.list<Record<string, unknown>>("/payroll/payslips/send-status", {
+    month: month.slice(0, 7),
+    company_id: companyId && UUID_RE.test(companyId) ? companyId : undefined,
+  });
+  const data = (res.data ?? {}) as Record<string, unknown>;
+  const counts = (data.counts as Record<string, unknown> | null) ?? {};
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  return {
+    month: String(data.month ?? month.slice(0, 7)),
+    companyId: data.company_id ? String(data.company_id) : null,
+    counts: {
+      not_sent: Number(counts.not_sent ?? 0),
+      queued: Number(counts.queued ?? 0),
+      sending: Number(counts.sending ?? 0),
+      sent: Number(counts.sent ?? 0),
+      failed: Number(counts.failed ?? 0),
+      skipped: Number(counts.skipped ?? 0),
+      total: Number(counts.total ?? 0),
+    },
+    activeBatch: sendBatchFromApi(data.active_batch as Record<string, unknown> | null),
+    latestBatch: sendBatchFromApi(data.latest_batch as Record<string, unknown> | null),
+    rows: rows.map((entry) => {
+      const row = entry as Record<string, unknown>;
+      return {
+        payslipId: String(row.payslip_id ?? ""),
+        employeeId: String(row.employee_id ?? ""),
+        employeeCode: String(row.employee_code ?? ""),
+        employeeName: String(row.employee_name ?? ""),
+        companyId: String(row.company_id ?? ""),
+        entityName: String(row.entity_name ?? ""),
+        email: row.email ? String(row.email) : null,
+        status: String(row.status ?? "not_sent") as PayslipSendStatus,
+        lastError: row.last_error ? String(row.last_error) : null,
+        sentAt: row.sent_at ? String(row.sent_at) : null,
+      };
+    }),
+  };
+}
+
+export async function queuePayslipSend(input: {
+  month: string;
+  companyId?: string;
+  resend?: boolean;
+}): Promise<PayslipSendBatch> {
+  const res = await resourceService.create<Record<string, unknown>>("/payroll/payslips/send-batches", {
+    month: input.month.slice(0, 7),
+    company_id: input.companyId && UUID_RE.test(input.companyId) ? input.companyId : null,
+    resend: Boolean(input.resend),
+  });
+  const batch = sendBatchFromApi((res.data ?? {}) as Record<string, unknown>);
+  if (!batch?.id) throw new Error("Send queue did not start");
+  return batch;
+}
+
+export async function retryFailedPayslipSend(input: {
+  month: string;
+  companyId?: string;
+}): Promise<PayslipSendBatch> {
+  const res = await resourceService.create<Record<string, unknown>>(
+    "/payroll/payslips/send-batches/retry",
+    {
+      month: input.month.slice(0, 7),
+      company_id: input.companyId && UUID_RE.test(input.companyId) ? input.companyId : null,
+    },
+  );
+  const batch = sendBatchFromApi((res.data ?? {}) as Record<string, unknown>);
+  if (!batch?.id) throw new Error("Retry queue did not start");
+  return batch;
 }

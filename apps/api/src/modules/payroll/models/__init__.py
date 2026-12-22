@@ -15,6 +15,7 @@ from modules.payroll.models.payroll_run import PayPayrollRun
 from modules.payroll.models.payroll_run_line import PayPayrollRunLine
 from modules.payroll.models.payroll_summary import PayPayrollSummary
 from modules.payroll.models.payslip import PayPayslip
+from modules.payroll.models.payslip_send import PayPayslipSendBatch, PayPayslipSendItem
 from modules.payroll.models.reimbursement import PayReimbursement
 from modules.payroll.models.salary_component import PaySalaryComponent
 from modules.payroll.models.salary_structure import PaySalaryStructure
@@ -35,6 +36,8 @@ __all__ = [
     "PayPayrollRun",
     "PayPayrollRunLine",
     "PayPayslip",
+    "PayPayslipSendBatch",
+    "PayPayslipSendItem",
     "PayTaxConfiguration",
     "PayStatutoryContribution",
     "PayBonus",

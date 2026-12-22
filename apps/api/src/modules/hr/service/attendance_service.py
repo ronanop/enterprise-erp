@@ -93,6 +93,8 @@ class AttendanceService:
         *,
         date_from: date | None = None,
         date_to: date | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
     ):
         # Employee-scoped reads ignore company stamp mismatches (biometric ingest).
         if employee_id is not None:
@@ -101,6 +103,8 @@ class AttendanceService:
                 employee_id=employee_id,
                 date_from=date_from,
                 date_to=date_to,
+                offset=offset,
+                limit=limit,
             )
         cid = self._scope.resolve_company_id(ctx, company_id)
         return self._repo.list_rows(
@@ -109,6 +113,8 @@ class AttendanceService:
             employee_id=employee_id,
             date_from=date_from,
             date_to=date_to,
+            offset=offset,
+            limit=limit,
         )
 
     def get(self, ctx: TenantContext, row_id: UUID):

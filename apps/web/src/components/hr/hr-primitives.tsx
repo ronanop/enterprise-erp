@@ -95,9 +95,13 @@ export function HrAuthBanner() {
 
 export function HrLoadingBlock({ label = "Loading…" }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-8 text-sm text-muted-foreground shadow-sm">
-      <RefreshCw className="size-4 animate-spin" />
-      {label}
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[12rem] items-center justify-center gap-2 rounded-xl border border-border/70 bg-card px-4 py-12 text-sm text-muted-foreground shadow-sm"
+    >
+      <RefreshCw className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+      <span>{label}</span>
     </div>
   );
 }

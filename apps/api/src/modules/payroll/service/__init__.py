@@ -17,6 +17,7 @@ from modules.payroll.service.payroll_posting_service import PayrollPostingServic
 from modules.payroll.service.payroll_report_service import PayrollReportService
 from modules.payroll.service.payroll_run_service import PayrollRunService
 from modules.payroll.service.payroll_summary_service import PayrollSummaryService
+from modules.payroll.service.payslip_send_service import PayslipSendService
 from modules.payroll.service.payslip_service import PayslipService
 from modules.payroll.service.reimbursement_service import ReimbursementService
 from modules.payroll.service.run_line_service import PayrollRunLineService
@@ -45,6 +46,7 @@ __all__ = [
     "PayrollRunLineService",
     "PayrollRunService",
     "PayrollSummaryService",
+    "PayslipSendService",
     "PayslipService",
     "ReimbursementService",
     "SalaryComponentService",

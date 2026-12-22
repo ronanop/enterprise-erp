@@ -30,9 +30,16 @@ class EmploymentService:
         self._audit = PlatformAuditFacade(db)
         self._db = db
 
-    def list(self, ctx: TenantContext, company_id: UUID | None = None):
+    def list(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None = None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         cid = self._scope.resolve_company_id(ctx, company_id)
-        return self._repo.list_rows(ctx, cid)
+        return self._repo.list_rows(ctx, cid, offset=offset, limit=limit)
 
     def get_for_employee(self, ctx: TenantContext, employee_id: UUID) -> HrEmployment | None:
         """Active (or any live) employment row for an employee — used by payroll assign."""

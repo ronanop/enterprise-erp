@@ -133,3 +133,29 @@ def refresh_payroll_summary() -> dict:
         return {"status": "ok", "draft_summaries": len(rows)}
     finally:
         db.close()
+
+
+@celery_app.task(name="payroll.payslip_send_batch")
+def process_payslip_send_batch(batch_id: str) -> dict:
+    from uuid import UUID
+
+    from database.session import SessionLocal
+    from modules.payroll.service.payslip_send_service import PayslipSendService
+
+    db = SessionLocal()
+    try:
+        return PayslipSendService(db).process_batch(UUID(batch_id))
+    finally:
+        db.close()
+
+
+@celery_app.task(name="payroll.payslip_send_drain")
+def drain_payslip_send_queue() -> dict:
+    from database.session import SessionLocal
+    from modules.payroll.service.payslip_send_service import PayslipSendService
+
+    db = SessionLocal()
+    try:
+        return PayslipSendService(db).drain()
+    finally:
+        db.close()

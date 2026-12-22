@@ -1,5 +1,7 @@
 import { jsPDF } from "jspdf";
 
+import { loadPdfImageDataUrl } from "@/utils/pdf-letterhead";
+
 import type { HrMasterOption } from "@/services/hr-master-connector";
 import type { EmployeeRecord } from "@/types/employee-management";
 import type { PayslipRecord, TaxRegime } from "@/types/payroll-management";
@@ -1665,15 +1667,28 @@ function drawSlipPage(
     }
   };
 
-  const logoW = 28;
+  const logoBox = 16;
   let logoH = 0;
   if (logo) {
-    logoH = Math.min(14, (logo.height / Math.max(logo.width, 1)) * logoW);
+    const scale = Math.min(
+      logoBox / Math.max(logo.width, 1),
+      logoBox / Math.max(logo.height, 1),
+    );
+    const drawW = logo.width * scale;
+    const drawH = logo.height * scale;
     const format = logo.dataUrl.includes("image/png") ? "PNG" : "JPEG";
-    doc.addImage(logo.dataUrl, format, margin, y, logoW, logoH);
+    doc.addImage(
+      logo.dataUrl,
+      format,
+      margin + (logoBox - drawW) / 2,
+      y + (logoBox - drawH) / 2,
+      drawW,
+      drawH,
+    );
+    logoH = logoBox;
   }
 
-  const textX = logo ? margin + logoW + 3 : margin;
+  const textX = logo ? margin + logoBox + 3 : margin;
   const textMax = contentW * 0.58;
   doc.setTextColor(...ink);
   doc.setFont("helvetica", "bold");
@@ -2089,9 +2104,41 @@ function drawSlipPage(
   doc.setTextColor(0);
 }
 
-export function createPayslipPdf(slip: PayslipRecord, ctx: PayslipPdfContext): jsPDF {
+type PayslipLogoImage = { dataUrl: string; width: number; height: number };
+
+function readLogoSize(dataUrl: string): Promise<{ width: number; height: number }> {
+  if (typeof Image === "undefined") {
+    return Promise.resolve({ width: 1, height: 1 });
+  }
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () =>
+      resolve({
+        width: image.naturalWidth || 1,
+        height: image.naturalHeight || 1,
+      });
+    image.onerror = () => resolve({ width: 1, height: 1 });
+    image.src = dataUrl;
+  });
+}
+
+async function resolvePayslipLogo(logoUrl: string): Promise<PayslipLogoImage | null> {
+  const source = logoUrl.trim();
+  if (!source) return null;
+  const dataUrl = source.startsWith("data:image")
+    ? source
+    : await loadPdfImageDataUrl(source);
+  if (!dataUrl) return null;
+  const size = await readLogoSize(dataUrl);
+  return { dataUrl, width: size.width, height: size.height };
+}
+
+export function createPayslipPdf(
+  slip: PayslipRecord,
+  ctx: PayslipPdfContext,
+  logo: PayslipLogoImage | null = null,
+): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const logo = ctx.logoUrl ? { dataUrl: ctx.logoUrl, width: 320, height: 120 } : null;
   drawSlipPage(doc, slip, ctx, logo);
   return doc;
 }
@@ -2102,7 +2149,8 @@ export async function downloadPayslipPdf(
   fileName?: string,
 ): Promise<{ slipId: string; monthTds: number }> {
   const { projection } = buildPayslipView(slip, ctx);
-  const doc = createPayslipPdf(slip, ctx);
+  const logo = await resolvePayslipLogo(ctx.logoUrl);
+  const doc = createPayslipPdf(slip, ctx, logo);
   doc.save(fileName || `${slip.payslipCode || "salary-slip"}.pdf`);
   return { slipId: slip.id, monthTds: Math.max(0, Math.round(projection.monthTds)) };
 }
@@ -2116,12 +2164,13 @@ export async function downloadPayslipsPdf(
     const { projection } = buildPayslipView(slip, ctx);
     return { slipId: slip.id, monthTds: Math.max(0, Math.round(projection.monthTds)) };
   });
-  const doc = createPayslipPdf(rows[0].slip, rows[0].ctx);
-  rows.slice(1).forEach((row) => {
+  const firstLogo = await resolvePayslipLogo(rows[0].ctx.logoUrl);
+  const doc = createPayslipPdf(rows[0].slip, rows[0].ctx, firstLogo);
+  for (const row of rows.slice(1)) {
     doc.addPage();
-    const logo = row.ctx.logoUrl ? { dataUrl: row.ctx.logoUrl, width: 320, height: 120 } : null;
+    const logo = await resolvePayslipLogo(row.ctx.logoUrl);
     drawSlipPage(doc, row.slip, row.ctx, logo);
-  });
+  }
   doc.save(fileName);
   return taxRows;
 }

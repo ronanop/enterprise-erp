@@ -19,11 +19,23 @@ class EmploymentRepository(HrScopedRepository):
         stmt = self.apply_hr_filter(stmt, HrEmployment, ctx, branch_scoped=True)
         return self.db.scalar(stmt)
 
-    def list_rows(self, ctx: TenantContext, company_id: UUID | None):
+    def list_rows(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        *,
+        offset: int | None = None,
+        limit: int | None = None,
+    ):
         stmt = select(HrEmployment).where(HrEmployment.is_deleted.is_(False))
         if company_id is not None:
             stmt = stmt.where(HrEmployment.company_id == company_id)
         stmt = self.apply_hr_filter(stmt, HrEmployment, ctx, branch_scoped=True)
+        stmt = stmt.order_by(HrEmployment.id)
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
         return list(self.db.scalars(stmt).all())
 
     def create(self, ctx: TenantContext, **fields) -> HrEmployment:
