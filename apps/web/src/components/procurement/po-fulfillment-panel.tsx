@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Check,
   CheckCircle2,
   Circle,
   FileDown,
   FileText,
   MailCheck,
+  Minus,
+  Plus,
   Package,
   PackageCheck,
   Receipt,
-  Send,
   Truck,
   TriangleAlert,
   Undo2,
@@ -41,24 +41,18 @@ import {
   consumeProcurementInventoryUnits,
   createInvoiceGenerationTasks,
   upsertScmDeliveryChallan,
-  createScmVendorDispatch,
-  getPurchaseOrder,
+  recordScmDispatchGrn,
   getScmOrderFulfillment,
   listOrderReceiptBatches,
   listProcurementInventory,
   listVendorOptions,
   peekProcurementInventoryFromCache,
-  recordScmVendorResponse,
   reverseReceiptBatch,
-  sendScmCustomerOrderProcessed,
-  sendScmPoToVendor,
   shareScmCustomerDispatch,
-  updateLineReceipt,
   uploadScmCustomerPod,
   upsertScmCustomerDelivery,
   type ProcOrder,
   type ProcurementInventoryRow,
-  type ScmFulfillmentLineState,
   type ScmFulfillmentState,
   type ScmReceiptBatch,
   type ScmVendorDispatch,
@@ -86,45 +80,35 @@ function displayDate(value: string | null | undefined): string {
   return raw || "—";
 }
 
-type VendorDecisionChoice = "accepted" | "rejected";
-
-function vendorDecisionKey(orderId: string): string {
-  return `erp.po-vendor-decision:${orderId}`;
-}
-
-/** Keeps the chosen Accept / Reject branch across page refreshes. */
-function readVendorDecisionChoice(orderId: string): VendorDecisionChoice | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(vendorDecisionKey(orderId));
-    return raw === "accepted" || raw === "rejected" ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeVendorDecisionChoice(orderId: string, choice: VendorDecisionChoice | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (choice) window.localStorage.setItem(vendorDecisionKey(orderId), choice);
-    else window.localStorage.removeItem(vendorDecisionKey(orderId));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
-/** Calendar add that stays on the local date. Avoids UTC shifting the day. */
-function addCalendarDays(isoDate: string, days: number): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  if (!year || !month || !day) return isoDate;
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${mm}-${dd}`;
-}
-
 type DispatchDocRef = { file_name?: string; content_base64?: string };
+type GrnFileDoc = { file_name: string; content_base64: string };
+type GrnSplitDraft = {
+  key: string;
+  qty: string;
+  invoiceNumber: string;
+  invoiceDocs: GrnFileDoc[];
+  dcNumber: string;
+  dcDocs: GrnFileDoc[];
+};
+type GrnWaveDraft = {
+  dispatchDate: string;
+  carrier: "" | "by_hand" | "courier";
+  handName: string;
+  lrAwb: string;
+  lrDoc: GrnFileDoc | null;
+  splits: Record<string, GrnSplitDraft[]>;
+};
+
+function emptyGrnSplit(qty: number, key: string): GrnSplitDraft {
+  return {
+    key,
+    qty: qty > 0 ? String(qty) : "0",
+    invoiceNumber: "",
+    invoiceDocs: [],
+    dcNumber: "",
+    dcDocs: [],
+  };
+}
 
 function asDispatchDoc(raw: unknown): DispatchDocRef | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -145,6 +129,30 @@ function dispatchCarrierMode(refs: ScmVendorDispatch["attachment_refs"]): Dispat
   const mode = String(dispatchRefsMap(refs).delivery_mode || "").trim();
   if (mode === "by_hand" || mode === "courier") return mode;
   return "";
+}
+
+function draftFromDispatch(dispatch: ScmVendorDispatch): GrnWaveDraft {
+  const splits: Record<string, GrnSplitDraft[]> = {};
+  for (const ln of dispatch.lines || []) {
+    const rem = Math.max(0, Number(ln.grn_remaining_qty ?? 0));
+    if (rem <= 0) continue;
+    splits[ln.order_line_id] = [emptyGrnSplit(rem, `${dispatch.id}:${ln.order_line_id}:0`)];
+  }
+  const refs = dispatchRefsMap(dispatch.attachment_refs);
+  const lr = asDispatchDoc(refs.lr_awb);
+  return {
+    dispatchDate: dateOnly(dispatch.dispatch_date),
+    carrier: dispatchCarrierMode(dispatch.attachment_refs),
+    handName: String(refs.hand_name || "").trim(),
+    lrAwb: (dispatch.lr_awb_number || "").trim(),
+    lrDoc: lr?.content_base64
+      ? {
+          file_name: (lr.file_name || "").trim() || "lr",
+          content_base64: (lr.content_base64 || "").trim(),
+        }
+      : null,
+    splits,
+  };
 }
 
 function dispatchDeliverySummary(dispatch: ScmVendorDispatch): string {
@@ -193,29 +201,16 @@ function dispatchDocEntries(dispatch: ScmVendorDispatch): {
 
 const STEPS: { id: string; label: string; stages: string[] }[] = [
   {
-    id: "send",
-    label: "Send PO",
-    stages: ["awaiting_vendor_send"],
-  },
-  {
-    id: "vendor",
-    label: "Vendor response",
-    stages: ["awaiting_vendor_response", "vendor_rejected", "vendor_accepted"],
-  },
-  {
-    id: "customer_mail",
-    label: "Customer EDD mail",
-    stages: ["vendor_accepted"],
-  },
-  {
-    id: "dispatch",
-    label: "Vendor dispatch",
-    stages: ["customer_notified", "vendor_dispatch_recorded"],
-  },
-  {
     id: "grn",
     label: "GRN",
-    stages: ["vendor_dispatch_recorded", "grn_in_stock", "customer_delivery_ready"],
+    stages: [
+      "awaiting_vendor_send",
+      "awaiting_vendor_response",
+      "vendor_accepted",
+      "customer_notified",
+      "vendor_dispatch_recorded",
+      "grn_in_stock",
+    ],
   },
   {
     id: "delivery",
@@ -225,15 +220,9 @@ const STEPS: { id: string; label: string; stages: string[] }[] = [
 ];
 
 function stageIndex(stage: string | null | undefined): number {
-  const s = stage || "awaiting_vendor_send";
-  if (s === "vendor_rejected") return 1;
+  const s = stage || "vendor_dispatch_recorded";
   if (s === "delivered") return STEPS.length;
-  if (s === "customer_dispatched") return 5;
-  if (s === "customer_delivery_ready" || s === "grn_in_stock") return 4;
-  if (s === "vendor_dispatch_recorded") return 3;
-  if (s === "customer_notified") return 3;
-  if (s === "vendor_accepted") return 2;
-  if (s === "awaiting_vendor_response") return 1;
+  if (s === "customer_dispatched" || s === "customer_delivery_ready") return 1;
   return 0;
 }
 
@@ -252,29 +241,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [vendorDecision, setVendorDecision] = useState<"accepted" | "rejected" | null>(null);
-  const [vendorEdd, setVendorEdd] = useState("");
-  const [rejectRemark, setRejectRemark] = useState("");
-  const [dcNumber, setDcNumber] = useState("");
-  const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [lrAwb, setLrAwb] = useState("");
-  const [dispatchCarrier, setDispatchCarrier] = useState<DispatchCarrierMode>("");
-  const [handCarrierName, setHandCarrierName] = useState("");
-  const [dcDoc, setDcDoc] = useState<{ file_name: string; content_base64: string } | null>(
-    null,
-  );
-  const [invoiceDoc, setInvoiceDoc] = useState<{
-    file_name: string;
-    content_base64: string;
-  } | null>(null);
-  const [lrDoc, setLrDoc] = useState<{ file_name: string; content_base64: string } | null>(
-    null,
-  );
-  const [dispatchDate, setDispatchDate] = useState("");
-  const [ewayNotes, setEwayNotes] = useState("");
-  const [transportNotes, setTransportNotes] = useState("");
-  const [dispatchQtys, setDispatchQtys] = useState<Record<string, string>>({});
-  const [dispatchFormKey, setDispatchFormKey] = useState(0);
+  const [grnDrafts, setGrnDrafts] = useState<Record<string, GrnWaveDraft>>({});
   const [grnBusyId, setGrnBusyId] = useState<string | null>(null);
   const [receiptBatches, setReceiptBatches] = useState<ScmReceiptBatch[]>([]);
   const [grnPdfBusyKey, setGrnPdfBusyKey] = useState<string | null>(null);
@@ -319,11 +286,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       ]);
       setState(row);
       setReceiptBatches(batches);
-      setVendorEdd(dateOnly(row.expected_delivery_date));
       setVendorLabel((row.vendor_name || "").trim());
-      if (row.fulfillment_stage === "awaiting_vendor_response") {
-        setVendorDecision(readVendorDecisionChoice(order.id));
-      }
       const meta = row.customer_delivery_meta || {};
       setDeliveryAddress(String(meta.delivery_address || ""));
       setContactName(String(meta.contact_name || ""));
@@ -340,12 +303,6 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       setCustInvoice(String(meta.invoice_number || ""));
       setCustDc(String(meta.dc_number || ""));
       setCustEdd(dateOnly(String(meta.customer_edd || row.customer_promised_delivery_date || "")));
-      const nextQtys: Record<string, string> = {};
-      for (const ln of row.lines) {
-        nextQtys[ln.order_line_id] =
-          ln.remaining_to_dispatch > 0 ? String(ln.remaining_to_dispatch) : "0";
-      }
-      setDispatchQtys(nextQtys);
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Failed to load fulfillment state",
@@ -377,12 +334,9 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     void load();
   }, [load, order.fulfillment_stage, order.version]);
 
-  const stage = state?.fulfillment_stage || order.fulfillment_stage || "awaiting_vendor_send";
+  const stage = state?.fulfillment_stage || order.fulfillment_stage || "vendor_dispatch_recorded";
   const activeIdx = stageIndex(stage);
   const rejected = stage === "vendor_rejected";
-  const hasRemainingToDispatch = (state?.lines || []).some(
-    (ln) => Number(ln.remaining_to_dispatch || 0) > 1e-9,
-  );
   const allWavesGrnDone =
     (state?.dispatches || []).length > 0 &&
     (state?.dispatches || []).every((d) => (d.grn_status || "").toLowerCase() === "done");
@@ -682,44 +636,91 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
   }
 
   async function recordWaveGrn(dispatch: ScmVendorDispatch) {
+    const draft = grnDrafts[dispatch.id] || draftFromDispatch(dispatch);
+    const lines: {
+      order_line_id: string;
+      receive_qty: number;
+      splits: {
+        order_line_id: string;
+        quantity: number;
+        invoice_number?: string | null;
+        dc_number?: string | null;
+        attachment_refs?: Record<string, unknown> | null;
+      }[];
+    }[] = [];
+    for (const dln of dispatch.lines || []) {
+      const rem = Math.max(0, Number(dln.grn_remaining_qty ?? 0));
+      if (!(rem > 1e-9)) continue;
+      const splitRows = draft.splits[dln.order_line_id] || [];
+      const splits = splitRows
+        .map((row) => {
+          const qty = Math.min(Math.max(0, Number(row.qty || 0)), rem);
+          return {
+            order_line_id: dln.order_line_id,
+            quantity: qty,
+            invoice_number: row.invoiceNumber.trim() || null,
+            dc_number: row.dcNumber.trim() || null,
+            attachment_refs: {
+              ...(row.invoiceDocs.length > 0 ? { invoice: row.invoiceDocs } : {}),
+              ...(row.dcDocs.length > 0 ? { dc: row.dcDocs } : {}),
+            },
+          };
+        })
+        .filter((row) => row.quantity > 0);
+      const receiveQty = splits.reduce((sum, row) => sum + row.quantity, 0);
+      if (!(receiveQty > 1e-9)) continue;
+      if (receiveQty > rem + 1e-6) {
+        setError(`Split qty cannot exceed remaining GRN qty (${rem}) on a line`);
+        return;
+      }
+      if (splits.some((row) => !row.invoice_number)) {
+        setError("Enter an invoice number on every quantity split before recording GRN");
+        return;
+      }
+      lines.push({
+        order_line_id: dln.order_line_id,
+        receive_qty: receiveQty,
+        splits: splits.map((row) => ({
+          ...row,
+          attachment_refs:
+            row.attachment_refs && Object.keys(row.attachment_refs).length
+              ? row.attachment_refs
+              : null,
+        })),
+      });
+    }
+    if (!lines.length) {
+      setError("Nothing left to GRN on this dispatch wave");
+      return;
+    }
     setGrnBusyId(dispatch.id);
     setError(null);
     setNotice(null);
     try {
-      let po = await getPurchaseOrder(order.id);
-      const lineById = new Map((po.lines || []).map((ln) => [ln.id, ln]));
-      let any = false;
-      for (const dln of dispatch.lines || []) {
-        const rem = Number(dln.grn_remaining_qty ?? 0);
-        if (!(rem > 1e-9)) continue;
-        const line = lineById.get(dln.order_line_id);
-        if (!line) continue;
-        const saved = Number(line.quantity_received ?? 0);
-        const ordered = Number(line.quantity) || 0;
-        const next = Math.min(ordered, saved + rem);
-        const delta = next - saved;
-        if (!(delta > 1e-9)) continue;
-        const units = Math.floor(delta + 1e-9);
-        const serials = units > 0 ? Array.from({ length: units }, () => "NA") : [];
-        // Receive into inventory first. Billing / DC happen later from stock.
-        po = await updateLineReceipt(po.id, line.id, {
-          quantity_received: next,
-          grn_status: next + 1e-9 >= ordered ? "delivered" : "partial",
-          serial_numbers: serials,
-          billing: false,
-          billing_quantity: 0,
-          delivery_challan_quantity: 0,
-          vendor_dispatch_id: dispatch.id,
-        });
-        any = true;
-        for (const ln of po.lines || []) {
-          lineById.set(ln.id, ln);
-        }
-      }
-      if (!any) {
-        setError("Nothing left to GRN on this dispatch wave");
-        return;
-      }
+      const carrierRef =
+        draft.carrier === "by_hand"
+          ? draft.handName.trim()
+          : draft.carrier === "courier"
+            ? draft.lrAwb.trim()
+            : "";
+      const attachmentRefs = {
+        ...(draft.carrier ? { delivery_mode: draft.carrier } : {}),
+        ...(draft.carrier === "by_hand" && draft.handName.trim()
+          ? { hand_name: draft.handName.trim() }
+          : {}),
+        ...(draft.carrier === "courier" && draft.lrDoc ? { lr_awb: draft.lrDoc } : {}),
+      };
+      await recordScmDispatchGrn(order.id, dispatch.id, {
+        ...(draft.dispatchDate ? { dispatch_date: draft.dispatchDate } : {}),
+        ...(carrierRef ? { lr_awb_number: carrierRef } : {}),
+        ...(Object.keys(attachmentRefs).length ? { attachment_refs: attachmentRefs } : {}),
+        lines,
+      });
+      setGrnDrafts((prev) => {
+        const next = { ...prev };
+        delete next[dispatch.id];
+        return next;
+      });
       await load();
       const rows = await listProcurementInventory({
         orderId: order.id,
@@ -815,29 +816,21 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     );
   }, [activeIdx, rejected, poProcessStatus]);
 
-  function qtyDefaultsFromLines(lines: ScmFulfillmentLineState[]): Record<string, string> {
-    const next: Record<string, string> = {};
-    for (const ln of lines) {
-      next[ln.order_line_id] =
-        ln.remaining_to_dispatch > 0 ? String(ln.remaining_to_dispatch) : "0";
-    }
-    return next;
-  }
-
-  function resetVendorDispatchForm(lines?: ScmFulfillmentLineState[]) {
-    setDcNumber("");
-    setInvoiceNumber("");
-    setLrAwb("");
-    setDispatchCarrier("");
-    setHandCarrierName("");
-    setDcDoc(null);
-    setInvoiceDoc(null);
-    setLrDoc(null);
-    setDispatchDate("");
-    setEwayNotes("");
-    setTransportNotes("");
-    setDispatchFormKey((k) => k + 1);
-    setDispatchQtys(qtyDefaultsFromLines(lines || state?.lines || []));
+  function patchGrnDraft(dispatchId: string, patch: (prev: GrnWaveDraft) => GrnWaveDraft) {
+    setGrnDrafts((prev) => {
+      const current =
+        prev[dispatchId] ||
+        draftFromDispatch(
+          (state?.dispatches || []).find((d) => d.id === dispatchId) || {
+            id: dispatchId,
+            order_header_id: order.id,
+            sequence: 0,
+            status: "recorded",
+            lines: [],
+          },
+        );
+      return { ...prev, [dispatchId]: patch(current) };
+    });
   }
 
   async function runAction(label: string, fn: () => Promise<ScmFulfillmentState>) {
@@ -857,6 +850,28 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
       setBusy(false);
     }
   }
+
+  function readFilesAsDocs(
+    files: FileList | File[] | null,
+    onReady: (docs: GrnFileDoc[]) => void,
+  ) {
+    const list = files ? Array.from(files) : [];
+    if (list.length === 0) {
+      onReady([]);
+      return;
+    }
+    let pending = list.length;
+    const out: GrnFileDoc[] = [];
+    for (const file of list) {
+      readFileAsDoc(file, (doc) => {
+        if (doc) out.push(doc);
+        pending -= 1;
+        if (pending <= 0) onReady(out);
+      });
+    }
+  }
+
+  const MAX_GRN_DOCS = 10;
 
   function readFileAsDoc(
     file: File | null,
@@ -891,6 +906,18 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     });
   }
 
+  function remainingSplitCap(
+    splits: Array<{ qty: string }>,
+    splitIdx: number,
+    rem: number,
+  ): number {
+    const others = splits.reduce(
+      (sum, row, idx) => (idx === splitIdx ? sum : sum + (Number(row.qty) || 0)),
+      0,
+    );
+    return Math.max(0, rem - others);
+  }
+
   function clampReceivedQty(raw: string, maxQty: number): string {
     if (raw.trim() === "") return "";
     const n = Number(raw);
@@ -911,8 +938,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
               Fulfillment
             </h2>
             <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted-foreground">
-              Send PO to vendor, capture response, notify customer, record dispatch, GRN into
-              stock, then customer delivery and POD.
+              Record GRN into stock, then customer delivery and POD.
             </p>
           </div>
         </div>
@@ -954,23 +980,14 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
             {STEPS.map((step, idx) => {
               const done = !rejected && activeIdx > idx;
               const current = !rejected && activeIdx === idx;
-              const failed = rejected && idx === 1;
-              const vendorEddLabel = dateOnly(state?.expected_delivery_date);
-              const customerEddLabel = dateOnly(state?.customer_promised_delivery_date);
+              const failed = rejected && idx === 0;
               const customerDeliveryLabel = dateOnly(
                 String(state?.customer_delivery_meta?.delivery_date || ""),
               );
               const stepDetail =
-                step.id === "customer_mail" && (vendorEddLabel || customerEddLabel)
-                  ? [
-                      vendorEddLabel ? `Vendor ${displayDate(vendorEddLabel)}` : null,
-                      customerEddLabel ? `Customer ${displayDate(customerEddLabel)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : step.id === "delivery" && customerDeliveryLabel
-                    ? displayDate(customerDeliveryLabel)
-                    : null;
+                step.id === "delivery" && customerDeliveryLabel
+                  ? displayDate(customerDeliveryLabel)
+                  : null;
               return (
                 <li
                   key={step.id}
@@ -1007,26 +1024,8 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
           </ol>
         </div>
 
-        {dateOnly(state?.expected_delivery_date) ||
-        dateOnly(state?.customer_promised_delivery_date) ||
-        dateOnly(String(state?.customer_delivery_meta?.delivery_date || "")) ? (
+        {dateOnly(String(state?.customer_delivery_meta?.delivery_date || "")) ? (
           <dl className="grid gap-2 sm:grid-cols-3">
-            <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                Vendor EDD
-              </dt>
-              <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-                {displayDate(state?.expected_delivery_date)}
-              </dd>
-            </div>
-            <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
-              <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                Customer EDD
-              </dt>
-              <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-                {displayDate(state?.customer_promised_delivery_date)}
-              </dd>
-            </div>
             <div className="rounded-lg border border-border/60 bg-muted/15 px-3 py-2.5">
               <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                 Customer delivery
@@ -1044,168 +1043,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
           <p className="text-xs text-muted-foreground">Loading fulfillment…</p>
         ) : null}
 
-        {/* Step 1: Send PO */}
-        {stage === "awaiting_vendor_send" ? (
-          <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3.5 sm:p-4">
-            <h3 className="text-xs font-semibold tracking-tight text-foreground">
-              Send PO to vendor
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
-              Confirm after you have shared the PO with the vendor. This records the send step
-              and starts the acceptance wait — no email is sent from the app.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              className="h-9 cursor-pointer transition-colors duration-200"
-              onClick={() =>
-                void runAction("PO marked as sent to vendor", () => sendScmPoToVendor(order.id))
-              }
-            >
-              <Send className="mr-1.5 size-3.5" aria-hidden />
-              Send PO to vendor
-            </Button>
-          </div>
-        ) : null}
-
-        {/* Step 2: Vendor response → Accept (EDD + customer mail) or Reject (remark) */}
-        {stage === "awaiting_vendor_response" ? (
-          <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3.5 sm:p-4">
-            <h3 className="text-xs font-semibold tracking-tight text-foreground">
-              Vendor response
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
-              PO sent {displayDate(state?.po_sent_to_vendor_at)}. Choose accept or reject.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {vendorDecision !== "rejected" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={vendorDecision === "accepted" ? "default" : "outline"}
-                  disabled={busy}
-                  className="h-9 cursor-pointer transition-colors duration-200"
-                  onClick={() => {
-                    setVendorDecision("accepted");
-                    writeVendorDecisionChoice(order.id, "accepted");
-                    setError(null);
-                    setNotice(null);
-                  }}
-                >
-                  <Check className="mr-1.5 size-3.5" aria-hidden />
-                  Accept
-                </Button>
-              ) : null}
-              {vendorDecision !== "accepted" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={vendorDecision === "rejected" ? "default" : "outline"}
-                  disabled={busy}
-                  className="h-9 cursor-pointer transition-colors duration-200"
-                  onClick={() => {
-                    setVendorDecision("rejected");
-                    writeVendorDecisionChoice(order.id, "rejected");
-                    setError(null);
-                    setNotice(null);
-                  }}
-                >
-                  <XCircle className="mr-1.5 size-3.5" aria-hidden />
-                  Reject
-                </Button>
-              ) : null}
-            </div>
-
-            {vendorDecision === "accepted" ? (
-              <div className="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
-                <p className="text-[11px] text-muted-foreground">
-                  Enter the vendor EDD. Customer EDD is that date plus 4 days. Confirm after you
-                  have shared the update with the customer — no email is sent from the app.
-                </p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1.5">
-                    <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                      Vendor EDD
-                    </span>
-                    <Input
-                      type="date"
-                      value={vendorEdd}
-                      onChange={(e) => setVendorEdd(e.target.value)}
-                      disabled={busy}
-                      className="h-9 cursor-pointer text-[13px] transition-colors duration-200"
-                    />
-                  </label>
-                  <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
-                    <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                      Customer EDD
-                    </dt>
-                    <dd className="mt-1 text-sm font-semibold tabular-nums text-foreground">
-                      {vendorEdd ? addCalendarDays(vendorEdd, 4) : "—"}
-                    </dd>
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy || !vendorEdd}
-                  className="h-9 cursor-pointer transition-colors duration-200"
-                  onClick={() =>
-                    void runAction("Accepted — customer notice recorded", async () => {
-                      await recordScmVendorResponse(order.id, {
-                        status: "accepted",
-                        expected_delivery_date: vendorEdd,
-                      });
-                      return sendScmCustomerOrderProcessed(order.id);
-                    })
-                  }
-                >
-                  <Send className="mr-1.5 size-3.5" aria-hidden />
-                  Accept & mark customer notified
-                </Button>
-              </div>
-            ) : null}
-
-            {vendorDecision === "rejected" ? (
-              <div className="space-y-3 rounded-lg border border-red-200/70 bg-red-50/40 p-3">
-                <p className="text-[11px] text-red-900/80">
-                  Enter rejection remarks. The PO will stop at vendor rejected.
-                </p>
-                <label className="block space-y-1.5">
-                  <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                    Remarks (required)
-                  </span>
-                  <Textarea
-                    value={rejectRemark}
-                    onChange={(e) => setRejectRemark(e.target.value)}
-                    disabled={busy}
-                    rows={3}
-                    placeholder="Reason the vendor rejected this PO"
-                    className="cursor-text text-[13px] transition-colors duration-200"
-                  />
-                </label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || !rejectRemark.trim()}
-                  className="h-9 cursor-pointer border-red-300 text-red-800 transition-colors duration-200 hover:bg-red-50"
-                  onClick={() =>
-                    void runAction("PO rejected by vendor", () =>
-                      recordScmVendorResponse(order.id, {
-                        status: "rejected",
-                        remark: rejectRemark.trim(),
-                      }),
-                    )
-                  }
-                >
-                  <XCircle className="mr-1.5 size-3.5" aria-hidden />
-                  Confirm reject — PO rejected
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        {/* Vendor response was removed; keep a banner only if an older PO was rejected. */}
 
         {rejected ? (
           <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 sm:p-4">
@@ -1216,367 +1054,12 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
           </div>
         ) : null}
 
-        {/* Fallback if accept saved but customer mail not yet sent */}
-        {stage === "vendor_accepted" ? (
-          <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3.5 sm:p-4">
-            <h3 className="text-xs font-semibold tracking-tight text-foreground">
-              Customer order-processed notice
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
-              Confirm after you have shared the order-processed update with the customer. This
-              records the step only — no email is sent from the app.
-            </p>
-            <dl className="grid gap-2 sm:grid-cols-2">
-              <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
-                <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Vendor EDD
-                </dt>
-                <dd className="mt-1 text-sm font-semibold tabular-nums">
-                  {displayDate(state?.expected_delivery_date)}
-                </dd>
-              </div>
-              <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
-                <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  Customer EDD
-                </dt>
-                <dd className="mt-1 text-sm font-semibold tabular-nums">
-                  {displayDate(state?.customer_promised_delivery_date)}
-                </dd>
-              </div>
-            </dl>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              className="h-9 cursor-pointer transition-colors duration-200"
-              onClick={() =>
-                void runAction("Customer notice marked as sent", () =>
-                  sendScmCustomerOrderProcessed(order.id),
-                )
-              }
-            >
-              <Send className="mr-1.5 size-3.5" aria-hidden />
-              Mark customer notified
-            </Button>
-          </div>
-        ) : null}
-
-        {/* Step 4: Vendor dispatch — only while ordered qty remains to dispatch */}
-        {hasRemainingToDispatch &&
-          (stage === "customer_notified" ||
-            stage === "vendor_dispatch_recorded" ||
-            stage === "grn_in_stock" ||
-            stage === "customer_delivery_ready") ? (
-          <div className="space-y-3 rounded-xl border border-border/70 bg-background p-3.5 sm:p-4">
-            <h3 className="text-xs font-semibold tracking-tight text-foreground">
-              Vendor dispatch
-            </h3>
-            <p className="text-[11px] text-muted-foreground">
-              DC number, invoice, documents, and courier details are optional. Partial
-              receipts are allowed. After each wave this form resets until remaining qty
-              is 0.
-            </p>
-            <div key={dispatchFormKey} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  DC number
-                </span>
-                <Input
-                  value={dcNumber}
-                  onChange={(e) => setDcNumber(e.target.value)}
-                  disabled={busy}
-                  placeholder="Optional"
-                  className="h-9 text-[13px]"
-                />
-              </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  DC document
-                </span>
-                <Input
-                  type="file"
-                  accept=".pdf,image/*"
-                  disabled={busy}
-                  className="h-9 cursor-pointer text-[12px]"
-                  onChange={(e) =>
-                    readFileAsDoc(e.target.files?.[0] || null, setDcDoc)
-                  }
-                />
-                {dcDoc ? (
-                  <span className="block truncate text-[10px] text-muted-foreground">
-                    {dcDoc.file_name}
-                  </span>
-                ) : null}
-              </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Invoice number
-                </span>
-                <Input
-                  value={invoiceNumber}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
-                  disabled={busy}
-                  placeholder="Optional"
-                  className="h-9 text-[13px]"
-                />
-              </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Invoice document
-                </span>
-                <Input
-                  type="file"
-                  accept=".pdf,image/*"
-                  disabled={busy}
-                  className="h-9 cursor-pointer text-[12px]"
-                  onChange={(e) =>
-                    readFileAsDoc(e.target.files?.[0] || null, setInvoiceDoc)
-                  }
-                />
-                {invoiceDoc ? (
-                  <span className="block truncate text-[10px] text-muted-foreground">
-                    {invoiceDoc.file_name}
-                  </span>
-                ) : null}
-              </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Delivery
-                </span>
-                <select
-                  value={dispatchCarrier}
-                  disabled={busy}
-                  aria-label="Delivery by hand or courier"
-                  onChange={(e) => {
-                    const next = e.target.value as DispatchCarrierMode;
-                    setDispatchCarrier(next === "by_hand" || next === "courier" ? next : "");
-                    if (next !== "courier") {
-                      setLrAwb("");
-                      setLrDoc(null);
-                    }
-                    if (next !== "by_hand") setHandCarrierName("");
-                  }}
-                  className="h-9 w-full cursor-pointer rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="">Select…</option>
-                  <option value="by_hand">By hand</option>
-                  <option value="courier">Courier</option>
-                </select>
-              </label>
-              {dispatchCarrier === "by_hand" ? (
-                <label className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                    Name
-                  </span>
-                  <Input
-                    value={handCarrierName}
-                    onChange={(e) => setHandCarrierName(e.target.value)}
-                    disabled={busy}
-                    placeholder="Optional — person carrying the shipment"
-                    className="h-9 text-[13px]"
-                  />
-                </label>
-              ) : null}
-              {dispatchCarrier === "courier" ? (
-                <>
-                  <label className="space-y-1.5">
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                      AWB / LR
-                    </span>
-                    <Input
-                      value={lrAwb}
-                      onChange={(e) => setLrAwb(e.target.value)}
-                      disabled={busy}
-                      placeholder="Optional AWB or LR number"
-                      className="h-9 text-[13px]"
-                    />
-                  </label>
-                  <label className="space-y-1.5">
-                    <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                      AWB / LR document
-                    </span>
-                    <Input
-                      type="file"
-                      accept=".pdf,image/*"
-                      disabled={busy}
-                      className="h-9 cursor-pointer text-[12px]"
-                      onChange={(e) =>
-                        readFileAsDoc(e.target.files?.[0] || null, setLrDoc)
-                      }
-                    />
-                    {lrDoc ? (
-                      <span className="block truncate text-[10px] text-muted-foreground">
-                        {lrDoc.file_name}
-                      </span>
-                    ) : null}
-                  </label>
-                </>
-              ) : null}
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Dispatch date
-                </span>
-                <Input
-                  type="date"
-                  value={dispatchDate}
-                  onChange={(e) => setDispatchDate(e.target.value)}
-                  disabled={busy}
-                  className="h-9 cursor-pointer text-[13px]"
-                />
-              </label>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  E-way notes
-                </span>
-                <Input
-                  value={ewayNotes}
-                  onChange={(e) => setEwayNotes(e.target.value)}
-                  disabled={busy}
-                  className="h-9 text-[13px]"
-                />
-              </label>
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground uppercase">
-                  Transport notes
-                </span>
-                <Input
-                  value={transportNotes}
-                  onChange={(e) => setTransportNotes(e.target.value)}
-                  disabled={busy}
-                  className="h-9 text-[13px]"
-                />
-              </label>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-border/60">
-              <table className="min-w-full text-left text-[12px]">
-                <thead className="bg-muted/40 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  <tr>
-                    <th className="px-3 py-2">Product</th>
-                    <th className="px-3 py-2 text-right">Ordered</th>
-                    <th className="px-3 py-2 text-right">Received qty</th>
-                    <th className="px-3 py-2 text-right">Remaining qty</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(state?.lines || []).map((ln) => {
-                    const maxQty = Math.max(0, Number(ln.remaining_to_dispatch) || 0);
-                    return (
-                      <tr key={ln.order_line_id} className="border-t border-border/50">
-                        <td className="px-3 py-2 font-medium text-foreground">
-                          {ln.product_name || ln.product_code || ln.order_line_id}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{ln.ordered_qty}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{ln.dispatched_qty}</td>
-                        <td className="px-3 py-2 text-right">
-                          <Input
-                            type="number"
-                            min={0}
-                            max={maxQty}
-                            step="1"
-                            value={dispatchQtys[ln.order_line_id] ?? "0"}
-                            disabled={busy || maxQty <= 0}
-                            onChange={(e) =>
-                              setDispatchQtys((prev) => ({
-                                ...prev,
-                                [ln.order_line_id]: clampReceivedQty(e.target.value, maxQty),
-                              }))
-                            }
-                            className="ml-auto h-8 w-24 text-right text-[12px]"
-                            aria-label={`Remaining qty (max ${maxQty})`}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              className="h-9 cursor-pointer transition-colors duration-200"
-              onClick={() => {
-                const lines = (state?.lines || [])
-                  .map((ln) => {
-                    const maxQty = Math.max(0, Number(ln.remaining_to_dispatch) || 0);
-                    const qty = Math.min(
-                      Math.max(0, Number(dispatchQtys[ln.order_line_id] || 0)),
-                      maxQty,
-                    );
-                    return { order_line_id: ln.order_line_id, dispatch_qty: qty };
-                  })
-                  .filter((ln) => ln.dispatch_qty > 0);
-                if (!lines.length) {
-                  setError("Enter received qty for at least one line (≤ ordered qty)");
-                  return;
-                }
-                void (async () => {
-                  const dc = dcNumber.trim();
-                  const invoice = invoiceNumber.trim();
-                  const carrierRef =
-                    dispatchCarrier === "by_hand"
-                      ? handCarrierName.trim()
-                      : dispatchCarrier === "courier"
-                        ? lrAwb.trim()
-                        : "";
-                  const eway = ewayNotes.trim();
-                  const transport = transportNotes.trim();
-                  const attachmentRefs = {
-                    ...(dispatchCarrier ? { delivery_mode: dispatchCarrier } : {}),
-                    ...(dispatchCarrier === "by_hand" && handCarrierName.trim()
-                      ? { hand_name: handCarrierName.trim() }
-                      : {}),
-                    ...(dcDoc ? { dc: dcDoc } : {}),
-                    ...(invoiceDoc ? { invoice: invoiceDoc } : {}),
-                    ...(dispatchCarrier === "courier" && lrDoc ? { lr_awb: lrDoc } : {}),
-                  };
-                  const row = await runAction("Vendor dispatch recorded", () =>
-                    createScmVendorDispatch(order.id, {
-                      ...(dc ? { dc_number: dc } : {}),
-                      ...(invoice ? { invoice_number: invoice } : {}),
-                      ...(carrierRef ? { lr_awb_number: carrierRef } : {}),
-                      ...(dispatchDate ? { dispatch_date: dispatchDate } : {}),
-                      ...(eway ? { eway_notes: eway } : {}),
-                      ...(transport ? { transport_notes: transport } : {}),
-                      ...(Object.keys(attachmentRefs).length
-                        ? { attachment_refs: attachmentRefs }
-                        : {}),
-                      lines,
-                    }),
-                  );
-                  if (row) {
-                    resetVendorDispatchForm(row.lines);
-                    const remaining = (row.lines || []).reduce(
-                      (sum, ln) => sum + Number(ln.remaining_to_dispatch || 0),
-                      0,
-                    );
-                    if (remaining > 1e-9) {
-                      setNotice(
-                        `Wave saved. Remaining qty ${remaining} — enter the next vendor dispatch details.`,
-                      );
-                    } else {
-                      setNotice("All ordered qty recorded. Proceed to GRN.");
-                    }
-                  }
-                })();
-              }}
-            >
-              <Truck className="mr-1.5 size-3.5" aria-hidden />
-              Record vendor dispatch
-            </Button>
-          </div>
-        ) : null}
-
         {/* Always keep dispatch/GRN history visible once waves exist */}
         {(state?.dispatches || []).length > 0 ? (
           <div className="rounded-xl border border-border/70 bg-muted/10 p-3.5 text-xs sm:p-4">
-            <h3 className="text-xs font-semibold text-foreground">Dispatch &amp; GRN history</h3>
+            <h3 className="text-xs font-semibold text-foreground">GRN history</h3>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Each vendor dispatch wave stays here for reference. Record GRN posts that
-              wave into stock; download the GRN PDF when ready.
+              Record GRN into stock for each wave, then download the GRN PDF when ready.
             </p>
             <ul className="mt-3 space-y-3">
               {(state?.dispatches || []).map((d) => {
@@ -1603,6 +1086,13 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                     ? activeBatches.filter((b) => grnSet.has(String(b.grn_number || "").trim()))
                     : [];
                 const waveBatches = byDispatchId.length > 0 ? byDispatchId : byGrnNumber;
+                const waveDraft = grnDrafts[d.id] || draftFromDispatch(d);
+                const lineName = (lineId: string) =>
+                  (state?.lines || []).find((ln) => ln.order_line_id === lineId)
+                    ?.product_name ||
+                  (state?.lines || []).find((ln) => ln.order_line_id === lineId)
+                    ?.product_code ||
+                  lineId;
                 return (
                   <li
                     key={d.id}
@@ -1629,29 +1119,21 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                       </Badge>
                     </div>
 
-                    <dl className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
-                        <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          Delivery challan (DC)
-                        </dt>
-                        <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-foreground">
-                          {d.dc_number || "—"}
-                        </dd>
-                      </div>
-                      <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
-                        <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-                          Vendor invoice
-                        </dt>
-                        <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-foreground">
-                          {d.invoice_number || "—"}
-                        </dd>
-                      </div>
+                    <dl className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
                         <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
                           Delivery
                         </dt>
                         <dd className="mt-0.5 text-[13px] font-semibold text-foreground">
                           {dispatchDeliverySummary(d)}
+                        </dd>
+                      </div>
+                      <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
+                        <dt className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                          Dispatch date
+                        </dt>
+                        <dd className="mt-0.5 text-[13px] font-semibold tabular-nums text-foreground">
+                          {displayDate(d.dispatch_date)}
                         </dd>
                       </div>
                       <div className="rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
@@ -1789,8 +1271,571 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                       )}
                     </div>
 
+                    {(d.document_splits || []).length > 0 ? (
+                      <div className="mt-3 overflow-x-auto rounded-lg border border-border/60">
+                        <p className="bg-muted/40 px-3 py-2 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                          Invoice / DC splits
+                        </p>
+                        <table className="min-w-full text-left text-[12px]">
+                          <thead className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                            <tr>
+                              <th className="px-3 py-1.5">Product</th>
+                              <th className="px-3 py-1.5 text-right">Qty</th>
+                              <th className="px-3 py-1.5">Invoice</th>
+                              <th className="px-3 py-1.5">DC</th>
+                              <th className="px-3 py-1.5">Docs</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(d.document_splits || []).map((split) => (
+                              <tr key={split.id} className="border-t border-border/50">
+                                <td className="px-3 py-1.5">
+                                  {split.product_name || lineName(split.order_line_id)}
+                                </td>
+                                <td className="px-3 py-1.5 text-right tabular-nums">
+                                  {split.quantity}
+                                </td>
+                                <td className="px-3 py-1.5 tabular-nums">
+                                  {split.invoice_number || "—"}
+                                </td>
+                                <td className="px-3 py-1.5 tabular-nums">
+                                  {split.dc_number || "—"}
+                                </td>
+                                <td className="px-3 py-1.5 text-[11px] text-muted-foreground">
+                                  {[
+                                    ...(split.invoice_file_names?.length
+                                      ? split.invoice_file_names
+                                      : split.invoice_file_name
+                                        ? [split.invoice_file_name]
+                                        : []),
+                                    ...(split.dc_file_names?.length
+                                      ? split.dc_file_names
+                                      : split.dc_file_name
+                                        ? [split.dc_file_name]
+                                        : []),
+                                  ].join(", ") || "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+
                     {!grnDone ? (
-                      <div className="mt-3">
+                      <div className="mt-3 space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
+                        <p className="text-[11px] font-semibold text-foreground">
+                          Record GRN — invoice / DC per quantity
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          <label className="space-y-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                              Delivery
+                            </span>
+                            <select
+                              value={waveDraft.carrier}
+                              disabled={busy || grnBusyId !== null}
+                              aria-label="Delivery by hand or courier"
+                              onChange={(e) => {
+                                const next = e.target.value as DispatchCarrierMode;
+                                patchGrnDraft(d.id, (prev) => ({
+                                  ...prev,
+                                  carrier:
+                                    next === "by_hand" || next === "courier" ? next : "",
+                                  lrAwb: next === "courier" ? prev.lrAwb : "",
+                                  lrDoc: next === "courier" ? prev.lrDoc : null,
+                                  handName: next === "by_hand" ? prev.handName : "",
+                                }));
+                              }}
+                              className="h-9 w-full cursor-pointer rounded-md border border-input bg-background px-2.5 text-[13px] text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <option value="">Select…</option>
+                              <option value="by_hand">By hand</option>
+                              <option value="courier">Courier</option>
+                            </select>
+                          </label>
+                          {waveDraft.carrier === "by_hand" ? (
+                            <label className="space-y-1.5">
+                              <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                                Name
+                              </span>
+                              <Input
+                                value={waveDraft.handName}
+                                disabled={busy || grnBusyId !== null}
+                                onChange={(e) =>
+                                  patchGrnDraft(d.id, (prev) => ({
+                                    ...prev,
+                                    handName: e.target.value,
+                                  }))
+                                }
+                                className="h-9 text-[13px]"
+                              />
+                            </label>
+                          ) : null}
+                          {waveDraft.carrier === "courier" ? (
+                            <>
+                              <label className="space-y-1.5">
+                                <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                                  AWB / LR
+                                </span>
+                                <Input
+                                  value={waveDraft.lrAwb}
+                                  disabled={busy || grnBusyId !== null}
+                                  onChange={(e) =>
+                                    patchGrnDraft(d.id, (prev) => ({
+                                      ...prev,
+                                      lrAwb: e.target.value,
+                                    }))
+                                  }
+                                  className="h-9 text-[13px]"
+                                />
+                              </label>
+                              <label className="space-y-1.5">
+                                <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                                  AWB / LR document
+                                </span>
+                                <Input
+                                  type="file"
+                                  accept=".pdf,image/*"
+                                  disabled={busy || grnBusyId !== null}
+                                  className="h-9 cursor-pointer text-[12px]"
+                                  onChange={(e) =>
+                                    readFileAsDoc(e.target.files?.[0] || null, (doc) =>
+                                      patchGrnDraft(d.id, (prev) => ({
+                                        ...prev,
+                                        lrDoc: doc,
+                                      })),
+                                    )
+                                  }
+                                />
+                              </label>
+                            </>
+                          ) : null}
+                          <label className="space-y-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground uppercase">
+                              Dispatch date
+                            </span>
+                            <Input
+                              type="date"
+                              value={waveDraft.dispatchDate}
+                              disabled={busy || grnBusyId !== null}
+                              onChange={(e) =>
+                                patchGrnDraft(d.id, (prev) => ({
+                                  ...prev,
+                                  dispatchDate: e.target.value,
+                                }))
+                              }
+                              className="h-9 cursor-pointer text-[13px]"
+                            />
+                          </label>
+                        </div>
+                        {(d.lines || []).map((dln) => {
+                          const rem = Math.max(0, Number(dln.grn_remaining_qty ?? 0));
+                          if (!(rem > 1e-9)) return null;
+                          const splits = waveDraft.splits[dln.order_line_id] || [
+                            emptyGrnSplit(rem, `${d.id}:${dln.order_line_id}:0`),
+                          ];
+                          const splitSum = splits.reduce(
+                            (sum, row) => sum + (Number(row.qty) || 0),
+                            0,
+                          );
+                          return (
+                            <div
+                              key={dln.id}
+                              className="space-y-2 rounded-md border border-border/50 bg-background p-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-[12px] font-semibold text-foreground">
+                                  {lineName(dln.order_line_id)}
+                                  <span className="ml-2 font-normal text-muted-foreground">
+                                    Remaining {rem} · split total {splitSum}
+                                  </span>
+                                </p>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy || grnBusyId !== null}
+                                  className="h-7 cursor-pointer gap-1 px-2 text-[11px] transition-colors duration-200"
+                                  onClick={() =>
+                                    patchGrnDraft(d.id, (prev) => ({
+                                      ...prev,
+                                      splits: {
+                                        ...prev.splits,
+                                        [dln.order_line_id]: [
+                                          ...(prev.splits[dln.order_line_id] || splits),
+                                          emptyGrnSplit(
+                                            0,
+                                            `${d.id}:${dln.order_line_id}:${Date.now()}`,
+                                          ),
+                                        ],
+                                      },
+                                    }))
+                                  }
+                                >
+                                  <Plus className="size-3.5" aria-hidden />
+                                  Add invoice split
+                                </Button>
+                              </div>
+                              {splits.map((split, splitIdx) => {
+                                const qtyCap = remainingSplitCap(splits, splitIdx, rem);
+                                return (
+                                <div
+                                  key={split.key}
+                                  className="grid gap-2 rounded-md border border-border/40 p-2 sm:grid-cols-2 lg:grid-cols-6"
+                                >
+                                  <label className="space-y-1">
+                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                                      Qty
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="outline"
+                                        disabled={busy || grnBusyId !== null}
+                                        className="size-8 cursor-pointer"
+                                        aria-label="Decrease quantity"
+                                        onClick={() =>
+                                          patchGrnDraft(d.id, (prev) => {
+                                            const rows =
+                                              prev.splits[dln.order_line_id] || splits;
+                                            return {
+                                              ...prev,
+                                              splits: {
+                                                ...prev.splits,
+                                                [dln.order_line_id]: rows.map((row, idx) =>
+                                                  idx === splitIdx
+                                                    ? {
+                                                        ...row,
+                                                        qty: String(
+                                                          Math.max(0, Number(row.qty || 0) - 1),
+                                                        ),
+                                                      }
+                                                    : row,
+                                                ),
+                                              },
+                                            };
+                                          })
+                                        }
+                                      >
+                                        <Minus className="size-3.5" aria-hidden />
+                                      </Button>
+                                      <Input
+                                        type="number"
+                                        min={0}
+                                        max={qtyCap}
+                                        step="1"
+                                        value={split.qty}
+                                        disabled={busy || grnBusyId !== null}
+                                        onChange={(e) =>
+                                          patchGrnDraft(d.id, (prev) => {
+                                            const rows =
+                                              prev.splits[dln.order_line_id] || splits;
+                                            const cap = remainingSplitCap(rows, splitIdx, rem);
+                                            return {
+                                              ...prev,
+                                              splits: {
+                                                ...prev.splits,
+                                                [dln.order_line_id]: rows.map((row, idx) =>
+                                                  idx === splitIdx
+                                                    ? {
+                                                        ...row,
+                                                        qty: clampReceivedQty(
+                                                          e.target.value,
+                                                          cap,
+                                                        ),
+                                                      }
+                                                    : row,
+                                                ),
+                                              },
+                                            };
+                                          })
+                                        }
+                                        className="h-8 text-right text-[12px]"
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="outline"
+                                        disabled={
+                                          busy ||
+                                          grnBusyId !== null ||
+                                          Number(split.qty || 0) >= qtyCap
+                                        }
+                                        className="size-8 cursor-pointer"
+                                        aria-label="Increase quantity"
+                                        onClick={() =>
+                                          patchGrnDraft(d.id, (prev) => {
+                                            const rows =
+                                              prev.splits[dln.order_line_id] || splits;
+                                            const cap = remainingSplitCap(rows, splitIdx, rem);
+                                            return {
+                                              ...prev,
+                                              splits: {
+                                                ...prev.splits,
+                                                [dln.order_line_id]: rows.map((row, idx) =>
+                                                  idx === splitIdx
+                                                    ? {
+                                                        ...row,
+                                                        qty: clampReceivedQty(
+                                                          String(Number(row.qty || 0) + 1),
+                                                          cap,
+                                                        ),
+                                                      }
+                                                    : row,
+                                                ),
+                                              },
+                                            };
+                                          })
+                                        }
+                                      >
+                                        <Plus className="size-3.5" aria-hidden />
+                                      </Button>
+                                    </div>
+                                  </label>
+                                  <label className="space-y-1">
+                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                                      Invoice number
+                                    </span>
+                                    <Input
+                                      value={split.invoiceNumber}
+                                      disabled={busy || grnBusyId !== null}
+                                      onChange={(e) =>
+                                        patchGrnDraft(d.id, (prev) => ({
+                                          ...prev,
+                                          splits: {
+                                            ...prev.splits,
+                                            [dln.order_line_id]: (
+                                              prev.splits[dln.order_line_id] || splits
+                                            ).map((row, idx) =>
+                                              idx === splitIdx
+                                                ? { ...row, invoiceNumber: e.target.value }
+                                                : row,
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className="h-8 text-[12px]"
+                                    />
+                                  </label>
+                                  <label className="space-y-1">
+                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                                      Invoice document
+                                    </span>
+                                    <Input
+                                      type="file"
+                                      accept=".pdf,image/*"
+                                      multiple
+                                      disabled={busy || grnBusyId !== null}
+                                      className="h-8 cursor-pointer text-[11px]"
+                                      onChange={(e) => {
+                                        const picked = e.target.files;
+                                        e.target.value = "";
+                                        readFilesAsDocs(picked, (docs) => {
+                                          if (docs.length === 0) return;
+                                          patchGrnDraft(d.id, (prev) => ({
+                                            ...prev,
+                                            splits: {
+                                              ...prev.splits,
+                                              [dln.order_line_id]: (
+                                                prev.splits[dln.order_line_id] || splits
+                                              ).map((row, idx) =>
+                                                idx === splitIdx
+                                                  ? {
+                                                      ...row,
+                                                      invoiceDocs: [
+                                                        ...row.invoiceDocs,
+                                                        ...docs,
+                                                      ].slice(0, MAX_GRN_DOCS),
+                                                    }
+                                                  : row,
+                                              ),
+                                            },
+                                          }));
+                                        });
+                                      }}
+                                    />
+                                    {split.invoiceDocs.length > 0 ? (
+                                      <ul className="space-y-0.5">
+                                        {split.invoiceDocs.map((doc, docIdx) => (
+                                          <li
+                                            key={`${doc.file_name}-${docIdx}`}
+                                            className="flex items-center justify-between gap-1 text-[10px] text-foreground"
+                                          >
+                                            <span className="min-w-0 truncate">{doc.file_name}</span>
+                                            <button
+                                              type="button"
+                                              className="shrink-0 cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
+                                              disabled={busy || grnBusyId !== null}
+                                              onClick={() =>
+                                                patchGrnDraft(d.id, (prev) => ({
+                                                  ...prev,
+                                                  splits: {
+                                                    ...prev.splits,
+                                                    [dln.order_line_id]: (
+                                                      prev.splits[dln.order_line_id] || splits
+                                                    ).map((row, idx) =>
+                                                      idx === splitIdx
+                                                        ? {
+                                                            ...row,
+                                                            invoiceDocs: row.invoiceDocs.filter(
+                                                              (_, i) => i !== docIdx,
+                                                            ),
+                                                          }
+                                                        : row,
+                                                    ),
+                                                  },
+                                                }))
+                                              }
+                                            >
+                                              Remove
+                                            </button>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : (
+                                      <p className="text-[10px] text-muted-foreground">
+                                        Multiple PDFs or images allowed
+                                      </p>
+                                    )}
+                                  </label>
+                                  <label className="space-y-1">
+                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                                      DC number
+                                    </span>
+                                    <Input
+                                      value={split.dcNumber}
+                                      disabled={busy || grnBusyId !== null}
+                                      onChange={(e) =>
+                                        patchGrnDraft(d.id, (prev) => ({
+                                          ...prev,
+                                          splits: {
+                                            ...prev.splits,
+                                            [dln.order_line_id]: (
+                                              prev.splits[dln.order_line_id] || splits
+                                            ).map((row, idx) =>
+                                              idx === splitIdx
+                                                ? { ...row, dcNumber: e.target.value }
+                                                : row,
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className="h-8 text-[12px]"
+                                    />
+                                  </label>
+                                  <label className="space-y-1">
+                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
+                                      DC document
+                                    </span>
+                                    <Input
+                                      type="file"
+                                      accept=".pdf,image/*"
+                                      multiple
+                                      disabled={busy || grnBusyId !== null}
+                                      className="h-8 cursor-pointer text-[11px]"
+                                      onChange={(e) => {
+                                        const picked = e.target.files;
+                                        e.target.value = "";
+                                        readFilesAsDocs(picked, (docs) => {
+                                          if (docs.length === 0) return;
+                                          patchGrnDraft(d.id, (prev) => ({
+                                            ...prev,
+                                            splits: {
+                                              ...prev.splits,
+                                              [dln.order_line_id]: (
+                                                prev.splits[dln.order_line_id] || splits
+                                              ).map((row, idx) =>
+                                                idx === splitIdx
+                                                  ? {
+                                                      ...row,
+                                                      dcDocs: [...row.dcDocs, ...docs].slice(
+                                                        0,
+                                                        MAX_GRN_DOCS,
+                                                      ),
+                                                    }
+                                                  : row,
+                                              ),
+                                            },
+                                          }));
+                                        });
+                                      }}
+                                    />
+                                    {split.dcDocs.length > 0 ? (
+                                      <ul className="space-y-0.5">
+                                        {split.dcDocs.map((doc, docIdx) => (
+                                          <li
+                                            key={`${doc.file_name}-${docIdx}`}
+                                            className="flex items-center justify-between gap-1 text-[10px] text-foreground"
+                                          >
+                                            <span className="min-w-0 truncate">{doc.file_name}</span>
+                                            <button
+                                              type="button"
+                                              className="shrink-0 cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
+                                              disabled={busy || grnBusyId !== null}
+                                              onClick={() =>
+                                                patchGrnDraft(d.id, (prev) => ({
+                                                  ...prev,
+                                                  splits: {
+                                                    ...prev.splits,
+                                                    [dln.order_line_id]: (
+                                                      prev.splits[dln.order_line_id] || splits
+                                                    ).map((row, idx) =>
+                                                      idx === splitIdx
+                                                        ? {
+                                                            ...row,
+                                                            dcDocs: row.dcDocs.filter(
+                                                              (_, i) => i !== docIdx,
+                                                            ),
+                                                          }
+                                                        : row,
+                                                    ),
+                                                  },
+                                                }))
+                                              }
+                                            >
+                                              Remove
+                                            </button>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : (
+                                      <p className="text-[10px] text-muted-foreground">
+                                        Multiple PDFs or images allowed
+                                      </p>
+                                    )}
+                                  </label>
+                                  <div className="flex items-end">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={
+                                        busy || grnBusyId !== null || splits.length <= 1
+                                      }
+                                      className="h-8 cursor-pointer text-destructive transition-colors duration-200"
+                                      onClick={() =>
+                                        patchGrnDraft(d.id, (prev) => ({
+                                          ...prev,
+                                          splits: {
+                                            ...prev.splits,
+                                            [dln.order_line_id]: (
+                                              prev.splits[dln.order_line_id] || splits
+                                            ).filter((_, idx) => idx !== splitIdx),
+                                          },
+                                        }))
+                                      }
+                                    >
+                                      Remove
+                                    </Button>
+                                  </div>
+                                </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
                         <Button
                           type="button"
                           size="sm"

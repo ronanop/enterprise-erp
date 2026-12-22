@@ -1,7 +1,7 @@
 """Post-issue PO fulfillment workflow for CRM and inventory-initiated POs.
 
-Stages: send PO → vendor response → customer order-processed mail → vendor
-dispatch → GRN (capped by dispatch) → customer delivery / share / POD.
+Stages: GRN into stock (dispatch qty is implied from remaining PO qty) →
+customer delivery / share / POD.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from core.config import get_settings, settings
 from core.exceptions import ConflictException, NotFoundException, ValidationException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
@@ -25,7 +24,9 @@ from modules.procurement.models.receipt_batch import (
     ProcOrderReceiptBatch,
     ProcOrderReceiptBatchLine,
 )
+from modules.procurement.models.grn_doc_split import ProcGrnDocSplit
 from modules.procurement.models.vendor_dispatch import ProcVendorDispatch, ProcVendorDispatchLine
+from modules.procurement.service.vendor_snapshot import vendor_print_fields
 from modules.procurement.repository.base import utcnow
 from modules.procurement.service.procurement_scope_validator import ProcurementScopeValidator
 from modules.procurement.service.scm_delivery_notification_service import (
@@ -51,8 +52,17 @@ _LIVE_STATUSES = {
     OrderStatus.CLOSED.value,
 }
 
-# Stages at which GRN is allowed (after customer order-processed + dispatch).
+# Early send / vendor / EDD / dispatch steps are skipped; GRN is the first action.
+_SKIP_TO_GRN_STAGES = {
+    STAGE_AWAITING_VENDOR_SEND,
+    STAGE_AWAITING_VENDOR_RESPONSE,
+    STAGE_VENDOR_ACCEPTED,
+    STAGE_CUSTOMER_NOTIFIED,
+}
+
+# Stages at which GRN is allowed.
 _GRN_UNLOCK_STAGES = {
+    *_SKIP_TO_GRN_STAGES,
     STAGE_VENDOR_DISPATCH_RECORDED,
     STAGE_GRN_IN_STOCK,
     STAGE_CUSTOMER_DELIVERY_READY,
@@ -99,9 +109,72 @@ class ScmFulfillmentService:
         if stage:
             return stage
         if order.status in _LIVE_STATUSES and self._fulfillment_eligible(order):
-            order.fulfillment_stage = STAGE_AWAITING_VENDOR_SEND
-            return STAGE_AWAITING_VENDOR_SEND
-        return STAGE_AWAITING_VENDOR_SEND
+            order.fulfillment_stage = STAGE_VENDOR_DISPATCH_RECORDED
+            return STAGE_VENDOR_DISPATCH_RECORDED
+        return STAGE_VENDOR_DISPATCH_RECORDED
+
+    def _ensure_open_grn_wave(self, ctx: TenantContext, order: ProcOrderHeader) -> None:
+        """Skip send/response/EDD/dispatch: open a remaining-qty wave so GRN can start."""
+        if not self._fulfillment_eligible(order) or order.status not in _LIVE_STATUSES:
+            return
+        stage = self._ensure_stage(order)
+        if stage == STAGE_VENDOR_REJECTED:
+            return
+        if stage in _SKIP_TO_GRN_STAGES:
+            order.fulfillment_stage = STAGE_VENDOR_DISPATCH_RECORDED
+            order.updated_by = ctx.user_id
+            order.updated_at = utcnow()
+            self._db.flush()
+        already = self._dispatched_qty_by_line(order.id)
+        parsed: list[tuple[ProcOrderLine, Decimal]] = []
+        for ln in order.lines or []:
+            if getattr(ln, "is_deleted", False):
+                continue
+            remaining = Decimal(str(ln.quantity or 0)) - already.get(ln.id, Decimal("0"))
+            if remaining > Decimal("0.0001"):
+                parsed.append((ln, remaining))
+        if not parsed:
+            return
+        next_seq = (
+            self._db.scalar(
+                select(func.coalesce(func.max(ProcVendorDispatch.sequence), 0)).where(
+                    ProcVendorDispatch.order_header_id == order.id,
+                    ProcVendorDispatch.is_deleted.is_(False),
+                )
+            )
+            or 0
+        ) + 1
+        header = ProcVendorDispatch(
+            id=uuid4(),
+            tenant_id=ctx.tenant_id,
+            company_id=order.company_id,
+            branch_id=order.branch_id,
+            order_header_id=order.id,
+            sequence=int(next_seq),
+            status="recorded",
+            created_by=ctx.user_id,
+            updated_by=ctx.user_id,
+        )
+        self._db.add(header)
+        self._db.flush()
+        for line, qty in parsed:
+            self._db.add(
+                ProcVendorDispatchLine(
+                    id=uuid4(),
+                    tenant_id=ctx.tenant_id,
+                    company_id=order.company_id,
+                    branch_id=order.branch_id,
+                    dispatch_id=header.id,
+                    order_line_id=line.id,
+                    dispatch_qty=float(qty),
+                    created_by=ctx.user_id,
+                    updated_by=ctx.user_id,
+                )
+            )
+        order.fulfillment_stage = STAGE_VENDOR_DISPATCH_RECORDED
+        order.updated_by = ctx.user_id
+        order.updated_at = utcnow()
+        self._db.flush()
 
     def _customer(self, ctx: TenantContext, order: ProcOrderHeader) -> dict[str, Any]:
         fallback_name = (getattr(order, "customer_name", None) or "").strip() or None
@@ -120,9 +193,12 @@ class ScmFulfillmentService:
             vendor = self._master.get_vendor(ctx, order.vendor_id)
         except (NotFoundException, ConflictException):
             return {}
+        snapshot = vendor_print_fields(vendor)
         return {
             "email": (getattr(vendor, "email", None) or "").strip() or None,
-            "vendor_name": getattr(vendor, "vendor_name", None),
+            "vendor_name": snapshot.get("vendor_name"),
+            "vendor_gstin": snapshot.get("vendor_gstin"),
+            "vendor_address": snapshot.get("vendor_address"),
         }
 
     def _dispatched_qty_by_line(self, order_id: UUID) -> dict[UUID, Decimal]:
@@ -209,7 +285,12 @@ class ScmFulfillmentService:
             ).all()
         )
 
-    def _serialize_dispatch(self, row: ProcVendorDispatch) -> dict[str, Any]:
+    def _serialize_dispatch(
+        self,
+        row: ProcVendorDispatch,
+        *,
+        product_names: dict[UUID, str | None] | None = None,
+    ) -> dict[str, Any]:
         grn_by_line = self._grn_qty_by_line_for_dispatch(row.id)
         lines_out: list[dict[str, Any]] = []
         dispatch_total = Decimal("0")
@@ -241,6 +322,7 @@ class ScmFulfillmentService:
             row.status = "grn_done"
         elif grn_status != "done" and row.status == "grn_done":
             row.status = "recorded"
+        names = product_names or {}
         return {
             "id": row.id,
             "order_header_id": row.order_header_id,
@@ -259,15 +341,20 @@ class ScmFulfillmentService:
             "grn_numbers": self._grn_numbers_for_dispatch(row.id),
             "created_at": row.created_at,
             "lines": lines_out,
+            "document_splits": [
+                self.serialize_doc_split(split, product_name=names.get(split.order_line_id))
+                for split in self.list_doc_splits(
+                    order_header_id=row.order_header_id,
+                    vendor_dispatch_id=row.id,
+                )
+            ],
         }
 
     def get_fulfillment(self, ctx: TenantContext, order_id: UUID) -> dict[str, Any]:
         order = self._require_order(ctx, order_id)
-        stage = (
-            self._ensure_stage(order) if self._fulfillment_eligible(order) else None
-        )
-        if stage and not getattr(order, "fulfillment_stage", None):
-            self._db.flush()
+        if self._fulfillment_eligible(order):
+            self._ensure_open_grn_wave(ctx, order)
+        stage = getattr(order, "fulfillment_stage", None)
         dispatched = self._dispatched_qty_by_line(order.id)
         lines = []
         for ln in order.lines or []:
@@ -314,7 +401,14 @@ class ScmFulfillmentService:
             "customer_email": customer.get("email"),
             "customer_name": customer.get("customer_name") or customer.get("account_name"),
             "lines": lines,
-            "dispatches": [self._serialize_dispatch(d) for d in self._list_dispatches(order.id)],
+            "dispatches": [
+                self._serialize_dispatch(d, product_names={
+                    ln.id: (ln.product_name or ln.product_code)
+                    for ln in (order.lines or [])
+                    if not getattr(ln, "is_deleted", False)
+                })
+                for d in self._list_dispatches(order.id)
+            ],
         }
 
     # -- stage actions ------------------------------------------------------
@@ -436,13 +530,13 @@ class ScmFulfillmentService:
         self._require_fulfillment_live(order)
         stage = self._ensure_stage(order)
         if stage not in {
-            STAGE_CUSTOMER_NOTIFIED,
+            *_SKIP_TO_GRN_STAGES,
             STAGE_VENDOR_DISPATCH_RECORDED,
             STAGE_GRN_IN_STOCK,
             STAGE_CUSTOMER_DELIVERY_READY,
         }:
             raise ValidationException(
-                "Record vendor dispatch after the customer has been notified of order processing"
+                "Record GRN on an issued purchase order"
             )
         if not lines:
             raise ValidationException("At least one dispatch line is required")
@@ -529,6 +623,252 @@ class ScmFulfillmentService:
         self._db.flush()
         return self.get_fulfillment(ctx, order_id)
 
+    @staticmethod
+    def _attachment_doc(raw: object) -> dict[str, str] | None:
+        if not isinstance(raw, dict):
+            return None
+        name = str(raw.get("file_name") or "").strip()
+        b64 = str(raw.get("content_base64") or "").strip()
+        if not name and not b64:
+            return None
+        return {"file_name": name or "document", "content_base64": b64}
+
+    @classmethod
+    def _attachment_docs(cls, raw: object) -> list[dict[str, str]]:
+        items: list[object]
+        if isinstance(raw, list):
+            items = raw
+        elif isinstance(raw, dict):
+            items = [raw]
+        else:
+            return []
+        out: list[dict[str, str]] = []
+        for item in items:
+            doc = cls._attachment_doc(item)
+            if doc:
+                out.append(doc)
+            if len(out) >= 10:
+                break
+        return out
+
+    @classmethod
+    def _file_names_from_refs(cls, refs: dict[str, Any], key: str) -> list[str]:
+        names: list[str] = []
+        for doc in cls._attachment_docs(refs.get(key)):
+            name = str(doc.get("file_name") or "").strip()
+            if name:
+                names.append(name)
+        return names
+
+    def list_doc_splits(
+        self,
+        *,
+        order_header_id: UUID | None = None,
+        vendor_dispatch_id: UUID | None = None,
+        receipt_batch_id: UUID | None = None,
+    ) -> list[ProcGrnDocSplit]:
+        stmt = select(ProcGrnDocSplit).where(ProcGrnDocSplit.is_deleted.is_(False))
+        if order_header_id is not None:
+            stmt = stmt.where(ProcGrnDocSplit.order_header_id == order_header_id)
+        if vendor_dispatch_id is not None:
+            stmt = stmt.where(ProcGrnDocSplit.vendor_dispatch_id == vendor_dispatch_id)
+        if receipt_batch_id is not None:
+            stmt = stmt.where(ProcGrnDocSplit.receipt_batch_id == receipt_batch_id)
+        stmt = stmt.order_by(ProcGrnDocSplit.sequence.asc(), ProcGrnDocSplit.created_at.asc())
+        return list(self._db.scalars(stmt).all())
+
+    def serialize_doc_split(
+        self,
+        row: ProcGrnDocSplit,
+        *,
+        product_name: str | None = None,
+    ) -> dict[str, Any]:
+        refs = row.attachment_refs if isinstance(row.attachment_refs, dict) else {}
+        invoice_names = self._file_names_from_refs(refs, "invoice")
+        dc_names = self._file_names_from_refs(refs, "dc")
+        return {
+            "id": row.id,
+            "order_line_id": row.order_line_id,
+            "product_name": product_name,
+            "quantity": float(row.quantity or 0),
+            "invoice_number": row.invoice_number,
+            "dc_number": row.dc_number,
+            "invoice_file_name": invoice_names[0] if invoice_names else None,
+            "dc_file_name": dc_names[0] if dc_names else None,
+            "invoice_file_names": invoice_names,
+            "dc_file_names": dc_names,
+            "sequence": int(row.sequence or 1),
+            "vendor_dispatch_id": row.vendor_dispatch_id,
+            "receipt_batch_id": row.receipt_batch_id,
+        }
+
+    def record_dispatch_grn(
+        self,
+        ctx: TenantContext,
+        order_id: UUID,
+        dispatch_id: UUID,
+        *,
+        lines: list[dict[str, Any]],
+        dispatch_date: date | None = None,
+        lr_awb_number: str | None = None,
+        attachment_refs: dict | list | None = None,
+    ) -> dict[str, Any]:
+        order = self._require_order(ctx, order_id)
+        self._require_fulfillment_live(order)
+        dispatch = self._db.get(ProcVendorDispatch, dispatch_id)
+        if (
+            dispatch is None
+            or getattr(dispatch, "is_deleted", False)
+            or dispatch.order_header_id != order.id
+        ):
+            raise NotFoundException("Vendor dispatch wave not found")
+        if not lines:
+            raise ValidationException("At least one GRN line is required")
+
+        line_by_id = {
+            ln.id: ln
+            for ln in (order.lines or [])
+            if not getattr(ln, "is_deleted", False)
+        }
+        parsed: list[tuple[ProcOrderLine, Decimal, list[dict[str, Any]]]] = []
+        invoice_numbers: list[str] = []
+        dc_numbers: list[str] = []
+        for raw in lines:
+            line_id = raw.get("order_line_id")
+            if isinstance(line_id, str):
+                line_id = UUID(line_id)
+            line = line_by_id.get(line_id)
+            if line is None:
+                raise NotFoundException(f"Order line {line_id} not found")
+            receive_qty = Decimal(str(raw.get("receive_qty") or 0))
+            remaining = self.wave_remaining_for_line(dispatch.id, line.id)
+            if receive_qty <= 0:
+                raise ValidationException("GRN qty must be greater than zero")
+            if receive_qty > remaining + Decimal("0.0001"):
+                raise ValidationException(
+                    f"GRN qty for line {line.line_number} cannot exceed remaining "
+                    f"wave qty ({float(remaining)})"
+                )
+            splits_raw = list(raw.get("splits") or [])
+            if not splits_raw:
+                raise ValidationException("Each GRN line needs at least one invoice/DC split")
+            split_total = Decimal("0")
+            cleaned_splits: list[dict[str, Any]] = []
+            for idx, split in enumerate(splits_raw, start=1):
+                qty = Decimal(str(split.get("quantity") or 0))
+                if qty <= 0:
+                    raise ValidationException("Split quantity must be greater than zero")
+                split_line_id = split.get("order_line_id") or line.id
+                if isinstance(split_line_id, str):
+                    split_line_id = UUID(split_line_id)
+                if split_line_id != line.id:
+                    raise ValidationException("Split line must match the GRN line")
+                inv_no = str(split.get("invoice_number") or "").strip() or None
+                dc_no = str(split.get("dc_number") or "").strip() or None
+                if not inv_no:
+                    raise ValidationException("Invoice number is required on each quantity split")
+                refs_in = split.get("attachment_refs")
+                refs: dict[str, Any] = {}
+                if isinstance(refs_in, dict):
+                    inv_docs = self._attachment_docs(refs_in.get("invoice"))
+                    dc_docs = self._attachment_docs(refs_in.get("dc"))
+                    if inv_docs:
+                        refs["invoice"] = inv_docs
+                    if dc_docs:
+                        refs["dc"] = dc_docs
+                split_total += qty
+                if inv_no and inv_no not in invoice_numbers:
+                    invoice_numbers.append(inv_no)
+                if dc_no and dc_no not in dc_numbers:
+                    dc_numbers.append(dc_no)
+                cleaned_splits.append(
+                    {
+                        "sequence": idx,
+                        "quantity": qty,
+                        "invoice_number": inv_no,
+                        "dc_number": dc_no,
+                        "attachment_refs": refs or None,
+                    }
+                )
+            if abs(split_total - receive_qty) > Decimal("0.0001"):
+                raise ValidationException(
+                    f"Split quantities for line {line.line_number} must add up to GRN qty "
+                    f"({float(receive_qty)})"
+                )
+            parsed.append((line, receive_qty, cleaned_splits))
+
+        wave_refs = dispatch.attachment_refs if isinstance(dispatch.attachment_refs, dict) else {}
+        extra_refs = attachment_refs if isinstance(attachment_refs, dict) else {}
+        merged_refs = {**wave_refs, **extra_refs}
+        if dispatch_date is not None:
+            dispatch.dispatch_date = dispatch_date
+        if lr_awb_number is not None:
+            dispatch.lr_awb_number = (lr_awb_number or "").strip() or None
+        if extra_refs:
+            dispatch.attachment_refs = merged_refs or None
+        if invoice_numbers:
+            dispatch.invoice_number = ", ".join(invoice_numbers)[:80]
+        if dc_numbers:
+            dispatch.dc_number = ", ".join(dc_numbers)[:80]
+        dispatch.updated_by = ctx.user_id
+        dispatch.updated_at = utcnow()
+        self._db.flush()
+
+        from modules.procurement.service.scm_handoff_service import ScmHandoffService
+
+        handoff = ScmHandoffService(self._db)
+        for line, receive_qty, _splits in parsed:
+            fresh = self._require_order(ctx, order_id)
+            current = next(
+                (ln for ln in (fresh.lines or []) if ln.id == line.id and not ln.is_deleted),
+                None,
+            )
+            if current is None:
+                raise NotFoundException("Order line not found")
+            previous = Decimal(str(current.quantity_received or 0))
+            next_qty = previous + receive_qty
+            ordered = Decimal(str(current.quantity or 0))
+            units = int(receive_qty)
+            serials = ["NA"] * units if units > 0 else []
+            handoff.update_line_receipt(
+                ctx,
+                order_id,
+                line.id,
+                quantity_received=float(next_qty),
+                grn_status="delivered" if next_qty + Decimal("0.0001") >= ordered else "partial",
+                serial_numbers=serials,
+                billing=False,
+                billing_quantity=0,
+                delivery_challan_quantity=0,
+                vendor_dispatch_id=dispatch.id,
+            )
+
+        order = self._require_order(ctx, order_id)
+        batch_id = getattr(order, "current_receipt_batch_id", None)
+        for line, _qty, splits in parsed:
+            for split in splits:
+                self._db.add(
+                    ProcGrnDocSplit(
+                        id=uuid4(),
+                        tenant_id=ctx.tenant_id,
+                        company_id=order.company_id,
+                        branch_id=order.branch_id,
+                        order_header_id=order.id,
+                        vendor_dispatch_id=dispatch.id,
+                        receipt_batch_id=batch_id,
+                        order_line_id=line.id,
+                        sequence=int(split["sequence"]),
+                        quantity=float(split["quantity"]),
+                        invoice_number=split["invoice_number"],
+                        dc_number=split["dc_number"],
+                        attachment_refs=split["attachment_refs"],
+                        created_by=ctx.user_id,
+                        updated_by=ctx.user_id,
+                    )
+                )
+        self._db.flush()
+        return self.get_fulfillment(ctx, order_id)
+
     def assert_grn_allowed(
         self,
         ctx: TenantContext,
@@ -545,7 +885,7 @@ class ScmFulfillmentService:
         stage = self._ensure_stage(order)
         if stage not in _GRN_UNLOCK_STAGES:
             raise ConflictException(
-                "Record vendor dispatch (after customer order-processed mail) before GRN"
+                "Issue the purchase order before recording GRN"
             )
         caps = self._dispatched_qty_by_line(order.id)
         cap = caps.get(line_id, Decimal("0"))
@@ -667,27 +1007,8 @@ class ScmFulfillmentService:
             raise ValidationException(
                 "Confirm customer delivery details before sharing dispatch"
             )
-        if not get_settings().smtp_configured:
-            raise ValidationException(
-                "SMTP is not configured. Set SMTP_HOST and SMTP_FROM_ADDRESS before sending."
-            )
-        customer = self._customer(ctx, order)
-        to_address = (email or "").strip() or (customer.get("email") or "").strip()
-        if not to_address:
-            raise ValidationException("Customer email is required")
+        _ = email
         meta = order.customer_delivery_meta if isinstance(order.customer_delivery_meta, dict) else {}
-        invoice_or_dc = meta.get("invoice_number") or meta.get("dc_number")
-        lr_awb = meta.get("lr_awb") or order.awb_number
-        sent = self._mail.send_customer_dispatch_shared(
-            ctx,
-            order,
-            {**customer, "email": to_address},
-            invoice_or_dc=invoice_or_dc,
-            lr_awb=lr_awb,
-            require_delivered=True,
-        )
-        if not sent:
-            raise ValidationException("Failed to share dispatch details with customer")
         order.customer_dispatch_shared_at = utcnow()
         order.fulfillment_stage = STAGE_CUSTOMER_DISPATCHED
         if meta.get("lr_awb"):

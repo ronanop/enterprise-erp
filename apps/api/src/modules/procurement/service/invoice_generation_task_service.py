@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session, selectinload
 from core.exceptions import ConflictException, ForbiddenException, NotFoundException
 from modules.foundation.domain.value_objects import TenantContext
 from modules.foundation.repository.user_repository import UserRepository
+from modules.procurement.adapters.master_data_adapter import ProcurementMasterDataAdapter
+from modules.procurement.models.grn_doc_split import ProcGrnDocSplit
 from modules.procurement.models.invoice_generation_task import ProcInvoiceGenerationTask
 from modules.procurement.models.order import ProcOrderHeader, ProcOrderLine
 from modules.procurement.models.receipt_batch import ProcOrderReceiptBatch
@@ -511,6 +513,41 @@ class ProcInvoiceGenerationTaskService:
         names = requester_names
         if names is None and requester_id is not None:
             names = self._resolve_user_names(ctx.tenant_id, {requester_id})
+        order = self._db.get(ProcOrderHeader, row.order_header_id)
+        ovf_id = None
+        ovf_no = None
+        vendor_name = row.vendor_name or ""
+        vendor_gstin = None
+        if order is not None:
+            if (
+                (order.source_module or "") == "crm"
+                and (order.source_document_type or "") == "ovf"
+            ):
+                ovf_id = order.source_document_id
+                ovf_no = getattr(order, "ovf_no", None)
+            try:
+                from modules.procurement.service.vendor_snapshot import vendor_print_fields
+
+                snap = vendor_print_fields(
+                    ProcurementMasterDataAdapter(self._db).get_vendor(ctx, order.vendor_id)
+                )
+                vendor_name = vendor_name or (snap.get("vendor_name") or "")
+                vendor_gstin = snap.get("vendor_gstin")
+            except Exception:
+                pass
+        order_lines = self._db.scalars(
+            select(ProcOrderLine).where(
+                ProcOrderLine.order_header_id == row.order_header_id,
+                ProcOrderLine.is_deleted.is_(False),
+            )
+        ).all()
+        line_names = {
+            ln.id: (ln.product_name or ln.product_code) for ln in order_lines
+        }
+        from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+
+        fulfillment = ScmFulfillmentService(self._db)
+        splits = fulfillment.list_doc_splits(order_header_id=row.order_header_id)
         return {
             "id": row.id,
             "task_code": row.task_code,
@@ -520,7 +557,7 @@ class ProcInvoiceGenerationTaskService:
             "receipt_batch_id": row.receipt_batch_id,
             "grn_number": row.grn_number or "",
             "purchase_order_number": row.purchase_order_number or "",
-            "vendor_name": row.vendor_name or "",
+            "vendor_name": vendor_name,
             "customer_name": row.customer_name or "",
             "items_summary": row.items_summary or "",
             "assigned_user_id": row.assigned_user_id,
@@ -534,9 +571,54 @@ class ProcInvoiceGenerationTaskService:
             "invoice_amount": draft_amt,
             "suggested_quantity": suggested_qty,
             "suggested_amount": suggested_amount,
+            "vendor_gstin": vendor_gstin,
+            "ovf_id": ovf_id,
+            "ovf_no": ovf_no,
+            "document_splits": [
+                fulfillment.serialize_doc_split(
+                    split, product_name=line_names.get(split.order_line_id)
+                )
+                for split in splits
+            ],
             "completed_at": row.completed_at,
             "created_at": row.created_at,
         }
+
+    def split_attachment(
+        self,
+        ctx: TenantContext,
+        task_id: UUID,
+        split_id: UUID,
+        kind: str,
+        index: int = 0,
+    ) -> tuple[str, bytes]:
+        import base64
+
+        task = self.get_for_actor(ctx, task_id)
+        split = self._db.get(ProcGrnDocSplit, split_id)
+        if (
+            split is None
+            or getattr(split, "is_deleted", False)
+            or split.order_header_id != task.order_header_id
+        ):
+            raise NotFoundException("Document split not found")
+        key = "invoice" if kind == "invoice" else "dc"
+        refs = split.attachment_refs if isinstance(split.attachment_refs, dict) else {}
+        from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+
+        docs = ScmFulfillmentService._attachment_docs(refs.get(key))
+        if index < 0 or index >= len(docs):
+            raise NotFoundException("Attachment not found")
+        doc = docs[index]
+        b64 = str(doc.get("content_base64") or "").strip()
+        name = str(doc.get("file_name") or "").strip() or f"{key}.bin"
+        if not b64:
+            raise NotFoundException("Attachment not found")
+        try:
+            raw = base64.b64decode(b64, validate=False)
+        except Exception as exc:  # noqa: BLE001
+            raise ConflictException("Attachment is not valid") from exc
+        return name, raw
 
     def serialize_many(
         self, ctx: TenantContext, rows: list[ProcInvoiceGenerationTask]

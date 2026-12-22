@@ -6,7 +6,7 @@ from uuid import UUID
 
 from core.exceptions import AppException, ForbiddenException, ValidationException
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from database.session import get_db
@@ -24,6 +24,7 @@ from modules.procurement.schemas import (
     ScmCommercialAttachmentCreate,
     ScmCommercialAttachmentSummary,
     ScmCreateInventoryPoRequest,
+    ScmConnectPoToOvfRequest,
     ScmCreatePoFromOvfRequest,
     ScmCorrespondenceDeliveryResponse,
     ScmCorrespondenceTemplateResponse,
@@ -52,6 +53,7 @@ from modules.procurement.schemas import (
     ScmFulfillmentSendToVendorRequest,
     ScmFulfillmentStateResponse,
     ScmFulfillmentVendorResponseRequest,
+    ScmDispatchGrnRequest,
     ScmVendorDispatchCreateRequest,
     ScmInventoryConsumeUnitsRequest,
     ScmDeliveryChallanUpsertRequest,
@@ -362,7 +364,7 @@ def hold_scm_ovf(
     row = ScmHandoffService(db).hold_ovf(ctx, ovf_id, remark=body.remark)
     db.commit()
     return APIResponse(
-        message="Hold request sent to the Hold approvers",
+        message="OVF placed on hold until a purchase order is created",
         data=ScmOvfPreviewResponse.model_validate(row),
     )
 
@@ -579,6 +581,26 @@ def create_po_from_ovf(
     return APIResponse(
         message="Vendor purchase order created from OVF",
         data=OrderResponse.model_validate(row),
+    )
+
+
+@scm_router.post(
+    "/orders/{order_id}/connect-ovf",
+    response_model=APIResponse[OrderResponse],
+)
+def connect_po_to_ovf(
+    order_id: UUID,
+    body: ScmConnectPoToOvfRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[OrderResponse]:
+    row = ScmHandoffService(db).connect_existing_po_to_ovf(
+        ctx, order_id=order_id, ovf_id=body.ovf_id
+    )
+    db.commit()
+    return APIResponse(
+        message="Purchase order connected to OVF",
+        data=OrderService(db).get_order_response(ctx, row.id),
     )
 
 
@@ -843,6 +865,33 @@ def create_scm_vendor_dispatch(
     db.commit()
     return APIResponse(
         message="Vendor dispatch recorded",
+        data=ScmFulfillmentStateResponse.model_validate(row),
+    )
+
+
+@scm_router.post(
+    "/orders/{order_id}/fulfillment/vendor-dispatches/{dispatch_id}/grn",
+    response_model=APIResponse[ScmFulfillmentStateResponse],
+)
+def record_scm_dispatch_grn(
+    order_id: UUID,
+    dispatch_id: UUID,
+    body: ScmDispatchGrnRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.grn:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmFulfillmentStateResponse]:
+    row = ScmFulfillmentService(db).record_dispatch_grn(
+        ctx,
+        order_id,
+        dispatch_id,
+        lines=[ln.model_dump() for ln in body.lines],
+        dispatch_date=body.dispatch_date,
+        lr_awb_number=body.lr_awb_number,
+        attachment_refs=body.attachment_refs,
+    )
+    db.commit()
+    return APIResponse(
+        message="GRN recorded",
         data=ScmFulfillmentStateResponse.model_validate(row),
     )
 
@@ -1193,6 +1242,28 @@ def get_invoice_generation_task(
     return APIResponse(
         message="Invoice generation task retrieved",
         data=ProcInvoiceGenerationTaskResponse.model_validate(service.serialize(ctx, row)),
+    )
+
+
+@scm_router.get("/invoice-generation-tasks/{task_id}/grn-docs/{split_id}/{kind}")
+def download_invoice_job_grn_doc(
+    task_id: UUID,
+    split_id: UUID,
+    kind: str,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+    index: Annotated[int, Query(ge=0)] = 0,
+) -> Response:
+    if kind not in {"invoice", "dc"}:
+        raise ValidationException("Document kind must be invoice or dc")
+    name, raw = ProcInvoiceGenerationTaskService(db).split_attachment(
+        ctx, task_id, split_id, kind, index
+    )
+    safe_name = name.replace('"', "")
+    return Response(
+        content=raw,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
     )
 
 

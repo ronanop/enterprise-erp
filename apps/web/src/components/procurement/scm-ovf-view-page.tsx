@@ -17,6 +17,7 @@ import {
   FileDown,
   Package,
   PackageCheck,
+  Pause,
   Percent,
   RefreshCw,
   ShoppingCart,
@@ -42,6 +43,7 @@ import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
 import { ApiClientError } from "@/services/api-client";
 import {
   getScmOvfPreview,
+  holdScmOvf,
   listProcurementInventory,
   releaseScmOvfHold,
   updateScmOvfCharges,
@@ -648,6 +650,9 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
   const [poInventoryRows, setPoInventoryRows] = useState<ProcurementInventoryRow[]>([]);
   const [shipInventoryLoading, setShipInventoryLoading] = useState(false);
   const [inventorySelection, setInventorySelection] = useState<InventoryLineSelection>({});
+  const [holdDialogOpen, setHoldDialogOpen] = useState(false);
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdRemark, setHoldRemark] = useState("");
   const [unholdDialogOpen, setUnholdDialogOpen] = useState(false);
   const [unholdBusy, setUnholdBusy] = useState(false);
   const [freightDialogOpen, setFreightDialogOpen] = useState(false);
@@ -790,6 +795,28 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
     }
   }
 
+  async function confirmHold() {
+    const remark = holdRemark.trim();
+    if (!remark) {
+      setError("Hold remark is required.");
+      return;
+    }
+    setHoldBusy(true);
+    setError(null);
+    try {
+      const row = await holdScmOvf(ovfId, remark);
+      setPreview(row);
+      syncChargesFromPreview(row);
+      setHoldDialogOpen(false);
+      setHoldRemark("");
+      setChargesBanner("OVF is on hold. SCM Queue shows Hold until a purchase order is created.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to hold OVF");
+    } finally {
+      setHoldBusy(false);
+    }
+  }
+
   async function confirmUnhold() {
     setUnholdBusy(true);
     setError(null);
@@ -835,6 +862,12 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
   const chargesLockedByPo = Boolean(preview?.purchase_order_id);
   const chargesLockedByHold = Boolean(preview?.scm_on_hold || queueStatus === "hold");
   const chargesLocked = chargesLockedByPo || chargesLockedByHold;
+  const canHoldOvf = Boolean(
+    preview &&
+      !preview.scm_on_hold &&
+      !chargesLockedByPo &&
+      String(preview.blueprint_state || "").toLowerCase() === "shared_scm",
+  );
   const canUnholdOvf = Boolean(
     preview?.can_create_po && preview?.scm_on_hold && !chargesLockedByPo,
   );
@@ -1063,11 +1096,28 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
                 variant="outline"
                 size="sm"
                 className="cursor-pointer transition-colors duration-200"
-                disabled={loading || pdfBusy || createPoPending}
+                disabled={loading || pdfBusy || createPoPending || holdBusy}
                 onClick={openCreatePo}
               >
                 <ShoppingCart className="mr-1.5 size-3.5" />
                 {createPoPending ? "Opening…" : "Create PO"}
+              </Button>
+            ) : null}
+            {canHoldOvf ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="cursor-pointer border-amber-300 bg-amber-50 text-amber-950 transition-colors duration-200 hover:bg-amber-100"
+                disabled={loading || holdBusy || unholdBusy}
+                onClick={() => {
+                  setError(null);
+                  setHoldRemark("");
+                  setHoldDialogOpen(true);
+                }}
+              >
+                <Pause className="mr-1.5 size-3.5" aria-hidden />
+                Hold PO
               </Button>
             ) : null}
             {canUnholdOvf ? (
@@ -1528,6 +1578,29 @@ export function ScmOvfViewPage({ ovfId }: { ovfId: string }) {
               }
             />
           </div>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={holdDialogOpen}
+        title="Hold this OVF?"
+        confirmLabel="Hold PO"
+        busy={holdBusy}
+        onConfirm={() => void confirmHold()}
+        onCancel={() => {
+          if (!holdBusy) setHoldDialogOpen(false);
+        }}
+      >
+        <div className="mt-1.5 space-y-2 text-xs leading-relaxed text-muted-foreground">
+          <p>SCM Queue stays on Hold until a purchase order is created.</p>
+          <FinanceField label="Remark *">
+            <Input
+              value={holdRemark}
+              onChange={(e) => setHoldRemark(e.target.value)}
+              placeholder="Why is this OVF on hold?"
+              className="cursor-text"
+            />
+          </FinanceField>
         </div>
       </ConfirmDialog>
 

@@ -357,6 +357,9 @@ class OrderResponse(BaseModel):
     customer_pod_uploaded_at: datetime | None = None
     customer_delivery_meta: dict | None = None
     customer_name: str | None = None
+    vendor_name: str | None = None
+    vendor_gstin: str | None = None
+    vendor_address: str | None = None
     ovf_no: str | None = None
     approved_by_name: str | None = None
     order_ref_cache: str | None = None
@@ -745,6 +748,12 @@ class ScmCreatePoFromOvfRequest(BaseModel):
     additional_ovf_ids: list[UUID] = Field(default_factory=list)
 
 
+class ScmConnectPoToOvfRequest(BaseModel):
+    """Link an existing PO (created before the OVF arrived) to an SCM-queue OVF."""
+
+    ovf_id: UUID
+
+
 class ScmInventoryPoLineRequest(BaseModel):
     product_name: str = Field(min_length=1, max_length=255)
     quantity: float = Field(gt=0)
@@ -928,6 +937,10 @@ class ProcInvoiceGenerationTaskResponse(BaseModel):
     # SCM billing GRN totals (auto-fetched for the Accounts form).
     suggested_quantity: float | None = None
     suggested_amount: float | None = None
+    vendor_gstin: str | None = None
+    ovf_id: UUID | None = None
+    ovf_no: str | None = None
+    document_splits: list["ProcGrnDocSplitResponse"] = Field(default_factory=list)
     completed_at: datetime | None = None
     created_at: datetime | None = None
 
@@ -1048,6 +1061,7 @@ class ScmVendorDispatchResponse(BaseModel):
     grn_numbers: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
     lines: list[ScmVendorDispatchLineResponse] = Field(default_factory=list)
+    document_splits: list["ProcGrnDocSplitResponse"] = Field(default_factory=list)
 
 
 class ScmFulfillmentStateResponse(BaseModel):
@@ -1092,6 +1106,57 @@ class ScmFulfillmentCustomerMailRequest(BaseModel):
 class ScmVendorDispatchLineCreate(BaseModel):
     order_line_id: UUID
     dispatch_qty: float = Field(gt=0)
+
+
+class ProcGrnDocSplitResponse(BaseModel):
+    id: UUID
+    order_line_id: UUID
+    product_name: str | None = None
+    quantity: float
+    invoice_number: str | None = None
+    dc_number: str | None = None
+    invoice_file_name: str | None = None
+    dc_file_name: str | None = None
+    invoice_file_names: list[str] = Field(default_factory=list)
+    dc_file_names: list[str] = Field(default_factory=list)
+    sequence: int = 1
+    vendor_dispatch_id: UUID | None = None
+    receipt_batch_id: UUID | None = None
+
+
+class ScmGrnDocSplitCreate(BaseModel):
+    order_line_id: UUID
+    quantity: float = Field(gt=0)
+    invoice_number: str | None = Field(default=None, max_length=80)
+    dc_number: str | None = Field(default=None, max_length=80)
+    attachment_refs: dict | list | None = None
+
+    @field_validator("invoice_number", "dc_number", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+class ScmDispatchGrnLineRequest(BaseModel):
+    order_line_id: UUID
+    receive_qty: float = Field(gt=0)
+    splits: list[ScmGrnDocSplitCreate] = Field(min_length=1)
+
+
+class ScmDispatchGrnRequest(BaseModel):
+    dispatch_date: date | None = None
+    lr_awb_number: str | None = Field(default=None, max_length=100)
+    attachment_refs: dict | list | None = None
+    lines: list[ScmDispatchGrnLineRequest] = Field(min_length=1)
+
+    @field_validator("lr_awb_number", mode="before")
+    @classmethod
+    def _optional_blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class ScmVendorDispatchCreateRequest(BaseModel):
@@ -2306,6 +2371,10 @@ class SheetTrackerSummaryResponse(BaseModel):
 class SheetTrackerDetailResponse(SheetTrackerSummaryResponse):
     columns: list[SheetTrackerColumn] = Field(default_factory=list)
     rows: list[dict[str, str]] = Field(default_factory=list)
+
+
+ProcInvoiceGenerationTaskResponse.model_rebuild()
+ScmVendorDispatchResponse.model_rebuild()
 
 
 class SheetTrackerUploadRequest(BaseModel):

@@ -7,6 +7,7 @@ import {
   apiClient,
   apiGetBlob,
   apiUpload,
+  downloadApiFile,
   resourceService,
 } from "@/services/api-client";
 import { env, getApiUrl } from "@/utils/env";
@@ -682,6 +683,9 @@ export type ProcOrder = {
   customer_pod_uploaded_at?: string | null;
   customer_delivery_meta?: Record<string, unknown> | null;
   customer_name: string | null;
+  vendor_name?: string | null;
+  vendor_gstin?: string | null;
+  vendor_address?: string | null;
   ovf_no?: string | null;
   approved_by_name?: string | null;
   customer_po_number?: string | null;
@@ -958,6 +962,22 @@ export async function createPoFromOvf(
   return unwrapData(res);
 }
 
+export async function connectPurchaseOrderToOvf(
+  orderId: string,
+  ovfId: string,
+): Promise<ProcOrder> {
+  const res = await apiClient<ProcOrder>(
+    `${SCM_API}/orders/${encodeURIComponent(orderId)}/connect-ovf`,
+    {
+      method: "POST",
+      body: { ovf_id: ovfId },
+    },
+  );
+  invalidateProcurementListCache();
+  invalidateScmOvfPreviewCache(ovfId);
+  return unwrapData(res);
+}
+
 export async function peekNextCompanyPoNumber(
   entityCode: string,
   companyId?: string,
@@ -1117,6 +1137,22 @@ export type ScmFulfillmentLineState = {
   grn_cap_qty: number;
 };
 
+export type ProcGrnDocSplit = {
+  id: string;
+  order_line_id: string;
+  product_name?: string | null;
+  quantity: number;
+  invoice_number?: string | null;
+  dc_number?: string | null;
+  invoice_file_name?: string | null;
+  dc_file_name?: string | null;
+  invoice_file_names?: string[];
+  dc_file_names?: string[];
+  sequence?: number;
+  vendor_dispatch_id?: string | null;
+  receipt_batch_id?: string | null;
+};
+
 export type ScmVendorDispatch = {
   id: string;
   order_header_id: string;
@@ -1141,6 +1177,7 @@ export type ScmVendorDispatch = {
     grn_received_qty?: number;
     grn_remaining_qty?: number;
   }[];
+  document_splits?: ProcGrnDocSplit[];
 };
 
 export type ScmFulfillmentState = {
@@ -1238,6 +1275,49 @@ export async function createScmVendorDispatch(
   );
   invalidateProcurementListCache();
   return unwrapData(res);
+}
+
+export async function recordScmDispatchGrn(
+  orderId: string,
+  dispatchId: string,
+  body: {
+    dispatch_date?: string | null;
+    lr_awb_number?: string | null;
+    attachment_refs?: Record<string, unknown> | null;
+    lines: {
+      order_line_id: string;
+      receive_qty: number;
+      splits: {
+        order_line_id: string;
+        quantity: number;
+        invoice_number?: string | null;
+        dc_number?: string | null;
+        attachment_refs?: Record<string, unknown> | null;
+      }[];
+    }[];
+  },
+): Promise<ScmFulfillmentState> {
+  const res = await apiClient<ScmFulfillmentState>(
+    `${SCM_API}/orders/${orderId}/fulfillment/vendor-dispatches/${dispatchId}/grn`,
+    { method: "POST", body },
+  );
+  invalidateProcurementListCache();
+  return unwrapData(res);
+}
+
+export async function downloadInvoiceJobSplitDoc(
+  taskId: string,
+  splitId: string,
+  kind: "invoice" | "dc",
+  fallbackName: string,
+  index = 0,
+): Promise<void> {
+  const qs = index > 0 ? `?index=${index}` : "";
+  await downloadApiFile(
+    `${SCM_API}/invoice-generation-tasks/${encodeURIComponent(taskId)}/grn-docs/${encodeURIComponent(splitId)}/${kind}${qs}`,
+    undefined,
+    fallbackName,
+  );
 }
 
 export async function upsertScmCustomerDelivery(
@@ -1546,6 +1626,10 @@ export type ProcInvoiceGenerationTask = {
   suggested_quantity?: number | null;
   /** SCM Billing GRN amount from PO rates (auto-fetched). */
   suggested_amount?: number | null;
+  vendor_gstin?: string | null;
+  ovf_id?: string | null;
+  ovf_no?: string | null;
+  document_splits?: ProcGrnDocSplit[];
   completed_at?: string | null;
   created_at?: string | null;
 };

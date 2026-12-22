@@ -518,13 +518,14 @@ export function ScmQueuePage() {
 
       <ProcurementListPanel id="procurement-list" className="scroll-mt-24">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] text-left text-sm">
+          <table className="w-full min-w-[1180px] text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="w-10 px-3 py-2 font-bold">
                   <span className="sr-only">Select</span>
                 </th>
                 <th className="px-3 py-2 font-bold">PO number</th>
+                <th className="px-3 py-2 font-bold">OVF number</th>
                 <th className="px-3 py-2 font-bold">Customer name</th>
                 <th className="px-3 py-2 font-bold">OVF owner</th>
                 <th className="px-3 py-2 font-bold">Customer pay terms</th>
@@ -539,14 +540,14 @@ export function ScmQueuePage() {
             <tbody>
               {loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
                     Loading SCM queue…
                   </td>
                 </tr>
               ) : null}
               {!loading && filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
                     {query.trim()
                       ? "No queue rows match your search."
                       : filter === "open"
@@ -631,6 +632,9 @@ const ScmQueueTableRow = memo(function ScmQueueTableRow({
         />
       </td>
       <td className="px-3 py-2 font-medium tabular-nums">{scmQueuePoLabel(row)}</td>
+      <td className="px-3 py-2 font-medium tabular-nums text-muted-foreground">
+        {row.ovf_no?.trim() || "-"}
+      </td>
       <td className="px-3 py-2">{row.customer_name || "-"}</td>
       <td className="px-3 py-2">{row.owner_name || "-"}</td>
       <td className="px-3 py-2 text-muted-foreground">

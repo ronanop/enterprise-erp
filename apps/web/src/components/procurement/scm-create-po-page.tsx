@@ -86,6 +86,7 @@ import {
   formatVendorPdfAddress,
   matchVendorByDistributor,
   vendorHasSupplyState,
+  vendorLabelWithStates,
   vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
@@ -1106,48 +1107,54 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const location =
         COMPANY_LOCATIONS.find((loc) => loc.id === "kailash-colony") ?? COMPANY_LOCATIONS[0];
       setForm((current) => {
+        const draftVendor = draftOrder
+          ? vendorRows.find((row) => row.id === draftOrder.vendor_id) || null
+          : null;
         const keepVendor =
           Boolean(current.vendorId) &&
           vendorRows.some(
             (row) => row.id === current.vendorId && vendorHasSupplyState(row),
           );
-        // Only auto-link when the master already has State (GST place of supply).
-        const matched = keepVendor
-          ? null
-          : (() => {
-              const hit = matchVendorByDistributor(vendorRows, selectedDistributor);
-              return hit && vendorHasSupplyState(hit) ? hit : null;
-            })();
+        // Prefer the vendor already saved on the draft; otherwise auto-link
+        // only when the master already has State (GST place of supply).
+        const matched =
+          draftVendor && vendorHasSupplyState(draftVendor)
+            ? draftVendor
+            : keepVendor
+              ? null
+              : (() => {
+                  const hit = matchVendorByDistributor(vendorRows, selectedDistributor);
+                  return hit && vendorHasSupplyState(hit) ? hit : null;
+                })();
         const matchedEntry =
           (matched
             ? findVendorAddressEntryByState(matched, distributorStateParam)?.entry
             : null) || matched?.addressEntries?.[0];
-        const addressFields = keepVendor
+        const addressFields = matched
+          ? (() => {
+              const fields = applyVendorAddressFields(
+                matchedEntry,
+                matched.taxNumber || "",
+              );
+              const fromMaster = fields.sourceOfSupply;
+              const fromParam = normalizeIndianState(distributorStateParam);
+              const masterStates = vendorSupplyStates(matched);
+              const paramOk =
+                fromParam &&
+                masterStates.some(
+                  (state) => state.toLowerCase() === fromParam.toLowerCase(),
+                );
+              return {
+                ...fields,
+                sourceOfSupply: paramOk ? fromParam : fromMaster,
+              };
+            })()
+          : keepVendor
           ? {
             vendorAddress: current.vendorAddress || "",
             vendorGstNumber: current.vendorGstNumber || "",
             sourceOfSupply: current.sourceOfSupply || "",
           }
-          : matched
-            ? (() => {
-                const fields = applyVendorAddressFields(
-                  matchedEntry,
-                  matched.taxNumber || "",
-                );
-                const fromMaster = fields.sourceOfSupply;
-                const fromParam = normalizeIndianState(distributorStateParam);
-                const masterStates = vendorSupplyStates(matched);
-                const paramOk =
-                  fromParam &&
-                  masterStates.some(
-                    (state) => state.toLowerCase() === fromParam.toLowerCase(),
-                  );
-                return {
-                  ...fields,
-                  // Prefer a State that exists on the vendor address book.
-                  sourceOfSupply: paramOk ? fromParam : fromMaster,
-                };
-              })()
             : {
               vendorAddress: "",
               vendorGstNumber: "",
@@ -1182,19 +1189,31 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             : defaultShippingOptionId(selectedLocation);
         return {
           // Auto-select when distributor matches a vendor; otherwise leave blank for SCM.
-          vendorId: keepVendor ? current.vendorId : matched?.id || "",
-          vendorName: keepVendor ? current.vendorName : matched?.label || distributorHint,
+          vendorId: draftOrder?.vendor_id || (keepVendor ? current.vendorId : matched?.id || ""),
+          vendorName:
+            draftVendor?.label ||
+            (keepVendor ? current.vendorName : matched?.label || distributorHint),
           ...addressFields,
+          sourceOfSupply:
+            normalizeIndianState(draftOrder?.source_of_supply || "") ||
+            addressFields.sourceOfSupply,
           destinationOfSupply: selectedLocation.gstState,
           companyLocationId: selectedLocation.id,
           shippingAddressId: shipId,
           companyAddress: current.companyAddress || formatEntityAddress(selectedLocation),
-          billingAddress: formatEntityAddress(selectedLocation),
-          shippingAddress: formatShippingAddress(
-            selectedLocation.addressHeader,
-            shipId,
-          ),
-          purchaseDate: current.purchaseDate || todayIso(),
+          billingAddress:
+            (draftOrder?.billing_address || "").trim() ||
+            formatEntityAddress(selectedLocation),
+          shippingAddress:
+            (draftOrder?.shipping_address || "").trim() ||
+            formatShippingAddress(
+              selectedLocation.addressHeader,
+              shipId,
+            ),
+          purchaseDate:
+            toDateInputValue(draftOrder?.document_date) ||
+            current.purchaseDate ||
+            todayIso(),
           deliveryDate:
             current.deliveryDate ||
             toDateInputValue(draftOrder?.customer_promised_delivery_date) ||
@@ -2524,7 +2543,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                           .filter((row) => vendorHasSupplyState(row))
                           .map((row) => (
                             <option key={row.id} value={row.id}>
-                              {row.label}
+                              {vendorLabelWithStates(row)}
                             </option>
                           ))}
                       </FinanceSelect>

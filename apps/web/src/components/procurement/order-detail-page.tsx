@@ -11,6 +11,10 @@ import {
 
 import { DeliveryChallanFormPage } from "@/components/procurement/delivery-challan-form-page";
 import { GrnPdfPickDialog } from "@/components/procurement/grn-pdf-pick-dialog";
+import {
+  ConnectPoOvfDialog,
+  purchaseOrderNeedsOvfConnect,
+} from "@/components/procurement/connect-po-ovf-dialog";
 import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { PoFulfillmentPanel } from "@/components/procurement/po-fulfillment-panel";
@@ -323,6 +327,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const [cancelBusy, setCancelBusy] = useState(false);
   const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false);
   const [reopenDialogOpen, setReopenDialogOpen] = useState(false);
+  const [connectOvfOpen, setConnectOvfOpen] = useState(false);
   const [rollbackBusy, setRollbackBusy] = useState(false);
   const [savingReceipts, setSavingReceipts] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -1489,9 +1494,20 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                       ) : (
                         order.ovf_no.trim()
                       )
-                    ) : order.source_document_type === "inventory_initiated" ? (
-                      <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-                        Created without OVF
+                    ) : purchaseOrderNeedsOvfConnect(order) ? (
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        {order.source_document_type === "inventory_initiated" ? (
+                          <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-900">
+                            Created without OVF
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 text-xs font-semibold text-primary transition-colors duration-200 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => setConnectOvfOpen(true)}
+                        >
+                          Connect
+                        </button>
                       </span>
                     ) : (
                       "-"
@@ -2072,6 +2088,13 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           </p>
         </div>
       </ConfirmDialog>
+
+      <ConnectPoOvfDialog
+        open={connectOvfOpen}
+        order={order}
+        onClose={() => setConnectOvfOpen(false)}
+        onConnected={(updated) => setOrder(updated)}
+      />
 
       <InvoiceGenerationAssigneesDialog
         open={invoiceAssigneesOpen}

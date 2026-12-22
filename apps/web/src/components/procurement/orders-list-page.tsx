@@ -20,6 +20,10 @@ import {
   procurementUi,
 } from "@/components/procurement/procurement-ui";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
+import {
+  ConnectPoOvfDialog,
+  purchaseOrderNeedsOvfConnect,
+} from "@/components/procurement/connect-po-ovf-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -199,6 +203,7 @@ export function OrdersListPage() {
   const [error, setError] = useState<string | null>(null);
   const [reopenRow, setReopenRow] = useState<ProcOrder | null>(null);
   const [reopenBusy, setReopenBusy] = useState(false);
+  const [connectOrder, setConnectOrder] = useState<ProcOrder | null>(null);
 
   const setStatusFilter = useCallback(
     (next: StatusFilter) => {
@@ -550,7 +555,22 @@ export function OrdersListPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3.5 font-medium tabular-nums text-muted-foreground">
-                      {row.ovf_no?.trim() || "-"}
+                      {row.ovf_no?.trim() ? (
+                        row.ovf_no.trim()
+                      ) : purchaseOrderNeedsOvfConnect(row) ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 text-xs font-semibold text-primary transition-colors duration-200 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setConnectOrder(row);
+                          }}
+                        >
+                          Connect
+                        </button>
+                      ) : (
+                        "-"
+                      )}
                     </td>
                     <td className={cn(procurementUi.tdNumeric, "py-3.5 text-muted-foreground")}>
                       {row.document_date || "-"}
@@ -637,6 +657,16 @@ export function OrdersListPage() {
           </p>
         </div>
       </ConfirmDialog>
+      <ConnectPoOvfDialog
+        open={Boolean(connectOrder)}
+        order={connectOrder}
+        onClose={() => setConnectOrder(null)}
+        onConnected={(updated) => {
+          setRows((current) =>
+            current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
+          );
+        }}
+      />
     </ProcurementPage>
   );
 }

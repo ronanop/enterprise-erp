@@ -563,10 +563,11 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
               </div>
             ) : null}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-sm">
+              <table className="w-full min-w-[920px] text-sm">
                 <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Product</th>
+                    <th className="px-3 py-2 text-left font-medium">PO number</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-left font-medium">Distributor name</th>
                     <th className="px-3 py-2 text-left font-medium">Distributor state</th>
@@ -576,7 +577,7 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                 <tbody>
                   {planRows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
                         No vendor charge lines on this OVF.
                       </td>
                     </tr>
@@ -636,12 +637,28 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                           <td className="px-3 py-2 font-medium">
                             <span className="inline-flex flex-col gap-0.5">
                               <span>{row.product_name}</span>
-                              {hasCreatedPo ? (
+                              {hasCreatedPo && linkedPo ? (
+                                <span className="text-[11px] font-medium tabular-nums text-sky-800">
+                                  {linkedPo.label}
+                                </span>
+                              ) : hasCreatedPo ? (
                                 <span className="text-[11px] font-medium text-sky-800">
                                   PO qty locked
                                 </span>
                               ) : null}
                             </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            {linkedPo ? (
+                              <Link
+                                href={`/procurement/orders/${linkedPo.id}`}
+                                className="text-xs font-semibold tabular-nums text-sky-800 underline-offset-2 transition-colors duration-200 hover:underline"
+                              >
+                                {linkedPo.label}
+                              </Link>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
                             {qtyEditable ? (
