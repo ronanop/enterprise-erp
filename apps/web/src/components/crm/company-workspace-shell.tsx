@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { ArrowLeft } from "lucide-react";
 
 import { CrmErrorBanner, CrmPage } from "@/components/crm/crm-ui";
@@ -32,6 +33,7 @@ export function CompanyWorkspaceShell({
   onCompanyChange?: (company: Company | null) => void;
 }) {
   const pathname = usePathname();
+  const { preserveHref } = useCrmReturnNav();
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function CompanyWorkspaceShell({
   const hideWorkspaceNav = /\/(leads\/new|new-lead)\/?$/.test(pathname);
   const backToOpportunity = Boolean(fromOpportunityId);
   const backHref = backToOpportunity
-    ? `/crm/opportunities/${fromOpportunityId}`
+    ? preserveHref(`/crm/opportunities/${fromOpportunityId}`)
     : isSection && company
       ? `/crm/companies/${company.id}`
       : "/crm/companies";

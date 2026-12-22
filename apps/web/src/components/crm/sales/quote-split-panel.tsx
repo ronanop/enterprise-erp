@@ -8,6 +8,7 @@ import { CrmSection } from "@/components/crm/crm-ui";
 import { FinanceField } from "@/components/finance/journals/finance-form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -43,6 +44,7 @@ type Props = {
  * be sold as 3 x 100 the way a clone would.
  */
 export function QuoteSplitPanel({ quote, contacts }: Props) {
+  const { recordHref } = useCrmReturnNav();
   const splittable = !quote.parent_quote_id && quote.quote_stage !== "lost";
   const [balance, setBalance] = useState<QuoteSplitBalanceRow[]>([]);
   const [count, setCount] = useState(2);
@@ -81,7 +83,7 @@ export function QuoteSplitPanel({ quote, contacts }: Props) {
     return quote.parent_quote_id ? (
       <p className="text-xs text-muted-foreground">
         This quote was split from{" "}
-        <Link href={`/crm/quotes/${quote.parent_quote_id}`} className="cursor-pointer font-medium text-primary underline underline-offset-2">
+        <Link href={recordHref(`/crm/quotes/${quote.parent_quote_id}`)} className="cursor-pointer font-medium text-primary underline underline-offset-2">
           the source quote
         </Link>
         ; its quantities count against that quote&apos;s balance.
@@ -166,7 +168,7 @@ export function QuoteSplitPanel({ quote, contacts }: Props) {
           {created.map((q, i) => (
             <span key={q.id}>
               {i > 0 ? ", " : ""}
-              <Link href={`/crm/quotes/${q.id}`} className="cursor-pointer font-medium underline underline-offset-2">
+              <Link href={recordHref(`/crm/quotes/${q.id}`)} className="cursor-pointer font-medium underline underline-offset-2">
                 {formatCrmCode(q.quote_no)}
               </Link>
             </span>

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { sanitizeCrmReturnPath } from "@/lib/crm/company-workspace-href";
 import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, Plus, Trash2 } from "lucide-react";
 
 import { CrmErrorBanner, CrmPage, CrmSection } from "@/components/crm/crm-ui";
@@ -252,6 +254,7 @@ async function distributorOptionsForOpportunity(opportunityRow: Opportunity): Pr
 
 export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: string }) {
   const router = useRouter();
+  const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const isEdit = Boolean(ovfId);
@@ -1104,7 +1107,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       }));
 
       if (!ovfId) {
-        router.replace(`/crm/ovf/${targetId}/edit`);
+        router.replace(preserveHref(`/crm/ovf/${targetId}/edit`));
       }
     } catch (err) {
       setError(formatApiError(err, "Failed to request freight from SCM"));
@@ -1126,7 +1129,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       setSupportingPending(true);
 
       if (!ovfId) {
-        router.replace(`/crm/ovf/${targetId}/edit`);
+        router.replace(preserveHref(`/crm/ovf/${targetId}/edit`));
       }
     } catch (err) {
       setError(formatApiError(err, "Failed to request supporting items from Operations"));
@@ -1181,7 +1184,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         });
         trackEditsRef.current = false;
         setDirty(false);
-        router.push(`/crm/ovf/${saved.id}`);
+        router.push(preserveHref(`/crm/ovf/${saved.id}`));
         return;
       }
 
@@ -1202,7 +1205,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       );
       trackEditsRef.current = false;
       setDirty(false);
-      router.push(`/crm/ovf/${created.id}`);
+      router.push(preserveHref(`/crm/ovf/${created.id}`));
     } catch (err) {
       setError(formatApiError(err, isEdit ? "Failed to update OVF" : "Failed to create OVF"));
     } finally {
@@ -1215,8 +1218,9 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }
 
   const backHref = isEdit && ovfId
-    ? `/crm/ovf/${ovfId}`
-    : `/crm/opportunities/${opportunity?.id ?? ""}`;
+    ? preserveHref(`/crm/ovf/${ovfId}`)
+    : sanitizeCrmReturnPath(returnToFromQuery) ??
+      preserveHref(`/crm/opportunities/${opportunity?.id ?? ""}`);
   const backLabel = isEdit ? ovf?.ovf_no ?? "OVF" : "Opportunity";
 
   return (

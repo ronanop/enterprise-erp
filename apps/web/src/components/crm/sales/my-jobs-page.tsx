@@ -13,6 +13,7 @@ import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/cr
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { canManageModuleUsers } from "@/lib/module-access";
 import { ApiClientError } from "@/services/api-client";
 import { respondMyJob } from "@/services/crm-deal-controls-service";
@@ -117,11 +118,11 @@ const SELECT_CLASS =
 
 type SortKey = "title" | "created_at";
 
-function myJobDetailHref(task: ApprovalTask): string {
+function myJobDetailHref(task: ApprovalTask, returnTo: string): string {
   const base = myJobEntityHref(task.entity_type, task.entity_id);
   if (base === "/crm/my-jobs" || base === "/crm/job-workspace") return base;
   const sep = base.includes("?") ? "&" : "?";
-  return `${base}${sep}from=my-jobs`;
+  return `${base}${sep}from=my-jobs&returnTo=${encodeURIComponent(returnTo)}`;
 }
 
 function approveLabel(task: ApprovalTask): string {
@@ -214,6 +215,7 @@ export function MyJobsPage({
   embedded?: boolean;
 } = {}) {
   const { user, adminModuleKeys, loading: authLoading } = useAuthUser();
+  const { currentPath, recordHref } = useCrmReturnNav();
   /** Match backend CrmModuleAdminService — ERP admin or CRM module-admin keys only. */
   const isCrmAdmin = canManageModuleUsers("crm", adminModuleKeys, user?.userType);
   const [rows, setRows] = useState<ApprovalTask[]>([]);
@@ -835,7 +837,7 @@ export function MyJobsPage({
       ) {
         const lead = await getSalesLead(completedTask.entity_id).catch(() => null);
         if (lead?.converted_opportunity_id) {
-          router.push(`/crm/opportunities/${lead.converted_opportunity_id}`);
+          router.push(recordHref(`/crm/opportunities/${lead.converted_opportunity_id}`));
           return;
         }
       }
@@ -937,7 +939,7 @@ export function MyJobsPage({
                     <tr key={task.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                       <td className="px-3 py-2.5 align-middle">
                         <Link
-                          href={myJobDetailHref(task)}
+                          href={myJobDetailHref(task, currentPath)}
                           className="cursor-pointer font-medium text-foreground transition-colors duration-200 hover:text-primary hover:underline"
                         >
                           {task.title}

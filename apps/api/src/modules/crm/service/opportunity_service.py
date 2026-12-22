@@ -76,6 +76,7 @@ class OpportunityService:
         *,
         company_account_id: UUID | None = None,
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -89,6 +90,7 @@ class OpportunityService:
                 cid,
                 company_account_id=company_account_id,
                 q=q,
+                filters=filters,
                 offset=offset,
                 limit=limit,
             )
@@ -99,6 +101,7 @@ class OpportunityService:
             opportunity_ids=allowed_ids,
             company_account_id=company_account_id,
             q=q,
+            filters=filters,
             offset=offset,
             limit=limit,
         )

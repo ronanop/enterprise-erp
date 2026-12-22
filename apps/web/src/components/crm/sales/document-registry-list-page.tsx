@@ -16,6 +16,7 @@ import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/crm-table-sort";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { PageHeader } from "@/components/layout/page-header";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { ApiClientError } from "@/services/api-client";
@@ -70,6 +71,7 @@ export function DocumentRegistryListPage({
   companyAccountId?: string;
   embedded?: boolean;
 }) {
+  const { recordHref } = useCrmReturnNav();
   const meta = META[category];
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -239,7 +241,7 @@ export function DocumentRegistryListPage({
                     <td className="px-4 py-2.5">
                       {row.opportunityId ? (
                         <Link
-                          href={`/crm/opportunities/${row.opportunityId}`}
+                          href={recordHref(`/crm/opportunities/${row.opportunityId}`, companyAccountId)}
                           className="cursor-pointer text-primary hover:underline"
                         >
                           {row.opportunity?.opportunity_name ?? row.opportunityId.slice(0, 8)}

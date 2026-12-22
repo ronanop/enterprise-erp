@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { crmRecordHref, sanitizeCrmReturnPath } from "@/lib/crm/company-workspace-href";
 import {
   Building2,
   Handshake,
@@ -205,6 +207,7 @@ export function LeadFormPage({
   leadId?: string;
 }) {
   const router = useRouter();
+  const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const leadFields = formFieldsMap(settings, "lead");
@@ -839,16 +842,28 @@ export function LeadFormPage({
         trackEditsRef.current = false;
         setDirty(false);
         if (existingLead.converted_opportunity_id) {
-          router.push(`/crm/opportunities/${existingLead.converted_opportunity_id}`);
+          router.push(
+            crmRecordHref(`/crm/opportunities/${existingLead.converted_opportunity_id}`, {
+              companyAccountId,
+              returnTo:
+                sanitizeCrmReturnPath(returnToFromQuery) ??
+                `/crm/companies/${companyAccountId}`,
+            }),
+          );
         } else {
-          router.push(`/crm/leads/${leadId}`);
+          router.push(preserveHref(`/crm/leads/${leadId}`));
         }
         return;
       }
       const lead = await createLeadFromCompany(companyAccountId, payload);
       trackEditsRef.current = false;
       setDirty(false);
-      router.push(`/crm/leads/${lead.id}`);
+      router.push(
+        crmRecordHref(`/crm/leads/${lead.id}`, {
+          companyAccountId,
+          returnTo: `/crm/companies/${companyAccountId}`,
+        }),
+      );
     } catch (err) {
       setError(
         err instanceof ApiClientError
