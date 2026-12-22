@@ -254,10 +254,11 @@ function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue
   if (isReportAmountColumn(columnKey)) {
     const n = parseReportAmountNumber(value);
     if (n == null) {
+      // write-excel-file only allows format `@` on String cells.
       return {
         value: "",
         type: String,
-        ...zohoDataBase({ align: "right", format: ZOHO_CURRENCY_FORMAT }),
+        ...zohoDataBase({ align: "right" }),
       };
     }
     return {
