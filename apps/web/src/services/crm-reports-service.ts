@@ -216,16 +216,16 @@ function sanitizeReportFilename(name: string, ext: "xlsx" | "csv"): string {
 }
 
 function cellDisplayValue(columnKey: string, value: unknown): string | number | boolean | null {
-  if (value == null) return null;
+  if (value == null || value === "" || value === "—") return "—";
   if (isReportAmountColumn(columnKey)) {
     // Keep currency text for CSV/human copy — Excel path uses numeric cells separately.
     return formatReportCellValue(columnKey, value);
   }
   if (isReportPhoneColumn(columnKey)) {
-    return formatReportPhoneZoho(value);
+    return formatReportPhoneZoho(value) ?? "—";
   }
   if (typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return value.trim() ? value : "—";
   try {
     return JSON.stringify(value);
   } catch {
@@ -253,10 +253,10 @@ function zohoDataBase(extra?: Partial<Extract<SpreadsheetCellValue, object>>): P
 function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue {
   if (isReportAmountColumn(columnKey)) {
     const n = parseReportAmountNumber(value);
-    if (n == null) {
+    if (n == null || n === 0) {
       // write-excel-file only allows format `@` on String cells.
       return {
-        value: "",
+        value: "—",
         type: String,
         ...zohoDataBase({ align: "right" }),
       };
@@ -280,15 +280,16 @@ function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue
         ...zohoDataBase(),
       };
     }
-    return { value: value == null ? "" : String(value), type: String, ...zohoDataBase() };
+    const fallback = value == null ? "" : String(value).trim();
+    return { value: fallback || "—", type: String, ...zohoDataBase() };
   }
 
   if (isReportPhoneColumn(columnKey)) {
     const phone = formatReportPhoneZoho(value);
-    return { value: phone ?? "", type: String, ...zohoDataBase() };
+    return { value: phone ?? "—", type: String, ...zohoDataBase() };
   }
 
-  if (value == null) return { value: "", type: String, ...zohoDataBase() };
+  if (value == null) return { value: "—", type: String, ...zohoDataBase() };
   if (typeof value === "boolean") {
     return { value, type: Boolean, ...zohoDataBase() };
   }
@@ -296,7 +297,7 @@ function cellExcelValue(columnKey: string, value: unknown): SpreadsheetCellValue
     return { value, type: Number, ...zohoDataBase() };
   }
   if (typeof value === "string") {
-    return { value, type: String, ...zohoDataBase() };
+    return { value: value.trim() ? value : "—", type: String, ...zohoDataBase() };
   }
   try {
     return { value: JSON.stringify(value), type: String, ...zohoDataBase() };
@@ -422,7 +423,7 @@ export function exportCrmReportCsv(opts: {
       run.columns
         .map((col) => {
           const raw = cellDisplayValue(col.key, row[col.key]);
-          if (raw == null) return "";
+          if (raw == null || raw === "") return csvEscape("—");
           return csvEscape(String(raw));
         })
         .join(","),

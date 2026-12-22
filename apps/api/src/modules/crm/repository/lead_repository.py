@@ -126,6 +126,23 @@ class LeadRepository(CrmScopedRepository):
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())
 
+    def list_by_converted_opportunity_ids(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        opportunity_ids: list[UUID],
+    ) -> list[CrmLead]:
+        """Load converted leads linked back to opportunities for report joins."""
+        if not opportunity_ids:
+            return []
+        stmt = select(CrmLead).where(
+            (CrmLead.company_id == company_id if company_id is not None else true()),
+            CrmLead.is_deleted.is_(False),
+            CrmLead.converted_opportunity_id.in_(opportunity_ids),
+        )
+        stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
+        return list(self.db.scalars(stmt).all())
+
     def create(self, ctx: TenantContext, **fields) -> CrmLead:
         row = CrmLead(
             id=uuid4(),

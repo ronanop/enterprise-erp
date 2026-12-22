@@ -105,7 +105,7 @@ export function parseReportAmountNumber(value: unknown): number | null {
  * Example: ₹12,50,000.00
  */
 export function formatReportAmountInr(value: number): string {
-  if (!Number.isFinite(value)) return "-";
+  if (!Number.isFinite(value)) return "—";
   return INR_FULL.format(value);
 }
 
@@ -114,17 +114,20 @@ export function formatReportAmountInrFull(value: number): string {
   return formatReportAmountInr(value);
 }
 
+const REPORT_EMPTY = "—";
+
 export function formatReportCellValue(columnKey: string, value: unknown): string {
-  if (value == null) return "-";
+  if (value == null) return REPORT_EMPTY;
   if (typeof value === "boolean") return value ? "Yes" : "No";
 
   if (isReportAmountColumn(columnKey)) {
     const n = parseReportAmountNumber(value);
-    if (n != null) return formatReportAmountInr(n);
+    if (n == null || n === 0) return REPORT_EMPTY;
+    return formatReportAmountInr(n);
   }
 
   if (typeof value === "number") return String(value);
-  if (typeof value === "string") return value || "-";
+  if (typeof value === "string") return value.trim() ? value : REPORT_EMPTY;
   try {
     return JSON.stringify(value);
   } catch {
@@ -135,7 +138,7 @@ export function formatReportCellValue(columnKey: string, value: unknown): string
 export function formatReportCellTitle(columnKey: string, value: unknown): string {
   if (isReportAmountColumn(columnKey)) {
     const n = parseReportAmountNumber(value);
-    if (n != null) return formatReportAmountInrFull(n);
+    if (n != null && n !== 0) return formatReportAmountInrFull(n);
   }
   return formatReportCellValue(columnKey, value);
 }

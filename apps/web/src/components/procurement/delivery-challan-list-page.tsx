@@ -180,6 +180,59 @@ function formatBillingAmount(value: number | undefined): string {
   });
 }
 
+function positiveAmount(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** Customer OVF sale totals when present; otherwise the PO’s own amount/tax/total. */
+function billingAmountsFromOrder(order: {
+  customer_total?: number;
+  customer_tax_amount?: number;
+  customer_total_with_tax?: number;
+  subtotal_amount?: number;
+  tax_amount?: number;
+  total_amount?: number;
+  vendor_total?: number;
+  vendor_tax_amount?: number;
+  vendor_total_with_tax?: number;
+}): { amount?: number; tax?: number; total?: number } {
+  const customerAmount = positiveAmount(order.customer_total);
+  const customerTax = positiveAmount(order.customer_tax_amount);
+  const customerTotal = positiveAmount(order.customer_total_with_tax);
+  if (customerAmount != null || customerTotal != null) {
+    const amount =
+      customerAmount ??
+      (customerTotal != null && customerTax != null
+        ? Math.max(0, customerTotal - customerTax)
+        : customerTotal);
+    const total =
+      customerTotal ??
+      (amount != null ? amount + (customerTax ?? 0) : undefined);
+    const tax =
+      customerTax ??
+      (total != null && amount != null ? Math.max(0, total - amount) : undefined);
+    return { amount, tax, total };
+  }
+
+  const poTax =
+    positiveAmount(order.tax_amount) ?? positiveAmount(order.vendor_tax_amount);
+  const poTotal =
+    positiveAmount(order.total_amount) ??
+    positiveAmount(order.vendor_total_with_tax) ??
+    positiveAmount(order.vendor_total);
+  const poAmount =
+    positiveAmount(order.subtotal_amount) ??
+    (poTotal != null && poTax != null ? Math.max(0, poTotal - poTax) : poTotal);
+  return {
+    amount: poAmount,
+    tax:
+      poTax ??
+      (poTotal != null && poAmount != null ? Math.max(0, poTotal - poAmount) : undefined),
+    total: poTotal ?? (poAmount != null ? poAmount + (poTax ?? 0) : undefined),
+  };
+}
+
 /** Prefer a completed task that has invoice fields over a newer pending re-bill. */
 function preferInvoiceTask(
   tasks: ProcInvoiceGenerationTask[],
@@ -726,19 +779,7 @@ export function DeliveryChallanListPage() {
           const order = await getPurchaseOrder(orderId, { includeCommercial: true });
           const customerName = (order.customer_name || "").trim();
           if (customerName) customerNameByOrder.set(orderId, customerName);
-          const amount = Number(order.customer_total);
-          const tax = Number(order.customer_tax_amount);
-          const total = Number(order.customer_total_with_tax);
-          customerTotalsByOrder.set(orderId, {
-            amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
-            tax: Number.isFinite(tax) && tax > 0 ? tax : undefined,
-            total:
-              Number.isFinite(total) && total > 0
-                ? total
-                : Number.isFinite(amount) && amount > 0
-                  ? amount + (Number.isFinite(tax) && tax > 0 ? tax : 0)
-                  : undefined,
-          });
+          customerTotalsByOrder.set(orderId, billingAmountsFromOrder(order));
         } catch {
           /* customer totals optional when PO commercial is unavailable */
         }
