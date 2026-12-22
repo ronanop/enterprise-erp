@@ -1621,6 +1621,16 @@ export async function listInvoiceGenerationTasks(options?: {
   return unwrapData(res);
 }
 
+export async function getInvoiceGenerationTask(
+  taskId: string,
+): Promise<ProcInvoiceGenerationTask> {
+  const id = taskId.trim();
+  const res = await apiClient<ProcInvoiceGenerationTask>(
+    `${SCM_API}/invoice-generation-tasks/${encodeURIComponent(id)}`,
+  );
+  return unwrapData(res);
+}
+
 export async function getInvoiceGenerationTaskForBatch(
   receiptBatchId: string,
 ): Promise<ProcInvoiceGenerationTask | null> {

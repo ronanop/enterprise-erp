@@ -76,6 +76,25 @@ class ProcInvoiceGenerationTaskRepository:
         stmt = stmt.order_by(ProcInvoiceGenerationTask.created_at.desc())
         return self._db.scalars(stmt).first()
 
+    def assignee_has_task_on_order(
+        self,
+        ctx: TenantContext,
+        *,
+        user_id: UUID,
+        order_header_id: UUID,
+    ) -> bool:
+        stmt = (
+            select(ProcInvoiceGenerationTask.id)
+            .where(
+                ProcInvoiceGenerationTask.tenant_id == ctx.tenant_id,
+                ProcInvoiceGenerationTask.order_header_id == order_header_id,
+                ProcInvoiceGenerationTask.assigned_user_id == user_id,
+                ProcInvoiceGenerationTask.is_deleted.is_(False),
+            )
+            .limit(1)
+        )
+        return self._db.scalar(stmt) is not None
+
     def list_pending_for_order_assignee(
         self,
         ctx: TenantContext,

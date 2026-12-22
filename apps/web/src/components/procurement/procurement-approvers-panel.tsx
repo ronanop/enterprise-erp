@@ -177,11 +177,19 @@ export function ProcurementApproversPanel() {
                     className="border-b border-border/50 align-top last:border-0 hover:bg-accent/20"
                   >
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                      <div className="flex items-start gap-2.5">
+                        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
                           {index + 1}
                         </span>
-                        <p className="font-medium text-foreground">{group.label}</p>
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground">{group.label}</p>
+                          {group.step_key === "invoice_generation" ? (
+                            <p className="mt-1 max-w-[260px] text-[11px] font-normal leading-snug text-muted-foreground">
+                              Accounts / Finance users only. Jobs go to their My Jobs
+                              — this does not grant Procurement access.
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 capitalize text-muted-foreground">

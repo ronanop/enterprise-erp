@@ -4,14 +4,14 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from core.exceptions import AppException, ValidationException
+from core.exceptions import AppException, ForbiddenException, ValidationException
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from database.session import get_db
 from modules.crm.schemas import AttachmentResponse
-from modules.foundation.dependencies import require_permission
+from modules.foundation.dependencies import get_tenant_context, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.schemas import (
     OrderResponse,
@@ -1122,7 +1122,7 @@ def list_invoice_generation_tasks(
     response_model=APIResponse[list[ProcInvoiceGenerationTaskResponse]],
 )
 def list_my_invoice_generation_tasks(
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     status: str | None = Query(default="pending"),
 ) -> APIResponse[list[ProcInvoiceGenerationTaskResponse]]:
@@ -1178,6 +1178,24 @@ def list_invoice_generation_tasks_for_order(
     )
 
 
+@scm_router.get(
+    "/invoice-generation-tasks/{task_id}",
+    response_model=APIResponse[ProcInvoiceGenerationTaskResponse],
+)
+def get_invoice_generation_task(
+    task_id: UUID,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ProcInvoiceGenerationTaskResponse]:
+    """Assigned Accounts user (no Procurement module) may open their own job."""
+    service = ProcInvoiceGenerationTaskService(db)
+    row = service.get_for_actor(ctx, task_id)
+    return APIResponse(
+        message="Invoice generation task retrieved",
+        data=ProcInvoiceGenerationTaskResponse.model_validate(service.serialize(ctx, row)),
+    )
+
+
 @scm_router.post(
     "/invoice-generation-tasks/{task_id}/submit",
     response_model=APIResponse[ProcInvoiceGenerationTaskResponse],
@@ -1185,7 +1203,7 @@ def list_invoice_generation_tasks_for_order(
 def submit_invoice_generation_task(
     task_id: UUID,
     body: ProcInvoiceGenerationTaskSubmitRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ProcInvoiceGenerationTaskResponse]:
     service = ProcInvoiceGenerationTaskService(db)
@@ -1213,7 +1231,7 @@ def submit_invoice_generation_task(
 )
 async def submit_invoice_generation_task_upload(
     task_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     invoice_number: Annotated[str, Form(min_length=1, max_length=80)],
     invoice_date: Annotated[date, Form()],
@@ -1648,9 +1666,11 @@ def create_po_from_inventory(
 )
 def list_order_receipt_batches(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[list[ScmReceiptBatchResponse]]:
+    if not ProcInvoiceGenerationTaskService(db).can_view_order_documents(ctx, order_id):
+        raise ForbiddenException("Missing permission: procurement.order:read")
     try:
         rows = ScmHandoffService(db).list_receipt_batches(ctx, order_id)
         validated: list[ScmReceiptBatchResponse] = []
