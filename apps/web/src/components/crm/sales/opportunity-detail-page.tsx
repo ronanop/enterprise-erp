@@ -47,7 +47,7 @@ import {
 } from "@/lib/crm/crm-record-actions";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { pageSectionVisible } from "@/lib/crm/crm-settings-ui";
-import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { setCrmOpportunityContext, setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { ApiClientError } from "@/services/api-client";
@@ -120,10 +120,11 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   const router = useRouter();
   const searchParams = useSearchParams();
   const fromMyJobs = searchParams.get("from") === "my-jobs";
-  const companyFromQuery = searchParams.get("company");
+  const { companyFromQuery, returnToFromQuery, recordHref, preserveHref, backHref: contextualBackHref } =
+    useCrmReturnNav();
   const backHref = useMemo(
-    () => companySectionBackHref("opportunities", companyFromQuery, "/crm/opportunities"),
-    [companyFromQuery],
+    () => contextualBackHref("opportunities", fromMyJobs && !returnToFromQuery ? "/crm/my-jobs" : "/crm/opportunities"),
+    [contextualBackHref, fromMyJobs, returnToFromQuery],
   );
   const { settings } = useCrmSettingsEffective();
   const [opp, setOpp] = useState<Opportunity | null>(null);
@@ -311,11 +312,11 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   }
 
   function onCreateQuote() {
-    router.push(`/crm/quotes/new?opportunityId=${opportunityId}`);
+    router.push(recordHref(`/crm/quotes/new?opportunityId=${opportunityId}`));
   }
 
   function onCreateOvf(quote: Quote) {
-    router.push(`/crm/quotes/${quote.id}/ovf/new`);
+    router.push(recordHref(`/crm/quotes/${quote.id}/ovf/new`));
   }
 
   const reviewCategory = useMemo(
@@ -362,8 +363,8 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
   // Zoho-imported opportunities usually have no lead_id — still expose Edit for all viewers.
   const opportunityEditHref =
     accountIdForEdit && opp.lead_id
-      ? `/crm/companies/${accountIdForEdit}/edit-lead/${opp.lead_id}`
-      : `/crm/opportunities/${opp.id}/edit`;
+      ? preserveHref(`/crm/companies/${accountIdForEdit}/edit-lead/${opp.lead_id}`)
+      : preserveHref(`/crm/opportunities/${opp.id}/edit`);
 
   const acceptedQuote = quotes.find((q) => q.quote_stage === "accepted");
   const activeQuote = acceptedQuote ?? quotes[0];
@@ -522,7 +523,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                   shareTitle={`${opp.opportunity_name} · ${formatCrmCode(opp.opportunity_code)}`}
                   editHref={opportunityEditHref}
                   editLabel="Edit opportunity"
-                  onClone={() => cloneOpportunityRecord(opp, router)}
+                  onClone={() => cloneOpportunityRecord(opp, router, recordHref)}
                   onPrintPreview={async () =>
                     printOpportunityPreview({
                       opportunity: opp,
@@ -741,7 +742,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                         return (
                           <tr key={q.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                             <td className="px-4 py-2 font-medium">
-                              <Link href={`/crm/quotes/${q.id}`} className="cursor-pointer hover:underline">
+                              <Link href={recordHref(`/crm/quotes/${q.id}`)} className="cursor-pointer hover:underline">
                                 {formatCrmCode(q.quote_no)}
                               </Link>
                               {isSplitChild ? (
@@ -771,7 +772,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                             <td className="px-4 py-2">
                               {showOvfLink && opportunityOvf ? (
                                 <Link
-                                  href={`/crm/ovf/${opportunityOvf.id}`}
+                                  href={recordHref(`/crm/ovf/${opportunityOvf.id}`)}
                                   className="cursor-pointer font-medium text-primary hover:underline"
                                 >
                                   {formatCrmCode(opportunityOvf.ovf_no)}
@@ -837,14 +838,14 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                         return (
                           <tr key={o.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                             <td className="px-4 py-2 font-medium">
-                              <Link href={`/crm/ovf/${o.id}`} className="cursor-pointer hover:underline">
+                              <Link href={recordHref(`/crm/ovf/${o.id}`)} className="cursor-pointer hover:underline">
                                 {formatCrmCode(o.ovf_no)}
                               </Link>
                             </td>
                             <td className="px-4 py-2">
                               {linkedQuote ? (
                                 <Link
-                                  href={`/crm/quotes/${linkedQuote.id}`}
+                                  href={recordHref(`/crm/quotes/${linkedQuote.id}`)}
                                   className="cursor-pointer hover:underline"
                                 >
                                   {formatCrmCode(linkedQuote.quote_no)}
@@ -904,7 +905,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
               <p className="text-xs text-muted-foreground">
                 Source lead could not be loaded.{" "}
                 <Link
-                  href={`/crm/leads/${opp.lead_id}`}
+                  href={recordHref(`/crm/leads/${opp.lead_id}`)}
                   className="cursor-pointer font-medium text-primary hover:underline"
                 >
                   Open lead

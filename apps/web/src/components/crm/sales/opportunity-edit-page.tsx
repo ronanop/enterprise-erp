@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { ArrowLeft, Target } from "lucide-react";
 
 import { CrmErrorBanner, CrmPage, CrmSection } from "@/components/crm/crm-ui";
@@ -49,6 +50,8 @@ function toDateInput(value: string | null | undefined): string {
 
 export function OpportunityEditPage({ opportunityId }: { opportunityId: string }) {
   const router = useRouter();
+  const { preserveHref } = useCrmReturnNav();
+  const detailHref = preserveHref(`/crm/opportunities/${opportunityId}`);
   const [opp, setOpp] = useState<Opportunity | null>(null);
   const [members, setMembers] = useState<Option[]>([]);
   const [form, setForm] = useState<FormState>({
@@ -111,7 +114,7 @@ export function OpportunityEditPage({ opportunityId }: { opportunityId: string }
         probability_percent: Number(form.probability_percent || 0),
         expected_close_date: form.expected_close_date || null,
       });
-      router.push(`/crm/opportunities/${opp.id}`);
+      router.push(preserveHref(`/crm/opportunities/${opp.id}`));
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -155,7 +158,7 @@ export function OpportunityEditPage({ opportunityId }: { opportunityId: string }
     <CrmPage>
       <div>
         <Link
-          href={`/crm/opportunities/${opp.id}`}
+          href={detailHref}
           className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary transition-opacity duration-200 hover:opacity-80"
         >
           <ArrowLeft className="size-3.5" /> Back to opportunity
@@ -244,7 +247,7 @@ export function OpportunityEditPage({ opportunityId }: { opportunityId: string }
           variant="outline"
           className="cursor-pointer"
           disabled={saving}
-          onClick={() => router.push(`/crm/opportunities/${opp.id}`)}
+          onClick={() => router.push(detailHref)}
         >
           Cancel
         </Button>

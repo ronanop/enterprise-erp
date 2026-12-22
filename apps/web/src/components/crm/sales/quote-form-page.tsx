@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { sanitizeCrmReturnPath } from "@/lib/crm/company-workspace-href";
 import { ArrowLeft, Building2, Eye, FileText, ListOrdered, MapPin, Paperclip, Plus, Scale, Trash2, X } from "lucide-react";
 
 import { CrmErrorBanner, CrmIconBadge, CrmListPanel, CrmPage, CrmSection } from "@/components/crm/crm-ui";
@@ -278,6 +280,7 @@ export function QuoteFormPage({
   quoteId?: string;
 }) {
   const router = useRouter();
+  const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const isEdit = Boolean(quoteId);
   const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
@@ -960,7 +963,7 @@ export function QuoteFormPage({
           window.alert(message);
           trackEditsRef.current = false;
           setDirty(false);
-          router.push(`/crm/quotes/${created.id}/edit`);
+          router.push(preserveHref(`/crm/quotes/${created.id}/edit`));
           return;
         }
         savedId = created.id;
@@ -968,7 +971,7 @@ export function QuoteFormPage({
 
       trackEditsRef.current = false;
       setDirty(false);
-      router.push(`/crm/quotes/${savedId}`);
+      router.push(preserveHref(`/crm/quotes/${savedId}`));
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -989,8 +992,9 @@ export function QuoteFormPage({
   }
 
   const backHref = isEdit && quoteId
-    ? `/crm/quotes/${quoteId}`
-    : `/crm/opportunities/${opportunityId ?? opportunity?.id ?? ""}`;
+    ? preserveHref(`/crm/quotes/${quoteId}`)
+    : sanitizeCrmReturnPath(returnToFromQuery) ??
+      preserveHref(`/crm/opportunities/${opportunityId ?? opportunity?.id ?? ""}`);
   const backLabel = isEdit ? formatCrmCode(quote?.quote_no) || "Quote" : "Opportunity";
 
   return (

@@ -192,6 +192,7 @@ class LeadService:
         company_account_id: UUID | None = None,
         *,
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -206,6 +207,7 @@ class LeadService:
                 cid,
                 company_account_id,
                 q=q,
+                filters=filters,
                 offset=offset,
                 limit=limit,
             )
@@ -236,6 +238,7 @@ class LeadService:
             include_all_presales_tagged=include_all_presales_tagged,
             north_member_employee_ids=north_member_employee_ids,
             q=q,
+            filters=filters,
             offset=offset,
             limit=limit,
         )

@@ -22,6 +22,7 @@ import {
   CRM_TABLE_HEAD_CELL,
   CRM_TABLE_HEAD_ROW,
 } from "@/components/crm/crm-ui";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import {
@@ -164,6 +165,7 @@ export function CompanyOverviewDealPanels({
   contacts: Contact[];
   onDocumentsChanged?: () => void | Promise<void>;
 }) {
+  const { recordHref } = useCrmReturnNav();
   const base = `/crm/companies/${companyAccountId}`;
   const opportunityById = useMemo(
     () => new Map(opportunities.map((opp) => [opp.id, opp])),
@@ -202,7 +204,7 @@ export function CompanyOverviewDealPanels({
                   opportunities.slice(0, PREVIEW_LIMIT).map((row) => (
                     <tr key={row.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                       <td className="px-4 py-2.5 font-medium text-foreground">
-                        <Link href={`/crm/opportunities/${row.id}`} className="cursor-pointer hover:underline">
+                        <Link href={recordHref(`/crm/opportunities/${row.id}`, companyAccountId)} className="cursor-pointer hover:underline">
                           {row.opportunity_name}
                         </Link>
                         <div className="text-[11px] font-normal text-muted-foreground">{formatCrmCode(row.opportunity_code)}</div>
@@ -246,6 +248,7 @@ export function CompanyOverviewDealPanels({
             rows={oemQuoteRows}
             emptyLabel="No OEM quote documents yet."
             onDocumentsChanged={onDocumentsChanged}
+            companyAccountId={companyAccountId}
           />
         </CrmListPanel>
       </div>
@@ -285,7 +288,7 @@ export function CompanyOverviewDealPanels({
                         <td className="px-4 py-2.5 font-medium text-foreground">
                           {opportunity ? (
                             <Link
-                              href={`/crm/opportunities/${opportunity.id}`}
+                              href={recordHref(`/crm/opportunities/${opportunity.id}`, companyAccountId)}
                               className="cursor-pointer hover:underline"
                             >
                               {opportunity.opportunity_name}
@@ -298,7 +301,7 @@ export function CompanyOverviewDealPanels({
                           ) : null}
                         </td>
                         <td className="px-4 py-2.5 text-muted-foreground">
-                          <Link href={`/crm/quotes/${row.id}`} className="cursor-pointer hover:underline">
+                          <Link href={recordHref(`/crm/quotes/${row.id}`, companyAccountId)} className="cursor-pointer hover:underline">
                             {subject}
                           </Link>
                         </td>
@@ -338,6 +341,7 @@ export function CompanyOverviewDealPanels({
             rows={purchaseOrderRows}
             emptyLabel="No purchase order documents yet."
             onDocumentsChanged={onDocumentsChanged}
+            companyAccountId={companyAccountId}
           />
         </CrmListPanel>
       </div>
@@ -377,7 +381,7 @@ export function CompanyOverviewDealPanels({
                         <td className="px-4 py-2.5 font-medium text-foreground">
                           {opportunity ? (
                             <Link
-                              href={`/crm/opportunities/${opportunity.id}`}
+                              href={recordHref(`/crm/opportunities/${opportunity.id}`, companyAccountId)}
                               className="cursor-pointer hover:underline"
                             >
                               {opportunity.opportunity_name}
@@ -386,7 +390,7 @@ export function CompanyOverviewDealPanels({
                             row.quote_name?.trim() || "-"
                           )}
                           <div className="text-[11px] font-normal text-muted-foreground">
-                            <Link href={`/crm/ovf/${row.id}`} className="cursor-pointer hover:underline">
+                            <Link href={recordHref(`/crm/ovf/${row.id}`, companyAccountId)} className="cursor-pointer hover:underline">
                               {formatCrmCode(row.ovf_no)}
                             </Link>
                           </div>
@@ -462,11 +466,14 @@ function DocumentPreviewTable({
   rows,
   emptyLabel,
   onDocumentsChanged,
+  companyAccountId,
 }: {
   rows: DocPreviewRow[];
   emptyLabel: string;
   onDocumentsChanged?: () => void | Promise<void>;
+  companyAccountId: string;
 }) {
+  const { recordHref } = useCrmReturnNav();
   return (
     <div className="erp-scroll overflow-x-auto">
       <table className="w-full min-w-[480px] text-left text-sm">
@@ -489,7 +496,7 @@ function DocumentPreviewTable({
                 <td className="px-4 py-2.5 font-medium text-foreground">
                   {row.opportunityId ? (
                     <Link
-                      href={`/crm/opportunities/${row.opportunityId}`}
+                      href={recordHref(`/crm/opportunities/${row.opportunityId}`, companyAccountId)}
                       className="cursor-pointer hover:underline"
                     >
                       {row.opportunityName ?? row.opportunityId.slice(0, 8)}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
@@ -39,7 +39,7 @@ import {
   buildQuotePrintPdfAttachment,
   downloadQuoteExport,
 } from "@/lib/crm/crm-record-actions";
-import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -132,11 +132,11 @@ function formatQuoteStage(stage: string): string {
 
 export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const companyFromQuery = searchParams.get("company");
+  const { recordHref, preserveHref, backHref: contextualBackHref } =
+    useCrmReturnNav();
   const backHref = useMemo(
-    () => companySectionBackHref("quotes", companyFromQuery, "/crm/quotes"),
-    [companyFromQuery],
+    () => contextualBackHref("quotes", "/crm/quotes"),
+    [contextualBackHref],
   );
   const [quote, setQuote] = useState<Quote | null>(null);
   const [blueprint, setBlueprint] = useState<BlueprintState | null>(null);
@@ -225,7 +225,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             409,
           );
         }
-        router.push(`/crm/quotes/${anchor.id}/ovf/new`);
+        router.push(recordHref(`/crm/quotes/${anchor.id}/ovf/new`));
         return;
       }
       const oppActions = new Set([
@@ -291,7 +291,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
         await approveQuoteInternally(quoteId, { remark: payload.remark });
       } else if (action === "negotiate") {
         await applyQuoteAction(quoteId, action, payload);
-        router.push(`/crm/quotes/${quoteId}/edit`);
+        router.push(preserveHref(`/crm/quotes/${quoteId}/edit`));
         return;
       } else {
         await applyQuoteAction(quoteId, action, payload);
@@ -524,7 +524,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
           remark: "Edit opened a new quote version for re-approval",
         });
       }
-      router.push(`/crm/quotes/${quoteId}/edit`);
+      router.push(preserveHref(`/crm/quotes/${quoteId}/edit`));
     } catch (err) {
       setBanner({
         text: err instanceof ApiClientError ? err.message : "Failed to open quote for edit",
@@ -608,7 +608,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             ) : null}
             {existingOvf ? (
               <Link
-                href={`/crm/ovf/${existingOvf.id}`}
+                href={recordHref(`/crm/ovf/${existingOvf.id}`)}
                 className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[0.8rem] font-medium text-foreground shadow-sm transition-colors duration-200 hover:bg-muted/60"
               >
                 Open OVF
@@ -622,7 +622,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
         <p className="text-xs text-muted-foreground">
           For opportunity{" "}
           <Link
-            href={`/crm/opportunities/${opportunity.id}`}
+            href={recordHref(`/crm/opportunities/${opportunity.id}`)}
             className="cursor-pointer font-medium text-primary underline underline-offset-2"
           >
             {opportunity.opportunity_name}

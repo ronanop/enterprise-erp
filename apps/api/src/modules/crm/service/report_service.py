@@ -27,6 +27,18 @@ from modules.crm.service.ovf_service import OvfService
 from modules.crm.service.product_service import ProductService
 from modules.crm.service.quote_service import QuoteService
 from modules.crm.service import report_catalog
+from modules.crm.service.report_field_fill import (
+    custom_overlay_namespace,
+    display_report_value,
+    first_amount,
+    first_date,
+    first_text,
+    index_by_zoho_tail,
+    is_amount_key,
+    lookup_name,
+    parse_money,
+    pick_account_contact,
+)
 from modules.crm.service.selling_entity_service import SellingEntityService
 from modules.foundation.domain.value_objects import TenantContext
 from modules.master_data.repository.employee_repository import EmployeeRepository
@@ -69,11 +81,16 @@ class _ReportRow:
         self._sources = sources
 
     @staticmethod
-    def _present(value) -> bool:
+    def _present(value, key: str | None = None) -> bool:
         if value is None:
             return False
         if isinstance(value, str) and value.strip() == "":
             return False
+        # Defaulted 0 amounts must not hide a later real commercial value.
+        if key and is_amount_key(key):
+            amount = parse_money(value)
+            if amount is not None and amount == 0:
+                return False
         return True
 
     @staticmethod
@@ -96,7 +113,7 @@ class _ReportRow:
             if not has_key:
                 continue
             found = True
-            if self._present(value):
+            if self._present(value, key):
                 return value
             last = value
         if found:
@@ -696,7 +713,45 @@ class CRMReportService:
             )
         )
 
-    def _load_module_rows(
+    def _enrich_companies_for_report(self, ctx: TenantContext, company_id: UUID) -> list:
+        """Fill blank company email / phone from the account's contacts."""
+        from modules.crm.repository.contact_repository import ContactRepository
+
+        companies = self._list_companies_for_report(ctx, company_id)
+        contacts_by_account: dict[str, list] = {}
+        for contact in ContactRepository(self._db).list_contacts(ctx, company_id):
+            key = str(getattr(contact, "company_account_id", "") or "")
+            if key:
+                contacts_by_account.setdefault(key, []).append(contact)
+        rows: list = []
+        for company in companies:
+            overlay = custom_overlay_namespace(company, "companies")
+            contact = pick_account_contact(contacts_by_account.get(str(company.id), []))
+            filled = SimpleNamespace(
+                customer_email=first_text(
+                    getattr(company, "customer_email", None),
+                    getattr(overlay, "customer_email", None),
+                    getattr(contact, "email", None) if contact is not None else None,
+                ),
+                phone=first_text(
+                    getattr(company, "phone", None),
+                    getattr(overlay, "phone", None),
+                    getattr(contact, "mobile", None) if contact is not None else None,
+                    getattr(contact, "phone", None) if contact is not None else None,
+                ),
+                first_name=first_text(
+                    getattr(company, "first_name", None),
+                    getattr(contact, "first_name", None) if contact is not None else None,
+                ),
+                last_name=first_text(
+                    getattr(company, "last_name", None),
+                    getattr(contact, "last_name", None) if contact is not None else None,
+                ),
+            )
+            rows.append(_ReportRow(filled, company, overlay))
+        return rows
+
+    def _load_module_rows_raw(
         self,
         ctx: TenantContext,
         module_key: str,
@@ -705,7 +760,7 @@ class CRMReportService:
         columns: list[str] | None = None,
     ) -> list:
         if module_key == "companies":
-            return self._list_companies_for_report(ctx, company_id)
+            return self._enrich_companies_for_report(ctx, company_id)
         if module_key == "leads":
             return self._enrich_leads_with_company(ctx, company_id)
         if module_key == "opportunities":
@@ -739,10 +794,34 @@ class CRMReportService:
                 ctx, category=category_map[module_key], company_id=company_id
             )
         if module_key == "distributors":
-            return self._derive_from_leads(ctx, company_id, kind="distributors")
-        if module_key == "end_customers":
-            return self._derive_from_leads(ctx, company_id, kind="end_customers")
-        return []
+            rows = self._derive_from_leads(ctx, company_id, kind="distributors")
+        elif module_key == "end_customers":
+            rows = self._derive_from_leads(ctx, company_id, kind="end_customers")
+        else:
+            rows = []
+        return rows
+
+    def _load_module_rows(
+        self,
+        ctx: TenantContext,
+        module_key: str,
+        company_id: UUID,
+        *,
+        columns: list[str] | None = None,
+    ) -> list:
+        rows = self._load_module_rows_raw(ctx, module_key, company_id, columns=columns)
+        return self._apply_custom_overlays(module_key, rows)
+
+    def _apply_custom_overlays(self, module_key: str, rows: list) -> list:
+        """Append Zoho custom_fields so blank / zero native columns still fill."""
+        out: list = []
+        for row in rows:
+            overlay = custom_overlay_namespace(row, module_key)
+            if isinstance(row, _ReportRow):
+                out.append(_ReportRow(*row._sources, overlay))
+            else:
+                out.append(_ReportRow(row, overlay))
+        return out
 
     def _companies_by_id(self, ctx: TenantContext, company_id: UUID) -> dict[str, object]:
         return {str(c.id): c for c in self._list_companies_for_report(ctx, company_id)}
@@ -846,6 +925,19 @@ class CRMReportService:
             for oid in [_row_get(quote, "opportunity_id")]
             if oid is not None
         }
+        opp_title_by_id: dict[str, str | None] = {}
+        if opp_ids:
+            from modules.crm.models.opportunity import CrmOpportunity
+
+            for opp in self._db.scalars(
+                select(CrmOpportunity).where(
+                    CrmOpportunity.tenant_id == ctx.tenant_id,
+                    CrmOpportunity.company_id == company_id,
+                    CrmOpportunity.id.in_(list(opp_ids)),
+                    CrmOpportunity.is_deleted.is_(False),
+                )
+            ).all():
+                opp_title_by_id[str(opp.id)] = first_text(opp.project_title, opp.opportunity_name)
         owner_by_opp, account_by_opp = self._opportunity_owner_and_account_maps(ctx, company_id, opp_ids)
         account_ids: set[UUID] = set()
         for quote in quotes:
@@ -878,18 +970,36 @@ class CRMReportService:
                 name_map=name_map,
                 stored_owner_name=_row_get(quote, "owner_name"),
             )
+            overlay = custom_overlay_namespace(quote, "quotes")
             extras = SimpleNamespace(
-                account_name=label,
+                account_name=first_text(label, _row_get(quote, "account_name")),
                 company_name=label,
                 company_account_name=label,
                 owner_name=owner_label,
                 owner_employee_id=owner_id,
+                project_title=first_text(
+                    _row_get(quote, "project_title"),
+                    _row_get(quote, "subject"),
+                    opp_title_by_id.get(opp_key),
+                ),
+                grand_total=first_amount(
+                    _row_get(quote, "grand_total"),
+                    getattr(overlay, "grand_total", None),
+                ),
+                entity_name=first_text(
+                    _row_get(quote, "entity_name"),
+                    getattr(overlay, "entity_name", None),
+                ),
+                entity_email=first_text(
+                    _row_get(quote, "entity_email"),
+                    getattr(overlay, "entity_email", None),
+                ),
             )
             if owner_label:
                 # First source wins — company salesperson overrides ISR snapshot.
-                rows.append(_ReportRow(SimpleNamespace(owner_name=owner_label), quote, extras))
+                rows.append(_ReportRow(extras, SimpleNamespace(owner_name=owner_label), quote, overlay))
             else:
-                rows.append(_ReportRow(quote, extras))
+                rows.append(_ReportRow(extras, quote, overlay))
         return rows
 
     def _ovf_sale_purchase_totals(
@@ -985,6 +1095,7 @@ class CRMReportService:
             else:
                 rows.append(_ReportRow(ovf, extras))
         return rows
+
     def _enrich_meetings_with_company(self, ctx: TenantContext, company_id: UUID) -> list:
         meetings = MeetingService(self._db).list(ctx, company_id)
         account_ids = {
@@ -1040,6 +1151,59 @@ class CRMReportService:
             rows.append(_ReportRow(*sources))
         return rows
 
+    def _best_quote_amount_by_opportunity(self, ctx: TenantContext, company_id: UUID) -> dict[str, Decimal]:
+        from modules.crm.repository.quote_repository import QuoteRepository
+
+        best: dict[str, Decimal] = {}
+        for quote in QuoteRepository(self._db).list_quotes(ctx, company_id):
+            opp_id = getattr(quote, "opportunity_id", None)
+            if opp_id is None:
+                continue
+            overlay = custom_overlay_namespace(quote, "quotes")
+            amount = first_amount(
+                getattr(quote, "grand_total", None),
+                getattr(overlay, "grand_total", None),
+            )
+            if amount is None or amount == 0:
+                continue
+            key = str(opp_id)
+            prev = best.get(key)
+            if prev is None or amount > prev:
+                best[key] = amount
+        return best
+
+    def _best_ovf_amounts_by_opportunity(
+        self, ctx: TenantContext, company_id: UUID
+    ) -> dict[str, tuple[Decimal | None, Decimal | None]]:
+        from modules.crm.repository.ovf_repository import OvfRepository
+
+        ovfs = OvfRepository(self._db).list_ovfs(ctx, company_id)
+        ovf_ids = [ovf.id for ovf in ovfs if getattr(ovf, "id", None)]
+        line_totals = self._ovf_sale_purchase_totals(ctx, ovf_ids)
+        best: dict[str, tuple[Decimal | None, Decimal | None]] = {}
+        for ovf in ovfs:
+            opp_id = getattr(ovf, "opportunity_id", None)
+            if opp_id is None:
+                continue
+            overlay = custom_overlay_namespace(ovf, "ovf")
+            sale_lines, purchase_lines = line_totals.get(str(ovf.id), (Decimal("0"), Decimal("0")))
+            sale = first_amount(
+                sale_lines,
+                getattr(overlay, "total_sale_value", None),
+                getattr(ovf, "deal_won_amount", None),
+            )
+            purchase = first_amount(
+                purchase_lines,
+                getattr(overlay, "total_purchase_value", None),
+            )
+            won = first_amount(getattr(ovf, "deal_won_amount", None), sale)
+            key = str(opp_id)
+            prev_sale, prev_won = best.get(key, (None, None))
+            next_sale = first_amount(prev_sale, sale, purchase)
+            next_won = first_amount(prev_won, won)
+            best[key] = (next_sale, next_won)
+        return best
+
     def _enrich_opportunities_with_lead(
         self,
         ctx: TenantContext,
@@ -1053,26 +1217,38 @@ class CRMReportService:
         Converted leads are excluded from LeadService.list (Leads module UX), so
         we load linked leads by id - including converted - for report joins.
 
+        Zoho opportunities usually have no lead_id. Identity / commercial columns
+        then fill from custom_fields, the sales account, contacts, quotes, OVFs.
+
         When ``current_stage`` is selected, override it with the latest Timeline
         Current State title (same labels as the opportunity Timeline panel).
         """
+        from modules.crm.repository.contact_repository import ContactRepository
+        from modules.crm.repository.oem_repository import OemRepository
+        from modules.crm.repository.selling_entity_repository import SellingEntityRepository
         from modules.crm.service.opportunity_timeline_service import OpportunityTimelineService
 
         opps = OpportunityService(self._db).list(ctx, company_id)
+        lead_repo = LeadRepository(self._db)
         lead_ids = [opp.lead_id for opp in opps if getattr(opp, "lead_id", None)]
         leads_by_id = {
             str(lead.id): lead
-            for lead in LeadRepository(self._db).list_by_ids(ctx, company_id, lead_ids)
+            for lead in lead_repo.list_by_ids(ctx, company_id, lead_ids)
         }
+        leads_by_opp: dict[str, object] = {}
+        opp_ids = [opp.id for opp in opps if getattr(opp, "id", None)]
+        for lead in lead_repo.list_by_converted_opportunity_ids(ctx, company_id, opp_ids):
+            converted = getattr(lead, "converted_opportunity_id", None)
+            if converted is not None:
+                leads_by_opp[str(converted)] = lead
         account_ids: set[UUID] = set()
         for opp in opps:
+            lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
+            if lead is None:
+                lead = leads_by_opp.get(str(opp.id))
             for raw in (
                 _row_get(opp, "company_account_id"),
-                (
-                    _row_get(leads_by_id.get(str(opp.lead_id)), "company_account_id")
-                    if getattr(opp, "lead_id", None)
-                    else None
-                ),
+                _row_get(lead, "company_account_id") if lead is not None else None,
             ):
                 if raw is None:
                     continue
@@ -1081,6 +1257,29 @@ class CRMReportService:
                 except ValueError:
                     continue
         companies = self._companies_by_account_ids(ctx, company_id, account_ids)
+        all_companies = self._list_companies_for_report(ctx, company_id)
+        contacts_by_account: dict[str, list] = {}
+        for contact in ContactRepository(self._db).list_contacts(ctx, company_id):
+            account_key = str(getattr(contact, "company_account_id", "") or "")
+            if account_key:
+                contacts_by_account.setdefault(account_key, []).append(contact)
+        oem_tail, oem_ids = index_by_zoho_tail(
+            OemRepository(self._db).list_oems(ctx, None),
+            code_attr="oem_code",
+            name_attr="oem_name",
+        )
+        entity_tail, entity_ids = index_by_zoho_tail(
+            SellingEntityRepository(self._db).list_entities(ctx, None),
+            code_attr="entity_code",
+            name_attr="entity_name",
+        )
+        company_tail, company_zoho = index_by_zoho_tail(
+            all_companies,
+            code_attr="account_number",
+            name_attr="customer_name",
+        )
+        quote_amount = self._best_quote_amount_by_opportunity(ctx, company_id)
+        ovf_amounts = self._best_ovf_amounts_by_opportunity(ctx, company_id)
         need_timeline_stage = "current_stage" in set(columns or [])
         stage_by_opp: dict[UUID, str | None] = {}
         if need_timeline_stage and opps:
@@ -1090,33 +1289,265 @@ class CRMReportService:
         rows: list = []
         for opp in opps:
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
+            if lead is None:
+                lead = leads_by_opp.get(str(opp.id))
             account_id = _row_get(opp, "company_account_id") or (
                 _row_get(lead, "company_account_id") if lead is not None else None
             )
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
             sales_owner_id = self._company_sales_owner_id(account)
+            contact = pick_account_contact(
+                contacts_by_account.get(str(account_id), []) if account_id else []
+            )
+            opp_cf = custom_overlay_namespace(opp, "opportunities")
+            lead_cf = custom_overlay_namespace(lead, "leads") if lead is not None else SimpleNamespace()
+            oem_name = first_text(
+                getattr(lead, "oem_name", None),
+                getattr(lead_cf, "oem_name", None),
+                getattr(opp_cf, "oem_name", None),
+                lookup_name(getattr(opp_cf, "_oem_zoho_id", None), oem_tail, oem_ids),
+            )
+            distributor_name = first_text(
+                getattr(lead, "distributor_name", None),
+                getattr(lead_cf, "distributor_name", None),
+                getattr(opp_cf, "distributor_name", None),
+                lookup_name(
+                    getattr(opp_cf, "_distributor_zoho_id", None),
+                    company_tail,
+                    company_zoho,
+                ),
+            )
+            entity_name = first_text(
+                getattr(lead, "entity_name", None),
+                getattr(lead_cf, "entity_name", None),
+                getattr(opp_cf, "entity_name", None),
+                lookup_name(getattr(opp_cf, "_entity_zoho_id", None), entity_tail, entity_ids),
+            )
+            ovf_sale, ovf_won = ovf_amounts.get(str(opp.id), (None, None))
+            expected_revenue = first_amount(
+                getattr(opp, "expected_revenue", None),
+                getattr(opp_cf, "expected_revenue", None),
+                getattr(opp_cf, "expected_amount", None),
+                getattr(lead, "expected_amount", None),
+                getattr(lead_cf, "expected_amount", None),
+                getattr(opp, "forecast_amount", None),
+                getattr(opp, "deal_won_amount", None),
+                getattr(opp_cf, "deal_won_amount", None),
+                ovf_won,
+                ovf_sale,
+                quote_amount.get(str(opp.id)),
+            )
+            deal_won_amount = first_amount(
+                getattr(opp, "deal_won_amount", None),
+                getattr(opp_cf, "deal_won_amount", None),
+                ovf_won,
+            )
+            status = str(getattr(opp, "status", "") or "").strip().lower()
+            stage = str(getattr(opp, "current_stage", "") or "").strip().lower()
+            if (deal_won_amount is None or deal_won_amount == 0) and (
+                status == "won" or stage == "won"
+            ):
+                deal_won_amount = first_amount(ovf_sale, quote_amount.get(str(opp.id)), expected_revenue)
+            filled = SimpleNamespace(
+                company_account_name=first_text(label, getattr(opp_cf, "company_name", None)),
+                company_name=first_text(
+                    label,
+                    getattr(opp_cf, "company_name", None),
+                    getattr(lead, "company_name", None),
+                    getattr(lead_cf, "company_name", None),
+                ),
+                email=first_text(
+                    getattr(lead, "email", None),
+                    getattr(lead_cf, "email", None),
+                    getattr(opp_cf, "email", None),
+                    getattr(contact, "email", None) if contact is not None else None,
+                    getattr(account, "customer_email", None) if account is not None else None,
+                ),
+                mobile=first_text(
+                    getattr(lead, "mobile", None),
+                    getattr(lead_cf, "mobile", None),
+                    getattr(opp_cf, "mobile", None),
+                    getattr(contact, "mobile", None) if contact is not None else None,
+                    getattr(contact, "phone", None) if contact is not None else None,
+                    getattr(account, "phone", None) if account is not None else None,
+                ),
+                first_name=first_text(
+                    getattr(lead, "first_name", None),
+                    getattr(opp_cf, "first_name", None),
+                    getattr(contact, "first_name", None) if contact is not None else None,
+                    getattr(account, "first_name", None) if account is not None else None,
+                ),
+                last_name=first_text(
+                    getattr(lead, "last_name", None),
+                    getattr(opp_cf, "last_name", None),
+                    getattr(contact, "last_name", None) if contact is not None else None,
+                    getattr(account, "last_name", None) if account is not None else None,
+                ),
+                designation=first_text(
+                    getattr(lead, "designation", None),
+                    getattr(contact, "title", None) if contact is not None else None,
+                ),
+                project_title=first_text(
+                    getattr(opp, "project_title", None),
+                    getattr(opp, "opportunity_name", None),
+                    getattr(opp_cf, "project_title", None),
+                    getattr(lead, "project_title", None),
+                    getattr(lead_cf, "project_title", None),
+                ),
+                product_type=first_text(
+                    getattr(opp, "product_type", None),
+                    getattr(opp_cf, "product_type", None),
+                    getattr(lead, "product_type", None),
+                    getattr(lead_cf, "product_type", None),
+                ),
+                sub_product_category=first_text(
+                    getattr(lead, "sub_product_category", None),
+                    getattr(opp, "cloud_sub_product", None),
+                    getattr(opp_cf, "sub_product_category", None),
+                    getattr(lead_cf, "sub_product_category", None),
+                ),
+                purchase_model=first_text(
+                    getattr(opp, "purchase_model", None),
+                    getattr(opp_cf, "purchase_model", None),
+                    getattr(lead, "purchase_model", None),
+                    getattr(lead_cf, "purchase_model", None),
+                ),
+                requirement_type=first_text(
+                    getattr(lead, "requirement_type", None),
+                    getattr(opp_cf, "requirement_type", None),
+                    getattr(lead_cf, "requirement_type", None),
+                ),
+                expected_close_date=first_date(
+                    getattr(opp, "expected_close_date", None),
+                    getattr(opp_cf, "expected_close_date", None),
+                    getattr(lead, "expected_closure_date", None),
+                    getattr(lead_cf, "expected_closure_date", None),
+                    getattr(opp, "document_date", None),
+                ),
+                expected_revenue=expected_revenue,
+                deal_won_amount=deal_won_amount,
+                committed_amount=first_amount(
+                    getattr(lead, "committed_amount", None),
+                    getattr(lead_cf, "committed_amount", None),
+                    getattr(opp_cf, "committed_amount", None),
+                    expected_revenue,
+                ),
+                forecast_amount=first_amount(
+                    getattr(opp, "forecast_amount", None),
+                    expected_revenue,
+                ),
+                oem_name=oem_name,
+                distributor_name=distributor_name,
+                end_customer_name=first_text(
+                    getattr(lead, "end_customer_name", None),
+                    getattr(lead_cf, "end_customer_name", None),
+                    getattr(opp_cf, "end_customer_name", None),
+                    label,
+                ),
+                entity_name=entity_name,
+                entity_email=first_text(
+                    getattr(lead, "entity_email", None),
+                    getattr(opp_cf, "entity_email", None),
+                    getattr(lead_cf, "entity_email", None),
+                ),
+                entity_address=first_text(
+                    getattr(lead, "entity_address", None),
+                    getattr(opp_cf, "entity_address", None),
+                ),
+                entity_gst=first_text(
+                    getattr(lead, "entity_gst", None),
+                    getattr(opp_cf, "entity_gst", None),
+                ),
+                entity_contact=first_text(
+                    getattr(lead, "entity_contact", None),
+                    getattr(opp_cf, "entity_contact", None),
+                ),
+                industry=first_text(
+                    getattr(lead, "industry", None),
+                    getattr(opp_cf, "industry", None),
+                    getattr(account, "industry", None) if account is not None else None,
+                ),
+                street=first_text(
+                    getattr(lead, "street", None),
+                    getattr(opp_cf, "street", None),
+                    getattr(account, "billing_street", None) if account is not None else None,
+                ),
+                city=first_text(
+                    getattr(lead, "city", None),
+                    getattr(opp_cf, "city", None),
+                    getattr(account, "billing_city", None) if account is not None else None,
+                ),
+                state=first_text(
+                    getattr(lead, "state", None),
+                    getattr(opp_cf, "state", None),
+                    getattr(account, "billing_state", None) if account is not None else None,
+                ),
+                zip=first_text(
+                    getattr(lead, "zip", None),
+                    getattr(opp_cf, "zip", None),
+                    getattr(account, "billing_code", None) if account is not None else None,
+                ),
+                country=first_text(
+                    getattr(lead, "country", None),
+                    getattr(opp_cf, "country", None),
+                    getattr(account, "billing_country", None) if account is not None else None,
+                ),
+                deal_reg_number=first_text(
+                    getattr(opp, "deal_reg_number", None),
+                    getattr(opp_cf, "deal_reg_number", None),
+                    getattr(lead, "dr_number", None),
+                ),
+                notes=first_text(
+                    getattr(opp, "notes", None),
+                    getattr(opp_cf, "notes", None),
+                    getattr(lead, "notes", None),
+                ),
+                convert_remark=first_text(
+                    getattr(lead, "convert_remark", None),
+                    getattr(opp, "notes", None),
+                    getattr(opp_cf, "notes", None),
+                ),
+                lost_reason=first_text(
+                    getattr(opp, "lost_reason", None),
+                    getattr(opp_cf, "lost_reason", None),
+                ),
+                presales_owner_id=first_text(
+                    getattr(opp_cf, "presales_owner_name", None),
+                    getattr(lead_cf, "presales_owner_name", None),
+                )
+                or getattr(opp, "presales_owner_id", None)
+                or getattr(lead, "presales_owner_id", None),
+                deal_type=first_text(
+                    getattr(lead, "deal_type", None),
+                    getattr(opp, "service_sourcing_channel", None),
+                    getattr(opp_cf, "lead_source", None),
+                ),
+                lead_code=first_text(getattr(lead, "lead_code", None)),
+            )
             extras = SimpleNamespace(
                 company_account_name=label,
-                # Zoho opportunities often have no lead_id — still fill Company Name.
                 company_name=label,
             )
-            sources: list = []
+            sources: list = [filled]
             if sales_owner_id is not None:
                 # Prefer company-assigned salesperson over ISR deal owner.
                 sources.append(SimpleNamespace(owner_employee_id=sales_owner_id))
             sources.append(opp)
             sources.append(extras)
             if lead is not None:
-                # Prefer opportunity values when both exist (e.g. product_type);
-                # lead-only fields fill via fallback on _ReportRow.
                 sources.append(lead)
+                sources.append(lead_cf)
+            if contact is not None:
+                sources.append(contact)
+            sources.append(opp_cf)
             stage_title = stage_by_opp.get(opp.id) if need_timeline_stage else None
             if stage_title:
                 # First source wins — put timeline stage ahead of ORM current_stage.
                 sources.insert(0, SimpleNamespace(current_stage=stage_title))
             rows.append(_ReportRow(*sources))
         return rows
+
     def _derive_from_leads(self, ctx: TenantContext, company_id: UUID, *, kind: str) -> list:
         leads = self._leads.list(ctx, company_id)
         account_ids = {
@@ -1204,4 +1635,5 @@ class CRMReportService:
                 out[key] = label if label else self._format_value(value)
             else:
                 out[key] = self._format_value(value)
+            out[key] = display_report_value(key, out[key])
         return out

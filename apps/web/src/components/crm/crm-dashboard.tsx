@@ -39,6 +39,7 @@ import { isAuthenticated } from "@/lib/auth";
 import { dashboardWidgetVisible } from "@/lib/crm/crm-settings-ui";
 import { orderedDashboardWidgets } from "@/services/crm-settings-service";
 import { cn } from "@/lib/utils";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import {
   asNumber,
@@ -78,6 +79,7 @@ const STAGE_COLORS = [
 ] as const;
 
 export function CrmDashboard() {
+  const { recordHref } = useCrmReturnNav();
   const [data, setData] = useState<CrmOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const { settings } = useCrmSettingsEffective();
@@ -427,7 +429,7 @@ export function CrmDashboard() {
                     >
                       <td className="max-w-50 truncate px-4 py-2.5">
                         <Link
-                          href={`/crm/leads/${String(row.id ?? "")}`}
+                          href={recordHref(`/crm/leads/${String(row.id ?? "")}`)}
                           className={cn(
                             "cursor-pointer font-medium text-foreground hover:underline",
                             !row.id && "pointer-events-none",
@@ -491,7 +493,7 @@ export function CrmDashboard() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <Link
-                      href={`/crm/opportunities/${String(row.id ?? "")}`}
+                      href={recordHref(`/crm/opportunities/${String(row.id ?? "")}`)}
                       className={cn(
                         "min-w-0 truncate text-sm font-medium text-foreground hover:underline",
                         !row.id && "pointer-events-none",

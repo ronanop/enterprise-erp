@@ -340,6 +340,7 @@ export async function listCompanies(scope: "mine" | "all" = "mine"): Promise<Com
 export async function listCompaniesPaged(params?: {
   scope?: "mine" | "all";
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: Company[]; hasMore: boolean; page: number }> {
@@ -348,6 +349,7 @@ export async function listCompaniesPaged(params?: {
   const res = await resourceService.list<Company>(CRM_COMPANIES_API, {
     scope: params?.scope ?? "mine",
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });
@@ -862,6 +864,7 @@ export async function listSalesLeads(companyAccountId?: string): Promise<SalesLe
 export async function listSalesLeadsPaged(params?: {
   companyAccountId?: string;
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: SalesLead[]; hasMore: boolean; page: number }> {
@@ -870,6 +873,7 @@ export async function listSalesLeadsPaged(params?: {
   const res = await resourceService.list<SalesLead>(CRM_LEADS_API, {
     company_account_id: params?.companyAccountId,
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });
@@ -1030,6 +1034,7 @@ export async function listOpportunities(params?: {
 export async function listOpportunitiesPaged(params?: {
   company_account_id?: string;
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: Opportunity[]; hasMore: boolean; page: number }> {
@@ -1038,6 +1043,7 @@ export async function listOpportunitiesPaged(params?: {
   const res = await resourceService.list<Opportunity>(CRM_OPPORTUNITIES_API, {
     company_account_id: params?.company_account_id,
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });

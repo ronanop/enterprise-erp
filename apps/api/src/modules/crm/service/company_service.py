@@ -73,6 +73,7 @@ class CompanyService:
         *,
         scope: str = "mine",
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -84,12 +85,12 @@ class CompanyService:
         if scope_key == "all":
             # Directory browse: every sales account in scope (Request Access for others).
             rows = self._repo.list_companies(
-                ctx, cid, account_ids=None, q=q, offset=offset, limit=limit
+                ctx, cid, account_ids=None, q=q, filters=filters, offset=offset, limit=limit
             )
         else:
             allowed = self._visibility.company_account_ids_for_user(ctx, cid)
             rows = self._repo.list_companies(
-                ctx, cid, account_ids=allowed, q=q, offset=offset, limit=limit
+                ctx, cid, account_ids=allowed, q=q, filters=filters, offset=offset, limit=limit
             )
 
         healed = [self._heal_unsafe_fields(row) for row in rows]

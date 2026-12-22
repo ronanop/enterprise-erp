@@ -13,6 +13,7 @@ import {
   CRM_TABLE_HEAD_ROW,
 } from "@/components/crm/crm-ui";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
+import { CrmListFilterPanel } from "@/components/crm/sales/crm-list-filter-panel";
 import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import {
   CrmSortableTh,
@@ -27,6 +28,7 @@ import {
   type LeadListColumnId,
   useLeadListVisibleColumns,
 } from "@/components/crm/sales/lead-list-columns";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { PageHeader } from "@/components/layout/page-header";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
@@ -34,6 +36,7 @@ import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/services/api-client";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
+import { serializeListFilters, type CrmListFilter } from "@/lib/crm/list-filters";
 import {
   formatInr,
   fullName,
@@ -62,6 +65,7 @@ export function LeadListPage({
   companyAccountId?: string;
   embedded?: boolean;
 } = {}) {
+  const { recordHref } = useCrmReturnNav();
   const [rows, setRows] = useState<SalesLead[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -70,6 +74,8 @@ export function LeadListPage({
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
+  const [appliedFilters, setAppliedFilters] = useState<CrmListFilter[]>([]);
+  const filtersQuery = serializeListFilters(appliedFilters);
   const { sortBy, sortDir, onSort } = useTableSort<SortKey>("lead");
   const { settings } = useCrmSettingsEffective();
   const [visibleColumns, setVisibleColumns, columnKeys] = useLeadListVisibleColumns();
@@ -81,6 +87,7 @@ export function LeadListPage({
       const result = await listSalesLeadsPaged({
         companyAccountId,
         q: debouncedQuery,
+        filters: filtersQuery,
         page: 1,
         pageSize: PAGE_SIZE,
       });
@@ -94,7 +101,7 @@ export function LeadListPage({
     } finally {
       setLoading(false);
     }
-  }, [companyAccountId, debouncedQuery]);
+  }, [companyAccountId, debouncedQuery, filtersQuery]);
 
   useEffect(() => {
     void load();
@@ -107,6 +114,7 @@ export function LeadListPage({
       const result = await listSalesLeadsPaged({
         companyAccountId,
         q: debouncedQuery,
+        filters: filtersQuery,
         page: next,
         pageSize: PAGE_SIZE,
       });
@@ -152,11 +160,7 @@ export function LeadListPage({
       case "lead":
         return (
           <Link
-            href={
-              companyAccountId
-                ? `/crm/leads/${row.id}?company=${encodeURIComponent(companyAccountId)}`
-                : `/crm/leads/${row.id}`
-            }
+            href={recordHref(`/crm/leads/${row.id}`, companyAccountId)}
             className="cursor-pointer hover:underline"
           >
             {fullName(row)} · {formatCrmCode(row.lead_code)}
@@ -191,6 +195,15 @@ export function LeadListPage({
 
       {error ? <CrmErrorBanner>{error}</CrmErrorBanner> : null}
 
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <CrmListFilterPanel
+          entity="lead"
+          applied={appliedFilters}
+          settings={settings}
+          onApply={setAppliedFilters}
+          onClear={() => setAppliedFilters([])}
+        />
+        <div className="min-w-0 flex-1">
       <CrmListPanel>
         <CrmListToolbar
           title="Leads"
@@ -266,11 +279,7 @@ export function LeadListPage({
                     ))}
                     <td className="px-4 py-2.5">
                       <Link
-                        href={
-                          companyAccountId
-                            ? `/crm/leads/${row.id}?company=${encodeURIComponent(companyAccountId)}`
-                            : `/crm/leads/${row.id}`
-                        }
+                        href={recordHref(`/crm/leads/${row.id}`, companyAccountId)}
                         className="inline-flex h-7 cursor-pointer items-center rounded-md border border-border/80 bg-background px-2.5 text-xs font-medium transition-colors duration-200 hover:bg-muted/50"
                       >
                         Open
@@ -297,6 +306,8 @@ export function LeadListPage({
           </div>
         ) : null}
       </CrmListPanel>
+        </div>
+      </div>
     </CrmPage>
   );
 }

@@ -13,6 +13,7 @@ import {
   CRM_TABLE_HEAD_ROW,
 } from "@/components/crm/crm-ui";
 import { PageHeader } from "@/components/layout/page-header";
+import { CrmListFilterPanel } from "@/components/crm/sales/crm-list-filter-panel";
 import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import {
   companyColumnLabel,
@@ -22,6 +23,7 @@ import {
   useCompanyListVisibleColumns,
 } from "@/components/crm/sales/company-list-columns";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
+import { serializeListFilters, type CrmListFilter } from "@/lib/crm/list-filters";
 import {
   CrmSortableTh,
   sortRows,
@@ -338,6 +340,9 @@ export function CompanyListPage() {
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
+  const [appliedFilters, setAppliedFilters] = useState<CrmListFilter[]>([]);
+  const filtersQuery = serializeListFilters(appliedFilters);
+  const { settings } = useCrmSettingsEffective();
 
   const ownerLabelById = useMemo(() => {
     const map = new Map<string, string>();
@@ -355,8 +360,20 @@ export function CompanyListPage() {
     setError(null);
     try {
       const [mine, all, employeeOptions] = await Promise.all([
-        listCompaniesPaged({ scope: "mine", q: debouncedQuery, page: 1, pageSize: PAGE_SIZE }),
-        listCompaniesPaged({ scope: "all", q: debouncedQuery, page: 1, pageSize: PAGE_SIZE }),
+        listCompaniesPaged({
+          scope: "mine",
+          q: debouncedQuery,
+          filters: filtersQuery,
+          page: 1,
+          pageSize: PAGE_SIZE,
+        }),
+        listCompaniesPaged({
+          scope: "all",
+          q: debouncedQuery,
+          filters: filtersQuery,
+          page: 1,
+          pageSize: PAGE_SIZE,
+        }),
         listCrmMemberOptions().catch(() => [] as Option[]),
       ]);
       setMyRows(mine.rows);
@@ -375,7 +392,7 @@ export function CompanyListPage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery]);
+  }, [debouncedQuery, filtersQuery]);
 
   useEffect(() => {
     void load();
@@ -388,6 +405,7 @@ export function CompanyListPage() {
       const page = await listCompaniesPaged({
         scope: "mine",
         q: debouncedQuery,
+        filters: filtersQuery,
         page: next,
         pageSize: PAGE_SIZE,
       });
@@ -408,6 +426,7 @@ export function CompanyListPage() {
       const page = await listCompaniesPaged({
         scope: "all",
         q: debouncedQuery,
+        filters: filtersQuery,
         page: next,
         pageSize: PAGE_SIZE,
       });
@@ -452,8 +471,16 @@ export function CompanyListPage() {
       {error ? <CrmErrorBanner>{error}</CrmErrorBanner> : null}
       {actionError ? <CrmErrorBanner>{actionError}</CrmErrorBanner> : null}
 
-      <div className="space-y-4">
-        <CompanyAccountsTable
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <CrmListFilterPanel
+          entity="company"
+          applied={appliedFilters}
+          settings={settings}
+          onApply={setAppliedFilters}
+          onClear={() => setAppliedFilters([])}
+        />
+        <div className="min-w-0 flex-1 space-y-4">
+          <CompanyAccountsTable
           title="My accounts"
           rows={myRows}
           ownerLabelById={ownerLabelById}
@@ -499,6 +526,7 @@ export function CompanyListPage() {
             />
           )
         ) : null}
+        </div>
       </div>
     </CrmPage>
   );

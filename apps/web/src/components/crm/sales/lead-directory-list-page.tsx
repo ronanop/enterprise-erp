@@ -15,6 +15,7 @@ import {
 import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/crm-table-sort";
 import { PageHeader } from "@/components/layout/page-header";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { ApiClientError } from "@/services/api-client";
 import {
   fullName,
@@ -167,6 +168,7 @@ export function LeadDirectoryListPage({
   companyAccountId?: string;
   embedded?: boolean;
 }) {
+  const { recordHref } = useCrmReturnNav();
   const meta = META[kind];
   const [leads, setLeads] = useState<SalesLead[]>([]);
   const [oems, setOems] = useState<Oem[]>([]);
@@ -307,7 +309,7 @@ export function LeadDirectoryListPage({
                       {row.leadId ? (
                         <>
                           <Link
-                            href={`/crm/leads/${row.leadId}`}
+                            href={recordHref(`/crm/leads/${row.leadId}`, companyAccountId)}
                             className="cursor-pointer text-primary hover:underline"
                           >
                             {row.leadLabel}

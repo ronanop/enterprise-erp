@@ -27,6 +27,7 @@ from modules.crm.schemas import (
 )
 from modules.crm.service import CompanyService
 from modules.crm.service.company_access_service import CompanyAccessService
+from modules.crm.service.list_filters import parse_list_filters
 from modules.foundation.dependencies import require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from shared.schemas import APIResponse
@@ -42,6 +43,7 @@ def list_companies(
     company_id: UUID | None = None,
     scope: Annotated[Literal["mine", "all"], Query()] = "mine",
     q: Annotated[str | None, Query(description="Search name/email/phone/account code")] = None,
+    filters: Annotated[str | None, Query(description="JSON array of field filters")] = None,
 ):
     # Paginate in the service/repo before access annotation so directory browse
     # does not heal/annotate thousands of rows on every page request.
@@ -50,6 +52,7 @@ def list_companies(
         company_id,
         scope=scope,
         q=q,
+        filters=parse_list_filters(filters, "company"),
         offset=pagination.offset,
         limit=pagination.page_size,
     )

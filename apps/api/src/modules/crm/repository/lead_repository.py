@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLead
 from modules.crm.repository.base import CrmScopedRepository, utcnow
+from modules.crm.service.list_filters import apply_list_filters
 from modules.foundation.domain.value_objects import TenantContext
 
 
@@ -39,6 +40,7 @@ class LeadRepository(CrmScopedRepository):
         include_all_presales_tagged: bool = False,
         north_member_employee_ids: list[UUID] | None = None,
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -101,6 +103,7 @@ class LeadRepository(CrmScopedRepository):
                     CrmLead.dr_number.ilike(pattern, escape="\\"),
                 )
             )
+        stmt = apply_list_filters(stmt, CrmLead, filters)
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmLead.created_at.desc())
         if offset is not None:
@@ -122,6 +125,23 @@ class LeadRepository(CrmScopedRepository):
             (CrmLead.company_id == company_id if company_id is not None else true()),
             CrmLead.is_deleted.is_(False),
             CrmLead.id.in_(lead_ids),
+        )
+        stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
+        return list(self.db.scalars(stmt).all())
+
+    def list_by_converted_opportunity_ids(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        opportunity_ids: list[UUID],
+    ) -> list[CrmLead]:
+        """Load converted leads linked back to opportunities for report joins."""
+        if not opportunity_ids:
+            return []
+        stmt = select(CrmLead).where(
+            (CrmLead.company_id == company_id if company_id is not None else true()),
+            CrmLead.is_deleted.is_(False),
+            CrmLead.converted_opportunity_id.in_(opportunity_ids),
         )
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())

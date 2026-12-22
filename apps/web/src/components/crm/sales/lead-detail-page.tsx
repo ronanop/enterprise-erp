@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
-import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { crmRecordHref, sanitizeCrmReturnPath, companySectionBackHref } from "@/lib/crm/company-workspace-href";
 
 import {
   CrmErrorBanner,
@@ -41,11 +42,11 @@ import {
 } from "@/services/sales-crm-service";
 
 export function LeadDetailPage({ leadId }: { leadId: string }) {
-  const searchParams = useSearchParams();
-  const companyFromQuery = searchParams.get("company");
+  const { companyFromQuery, returnToFromQuery, recordHref, preserveHref, backHref: contextualBackHref } =
+    useCrmReturnNav();
   const backHref = useMemo(
-    () => companySectionBackHref("leads", companyFromQuery, "/crm/leads"),
-    [companyFromQuery],
+    () => contextualBackHref("leads", "/crm/leads"),
+    [contextualBackHref],
   );
   const router = useRouter();
   const [lead, setLead] = useState<SalesLead | null>(null);
@@ -78,7 +79,15 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
         opportunityId &&
         (leadRow.blueprint_state === "converted" || bp.state === "converted")
       ) {
-        router.replace(`/crm/opportunities/${opportunityId}`);
+        const parentReturn =
+          sanitizeCrmReturnPath(returnToFromQuery) ??
+          companySectionBackHref("leads", companyFromQuery, "/crm/leads");
+        router.replace(
+          crmRecordHref(`/crm/opportunities/${opportunityId}`, {
+            companyAccountId: companyFromQuery ?? leadRow.company_account_id,
+            returnTo: parentReturn,
+          }),
+        );
         return;
       }
 
@@ -107,7 +116,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [leadId, router]);
+  }, [leadId, router, companyFromQuery, returnToFromQuery]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -176,7 +185,7 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             {lead.company_account_id ? (
               <CrmDetailEditLink
-                href={`/crm/companies/${lead.company_account_id}/edit-lead/${lead.id}`}
+                href={preserveHref(`/crm/companies/${lead.company_account_id}/edit-lead/${lead.id}`)}
               />
             ) : null}
             <CrmRecordActionsMenu
@@ -187,12 +196,12 @@ export function LeadDetailPage({ leadId }: { leadId: string }) {
               shareTitle={`${fullName(lead)} · ${formatCrmCode(lead.lead_code)}`}
               editHref={
                 lead.company_account_id
-                  ? `/crm/companies/${lead.company_account_id}/edit-lead/${lead.id}`
+                  ? preserveHref(`/crm/companies/${lead.company_account_id}/edit-lead/${lead.id}`)
                   : null
               }
               editLabel="Edit lead"
               cloneDisabled={!lead.company_account_id}
-              onClone={() => cloneLeadRecord(lead, router)}
+              onClone={() => cloneLeadRecord(lead, router, recordHref)}
               onPrintPreview={async () => printLeadPreview(lead, company?.customer_name)}
               onExport={async () => downloadLeadExport(lead, company?.customer_name)}
               onDelete={() => deleteLead(lead.id)}

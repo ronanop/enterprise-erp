@@ -31,6 +31,7 @@ import {
   type SalesLead,
 } from "@/services/sales-crm-service";
 import { setCrmOpportunityContext, setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 
 type QuickCreateKind = "task" | "followup" | "lead" | "meeting" | "attachment" | "kyc" | "contact";
 
@@ -205,6 +206,7 @@ export function CompanyWorkspaceNav({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { preserveHref } = useCrmReturnNav();
   const base = `/crm/companies/${companyAccountId}`;
   const spacerRef = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState<number | null>(null);
@@ -225,7 +227,7 @@ export function CompanyWorkspaceNav({
   const isCompanyScope = scope === "company";
   const overviewHref =
     isOpportunityScope && opportunityId
-      ? `/crm/opportunities/${opportunityId}`
+      ? preserveHref(`/crm/opportunities/${opportunityId}`)
       : base;
 
   function rememberOpportunityContext() {

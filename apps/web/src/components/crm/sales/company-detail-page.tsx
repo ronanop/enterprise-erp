@@ -43,6 +43,7 @@ import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
 import { listCompanyGst } from "@/services/crm-deal-controls-service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { pageSectionVisible } from "@/lib/crm/crm-settings-ui";
 import {
@@ -238,6 +239,7 @@ function CompanyProfileReadOnly({
 }
 
 export function CompanyDetailPage({ companyAccountId }: { companyAccountId: string }) {
+  const { recordHref } = useCrmReturnNav();
   const { settings } = useCrmSettingsEffective();
   const showOverview = pageSectionVisible(settings, "company_detail", "overview", true);
   const showContacts = pageSectionVisible(settings, "company_detail", "contacts", true);
@@ -539,7 +541,7 @@ export function CompanyDetailPage({ companyAccountId }: { companyAccountId: stri
                         leads.slice(0, 5).map((lead) => (
                           <tr key={lead.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                             <td className="px-4 py-2.5 font-medium text-foreground">
-                              <Link href={`/crm/leads/${lead.id}`} className="cursor-pointer hover:underline">
+                              <Link href={recordHref(`/crm/leads/${lead.id}`, companyAccountId)} className="cursor-pointer hover:underline">
                                 {fullName(lead)}
                               </Link>
                               <div className="text-[11px] font-normal text-muted-foreground">{formatCrmCode(lead.lead_code)}</div>
