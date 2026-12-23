@@ -1572,6 +1572,7 @@ class QuoteResponse(OrmModel):
     parent_quote_id: UUID | None = None
     version: int
     created_at: datetime | None = None
+    revision_date: datetime | None = None
 
 
 class VendorQuoteExtractRequest(BaseModel):

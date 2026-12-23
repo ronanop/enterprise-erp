@@ -1287,6 +1287,8 @@ export type Quote = {
   custom_fields?: Record<string, unknown> | null;
   version: number;
   created_at?: string | null;
+  /** When the current version (Vn) was opened; PDF Date uses this over created_at. */
+  revision_date?: string | null;
 };
 
 export type QuoteFormInput = {

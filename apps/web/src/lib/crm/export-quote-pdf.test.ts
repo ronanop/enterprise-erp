@@ -47,4 +47,10 @@ describe("buildQuoteRef", () => {
     ).toBe("CT-2026-3/Q2");
     expect(buildQuoteRef(quoteStub("CACHE TECHNOLOGIES", { quote_no: null }))).toBe("-");
   });
+
+  it("appends the quote version from V2 onwards", () => {
+    expect(
+      buildQuoteRef(quoteStub("CACHE DIGITECH PVT LTD (Delhi)", { quote_revision: 2 })),
+    ).toBe("CD-2026-12/Q1 V2");
+  });
 });

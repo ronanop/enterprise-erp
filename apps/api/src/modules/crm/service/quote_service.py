@@ -148,6 +148,26 @@ class QuoteService:
         self._visibility.ensure_quote_access(ctx, row)
         self._ensure_display_snapshot(ctx, row)
         return row
+
+    def get_for_display(self, ctx: TenantContext, quote_id: UUID) -> CrmQuote:
+        """``get`` plus ``revision_date`` (when the current version was opened) for print."""
+        row = self.get(ctx, quote_id)
+        row.revision_date = self._revision_issued_at(
+            ctx, row, max(1, int(row.quote_revision or 1))
+        )
+        return row
+
+    def _revision_issued_at(
+        self, ctx: TenantContext, quote: CrmQuote, revision_no: int
+    ) -> datetime | None:
+        """V1 dates from quote creation; Vn from when V(n-1) was frozen by Create Quote Vn."""
+        if revision_no <= 1:
+            return quote.created_at
+        previous = self._revisions.get_for_revision(ctx, quote.id, revision_no - 1)
+        if previous is None:
+            return quote.created_at
+        return previous.updated_at or previous.created_at
+
     def list_lines(self, ctx: TenantContext, quote_id: UUID):
         self.get(ctx, quote_id)
         return self._lines.list_for_quote(ctx, quote_id)
@@ -1315,6 +1335,8 @@ class QuoteService:
         rev = max(1, int(revision_no))
         current_rev = max(1, int(quote.quote_revision or 1))
         is_current = rev == current_rev
+        issued_at = self._revision_issued_at(ctx, quote, rev)
+        revision_date = issued_at.isoformat() if issued_at else None
 
         snap = self._revisions.get_for_revision(ctx, quote_id, rev)
         if snap is not None:
@@ -1322,6 +1344,7 @@ class QuoteService:
             if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
                 header = dict(payload["quote"])
                 header["quote_revision"] = rev
+                header["revision_date"] = revision_date
                 # Signature uses company account owner (refreshed on get), not frozen lead owner.
                 if quote.owner_name:
                     header["owner_name"] = quote.owner_name
@@ -1334,6 +1357,7 @@ class QuoteService:
             if not is_current:
                 # Legacy snapshots without line payload: totals archive only.
                 header = self._quote_print_header(quote, revision_no=rev)
+                header["revision_date"] = revision_date
                 header["grand_total"] = str(snap.grand_total or 0)
                 header["avg_margin_pct"] = str(snap.avg_margin_pct or 0)
                 header["total_margin_amount"] = str(snap.total_margin_amount or 0)
@@ -1370,7 +1394,10 @@ class QuoteService:
             return {
                 "revision_no": current_rev,
                 "is_current": True,
-                "quote": self._quote_print_header(quote, revision_no=current_rev),
+                "quote": {
+                    **self._quote_print_header(quote, revision_no=current_rev),
+                    "revision_date": revision_date,
+                },
                 "lines": [self._line_print_dict(line) for line in self._lines.list_for_quote(ctx, quote_id)],
             }
 

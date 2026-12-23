@@ -227,10 +227,10 @@ function formatDisplayDateTime(value: string | null | undefined): string {
  * not a synthetic entity/FY code like CT/26-27/V1.
  */
 export function buildQuoteRef(quote: Quote): string {
-  const formatted = formatCrmCode(quote.quote_no);
-  if (formatted) return formatted;
-  const raw = (quote.quote_no || "").trim();
-  return raw || "-";
+  const base = formatCrmCode(quote.quote_no) || (quote.quote_no || "").trim();
+  if (!base) return "-";
+  const rev = Math.max(1, Number(quote.quote_revision) || 1);
+  return rev > 1 ? `${base} V${rev}` : base;
 }
 
 function defaultCoverLetter(): string {
@@ -356,7 +356,7 @@ export async function exportQuotePdf(
   const cover = (input.coverLetter || "").trim() || defaultCoverLetter();
   const ref = buildQuoteRef(quote);
   const validity = formatDisplayDate(quote.valid_until);
-  const quoteDate = formatDisplayDateTime(quote.created_at);
+  const quoteDate = formatDisplayDateTime(quote.revision_date || quote.created_at);
 
   const bodyWidth = CONTENT_RIGHT - BODY_X;
   const contentBottom = PAGE_H - FOOTER_BAND;
