@@ -126,6 +126,12 @@ function canShowQuoteEdit(quote: Quote, locked: boolean): boolean {
   return true;
 }
 
+function coverageLabel(value: string | null | undefined): string {
+  if (value === "yes") return "Yes";
+  if (value === "no") return "No";
+  return "None";
+}
+
 function formatQuoteStage(stage: string): string {
   if (!stage) return "-";
   return stage.replaceAll("_", " ");
@@ -792,18 +798,24 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <CrmSection title="Terms and Conditions" icon={Scale}>
         <div className="grid min-w-0 grid-cols-1 gap-y-3">
           <CrmReadOnlyTextarea label="Terms and Conditions" value={textOrDash(quote.terms)} />
-          <CrmReadOnlyField
-            label="AMC/Warranty"
-            value={
-              quote.amc_warranty === "yes"
-                ? "Yes"
-                : quote.amc_warranty === "no"
-                  ? "No"
-                  : "None"
-            }
-          />
-          <CrmReadOnlyField label="Start Date" value={textOrDash(quote.amc_start_date)} />
-          <CrmReadOnlyField label="End Date" value={textOrDash(quote.amc_end_date)} />
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField
+              label="Freight Charges (₹)"
+              value={Number(quote.freight) > 0 ? formatInrPrecise(Number(quote.freight)) : ""}
+            />
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="AMC" value={coverageLabel(quote.amc_warranty)} />
+            {quote.amc_warranty === "yes" ? (
+              <CrmReadOnlyField label="AMC Valid Upto" value={textOrDash(quote.amc_end_date)} />
+            ) : null}
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="Warranty" value={coverageLabel(quote.warranty)} />
+            {quote.warranty === "yes" ? (
+              <CrmReadOnlyField label="Warranty Valid Upto" value={textOrDash(quote.warranty_end_date)} />
+            ) : null}
+          </div>
         </div>
       </CrmSection>
 

@@ -381,6 +381,7 @@ class QuoteService:
                 account.phone if account is not None else None,
             ),
             "amc_warranty": _first(current.get("amc_warranty"), "none"),
+            "warranty": _first(current.get("warranty"), "none"),
             "billing_street": _first(
                 current.get("billing_street"),
                 lead.street if lead is not None else None,
@@ -455,6 +456,7 @@ class QuoteService:
             "entity_gst",
             "entity_contact",
             "amc_warranty",
+            "warranty",
             "billing_street",
             "billing_city",
             "billing_state",
@@ -762,7 +764,7 @@ class QuoteService:
         copy_fields = (
             "subject", "project_title", "account_name", "service_type", "owner_name", "valid_until",
             "entity_name", "entity_email", "entity_address", "entity_gst", "entity_contact",
-            "amc_warranty", "amc_start_date", "amc_end_date",
+            "amc_warranty", "amc_start_date", "amc_end_date", "warranty", "warranty_end_date",
             "billing_street", "billing_city", "billing_state", "billing_zip", "billing_country",
             "shipping_street", "shipping_city", "shipping_state", "shipping_zip", "shipping_country",
             "terms", "description",

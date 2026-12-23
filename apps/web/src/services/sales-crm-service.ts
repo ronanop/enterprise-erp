@@ -1259,6 +1259,8 @@ export type Quote = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;
@@ -1309,6 +1311,8 @@ export type QuoteFormInput = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;

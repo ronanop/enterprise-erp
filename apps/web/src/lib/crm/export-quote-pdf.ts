@@ -500,6 +500,20 @@ export async function exportQuotePdf(
   const gtW = 102;
   const gtH = 8;
   const gtX = CONTENT_RIGHT - gtW;
+  const freight = Number(quote.freight) || 0;
+  if (freight > 0) {
+    ensureSpace(gtH * 2 + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(...TEXT);
+    doc.text(
+      pdfSafe(`Freight Charges : ${formatMoneyLabel(freight)}`),
+      gtX + gtW - 3,
+      y + 4.5,
+      { align: "right" },
+    );
+    y += 7;
+  }
   ensureSpace(gtH + 6);
   drawFilledBox(doc, gtX, y, gtW, gtH);
   doc.setFont("helvetica", "bold");

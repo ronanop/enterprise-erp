@@ -1475,6 +1475,8 @@ class QuoteCreate(BaseModel):
     amc_warranty: str | None = None
     amc_start_date: date | None = None
     amc_end_date: date | None = None
+    warranty: str | None = None
+    warranty_end_date: date | None = None
     billing_street: str | None = None
     billing_city: str | None = None
     billing_state: str | None = None
@@ -1508,6 +1510,8 @@ class QuoteUpdate(BaseModel):
     amc_warranty: str | None = None
     amc_start_date: date | None = None
     amc_end_date: date | None = None
+    warranty: str | None = None
+    warranty_end_date: date | None = None
     billing_street: str | None = None
     billing_city: str | None = None
     billing_state: str | None = None
@@ -1545,6 +1549,8 @@ class QuoteResponse(OrmModel):
     amc_warranty: str | None = None
     amc_start_date: date | None = None
     amc_end_date: date | None = None
+    warranty: str | None = None
+    warranty_end_date: date | None = None
     billing_street: str | None = None
     billing_city: str | None = None
     billing_state: str | None = None
