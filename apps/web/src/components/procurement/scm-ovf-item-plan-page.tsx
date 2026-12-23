@@ -32,6 +32,7 @@ import {
   ovfChallanHref,
   ovfCreatePoRemainderHref,
   ovfProductKey,
+  ovfDistributorKey,
   saveOvfItemPlanSplits,
   setOvfPendingItemPlanPoRows,
   setOvfPoLineQtyOverrides,
@@ -390,7 +391,21 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     if (!vendor || isInStockDistributor(vendor)) return;
     if (rowHasCreatedPo(row)) return;
 
-    const group = [row];
+    const groupKey = (current: OvfItemPlanSplitRow) => {
+      const vendorKey =
+        (current.distributor_vendor_id || "").trim() ||
+        ovfDistributorKey(current.distributor_name);
+      const stateKey = normalizeIndianState(current.distributor_state || "").toLowerCase();
+      return `${vendorKey}|${stateKey}`;
+    };
+    const clickedState = normalizeIndianState(row.distributor_state || "");
+    const group = planRows.filter((current) => {
+      if (current.id === row.id) return true;
+      if (!clickedState) return false;
+      if (isInStockDistributor(current.distributor_name)) return false;
+      if (rowHasCreatedPo(current)) return false;
+      return groupKey(current) === groupKey(row);
+    });
 
     const groupIds = new Set(group.map((current) => current.id));
     const nextRows: OvfItemPlanSplitRow[] = [];
