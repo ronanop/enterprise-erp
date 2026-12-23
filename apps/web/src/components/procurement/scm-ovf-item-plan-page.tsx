@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText, Package, RefreshCw, ShoppingCart, Truck } from "lucide-react";
+import { FileText, Link2, Package, RefreshCw, ShoppingCart, Truck } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { ConnectItemPlanPoDialog } from "@/components/procurement/connect-item-plan-po-dialog";
 import { ScmOvfBookFromStockDialog } from "@/components/procurement/scm-ovf-book-from-stock-dialog";
+import { useProcurementApprovalAccess } from "@/hooks/use-procurement-approval-access";
 import { VendorSearchSelect } from "@/components/procurement/vendor-search-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -17,6 +19,7 @@ import {
   getPurchaseOrder,
   getScmOvfPreview,
   listVendorOptions,
+  type ProcOrder,
   updateScmItemPlanVendor,
   type ScmItemPlanLine,
   type ScmOvfPreview,
@@ -188,7 +191,9 @@ function parseCreateQtyRaw(raw: string, max: number): number {
 
 export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
   const router = useRouter();
+  const { canDecideManagement } = useProcurementApprovalAccess();
   const [createPoPending, startCreatePoNav] = useTransition();
+  const [connectRow, setConnectRow] = useState<OvfItemPlanSplitRow | null>(null);
   const [preview, setPreview] = useState<ScmOvfPreview | null>(null);
   const [planRows, setPlanRows] = useState<OvfItemPlanSplitRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -467,6 +472,87 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     });
   }
 
+  async function applyConnectedItemPlanPo(payload: {
+    order: ProcOrder;
+    lines: Array<{ rowId: string; qty: number }>;
+    vendorName: string;
+    vendorId: string | null;
+    vendorState: string | null;
+  }) {
+    const label =
+      (payload.order.company_po_number || "").trim() ||
+      (payload.order.document_number || "").trim() ||
+      payload.order.id;
+    const qtyById = new Map(
+      payload.lines.map((line) => [line.rowId, line.qty] as const),
+    );
+    const idSet = new Set(qtyById.keys());
+
+    const stamp = (rows: OvfItemPlanSplitRow[]): OvfItemPlanSplitRow[] => {
+      const next: OvfItemPlanSplitRow[] = [];
+      for (const current of rows) {
+        const requested = qtyById.get(current.id);
+        if (requested == null) {
+          next.push(current);
+          continue;
+        }
+        if ((current.linked_po_id || "").trim() === payload.order.id) {
+          next.push(current);
+          continue;
+        }
+        const connectQty = clampCreateQty(requested, current.qty);
+        if (connectQty <= 0) {
+          next.push(current);
+          continue;
+        }
+        const remainderQty = Math.max(0, Number((current.qty - connectQty).toFixed(4)));
+        next.push({
+          ...current,
+          qty: connectQty,
+          create_qty: connectQty,
+          po_started: true,
+          linked_po_id: payload.order.id,
+          linked_po_label: label,
+          distributor_name: payload.vendorName || current.distributor_name,
+          distributor_vendor_id: payload.vendorId ?? current.distributor_vendor_id,
+          distributor_state: payload.vendorState || current.distributor_state,
+        });
+        if (remainderQty > 0) {
+          next.push({
+            ...current,
+            id: newRowId(),
+            qty: remainderQty,
+            create_qty: remainderQty,
+            po_started: false,
+            linked_po_id: null,
+            linked_po_label: null,
+          });
+        }
+      }
+      return next;
+    };
+
+    persistRows(stamp(planRows));
+    const vendorName = (payload.vendorName || "").trim();
+    if (vendorName && !isInStockDistributor(vendorName)) {
+      for (const current of planRows) {
+        if (!idSet.has(current.id)) continue;
+        try {
+          await updateScmItemPlanVendor(ovfId, {
+            product_name: current.product_name,
+            line_index: current.api_line_index,
+            distributor_name: vendorName,
+          });
+        } catch {
+          /* local stamp still shows the connected PO */
+        }
+      }
+    }
+    await load();
+    const saved = loadOvfItemPlanSplits(ovfId);
+    if (saved && saved.length > 0) persistRows(stamp(saved));
+  }
+
   const inStockBookProductNames = planRows
     .map((row) => {
       if (!isInStockDistributor(row.distributor_name)) return null;
@@ -606,7 +692,6 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                 <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">Product</th>
-                    <th className="px-3 py-2 text-left font-medium">PO number</th>
                     <th className="px-3 py-2 text-right font-medium">Qty</th>
                     <th className="px-3 py-2 text-left font-medium">Distributor name</th>
                     <th className="px-3 py-2 text-left font-medium">Distributor state</th>
@@ -616,7 +701,7 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                 <tbody>
                   {planRows.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                      <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
                         No vendor charge lines on this OVF.
                       </td>
                     </tr>
@@ -690,18 +775,6 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                                 </span>
                               ) : null}
                             </span>
-                          </td>
-                          <td className="px-3 py-2">
-                            {linkedPo ? (
-                              <Link
-                                href={`/procurement/orders/${linkedPo.id}`}
-                                className="text-xs font-semibold tabular-nums text-sky-800 underline-offset-2 transition-colors duration-200 hover:underline"
-                              >
-                                {linkedPo.label}
-                              </Link>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            )}
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">
                             {qtyEditable ? (
@@ -831,36 +904,50 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                                 </Link>
                               ) : null}
                               {canCreatePo ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  className="cursor-pointer transition-colors duration-200"
-                                  disabled={
-                                    createPoPending ||
-                                    row.create_qty <= 0 ||
-                                    vendorMissingFromMaster ||
-                                    (!isInStockDistributor(vendorName) &&
-                                      stateOptions.length === 0)
-                                  }
-                                  title={
-                                    !vendorName
-                                      ? "Select a vendor before creating a PO"
-                                      : vendorMissingFromMaster
-                                        ? "First add this vendor in the vendor database, then create the PO."
-                                        : !isInStockDistributor(vendorName) &&
-                                            stateOptions.length === 0
-                                          ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
-                                          : undefined
-                                  }
-                                  onClick={() => openCreatePoForRow(row)}
-                                >
-                                  <ShoppingCart className="mr-1.5 size-3.5" />
-                                  {createPoPending
-                                    ? "Opening…"
-                                    : row.create_qty < row.qty
-                                      ? `Create PO (${formatPlanQty(row.create_qty)})`
-                                      : "Create PO"}
-                                </Button>
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    className="cursor-pointer transition-colors duration-200"
+                                    disabled={
+                                      createPoPending ||
+                                      row.create_qty <= 0 ||
+                                      vendorMissingFromMaster ||
+                                      (!isInStockDistributor(vendorName) &&
+                                        stateOptions.length === 0)
+                                    }
+                                    title={
+                                      !vendorName
+                                        ? "Select a vendor before creating a PO"
+                                        : vendorMissingFromMaster
+                                          ? "First add this vendor in the vendor database, then create the PO."
+                                          : !isInStockDistributor(vendorName) &&
+                                              stateOptions.length === 0
+                                            ? "State not defined — fill State on the vendor master, then you can create a PO for this distributor."
+                                            : undefined
+                                    }
+                                    onClick={() => openCreatePoForRow(row)}
+                                  >
+                                    <ShoppingCart className="mr-1.5 size-3.5" />
+                                    {createPoPending
+                                      ? "Opening…"
+                                      : row.create_qty < row.qty
+                                        ? `Create PO (${formatPlanQty(row.create_qty)})`
+                                        : "Create PO"}
+                                  </Button>
+                                  {canDecideManagement ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="cursor-pointer transition-colors duration-200"
+                                      onClick={() => setConnectRow(row)}
+                                    >
+                                      <Link2 className="mr-1.5 size-3.5" />
+                                      Connect
+                                    </Button>
+                                  ) : null}
+                                </>
                               ) : onHold && (row.source === "purchase_order" || row.po_qty > 0) ? (
                                 <span className="text-xs text-muted-foreground">On hold</span>
                               ) : !canBookInventory &&
@@ -1017,6 +1104,18 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
         }}
         onBooked={() => {
           void load();
+        }}
+      />
+      <ConnectItemPlanPoDialog
+        open={Boolean(connectRow)}
+        ovfId={ovfId}
+        row={connectRow}
+        planRows={planRows}
+        vendors={vendors}
+        onHold={onHold}
+        onClose={() => setConnectRow(null)}
+        onConnected={(payload) => {
+          void applyConnectedItemPlanPo(payload);
         }}
       />
     </div>

@@ -61,6 +61,14 @@ import {
   purchaseOrderPdfInputFromOrder,
 } from "@/utils/purchase-order-pdf";
 import {
+  clearManualCreatePoScratch,
+  clearManualCreatePoScratchFlow,
+  manualCreatePoScratchKey,
+  readManualCreatePoScratch,
+  writeManualCreatePoScratch,
+  type ManualCreatePoScratch,
+} from "@/utils/manual-create-po-scratch";
+import {
   findVendorAddressEntryByState,
   vendorAddressForState,
   vendorHasSupplyState,
@@ -79,7 +87,7 @@ type PoLineDraft = {
   description: string;
   hsnSac: string;
   quantity: number;
-  unitCost: number;
+  unitCost: string;
   taxPercentage: string;
   fromStock?: boolean;
 };
@@ -196,7 +204,7 @@ function newLine(): PoLineDraft {
     description: "",
     hsnSac: "",
     quantity: 0,
-    unitCost: 0,
+    unitCost: "",
     taxPercentage: "18",
   };
 }
@@ -204,6 +212,17 @@ function newLine(): PoLineDraft {
 function toNumber(value: string): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+function parseMoneyDraft(raw: string): string | null {
+  const value = raw.trim();
+  if (value === "") return "";
+  if (!/^\d*\.?\d*$/.test(value)) return null;
+  return value;
+}
+
+function moneyValue(value: string | number): number {
+  return Math.max(0, toNumber(String(value)));
 }
 
 export function ProcurementManualCreatePoPage() {
@@ -268,6 +287,36 @@ export function ProcurementManualCreatePoPage() {
   const [savedAttachments, setSavedAttachments] = useState<ScmCommercialAttachment[]>([]);
   const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
   const attachInputRef = useRef<HTMLInputElement>(null);
+  const skipScratchSaveRef = useRef(false);
+  const hydratedScratchRef = useRef(false);
+  const scratchKey = manualCreatePoScratchKey({
+    fromInventory,
+    orderId: orderIdParam,
+  });
+
+  function applyManualCreatePoScratch(scratch: ManualCreatePoScratch) {
+    setVendorId(scratch.vendorId);
+    setVendorSupplyState(scratch.vendorSupplyState);
+    setEntityCode(scratch.entityCode);
+    setBillingAddress(scratch.billingAddress);
+    setShippingAddressId(scratch.shippingAddressId);
+    setShippingAddress(scratch.shippingAddress);
+    setPoShippingExtras(scratch.poShippingExtras);
+    setCustomShippingDraft(emptyCustomShippingDraft(scratch.customShippingDraft));
+    setDocumentDate(scratch.documentDate);
+    setPaymentTerms(scratch.paymentTerms);
+    setCustomerName(scratch.customerName);
+    setVendorEdd(scratch.vendorEdd);
+    setFreightAmount(scratch.freightAmount);
+    setFreightTaxable(scratch.freightTaxable);
+    setSelectedKeys(new Set(scratch.selectedKeys));
+    setPoLines(
+      scratch.poLines.length > 0
+        ? scratch.poLines.map((line) => ({ ...line }))
+        : [newLine()],
+    );
+    setPendingAttachments(scratch.pendingAttachments);
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -348,7 +397,8 @@ export function ProcurementManualCreatePoPage() {
               description: parsed.description,
               hsnSac: parsed.hsnSac,
               quantity: Number(ln.quantity) || 0,
-              unitCost: Number(ln.unit_cost) || 0,
+              unitCost:
+                Number(ln.unit_cost) > 0 ? String(Number(ln.unit_cost)) : "",
               taxPercentage: String(Math.round(Number(ln.tax_rate) || 18)),
             };
           });
@@ -358,16 +408,52 @@ export function ProcurementManualCreatePoPage() {
         );
         setSavedAttachments(docs);
       }
+      const scratch = readManualCreatePoScratch(
+        manualCreatePoScratchKey({ fromInventory, orderId: orderIdParam }),
+      );
+      if (scratch) applyManualCreatePoScratch(scratch);
     } catch (err) {
       setError(formatApiError(err, "Failed to load vendors"));
     } finally {
       setLoading(false);
+      hydratedScratchRef.current = true;
     }
   }, [fromInventory, orderIdParam]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const scratchSnapshotRef = useRef<ManualCreatePoScratch | null>(null);
+  scratchSnapshotRef.current = {
+    vendorId,
+    vendorSupplyState,
+    entityCode,
+    billingAddress,
+    shippingAddressId,
+    shippingAddress,
+    poShippingExtras,
+    customShippingDraft,
+    documentDate,
+    paymentTerms,
+    customerName,
+    vendorEdd,
+    freightAmount,
+    freightTaxable,
+    selectedKeys: [...selectedKeys],
+    poLines,
+    pendingAttachments,
+  };
+
+  useEffect(() => {
+    skipScratchSaveRef.current = false;
+    return () => {
+      if (skipScratchSaveRef.current) return;
+      if (!hydratedScratchRef.current) return;
+      const snapshot = scratchSnapshotRef.current;
+      if (snapshot) writeManualCreatePoScratch(scratchKey, snapshot);
+    };
+  }, [scratchKey]);
 
   useEffect(() => {
     const names = new Set<string>();
@@ -479,7 +565,7 @@ export function ProcurementManualCreatePoPage() {
         description: "From inventory stock",
         hsnSac: "",
         quantity: data.quantity,
-        unitCost: data.unitCost,
+        unitCost: data.unitCost > 0 ? String(data.unitCost) : "",
         taxPercentage: "18",
         fromStock: true,
       }),
@@ -489,7 +575,7 @@ export function ProcurementManualCreatePoPage() {
       if (stockDerived.length === 0) {
         return manual.length > 0 ? manual : [newLine()];
       }
-      return [...stockDerived, ...manual.filter((line) => (line.productName || "").trim() || line.description || line.unitCost > 0 || line.quantity !== 1)];
+      return [...stockDerived, ...manual.filter((line) => (line.productName || "").trim() || line.description || moneyValue(line.unitCost) > 0 || line.quantity !== 1)];
     });
   }, [orderIdParam, selectedKeys, stockRows]);
 
@@ -643,7 +729,7 @@ export function ProcurementManualCreatePoPage() {
     () =>
       poLines.reduce((sum, line) => {
         if (!(line.productName || "").trim()) return sum;
-        return sum + Math.max(0, line.quantity) * Math.max(0, line.unitCost);
+        return sum + Math.max(0, line.quantity) * moneyValue(line.unitCost);
       }, 0),
     [poLines],
   );
@@ -652,7 +738,7 @@ export function ProcurementManualCreatePoPage() {
     () =>
       poLines.reduce((sum, line) => {
         if (!(line.productName || "").trim()) return sum;
-        const amount = Math.max(0, line.quantity) * Math.max(0, line.unitCost);
+        const amount = Math.max(0, line.quantity) * moneyValue(line.unitCost);
         return sum + (amount * toNumber(line.taxPercentage)) / 100;
       }, 0),
     [poLines],
@@ -667,7 +753,7 @@ export function ProcurementManualCreatePoPage() {
     const buckets = poLines
       .filter((line) => (line.productName || "").trim())
       .map((line) => ({
-        taxableAmount: Math.max(0, line.quantity) * Math.max(0, line.unitCost),
+        taxableAmount: Math.max(0, line.quantity) * moneyValue(line.unitCost),
         taxPct: toNumber(line.taxPercentage),
       }));
     if (freightTaxable && freight > 0) {
@@ -777,7 +863,7 @@ export function ProcurementManualCreatePoPage() {
         description: (line.description || "").trim() || null,
         hsn_code: (line.hsnSac || "").trim() || null,
         quantity: Math.max(0, line.quantity),
-        unit_cost: Math.max(0, line.unitCost),
+        unit_cost: moneyValue(line.unitCost),
         tax_rate: toNumber(line.taxPercentage),
       }));
     if (previewLines.length === 0) {
@@ -893,6 +979,7 @@ export function ProcurementManualCreatePoPage() {
     const importLineIds: string[] = [];
     const lines: Array<{
       product_name: string;
+      description?: string | null;
       quantity: number;
       unit_cost: number;
       tax_rate: number;
@@ -903,9 +990,7 @@ export function ProcurementManualCreatePoPage() {
       if (!product) continue;
       const description = (line.description || "").trim();
       const hsn = (line.hsnSac || "").trim();
-      let productName = description
-        ? `${product} - ${description}`.slice(0, 255)
-        : product;
+      let productName = product;
       if (hsn) {
         productName = `${productName} | HSN ${hsn}`.slice(0, 255);
       }
@@ -923,13 +1008,14 @@ export function ProcurementManualCreatePoPage() {
           else if (row.import_line_id) importLineIds.push(row.import_line_id);
         }
         if (consume.length === 0 && available.length === 0) continue;
-        const stockUnitCost = Math.max(0, line.unitCost);
+        const stockUnitCost = moneyValue(line.unitCost);
         if (stockUnitCost <= 0) {
           setError(`Line '${product}' needs a rate greater than 0.`);
           return;
         }
         lines.push({
           product_name: productName,
+          description: description || null,
           quantity: consume.length > 0 ? consume.length : qty,
           unit_cost: stockUnitCost,
           tax_rate: taxRate,
@@ -939,13 +1025,14 @@ export function ProcurementManualCreatePoPage() {
 
       const quantity = Math.max(0, line.quantity);
       if (quantity <= 0) continue;
-      const unitCost = Math.max(0, line.unitCost);
+      const unitCost = moneyValue(line.unitCost);
       if (unitCost <= 0) {
         setError(`Line '${product}' needs a rate greater than 0.`);
         return;
       }
       lines.push({
         product_name: productName,
+        description: description || null,
         quantity,
         unit_cost: unitCost,
         tax_rate: taxRate,
@@ -1009,6 +1096,17 @@ export function ProcurementManualCreatePoPage() {
         const qs = new URLSearchParams();
         qs.set("orderId", order.id);
         if (fromInventory) qs.set("from", "inventory");
+        const snapshot = scratchSnapshotRef.current;
+        if (snapshot) {
+          writeManualCreatePoScratch(
+            manualCreatePoScratchKey({ fromInventory, orderId: order.id }),
+            { ...snapshot, pendingAttachments: [] },
+          );
+        }
+        skipScratchSaveRef.current = true;
+        clearManualCreatePoScratch(
+          manualCreatePoScratchKey({ fromInventory, orderId: null }),
+        );
         if (orderIdParam !== order.id) {
           router.replace(`/procurement/orders/create?${qs.toString()}`);
         }
@@ -1016,7 +1114,20 @@ export function ProcurementManualCreatePoPage() {
         setBusy(false);
         return;
       }
-      const poPdf = await buildScmPoPrintPdfAttachment(order.id);
+      skipScratchSaveRef.current = true;
+      clearManualCreatePoScratchFlow({ fromInventory, orderId: order.id });
+      clearManualCreatePoScratch(
+        manualCreatePoScratchKey({ fromInventory, orderId: orderIdParam }),
+      );
+      const poPdf = await buildScmPoPrintPdfAttachment(order.id, {
+        lines: lines.map((ln) => ({
+          product_name: ln.product_name,
+          description: ln.description,
+          quantity: ln.quantity,
+          unit_cost: ln.unit_cost,
+          tax_rate: ln.tax_rate,
+        })),
+      });
       await requestScmFinalizeApproval(order.id, {
         po_pdf_base64: poPdf?.base64 ?? null,
         po_pdf_filename: poPdf?.filename ?? null,
@@ -1429,11 +1540,13 @@ export function ProcurementManualCreatePoPage() {
                     <Input
                       className="ml-auto h-8 w-28 text-right tabular-nums"
                       inputMode="decimal"
-                      value={String(line.unitCost)}
+                      value={line.unitCost}
                       disabled={busy}
-                      onChange={(e) =>
-                        updatePoLine(line.id, { unitCost: toNumber(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        const next = parseMoneyDraft(e.target.value);
+                        if (next === null) return;
+                        updatePoLine(line.id, { unitCost: next });
+                      }}
                     />
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -1451,7 +1564,7 @@ export function ProcurementManualCreatePoPage() {
                     </FinanceSelect>
                   </td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {(line.quantity * line.unitCost).toFixed(2)}
+                    {(line.quantity * moneyValue(line.unitCost)).toFixed(2)}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-0.5">

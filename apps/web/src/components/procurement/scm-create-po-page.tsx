@@ -75,6 +75,7 @@ import { fileToBase64 } from "@/services/sales-crm-service";
 import {
   buildPoTaxesFromBuckets,
   downloadPurchaseOrderPdf,
+  poPdfProductAndDescription,
   type PurchaseOrderPdfInput,
 } from "@/utils/purchase-order-pdf";
 import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
@@ -2163,7 +2164,16 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       clearOvfPoRemainderProducts(ovfId);
       if (needsApproval) {
         await ensureScmOvfPdfAttached(ovfId).catch(() => null);
-        const poPdf = await buildScmPoPrintPdfAttachment(order.id);
+        const poPdf = await buildScmPoPrintPdfAttachment(order.id, {
+          lines: poLines.map((ln) => ({
+            product_name: ln.product_name,
+            description: ln.description,
+            quantity: ln.qty,
+            unit_cost: ln.unit_price,
+            rate_currency: ln.rate_currency,
+            tax_rate: ln.tax_rate,
+          })),
+        });
         await requestScmFinalizeApproval(order.id, {
           po_pdf_base64: poPdf?.base64 ?? null,
           po_pdf_filename: poPdf?.filename ?? null,
@@ -2198,10 +2208,15 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const pdfLines = lines
         .map((row) => {
           const usd = isUsdLine(row);
+          const { partNo, description, hsnSac } = poPdfProductAndDescription(
+            row.partNumber,
+            row.itemDetails,
+            row.description,
+          );
           return {
-            partNo: (row.itemDetails || row.partNumber || "").trim() || "-",
-            description: (row.description || "").trim() || "-",
-            hsnCode: row.hsnCode?.trim() || undefined,
+            partNo,
+            description,
+            hsnCode: row.hsnCode?.trim() || hsnSac || undefined,
             qty: toNumber(row.qty),
             unitPriceInr: usd
               ? toNumber(row.rate)

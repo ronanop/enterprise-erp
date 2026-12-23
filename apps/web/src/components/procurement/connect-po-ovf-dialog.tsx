@@ -26,6 +26,23 @@ export function purchaseOrderNeedsOvfConnect(row: {
   return true;
 }
 
+/** Issued POs only — not draft, not sitting in Accept PO / Management approval. */
+export function purchaseOrderEligibleToConnectFromItemPlan(row: {
+  ovf_no?: string | null;
+  status?: string | null;
+  source_document_type?: string | null;
+  source_document_id?: string | null;
+  scm_approval_stage?: string | null;
+}): boolean {
+  if (!purchaseOrderNeedsOvfConnect(row)) return false;
+  const status = (row.status || "").trim().toLowerCase();
+  const stage = (row.scm_approval_stage || "").trim().toLowerCase();
+  if (stage === "accept_po" || stage === "management") return false;
+  if (status === "draft" || status === "submitted") return false;
+  if (status === "cancelled" || status === "canceled") return false;
+  return true;
+}
+
 type Props = {
   open: boolean;
   order: ProcOrder | null;

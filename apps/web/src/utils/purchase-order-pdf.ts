@@ -300,25 +300,54 @@ export function resolvePoPdfLineLabels(
   };
 }
 
-/** Product and Description stay separate — never copy item description into Product. */
+function stripHsnSuffix(value: string): { rest: string; hsnSac: string } {
+  const match = value.match(/\s*\|\s*HSN\s+(.+)$/i);
+  if (!match || match.index == null) return { rest: value, hsnSac: "" };
+  return { rest: value.slice(0, match.index).trim(), hsnSac: match[1].trim() };
+}
+
+function stripGluedDescriptionSuffix(product: string, description: string): string {
+  const desc = description.trim();
+  if (!desc || desc === "-") return product;
+  const escaped = desc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return product.replace(new RegExp(`(?:\\s+[-–—]\\s+)${escaped}$`), "").trim();
+}
+
+function splitLegacyGluedProduct(product: string): { product: string; description: string } {
+  const match = product.match(/^(.*)\s+[-–—]\s+(.+)$/);
+  if (!match) return { product, description: "" };
+  return { product: match[1].trim(), description: match[2].trim() };
+}
+
+/** Product and Description stay in separate PDF columns — never print them as one cell. */
 export function poPdfProductAndDescription(
   productCode?: string | null,
   productName?: string | null,
   rawDescription?: string | null,
-): { partNo: string; description: string } {
+): { partNo: string; description: string; hsnSac: string } {
   const name = (productName || "").trim();
-  const desc = (rawDescription || "")
+  let desc = (rawDescription || "")
     .replace(/\[quote:[^\]]+\]\s*/gi, "")
     .trim();
   const { partNo: codeOrName } = resolvePoPdfLineLabels(productCode, name);
   let product = name || codeOrName;
-  const glued = desc ? ` - ${desc}` : "";
-  if (glued && product.endsWith(glued)) {
-    product = product.slice(0, -glued.length).trim();
+  const fromName = stripHsnSuffix(product);
+  product = fromName.rest;
+  let hsnSac = fromName.hsnSac;
+  if (desc && desc !== "-") {
+    product = stripGluedDescriptionSuffix(product, desc);
+  } else {
+    const split = splitLegacyGluedProduct(product);
+    product = split.product;
+    if (split.description) desc = split.description;
   }
+  const splitAgain = stripHsnSuffix(product);
+  product = splitAgain.rest;
+  if (splitAgain.hsnSac) hsnSac = splitAgain.hsnSac;
   return {
     partNo: product || "-",
-    description: desc || "-",
+    description: desc && desc !== "-" ? desc : "-",
+    hsnSac,
   };
 }
 
@@ -362,7 +391,7 @@ export function purchaseOrderPdfInputFromOrder(
   },
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
-    const { partNo, description } = poPdfProductAndDescription(
+    const { partNo, description, hsnSac } = poPdfProductAndDescription(
       ln.product_code,
       ln.product_name,
       ln.description,
@@ -371,7 +400,7 @@ export function purchaseOrderPdfInputFromOrder(
     return {
       partNo,
       description,
-      hsnCode: (ln.hsn_code || "").trim() || undefined,
+      hsnCode: (ln.hsn_code || "").trim() || hsnSac || undefined,
       qty: Number(ln.quantity) || 0,
       unitPriceInr: Number(ln.unit_cost) || 0,
       rateCurrency: isUsd ? ("USD" as const) : ("INR" as const),

@@ -97,6 +97,10 @@ function isTemporaryPoDocumentNumber(value: string): boolean {
   return /^PO-\d{4}-\d+$/i.test(value.trim());
 }
 
+function isDraftPoStatus(status?: string | null): boolean {
+  return (status || "").trim().toLowerCase() === "draft";
+}
+
 function scmQueuePoLabel(row: ScmQueueItem): string {
   const seen = new Set<string>();
   const labels: string[] = [];
@@ -108,13 +112,19 @@ function scmQueuePoLabel(row: ScmQueueItem): string {
     seen.add(key);
     labels.push(label);
   };
-  add(row.company_po_number);
-  add(row.purchase_order_number);
-  for (const po of row.purchase_orders || []) {
-    add(po.company_po_number);
-    add(po.document_number);
+  const linked = row.purchase_orders || [];
+  if (linked.length > 0) {
+    for (const po of linked) {
+      if (isDraftPoStatus(po.status)) continue;
+      add(po.company_po_number);
+      add(po.document_number);
+    }
+  } else if (!isDraftPoStatus(row.purchase_order_status)) {
+    add(row.company_po_number);
+    add(row.purchase_order_number);
   }
   for (const group of row.po_groups || []) {
+    if (isDraftPoStatus(group.status)) continue;
     add(group.company_po_number);
     add(group.document_number);
   }

@@ -419,6 +419,11 @@ class ScmItemPlan(BaseModel):
     delivery_note: str = ""
 
 
+class ScmLinkedPurchaseOrderLine(BaseModel):
+    product_name: str | None = None
+    quantity: float = 0
+
+
 class ScmLinkedPurchaseOrder(BaseModel):
     id: UUID
     vendor_id: UUID | None = None
@@ -427,8 +432,10 @@ class ScmLinkedPurchaseOrder(BaseModel):
     company_po_number: str | None = None
     status: str | None = None
     fulfillment_stage: str | None = None
+    source_of_supply: str | None = None
     # Sum of active PO line quantities (partial Create PO coverage).
     total_qty: float = 0
+    lines: list[ScmLinkedPurchaseOrderLine] = Field(default_factory=list)
 
 
 class ScmPoGroup(BaseModel):
@@ -764,6 +771,7 @@ class ScmConnectPoToOvfRequest(BaseModel):
 
 class ScmInventoryPoLineRequest(BaseModel):
     product_name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
     quantity: float = Field(gt=0)
     unit_cost: float = Field(ge=0, default=0)
     tax_rate: float = Field(ge=0, default=0)

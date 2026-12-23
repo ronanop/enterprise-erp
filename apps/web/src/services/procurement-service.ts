@@ -293,6 +293,11 @@ export function peekScmQueueIdsFromCache(): string[] | null {
 
 const SCM_API = "/procurement/scm";
 
+export type ScmLinkedPurchaseOrderLine = {
+  product_name?: string | null;
+  quantity?: number | null;
+};
+
 export type ScmLinkedPurchaseOrder = {
   id: string;
   vendor_id?: string | null;
@@ -301,8 +306,10 @@ export type ScmLinkedPurchaseOrder = {
   company_po_number?: string | null;
   status?: string | null;
   fulfillment_stage?: string | null;
+  source_of_supply?: string | null;
   /** Sum of active PO line quantities. */
   total_qty?: number | null;
+  lines?: ScmLinkedPurchaseOrderLine[] | null;
 };
 
 export type ScmPoGroup = {
@@ -1995,6 +2002,7 @@ export async function createPoFromInventory(payload: {
   approved_by_name?: string | null;
   lines?: Array<{
     product_name: string;
+    description?: string | null;
     quantity: number;
     unit_cost?: number;
     tax_rate?: number;

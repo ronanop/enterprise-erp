@@ -24,20 +24,35 @@ function resolveVendor(
   };
 }
 
+type PoPdfLineOverride = {
+  product_code?: string | null;
+  product_name?: string | null;
+  description?: string | null;
+  hsn_code?: string | null;
+  quantity: number;
+  unit_cost: number;
+  rate_currency?: string | null;
+  tax_rate?: number | null;
+};
+
 /** Build PO print PDF for approval / vendor emails. */
 export async function buildScmPoPrintPdfAttachment(
   orderId: string,
-  options?: { watermark?: boolean },
+  options?: { watermark?: boolean; lines?: PoPdfLineOverride[] },
 ): Promise<{ filename: string; base64: string } | null> {
   try {
     const [order, vendors] = await Promise.all([
       getPurchaseOrder(orderId),
       listVendorOptions().catch(() => [] as VendorOption[]),
     ]);
-    const vendor = resolveVendor(vendors, order.vendor_id);
+    const vendor = resolveVendor(vendors, order.vendor_id, order.vendor_name);
     // Default: DRAFT watermark until admin + management have issued the PO.
     const watermark = options?.watermark ?? poNeedsDraftWatermark(order);
-    return await buildOrderPdfBase64(order, vendor, { watermark });
+    const forPdf =
+      options?.lines && options.lines.length > 0
+        ? { ...order, lines: options.lines }
+        : order;
+    return await buildOrderPdfBase64(forPdf, vendor, { watermark });
   } catch {
     return null;
   }

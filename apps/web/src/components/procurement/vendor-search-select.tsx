@@ -12,7 +12,7 @@ import {
   IN_STOCK_DISTRIBUTOR_LABEL,
   isInStockDistributor,
 } from "@/utils/ovf-stock";
-import { vendorPickerDetail, vendorSupplyStates } from "@/utils/vendor-oem-match";
+import { vendorSupplyStates } from "@/utils/vendor-oem-match";
 
 type MenuCoords = {
   top: number;
@@ -78,7 +78,7 @@ export function VendorSearchSelect({
           id: vendor.id,
           label: vendor.label.trim(),
           states,
-          detail: vendorPickerDetail(vendor),
+          detail: states.join(", "),
           selectable: !requireSupplyState || states.length > 0,
         };
       });
@@ -288,7 +288,7 @@ export function VendorSearchSelect({
                   ref={searchRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search vendor, state, or address…"
+                  placeholder="Search vendor or state…"
                   className="h-8 pl-8 text-xs"
                   aria-label="Search vendors"
                 />
@@ -333,11 +333,6 @@ export function VendorSearchSelect({
                                 </span>
                               ) : null}
                             </span>
-                            {row.detail ? (
-                              <span className="mt-0.5 truncate text-[10px] leading-snug text-muted-foreground">
-                                {row.detail}
-                              </span>
-                            ) : null}
                             <span className="mt-0.5 text-[10px] leading-snug text-amber-800">
                               State not defined —{" "}
                               <Link
@@ -362,7 +357,11 @@ export function VendorSearchSelect({
                           type="button"
                           role="option"
                           aria-selected={selected}
-                          title={row.detail ? `${row.label} — ${row.detail}` : row.label}
+                          title={
+                            row.states.length > 0
+                              ? `${row.label} — ${row.states.join(", ")}`
+                              : row.label
+                          }
                           className={cn(
                             "flex w-full flex-col items-stretch rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150 cursor-pointer",
                             selected
@@ -379,11 +378,6 @@ export function VendorSearchSelect({
                               </span>
                             ) : null}
                           </span>
-                          {row.detail ? (
-                            <span className="mt-0.5 truncate text-[10px] font-normal text-muted-foreground">
-                              {row.detail}
-                            </span>
-                          ) : null}
                         </button>
                       </li>
                     );

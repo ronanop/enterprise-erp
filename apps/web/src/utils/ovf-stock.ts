@@ -6,6 +6,7 @@ import type {
   ScmVendorLine,
   ProcurementInventoryRow,
 } from "@/services/procurement-service";
+import { normalizeIndianState } from "@/utils/indian-states";
 import { nonBilledStockQuantity } from "@/utils/procurement-inventory-report";
 
 export function ovfProductKey(name: string | null | undefined): string {
@@ -522,7 +523,9 @@ type OvfPoLinkCandidate = {
   document_number?: string | null;
   status?: string | null;
   fulfillment_stage?: string | null;
+  source_of_supply?: string | null;
   total_qty?: number | null;
+  lines?: Array<{ product_name?: string | null; quantity?: number | null }> | null;
 };
 
 function isCancelledPoStatus(status?: string | null): boolean {
@@ -532,6 +535,126 @@ function isCancelledPoStatus(status?: string | null): boolean {
 
 function isRejectedVendorPo(row: OvfPoLinkCandidate | null | undefined): boolean {
   return (row?.fulfillment_stage || "").trim().toLowerCase() === "vendor_rejected";
+}
+
+function newItemPlanRowId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `row-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function vendorsMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+type PoCoverBucket = {
+  id: string;
+  label: string;
+  vendorKey: string;
+  stateKey: string;
+  /** Locked to the first item-plan state that consumed this PO. */
+  boundStateKey: string;
+  remaining: number;
+  productLeft: Map<string, number>;
+  hasProductLines: boolean;
+};
+
+function rowSupplyState(row: OvfItemPlanSplitRow): string {
+  return normalizeIndianState(row.distributor_state || "").toLowerCase();
+}
+
+function coverAllowsRowState(cover: PoCoverBucket, stateKey: string): boolean {
+  const locked = cover.boundStateKey || cover.stateKey;
+  if (stateKey && locked) return locked === stateKey;
+  if (stateKey && !locked) return true;
+  if (!stateKey && locked) return false;
+  return true;
+}
+
+function lockCoverState(cover: PoCoverBucket, stateKey: string): void {
+  if (stateKey && !cover.boundStateKey) cover.boundStateKey = stateKey;
+}
+
+function poCoverLabel(po: OvfPoLinkCandidate): string {
+  return (po.company_po_number || po.document_number || "").trim() || String(po.id);
+}
+
+function buildPoCoverBuckets(purchaseOrders: OvfPoLinkCandidate[]): PoCoverBucket[] {
+  const out: PoCoverBucket[] = [];
+  for (const po of purchaseOrders) {
+    const id = String(po.id || "").trim();
+    if (!id) continue;
+    const productLeft = new Map<string, number>();
+    let lineQty = 0;
+    for (const line of po.lines || []) {
+      const qty = Number(line.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      const key = ovfProductKey(line.product_name);
+      if (!key) continue;
+      productLeft.set(key, Number(((productLeft.get(key) || 0) + qty).toFixed(4)));
+      lineQty += qty;
+    }
+    const total = Number(po.total_qty);
+    const remaining =
+      Number.isFinite(total) && total > 0
+        ? total
+        : lineQty > 0
+          ? Number(lineQty.toFixed(4))
+          : 0;
+    if (remaining <= 1e-9) continue;
+    out.push({
+      id,
+      label: poCoverLabel(po),
+      vendorKey: ovfDistributorKey(po.vendor_name || ""),
+      stateKey: normalizeIndianState(po.source_of_supply || "").toLowerCase(),
+      boundStateKey: "",
+      remaining: Number(remaining.toFixed(4)),
+      productLeft,
+      hasProductLines: productLeft.size > 0,
+    });
+  }
+  return out;
+}
+
+function consumePoCover(cover: PoCoverBucket, productKey: string, qty: number): void {
+  const take = Math.max(0, qty);
+  cover.remaining = Number(Math.max(0, cover.remaining - take).toFixed(4));
+  if (!productKey || !cover.hasProductLines) return;
+  const left = Math.max(0, (cover.productLeft.get(productKey) || 0) - take);
+  cover.productLeft.set(productKey, Number(left.toFixed(4)));
+}
+
+function matchPoCoverForRow(
+  covers: PoCoverBucket[],
+  row: OvfItemPlanSplitRow,
+): { cover: PoCoverBucket; coveredQty: number } | null {
+  const rowQty = Math.max(0, Number(row.qty) || 0);
+  if (rowQty <= 1e-9) return null;
+  const productKey = ovfProductKey(row.product_name);
+  const vendorKey = ovfDistributorKey(row.distributor_name);
+  const stateKey = rowSupplyState(row);
+
+  const tryCover = (requireProduct: boolean): { cover: PoCoverBucket; coveredQty: number } | null => {
+    for (const cover of covers) {
+      if (cover.remaining <= 1e-9) continue;
+      if (cover.vendorKey && vendorKey && !vendorsMatch(cover.vendorKey, vendorKey)) continue;
+      if (!coverAllowsRowState(cover, stateKey)) continue;
+      let available = cover.remaining;
+      if (requireProduct) {
+        if (!cover.hasProductLines || !productKey) continue;
+        available = Math.min(available, cover.productLeft.get(productKey) || 0);
+      } else if (cover.hasProductLines) {
+        continue;
+      }
+      if (available <= 1e-9) continue;
+      return { cover, coveredQty: Math.min(rowQty, available) };
+    }
+    return null;
+  };
+
+  return tryCover(true) || tryCover(false);
 }
 
 /** True when the item-plan Action column would still show Create PO for this row. */
@@ -551,53 +674,147 @@ export function itemPlanRowOffersCreatePo(
   return needsPo && !hasCreatedPo && (Number(row.create_qty) || 0) > 0;
 }
 
-/** Keep a PO number only on the line it was created for — never stamp every vendor row. */
+/** Item-plan rows that still need a PO — hide lines already linked to a purchase order. */
+export function itemPlanRowOpenForConnect(row: OvfItemPlanSplitRow): boolean {
+  if ((Number(row.qty) || 0) <= 0) return false;
+  if (isInStockDistributor(row.distributor_name)) return false;
+  return !((row.linked_po_id || "").trim());
+}
+
+/**
+ * Map saved / server POs onto item-plan rows by vendor, state, and product.
+ * Does not copy one PO onto a different vendor or uncovered product.
+ */
 export function assignUniquePosToItemPlanRows(
   rows: OvfItemPlanSplitRow[],
   purchaseOrders: OvfPoLinkCandidate[] | null | undefined,
-  _poGroups?: ScmPoGroup[] | null,
+  poGroups?: ScmPoGroup[] | null,
 ): OvfItemPlanSplitRow[] {
   const rejectedIds = new Set(
     (purchaseOrders || [])
       .filter((row) => isRejectedVendorPo(row) || isCancelledPoStatus(row.status))
       .map((row) => String(row.id)),
   );
-  const qtyLeft = new Map<string, number>();
-  for (const po of purchaseOrders || []) {
-    const id = String(po?.id || "").trim();
-    if (!id || rejectedIds.has(id)) continue;
-    const qty = Number(po.total_qty);
-    qtyLeft.set(id, Number.isFinite(qty) && qty > 0 ? qty : Number.POSITIVE_INFINITY);
+  const activePos = (purchaseOrders || []).filter(
+    (po) =>
+      Boolean(po?.id) &&
+      !rejectedIds.has(String(po.id)) &&
+      !isCancelledPoStatus(po.status) &&
+      !isRejectedVendorPo(po),
+  );
+  const covers = buildPoCoverBuckets(activePos);
+  const coverById = new Map(covers.map((cover) => [cover.id, cover]));
+
+  for (const group of poGroups || []) {
+    const id = String(group.purchase_order_id || "").trim();
+    if (!id || rejectedIds.has(id) || isCancelledPoStatus(group.status) || coverById.has(id)) {
+      continue;
+    }
+    const ordered = Number(group.ordered_qty);
+    const remaining = Number.isFinite(ordered) && ordered > 0 ? ordered : 0;
+    if (remaining <= 1e-9) continue;
+    const cover: PoCoverBucket = {
+      id,
+      label:
+        (group.company_po_number || group.document_number || "").trim() || id,
+      vendorKey: ovfDistributorKey(group.distributor_name || ""),
+      stateKey: "",
+      boundStateKey: "",
+      remaining: Number(remaining.toFixed(4)),
+      productLeft: new Map(),
+      hasProductLines: false,
+    };
+    covers.push(cover);
+    coverById.set(id, cover);
   }
 
-  return rows.map((row) => {
+  const attach = (
+    row: OvfItemPlanSplitRow,
+    cover: PoCoverBucket,
+    coveredQty: number,
+  ): OvfItemPlanSplitRow => {
+    lockCoverState(cover, rowSupplyState(row));
+    consumePoCover(cover, ovfProductKey(row.product_name), coveredQty);
+    return {
+      ...row,
+      qty: coveredQty,
+      create_qty: coveredQty,
+      po_started: true,
+      linked_po_id: cover.id,
+      linked_po_label: cover.label,
+    };
+  };
+
+  const out: OvfItemPlanSplitRow[] = [];
+  for (const row of rows) {
+    if (isInStockDistributor(row.distributor_name)) {
+      out.push(row);
+      continue;
+    }
     const linkedId = (row.linked_po_id || "").trim();
-    if (!linkedId) return row;
-    if (rejectedIds.has(linkedId)) {
-      return {
+    if (linkedId && rejectedIds.has(linkedId)) {
+      out.push({
         ...row,
         po_started: false,
         linked_po_id: null,
         linked_po_label: null,
-      };
+      });
+      continue;
     }
-    const left = qtyLeft.has(linkedId)
-      ? (qtyLeft.get(linkedId) as number)
-      : Number.POSITIVE_INFINITY;
+    if (linkedId) {
+      const cover = coverById.get(linkedId);
+      const rowQty = Math.max(0, Number(row.qty) || 0);
+      if (!cover) {
+        out.push({ ...row, po_started: true });
+        continue;
+      }
+      if (cover.remaining <= 1e-9 || !coverAllowsRowState(cover, rowSupplyState(row))) {
+        out.push({
+          ...row,
+          po_started: false,
+          linked_po_id: null,
+          linked_po_label: null,
+        });
+        continue;
+      }
+      const coveredQty = Math.min(rowQty, cover.remaining);
+      out.push(attach(row, cover, coveredQty));
+      const remainderQty = Math.max(0, Number((rowQty - coveredQty).toFixed(4)));
+      if (remainderQty > 1e-9) {
+        out.push({
+          ...row,
+          id: newItemPlanRowId(),
+          qty: remainderQty,
+          create_qty: remainderQty,
+          po_started: false,
+          linked_po_id: null,
+          linked_po_label: null,
+        });
+      }
+      continue;
+    }
+
+    const hit = matchPoCoverForRow(covers, row);
+    if (!hit) {
+      out.push(row);
+      continue;
+    }
     const rowQty = Math.max(0, Number(row.qty) || 0);
-    if (left <= 1e-9) {
-      return {
+    out.push(attach(row, hit.cover, hit.coveredQty));
+    const remainderQty = Math.max(0, Number((rowQty - hit.coveredQty).toFixed(4)));
+    if (remainderQty > 1e-9) {
+      out.push({
         ...row,
+        id: newItemPlanRowId(),
+        qty: remainderQty,
+        create_qty: remainderQty,
         po_started: false,
         linked_po_id: null,
         linked_po_label: null,
-      };
+      });
     }
-    if (Number.isFinite(left)) {
-      qtyLeft.set(linkedId, Number(Math.max(0, left - rowQty).toFixed(4)));
-    }
-    return { ...row, po_started: true };
-  });
+  }
+  return out;
 }
 
 export function ovfPoSeedVendorLines(
