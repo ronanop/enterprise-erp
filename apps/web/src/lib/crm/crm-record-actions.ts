@@ -14,6 +14,8 @@ import {
   customerPartyFromQuote,
   downloadQuotePdf,
   exportQuotePdf,
+  hasAddressDetail,
+  joinAddressParts,
   sellerFromQuoteEntity,
 } from "@/lib/crm/export-quote-pdf";
 import { nextCloneCompanyName } from "@/lib/crm/company-clone-name";
@@ -294,10 +296,8 @@ export async function cloneQuoteRecord(
 }
 
 function joinLeadAddress(lead: SalesLead): string {
-  return [lead.street, lead.city, lead.state, lead.zip, lead.country]
-    .map((part) => (part || "").trim())
-    .filter(Boolean)
-    .join(", ");
+  const parts = [lead.street, lead.city, lead.state, lead.zip, lead.country];
+  return hasAddressDetail(parts) ? joinAddressParts(parts) : "";
 }
 
 function customerNameFromLead(lead: SalesLead): string {

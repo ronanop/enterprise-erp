@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildQuoteRef,
+  customerPartyFromQuote,
   quoteRefPrefixFromEntityName,
   sellerFromQuoteEntity,
 } from "@/lib/crm/export-quote-pdf";
@@ -65,5 +66,37 @@ describe("buildQuoteRef", () => {
         quoteStub("CACHE TECHNOLOGIES", { quote_no: "QN/091126/01610", quote_revision: 2 }),
       ),
     ).toMatch(/ V2$/);
+  });
+});
+
+describe("customerPartyFromQuote", () => {
+  const billing = {
+    account_name: "National Highway Infra Trust Limited",
+    billing_street: "E-44/13, Okhla Phase II,",
+    billing_city: "New Delhi",
+    billing_state: "Delhi",
+    billing_zip: "110020",
+    billing_country: "India",
+  };
+
+  it("prints the quote billing address over a placeholder lead address", () => {
+    const party = customerPartyFromQuote(quoteStub("CACHE DIGITECH PVT LTD (Delhi)", billing), {
+      address: "N/A, N/A, N/A, 000000, India",
+    });
+    expect(party.address).toBe("E-44/13, Okhla Phase II, New Delhi, Delhi, 110020, India");
+  });
+
+  it("falls back to the lead address when the quote billing is only placeholders", () => {
+    const party = customerPartyFromQuote(
+      quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {
+        billing_street: "N/A",
+        billing_city: "N/A",
+        billing_state: "N/A",
+        billing_zip: "000000",
+        billing_country: "India",
+      }),
+      { address: "Plot 5, Noida, UP, 201301, India" },
+    );
+    expect(party.address).toBe("Plot 5, Noida, UP, 201301, India");
   });
 });
