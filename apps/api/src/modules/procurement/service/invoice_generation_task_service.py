@@ -348,7 +348,11 @@ class ProcInvoiceGenerationTaskService:
             raise NotFoundException("Invoice generation task not found")
         if ctx.user_id is None:
             raise ForbiddenException("Authentication required")
-        if task.assigned_user_id == ctx.user_id or self._admin.is_admin(ctx):
+        if (
+            task.assigned_user_id == ctx.user_id
+            or self._admin.is_admin(ctx)
+            or self._has_order_read(ctx)
+        ):
             return task
         raise ForbiddenException("This invoice generation job is not assigned to you")
 
@@ -547,7 +551,12 @@ class ProcInvoiceGenerationTaskService:
         from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
 
         fulfillment = ScmFulfillmentService(self._db)
-        splits = fulfillment.list_doc_splits(order_header_id=row.order_header_id)
+        splits = fulfillment.list_doc_splits(
+            order_header_id=row.order_header_id,
+            receipt_batch_id=row.receipt_batch_id,
+        )
+        if not splits:
+            splits = fulfillment.list_doc_splits(order_header_id=row.order_header_id)
         return {
             "id": row.id,
             "task_code": row.task_code,
@@ -602,7 +611,9 @@ class ProcInvoiceGenerationTaskService:
             or split.order_header_id != task.order_header_id
         ):
             raise NotFoundException("Document split not found")
-        key = "invoice" if kind == "invoice" else "dc"
+        if kind not in {"invoice", "dc", "billing"}:
+            raise ConflictException("Document kind must be invoice, dc, or billing")
+        key = kind
         refs = split.attachment_refs if isinstance(split.attachment_refs, dict) else {}
         from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
 
@@ -631,6 +642,88 @@ class ProcInvoiceGenerationTaskService:
         names = self._resolve_user_names(ctx.tenant_id, requester_ids)
         return [self.serialize(ctx, row, requester_names=names) for row in rows]
 
+    def _store_billing_split_docs(
+        self,
+        ctx: TenantContext,
+        task: ProcInvoiceGenerationTask,
+        splits: list,
+    ) -> tuple[str | None, str | None, bytes | None, str | None, str]:
+        import base64
+
+        from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+
+        fulfillment = ScmFulfillmentService(self._db)
+        expected = fulfillment.list_doc_splits(
+            order_header_id=task.order_header_id,
+            receipt_batch_id=task.receipt_batch_id,
+        )
+        if not expected:
+            expected = fulfillment.list_doc_splits(order_header_id=task.order_header_id)
+        if not expected:
+            raise ConflictException("No GRN quantity splits found for this invoice job")
+        by_id = {row.id: row for row in expected}
+        seen: set[UUID] = set()
+        numbers: list[str] = []
+        first_name: str | None = None
+        first_b64: str | None = None
+        first_raw: bytes | None = None
+        first_type: str | None = None
+        for item in splits:
+            sid = getattr(item, "split_id", None)
+            inv_no = str(getattr(item, "invoice_number", "") or "").strip()
+            files = list(getattr(item, "files", None) or [])
+            if sid is None and isinstance(item, dict):
+                sid = item.get("split_id")
+                inv_no = str(item.get("invoice_number") or "").strip()
+                files = list(item.get("files") or [])
+            if sid not in by_id:
+                raise ConflictException("Unknown document split on invoice job")
+            if sid in seen:
+                raise ConflictException("Duplicate split on invoice job")
+            if not inv_no:
+                raise ConflictException("Billing invoice number is required on each quantity split")
+            seen.add(sid)
+            docs: list[dict[str, str]] = []
+            for file_row in files:
+                if hasattr(file_row, "file_name"):
+                    name = str(file_row.file_name or "").strip()
+                    b64 = str(file_row.content_base64 or "").strip()
+                    ctype = getattr(file_row, "content_type", None)
+                else:
+                    name = str(file_row.get("file_name") or "").strip()
+                    b64 = str(file_row.get("content_base64") or "").strip()
+                    ctype = file_row.get("content_type")
+                if not name or not b64:
+                    continue
+                try:
+                    raw = base64.b64decode(b64, validate=False)
+                except Exception as exc:  # noqa: BLE001
+                    raise ConflictException("Invoice document is not valid base64") from exc
+                if not raw:
+                    continue
+                docs.append({"file_name": name[:255], "content_base64": b64})
+                if first_name is None:
+                    first_name = name[:255]
+                    first_b64 = b64
+                    first_raw = raw
+                    first_type = str(ctype).strip() if ctype else None
+            if not docs:
+                raise ConflictException(
+                    "Attach at least one billing invoice document on each quantity split"
+                )
+            row = by_id[sid]
+            refs = dict(row.attachment_refs) if isinstance(row.attachment_refs, dict) else {}
+            refs["billing"] = docs
+            refs["billing_number"] = inv_no[:80]
+            row.attachment_refs = refs
+            row.updated_by = ctx.user_id
+            if inv_no not in numbers:
+                numbers.append(inv_no)
+        missing = set(by_id) - seen
+        if missing:
+            raise ConflictException("Attach a billing invoice on every quantity split")
+        return first_name, first_b64, first_raw, first_type, ", ".join(numbers)[:80]
+
     def submit(
         self,
         ctx: TenantContext,
@@ -644,6 +737,7 @@ class ProcInvoiceGenerationTaskService:
         content_base64: str | None = None,
         content_bytes: bytes | None = None,
         content_type: str | None = None,
+        splits: list | None = None,
     ) -> ProcInvoiceGenerationTask:
         import base64
 
@@ -658,17 +752,28 @@ class ProcInvoiceGenerationTaskService:
         if not is_assignee and not self._admin.is_admin(ctx):
             raise ForbiddenException("Only the assigned Accounts user can complete this task")
 
-        number = invoice_number.strip()
-        if not number:
-            raise ConflictException("Invoice number is required")
-        raw = content_bytes
-        if raw is None and (content_base64 or "").strip():
-            try:
-                raw = base64.b64decode(content_base64, validate=False)
-            except Exception as exc:  # noqa: BLE001
-                raise ConflictException("Invoice document is not valid base64") from exc
-        if not (file_name or "").strip() or not raw:
-            raise ConflictException("Invoice document attachment is required")
+        first_file_name = (file_name or "").strip() or None
+        first_encoded = (content_base64 or "").strip() or None
+        first_raw = content_bytes
+        first_type = content_type
+
+        if splits:
+            first_file_name, first_encoded, first_raw, first_type, number = (
+                self._store_billing_split_docs(ctx, task, splits)
+            )
+        else:
+            number = invoice_number.strip()
+            if not number:
+                raise ConflictException("Invoice number is required")
+            raw = first_raw
+            if raw is None and first_encoded:
+                try:
+                    raw = base64.b64decode(first_encoded, validate=False)
+                except Exception as exc:  # noqa: BLE001
+                    raise ConflictException("Invoice document is not valid base64") from exc
+            if not first_file_name or not raw:
+                raise ConflictException("Invoice document attachment is required")
+            first_raw = raw
 
         scm_qty, scm_amount = self.billing_totals_for_batch(
             ctx,
@@ -694,8 +799,9 @@ class ProcInvoiceGenerationTaskService:
         # Mirror completed invoice onto the Billing GRN batch for Billing/challan prefill.
         from modules.procurement.service.scm_handoff_service import ScmHandoffService
 
-        encoded = content_base64
-        if not (encoded or "").strip():
+        encoded = first_encoded
+        raw = first_raw
+        if not (encoded or "").strip() and raw:
             encoded = base64.b64encode(raw).decode("ascii")
 
         ScmHandoffService(self._db).update_receipt_batch_vendor_invoice(
@@ -705,9 +811,9 @@ class ProcInvoiceGenerationTaskService:
             vendor_invoice_date=invoice_date,
             vendor_invoice_quantity=float(qty),
             vendor_invoice_subtotal=float(amount),
-            file_name=file_name,
+            file_name=first_file_name,
             content_base64=encoded,
-            content_type=content_type,
+            content_type=first_type,
             branch_id=task.branch_id,
             company_id=task.company_id,
         )

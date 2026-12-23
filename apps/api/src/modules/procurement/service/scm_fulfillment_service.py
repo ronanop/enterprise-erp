@@ -686,6 +686,8 @@ class ScmFulfillmentService:
         refs = row.attachment_refs if isinstance(row.attachment_refs, dict) else {}
         invoice_names = self._file_names_from_refs(refs, "invoice")
         dc_names = self._file_names_from_refs(refs, "dc")
+        billing_names = self._file_names_from_refs(refs, "billing")
+        billing_no = str(refs.get("billing_number") or "").strip() or None
         return {
             "id": row.id,
             "order_line_id": row.order_line_id,
@@ -697,6 +699,8 @@ class ScmFulfillmentService:
             "dc_file_name": dc_names[0] if dc_names else None,
             "invoice_file_names": invoice_names,
             "dc_file_names": dc_names,
+            "billing_invoice_number": billing_no,
+            "billing_file_names": billing_names,
             "sequence": int(row.sequence or 1),
             "vendor_dispatch_id": row.vendor_dispatch_id,
             "receipt_batch_id": row.receipt_batch_id,

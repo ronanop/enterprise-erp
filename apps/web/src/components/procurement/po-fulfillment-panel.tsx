@@ -12,6 +12,7 @@ import {
   Plus,
   Package,
   PackageCheck,
+  Paperclip,
   Receipt,
   Truck,
   TriangleAlert,
@@ -661,8 +662,12 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
             invoice_number: row.invoiceNumber.trim() || null,
             dc_number: row.dcNumber.trim() || null,
             attachment_refs: {
-              ...(row.invoiceDocs.length > 0 ? { invoice: row.invoiceDocs } : {}),
-              ...(row.dcDocs.length > 0 ? { dc: row.dcDocs } : {}),
+              ...((row.invoiceDocs || []).filter((doc) => doc.content_base64).length > 0
+                ? { invoice: row.invoiceDocs.filter((doc) => doc.content_base64) }
+                : {}),
+              ...((row.dcDocs || []).filter((doc) => doc.content_base64).length > 0
+                ? { dc: row.dcDocs.filter((doc) => doc.content_base64) }
+                : {}),
             },
           };
         })
@@ -873,6 +878,61 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
 
   const MAX_GRN_DOCS = 10;
 
+  function appendSplitFiles(
+    dispatchId: string,
+    lineId: string,
+    splitIdx: number,
+    kind: "invoiceDocs" | "dcDocs",
+    files: File[],
+    fallbackRows: GrnSplitDraft[],
+  ) {
+    if (files.length === 0) return;
+    const placeholders: GrnFileDoc[] = files.map((file) => ({
+      file_name: file.name,
+      content_base64: "",
+    }));
+    patchGrnDraft(dispatchId, (prev) => {
+      const rows = prev.splits[lineId]?.length ? prev.splits[lineId] : fallbackRows;
+      return {
+        ...prev,
+        splits: {
+          ...prev.splits,
+          [lineId]: rows.map((row, idx) =>
+            idx === splitIdx
+              ? {
+                  ...row,
+                  [kind]: [...(row[kind] || []), ...placeholders].slice(0, MAX_GRN_DOCS),
+                }
+              : row,
+          ),
+        },
+      };
+    });
+    readFilesAsDocs(files, (docs) => {
+      if (docs.length === 0) return;
+      patchGrnDraft(dispatchId, (prev) => {
+        const rows = prev.splits[lineId]?.length ? prev.splits[lineId] : fallbackRows;
+        return {
+          ...prev,
+          splits: {
+            ...prev.splits,
+            [lineId]: rows.map((row, idx) => {
+              if (idx !== splitIdx) return row;
+              const filled = [...(row[kind] || [])];
+              for (const doc of docs) {
+                const emptyIdx = filled.findIndex(
+                  (item) => item.file_name === doc.file_name && !item.content_base64,
+                );
+                if (emptyIdx >= 0) filled[emptyIdx] = doc;
+              }
+              return { ...row, [kind]: filled };
+            }),
+          },
+        };
+      });
+    });
+  }
+
   function readFileAsDoc(
     file: File | null,
     onReady: (doc: { file_name: string; content_base64: string } | null) => void,
@@ -884,13 +944,15 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
     const reader = new FileReader();
     reader.onload = () => {
       const result = String(reader.result || "");
-      const b64 = result.includes(",") ? result.split(",")[1] : result;
+      const comma = result.indexOf(",");
+      const b64 = comma >= 0 ? result.slice(comma + 1) : result;
       if (!b64) {
         onReady(null);
         return;
       }
       onReady({ file_name: file.name, content_base64: b64 });
     };
+    reader.onerror = () => onReady(null);
     reader.readAsDataURL(file);
   }
 
@@ -1482,8 +1544,9 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                 return (
                                 <div
                                   key={split.key}
-                                  className="grid gap-2 rounded-md border border-border/40 p-2 sm:grid-cols-2 lg:grid-cols-6"
+                                  className="space-y-2 rounded-md border border-border/40 p-2.5"
                                 >
+                                  <div className="flex flex-wrap items-end justify-between gap-2">
                                   <label className="space-y-1">
                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                       Qty
@@ -1594,7 +1657,31 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                       </Button>
                                     </div>
                                   </label>
-                                  <label className="space-y-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={
+                                      busy || grnBusyId !== null || splits.length <= 1
+                                    }
+                                    className="h-8 cursor-pointer text-destructive transition-colors duration-200"
+                                    onClick={() =>
+                                      patchGrnDraft(d.id, (prev) => ({
+                                        ...prev,
+                                        splits: {
+                                          ...prev.splits,
+                                          [dln.order_line_id]: (
+                                            prev.splits[dln.order_line_id] || splits
+                                          ).filter((_, idx) => idx !== splitIdx),
+                                        },
+                                      }))
+                                    }
+                                  >
+                                    Remove
+                                  </Button>
+                                  </div>
+                                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                                  <label className="w-[13rem] max-w-full shrink-0 space-y-1">
                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                       Invoice number
                                     </span>
@@ -1616,54 +1703,60 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                           },
                                         }))
                                       }
-                                      className="h-8 text-[12px]"
+                                      className="h-8 w-full text-[12px]"
                                     />
                                   </label>
-                                  <label className="space-y-1">
+                                  <div className="space-y-1">
                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                       Invoice document
                                     </span>
-                                    <Input
+                                    <input
+                                      id={`grn-inv-${d.id}-${dln.order_line_id}-${splitIdx}`}
                                       type="file"
                                       accept=".pdf,image/*"
                                       multiple
+                                      className="sr-only"
                                       disabled={busy || grnBusyId !== null}
-                                      className="h-8 cursor-pointer text-[11px]"
                                       onChange={(e) => {
-                                        const picked = e.target.files;
+                                        const picked = Array.from(e.target.files || []);
                                         e.target.value = "";
-                                        readFilesAsDocs(picked, (docs) => {
-                                          if (docs.length === 0) return;
-                                          patchGrnDraft(d.id, (prev) => ({
-                                            ...prev,
-                                            splits: {
-                                              ...prev.splits,
-                                              [dln.order_line_id]: (
-                                                prev.splits[dln.order_line_id] || splits
-                                              ).map((row, idx) =>
-                                                idx === splitIdx
-                                                  ? {
-                                                      ...row,
-                                                      invoiceDocs: [
-                                                        ...row.invoiceDocs,
-                                                        ...docs,
-                                                      ].slice(0, MAX_GRN_DOCS),
-                                                    }
-                                                  : row,
-                                              ),
-                                            },
-                                          }));
-                                        });
+                                        appendSplitFiles(
+                                          d.id,
+                                          dln.order_line_id,
+                                          splitIdx,
+                                          "invoiceDocs",
+                                          picked,
+                                          splits,
+                                        );
                                       }}
                                     />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 cursor-pointer gap-1.5 px-2 text-[11px] transition-colors duration-200"
+                                      disabled={busy || grnBusyId !== null}
+                                      onClick={() =>
+                                        document
+                                          .getElementById(
+                                            `grn-inv-${d.id}-${dln.order_line_id}-${splitIdx}`,
+                                          )
+                                          ?.click()
+                                      }
+                                    >
+                                      <Paperclip className="size-3.5" aria-hidden />
+                                      Attach
+                                    </Button>
                                     {split.invoiceDocs.length > 0 ? (
                                       <ul className="space-y-0.5">
                                         {split.invoiceDocs.map((doc, docIdx) => (
                                           <li
                                             key={`${doc.file_name}-${docIdx}`}
-                                            className="flex items-center justify-between gap-1 text-[10px] text-foreground"
+                                            className="flex items-center justify-between gap-1 text-[11px] font-medium text-foreground"
                                           >
-                                            <span className="min-w-0 truncate">{doc.file_name}</span>
+                                            <span className="min-w-0 truncate" title={doc.file_name}>
+                                              {doc.file_name}
+                                            </span>
                                             <button
                                               type="button"
                                               className="shrink-0 cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
@@ -1699,8 +1792,10 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                         Multiple PDFs or images allowed
                                       </p>
                                     )}
-                                  </label>
-                                  <label className="space-y-1">
+                                  </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+                                  <label className="w-[13rem] max-w-full shrink-0 space-y-1">
                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                       DC number
                                     </span>
@@ -1722,54 +1817,60 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                           },
                                         }))
                                       }
-                                      className="h-8 text-[12px]"
+                                      className="h-8 w-full text-[12px]"
                                     />
                                   </label>
-                                  <label className="space-y-1">
+                                  <div className="space-y-1">
                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                       DC document
                                     </span>
-                                    <Input
+                                    <input
+                                      id={`grn-dc-${d.id}-${dln.order_line_id}-${splitIdx}`}
                                       type="file"
                                       accept=".pdf,image/*"
                                       multiple
+                                      className="sr-only"
                                       disabled={busy || grnBusyId !== null}
-                                      className="h-8 cursor-pointer text-[11px]"
                                       onChange={(e) => {
-                                        const picked = e.target.files;
+                                        const picked = Array.from(e.target.files || []);
                                         e.target.value = "";
-                                        readFilesAsDocs(picked, (docs) => {
-                                          if (docs.length === 0) return;
-                                          patchGrnDraft(d.id, (prev) => ({
-                                            ...prev,
-                                            splits: {
-                                              ...prev.splits,
-                                              [dln.order_line_id]: (
-                                                prev.splits[dln.order_line_id] || splits
-                                              ).map((row, idx) =>
-                                                idx === splitIdx
-                                                  ? {
-                                                      ...row,
-                                                      dcDocs: [...row.dcDocs, ...docs].slice(
-                                                        0,
-                                                        MAX_GRN_DOCS,
-                                                      ),
-                                                    }
-                                                  : row,
-                                              ),
-                                            },
-                                          }));
-                                        });
+                                        appendSplitFiles(
+                                          d.id,
+                                          dln.order_line_id,
+                                          splitIdx,
+                                          "dcDocs",
+                                          picked,
+                                          splits,
+                                        );
                                       }}
                                     />
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-8 cursor-pointer gap-1.5 px-2 text-[11px] transition-colors duration-200"
+                                      disabled={busy || grnBusyId !== null}
+                                      onClick={() =>
+                                        document
+                                          .getElementById(
+                                            `grn-dc-${d.id}-${dln.order_line_id}-${splitIdx}`,
+                                          )
+                                          ?.click()
+                                      }
+                                    >
+                                      <Paperclip className="size-3.5" aria-hidden />
+                                      Attach
+                                    </Button>
                                     {split.dcDocs.length > 0 ? (
                                       <ul className="space-y-0.5">
                                         {split.dcDocs.map((doc, docIdx) => (
                                           <li
                                             key={`${doc.file_name}-${docIdx}`}
-                                            className="flex items-center justify-between gap-1 text-[10px] text-foreground"
+                                            className="flex items-center justify-between gap-1 text-[11px] font-medium text-foreground"
                                           >
-                                            <span className="min-w-0 truncate">{doc.file_name}</span>
+                                            <span className="min-w-0 truncate" title={doc.file_name}>
+                                              {doc.file_name}
+                                            </span>
                                             <button
                                               type="button"
                                               className="shrink-0 cursor-pointer text-muted-foreground transition-colors duration-200 hover:text-destructive"
@@ -1805,30 +1906,7 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
                                         Multiple PDFs or images allowed
                                       </p>
                                     )}
-                                  </label>
-                                  <div className="flex items-end">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={
-                                        busy || grnBusyId !== null || splits.length <= 1
-                                      }
-                                      className="h-8 cursor-pointer text-destructive transition-colors duration-200"
-                                      onClick={() =>
-                                        patchGrnDraft(d.id, (prev) => ({
-                                          ...prev,
-                                          splits: {
-                                            ...prev.splits,
-                                            [dln.order_line_id]: (
-                                              prev.splits[dln.order_line_id] || splits
-                                            ).filter((_, idx) => idx !== splitIdx),
-                                          },
-                                        }))
-                                      }
-                                    >
-                                      Remove
-                                    </Button>
+                                  </div>
                                   </div>
                                 </div>
                                 );

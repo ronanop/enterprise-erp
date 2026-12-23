@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # --- Requisition ---
 
@@ -908,8 +908,20 @@ class ProcInvoiceGenerationTaskCreateRequest(BaseModel):
     assignee_user_ids: list[UUID] | None = None
 
 
-class ProcInvoiceGenerationTaskSubmitRequest(BaseModel):
+class ProcInvoiceGenerationBillingFile(BaseModel):
+    file_name: str = Field(min_length=1, max_length=255)
+    content_base64: str = Field(min_length=8)
+    content_type: str | None = Field(default=None, max_length=120)
+
+
+class ProcInvoiceGenerationSplitSubmit(BaseModel):
+    split_id: UUID
     invoice_number: str = Field(min_length=1, max_length=80)
+    files: list[ProcInvoiceGenerationBillingFile] = Field(min_length=1, max_length=10)
+
+
+class ProcInvoiceGenerationTaskSubmitRequest(BaseModel):
+    invoice_number: str = Field(default="", max_length=80)
     invoice_date: date
     # Optional — server prefers SCM billing totals when present.
     invoice_quantity: float | None = Field(default=None, ge=0)
@@ -917,6 +929,17 @@ class ProcInvoiceGenerationTaskSubmitRequest(BaseModel):
     file_name: str | None = Field(default=None, max_length=255)
     content_base64: str | None = None
     content_type: str | None = Field(default=None, max_length=120)
+    splits: list[ProcInvoiceGenerationSplitSubmit] | None = None
+
+    @model_validator(mode="after")
+    def require_header_or_splits(self) -> "ProcInvoiceGenerationTaskSubmitRequest":
+        if self.splits:
+            return self
+        if not (self.invoice_number or "").strip():
+            raise ValueError("Invoice number is required")
+        if not (self.file_name or "").strip() or not (self.content_base64 or "").strip():
+            raise ValueError("Invoice document attachment is required")
+        return self
 
 
 class ProcInvoiceGenerationTaskResponse(BaseModel):
@@ -1127,6 +1150,8 @@ class ProcGrnDocSplitResponse(BaseModel):
     dc_file_name: str | None = None
     invoice_file_names: list[str] = Field(default_factory=list)
     dc_file_names: list[str] = Field(default_factory=list)
+    billing_invoice_number: str | None = None
+    billing_file_names: list[str] = Field(default_factory=list)
     sequence: int = 1
     vendor_dispatch_id: UUID | None = None
     receipt_batch_id: UUID | None = None
