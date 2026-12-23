@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { CompanyWorkspaceShell } from "@/components/crm/company-workspace-shell";
+import { CompanyNdaPage } from "@/components/crm/sales/company-nda-page";
 import { ContactsListPage } from "@/components/crm/sales/contacts-list-page";
 import { DocumentRegistryListPage } from "@/components/crm/sales/document-registry-list-page";
 import { FollowupsListPage } from "@/components/crm/sales/followups-list-page";
@@ -45,6 +46,9 @@ export default async function CompanyWorkspaceSectionPage({ params }: PageProps)
       break;
     case "ovf":
       content = <OvfListPage companyAccountId={row_id} embedded />;
+      break;
+    case "nda":
+      content = <CompanyNdaPage companyAccountId={row_id} embedded />;
       break;
     case "contacts":
       content = <ContactsListPage companyAccountId={row_id} embedded />;

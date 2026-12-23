@@ -39,6 +39,7 @@ import {
   buildQuotePrintPdfAttachment,
   downloadQuoteExport,
 } from "@/lib/crm/crm-record-actions";
+import { buildQuoteRef } from "@/lib/crm/export-quote-pdf";
 import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { ApiClientError } from "@/services/api-client";
@@ -123,6 +124,12 @@ function canShowQuoteEdit(quote: Quote, locked: boolean): boolean {
   if (quote.quote_stage === "accepted" || quote.quote_stage === "lost") return false;
   if (quote.quote_stage === "internal_approval") return false;
   return true;
+}
+
+function coverageLabel(value: string | null | undefined): string {
+  if (value === "yes") return "Yes";
+  if (value === "no") return "No";
+  return "None";
 }
 
 function formatQuoteStage(stage: string): string {
@@ -588,7 +595,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <ApprovalBanner locked={blueprint.locked} approvalStatus={blueprint.state} label="This quote" />
 
       <PageHeader
-        title={`${formatCrmCode(quote.quote_no)}${quote.quote_revision > 1 ? ` V${quote.quote_revision}` : ""}`}
+        title={buildQuoteRef(quote)}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canShowQuoteEdit(quote, blueprint.locked) ? (
@@ -791,18 +798,24 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <CrmSection title="Terms and Conditions" icon={Scale}>
         <div className="grid min-w-0 grid-cols-1 gap-y-3">
           <CrmReadOnlyTextarea label="Terms and Conditions" value={textOrDash(quote.terms)} />
-          <CrmReadOnlyField
-            label="AMC/Warranty"
-            value={
-              quote.amc_warranty === "yes"
-                ? "Yes"
-                : quote.amc_warranty === "no"
-                  ? "No"
-                  : "None"
-            }
-          />
-          <CrmReadOnlyField label="Start Date" value={textOrDash(quote.amc_start_date)} />
-          <CrmReadOnlyField label="End Date" value={textOrDash(quote.amc_end_date)} />
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField
+              label="Freight Charges (₹)"
+              value={Number(quote.freight) > 0 ? formatInrPrecise(Number(quote.freight)) : ""}
+            />
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="AMC" value={coverageLabel(quote.amc_warranty)} />
+            {quote.amc_warranty === "yes" ? (
+              <CrmReadOnlyField label="AMC Valid Upto" value={textOrDash(quote.amc_end_date)} />
+            ) : null}
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="Warranty" value={coverageLabel(quote.warranty)} />
+            {quote.warranty === "yes" ? (
+              <CrmReadOnlyField label="Warranty Valid Upto" value={textOrDash(quote.warranty_end_date)} />
+            ) : null}
+          </div>
         </div>
       </CrmSection>
 

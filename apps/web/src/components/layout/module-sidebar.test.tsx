@@ -7,6 +7,11 @@ import { FileText, LayoutDashboard, Wallet } from "lucide-react";
 
 import { ModuleSidebar, type ModuleNavGroup } from "@/components/layout/module-sidebar";
 
+vi.mock("@/hooks/use-pending-my-jobs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/use-pending-my-jobs")>()),
+  usePendingMyJobs: () => ({ total: 3, byModule: {} }),
+}));
+
 const GROUPS: ModuleNavGroup[] = [
   {
     label: "Workspace",

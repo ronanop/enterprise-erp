@@ -11,6 +11,7 @@ Product rules enforced here:
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -30,6 +31,7 @@ from modules.crm.repository.opportunity_repository import OpportunityRepository
 from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 from modules.crm.repository.quote_revision_repository import QuoteRevisionRepository
 from modules.crm.service.blueprint_service import log_state_history
+from modules.crm.service.cloud_flow import is_cloud_opportunity
 from modules.crm.service.crm_module_admin import CrmModuleAdminService
 from modules.crm.service.crm_record_visibility import CrmRecordVisibility
 from modules.crm.service.crm_scope_validator import CrmScopeValidator
@@ -40,6 +42,7 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.service.employee_service import EmployeeService
 
 
+_DEAL_QUOTE_NO_RE = re.compile(r"^(.+/Q)(\d+)$")
 _MONEY = Decimal("0.0001")
 _MARGIN_PCT = Decimal("0.0000000001")
 
@@ -147,6 +150,46 @@ class QuoteService:
         self._visibility.ensure_quote_access(ctx, row)
         self._ensure_display_snapshot(ctx, row)
         return row
+
+    def get_for_display(self, ctx: TenantContext, quote_id: UUID) -> CrmQuote:
+        """``get`` plus ``revision_date`` (when the current version was opened) for print."""
+        row = self.get(ctx, quote_id)
+        row.revision_date = self._revision_issued_at(
+            ctx, row, max(1, int(row.quote_revision or 1))
+        )
+        return row
+
+    def _quote_no_for_revision(self, quote: CrmQuote, revision_no: int) -> str | None:
+        """``CD-2026-65/Q1`` → ``CD-2026-65/Q{revision_no}``; None if legacy series or taken."""
+        match = _DEAL_QUOTE_NO_RE.match(quote.quote_no or "")
+        if not match:
+            return None
+        candidate = f"{match.group(1)}{max(1, int(revision_no))}"
+        if candidate == quote.quote_no:
+            return None
+        from sqlalchemy import select
+
+        # Unique (company_id, quote_no) also covers soft-deleted rows.
+        taken = self._db.scalar(
+            select(CrmQuote.id).where(
+                CrmQuote.company_id == quote.company_id,
+                CrmQuote.quote_no == candidate,
+                CrmQuote.id != quote.id,
+            )
+        )
+        return None if taken else candidate
+
+    def _revision_issued_at(
+        self, ctx: TenantContext, quote: CrmQuote, revision_no: int
+    ) -> datetime | None:
+        """V1 dates from quote creation; Vn from when V(n-1) was frozen by Create Quote Vn."""
+        if revision_no <= 1:
+            return quote.created_at
+        previous = self._revisions.get_for_revision(ctx, quote.id, revision_no - 1)
+        if previous is None:
+            return quote.created_at
+        return previous.updated_at or previous.created_at
+
     def list_lines(self, ctx: TenantContext, quote_id: UUID):
         self.get(ctx, quote_id)
         return self._lines.list_for_quote(ctx, quote_id)
@@ -338,6 +381,7 @@ class QuoteService:
                 account.phone if account is not None else None,
             ),
             "amc_warranty": _first(current.get("amc_warranty"), "none"),
+            "warranty": _first(current.get("warranty"), "none"),
             "billing_street": _first(
                 current.get("billing_street"),
                 lead.street if lead is not None else None,
@@ -412,6 +456,7 @@ class QuoteService:
             "entity_gst",
             "entity_contact",
             "amc_warranty",
+            "warranty",
             "billing_street",
             "billing_city",
             "billing_state",
@@ -719,7 +764,7 @@ class QuoteService:
         copy_fields = (
             "subject", "project_title", "account_name", "service_type", "owner_name", "valid_until",
             "entity_name", "entity_email", "entity_address", "entity_gst", "entity_contact",
-            "amc_warranty", "amc_start_date", "amc_end_date",
+            "amc_warranty", "amc_start_date", "amc_end_date", "warranty", "warranty_end_date",
             "billing_street", "billing_city", "billing_state", "billing_zip", "billing_country",
             "shipping_street", "shipping_city", "shipping_state", "shipping_zip", "shipping_country",
             "terms", "description",
@@ -1262,6 +1307,7 @@ class QuoteService:
                 pass
 
         header_updates: dict[str, Any] = {
+            "quote_no": self._quote_no_for_revision(quote, prior_rev) or quote.quote_no,
             "quote_revision": prior_rev,
             "quote_stage": restored_stage,
             "approval_status": "approved",
@@ -1314,6 +1360,8 @@ class QuoteService:
         rev = max(1, int(revision_no))
         current_rev = max(1, int(quote.quote_revision or 1))
         is_current = rev == current_rev
+        issued_at = self._revision_issued_at(ctx, quote, rev)
+        revision_date = issued_at.isoformat() if issued_at else None
 
         snap = self._revisions.get_for_revision(ctx, quote_id, rev)
         if snap is not None:
@@ -1321,6 +1369,7 @@ class QuoteService:
             if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
                 header = dict(payload["quote"])
                 header["quote_revision"] = rev
+                header["revision_date"] = revision_date
                 # Signature uses company account owner (refreshed on get), not frozen lead owner.
                 if quote.owner_name:
                     header["owner_name"] = quote.owner_name
@@ -1333,6 +1382,7 @@ class QuoteService:
             if not is_current:
                 # Legacy snapshots without line payload: totals archive only.
                 header = self._quote_print_header(quote, revision_no=rev)
+                header["revision_date"] = revision_date
                 header["grand_total"] = str(snap.grand_total or 0)
                 header["avg_margin_pct"] = str(snap.avg_margin_pct or 0)
                 header["total_margin_amount"] = str(snap.total_margin_amount or 0)
@@ -1369,7 +1419,10 @@ class QuoteService:
             return {
                 "revision_no": current_rev,
                 "is_current": True,
-                "quote": self._quote_print_header(quote, revision_no=current_rev),
+                "quote": {
+                    **self._quote_print_header(quote, revision_no=current_rev),
+                    "revision_date": revision_date,
+                },
                 "lines": [self._line_print_dict(line) for line in self._lines.list_for_quote(ctx, quote_id)],
             }
 
@@ -1483,7 +1536,11 @@ class QuoteService:
             self._recompute(ctx, quote_id)
             quote = self.get(ctx, quote_id)
             self._snapshot_revision(ctx, quote, remark=payload.get("remark"))
-            updates["quote_revision"] = max(1, int(quote.quote_revision or 1)) + 1
+            next_rev = max(1, int(quote.quote_revision or 1)) + 1
+            updates["quote_revision"] = next_rev
+            next_no = self._quote_no_for_revision(quote, next_rev)
+            if next_no:
+                updates["quote_no"] = next_no
             updates["quote_stage"] = "draft"
             updates["approval_status"] = "not_required"
             updates["locked"] = False
@@ -1518,6 +1575,12 @@ class QuoteService:
             next_opp_state = sales_blueprint_engine.transition(
                 "opportunity", from_opp_state, "quote_accepted"
             )
+        elif (
+            from_opp_state in sales_blueprint_engine.PRE_PO_OPPORTUNITY_STATES
+            and not is_cloud_opportunity(opp)
+        ):
+            next_opp_state = "po_pending"
+        if next_opp_state != from_opp_state:
             opp_updates["blueprint_state"] = next_opp_state
             log_state_history(
                 self._db,

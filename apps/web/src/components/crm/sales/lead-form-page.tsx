@@ -64,10 +64,13 @@ import {
 import {
   HARDWARE_SOURCING_CHANNELS,
   SERVICE_SOURCING_CHANNELS,
+  channelsForProductType,
   formatLeadSourcingChannels,
-  leadNeedsHardwareSourcing,
   leadNeedsServiceSourcing,
+  leadSourcingProductTypes,
+  missingSourcingProductTypes,
   parseLeadSourcingChannels,
+  sourcingChannelKey,
 } from "@/lib/crm/lead-sourcing-channels";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
@@ -550,8 +553,6 @@ export function LeadFormPage({
       );
       const cloudSelected = types.includes("Cloud");
       const channels = parseLeadSourcingChannels(f.deal_type);
-      if (!leadNeedsHardwareSourcing(types)) delete channels.hardware;
-      if (!leadNeedsServiceSourcing(types)) delete channels.service;
       return {
         ...f,
         product_type: formatLeadProductTypes(types),
@@ -588,43 +589,43 @@ export function LeadFormPage({
           return !parent || parents.has(parent);
         })
         .map((o) => o.label || o.value);
-      if (fromCatalog.length > 0) return fromCatalog;
+      if (fromCatalog.length > 0) return [...new Set(fromCatalog)];
     }
     return [...subProductOptionsForTypes(selectedProductTypes)];
   }, [settings, selectedProductTypes]);
   const isCloudProduct = isCloudLeadProductType(form.product_type);
-  const showHardwareSourcing = leadNeedsHardwareSourcing(selectedProductTypes);
+  const sourcingProductTypes = leadSourcingProductTypes(selectedProductTypes);
   const showServiceSourcing = leadNeedsServiceSourcing(selectedProductTypes);
   const sourcingChannels = parseLeadSourcingChannels(form.deal_type);
 
-  function setSourcingChannel(kind: "hardware" | "service", value: string | string[]) {
+  function setServiceSourcingChannel(value: string) {
     markDirty();
     setForm((f) => {
       const types = parseLeadProductTypes(f.product_type);
       const next = { ...parseLeadSourcingChannels(f.deal_type) };
-      if (kind === "hardware") {
-        const selected = Array.isArray(value)
-          ? value
-          : value
-            ? [value]
-            : [];
-        if (selected.length > 0) next.hardware = selected;
-        else delete next.hardware;
-      } else {
-        const text = Array.isArray(value) ? value[0] ?? "" : value;
-        if (text) next.service = text;
-        else delete next.service;
-      }
+      if (value) next.service = value;
+      else delete next.service;
       return { ...f, deal_type: formatLeadSourcingChannels(next, types) };
     });
   }
 
-  function toggleHardwareSourcingChannel(channel: string) {
-    const current = sourcingChannels.hardware ?? [];
-    const next = current.includes(channel)
-      ? current.filter((item) => item !== channel)
-      : [...current, channel];
-    setSourcingChannel("hardware", next);
+  function toggleProductSourcingChannel(productType: string, channel: string) {
+    markDirty();
+    setForm((f) => {
+      const types = parseLeadProductTypes(f.product_type);
+      const next = parseLeadSourcingChannels(f.deal_type);
+      const current = channelsForProductType(next, productType);
+      const selected = current.includes(channel)
+        ? current.filter((item) => item !== channel)
+        : [...current, channel];
+      const byType = { ...(next.byType ?? {}) };
+      if (selected.length > 0) byType[sourcingChannelKey(productType)] = selected;
+      else delete byType[sourcingChannelKey(productType)];
+      return {
+        ...f,
+        deal_type: formatLeadSourcingChannels({ ...next, byType }, types),
+      };
+    });
   }
 
   function onOemRowsChange(rows: LeadPartnerRow[]) {
@@ -725,11 +726,11 @@ export function LeadFormPage({
     );
     if (!form.requirement_type) missing.push("Requirement Type");
     pushRequired(missing, leadFields, "purchase_model", "Purchase Model", !form.purchase_model, false);
-    if (showHardwareSourcing && !(sourcingChannels.hardware && sourcingChannels.hardware.length > 0)) {
-      missing.push("Hardware Sourcing Channel");
+    for (const type of missingSourcingProductTypes(sourcingChannels, selectedProductTypes)) {
+      missing.push(`${type} Sourcing Channel`);
     }
     if (showServiceSourcing && !sourcingChannels.service?.trim()) {
-      missing.push("Service Sourcing Channel");
+      missing.push("Service Delivery Channel");
     }
     pushRequired(
       missing,
@@ -1105,16 +1106,16 @@ export function LeadFormPage({
               ))}
             </FinanceSelect>
           </FinanceField>
-          {showHardwareSourcing ? (
-            <FinanceField label="Hardware Sourcing Channel *">
-              <div
-                role="group"
-                aria-label="Hardware sourcing channels"
-                className="flex flex-wrap gap-3 rounded-lg border border-input px-2.5 py-2"
-              >
-                {hardwareChannelOptions.map((channel) => {
-                  const checked = (sourcingChannels.hardware ?? []).includes(channel);
-                  return (
+          {sourcingProductTypes.map((productType) => {
+            const selected = channelsForProductType(sourcingChannels, productType);
+            return (
+              <FinanceField key={productType} label={`${productType} Sourcing Channel *`}>
+                <div
+                  role="group"
+                  aria-label={`${productType} sourcing channels`}
+                  className="flex flex-wrap gap-3 rounded-lg border border-input px-2.5 py-2"
+                >
+                  {hardwareChannelOptions.map((channel) => (
                     <label
                       key={channel}
                       className="inline-flex cursor-pointer items-center gap-2 text-sm transition-colors duration-150"
@@ -1122,21 +1123,21 @@ export function LeadFormPage({
                       <input
                         type="checkbox"
                         className="size-4 cursor-pointer accent-primary"
-                        checked={checked}
-                        onChange={() => toggleHardwareSourcingChannel(channel)}
+                        checked={selected.includes(channel)}
+                        onChange={() => toggleProductSourcingChannel(productType, channel)}
                       />
                       {channel}
                     </label>
-                  );
-                })}
-              </div>
-            </FinanceField>
-          ) : null}
+                  ))}
+                </div>
+              </FinanceField>
+            );
+          })}
           {showServiceSourcing ? (
-            <FinanceField label="Service Sourcing Channel *">
+            <FinanceField label="Service Delivery Channel *">
               <FinanceSelect
                 value={sourcingChannels.service ?? ""}
-                onChange={(e) => setSourcingChannel("service", e.target.value)}
+                onChange={(e) => setServiceSourcingChannel(e.target.value)}
               >
                 <option value="">None</option>
                 {serviceChannelOptions.map((channel) => (

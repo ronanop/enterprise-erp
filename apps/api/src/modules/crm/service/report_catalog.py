@@ -333,6 +333,8 @@ COLUMNS: dict[str, list[dict[str, str]]] = {
         _col("amc_warranty", "AMC / Warranty"),
         _col("amc_start_date", "AMC Start Date"),
         _col("amc_end_date", "AMC End Date"),
+        _col("warranty", "Warranty"),
+        _col("warranty_end_date", "Warranty Valid Upto"),
         _col("billing_street", "Billing Street"),
         _col("billing_city", "Billing City"),
         _col("billing_state", "Billing State"),

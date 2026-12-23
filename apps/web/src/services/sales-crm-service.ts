@@ -1259,6 +1259,8 @@ export type Quote = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;
@@ -1287,6 +1289,8 @@ export type Quote = {
   custom_fields?: Record<string, unknown> | null;
   version: number;
   created_at?: string | null;
+  /** When the current version (Vn) was opened; PDF Date uses this over created_at. */
+  revision_date?: string | null;
 };
 
 export type QuoteFormInput = {
@@ -1307,6 +1311,8 @@ export type QuoteFormInput = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;
@@ -2244,6 +2250,7 @@ export type Attachment = {
   uploaded_by: string | null;
   company_id: string;
   branch_id: string;
+  created_at?: string | null;
 };
 
 export type AttachmentFormInput = {

@@ -102,6 +102,8 @@ type QuoteDraft = {
   amc_warranty: string;
   amc_start_date: string;
   amc_end_date: string;
+  warranty: string;
+  warranty_end_date: string;
   billing_street: string;
   billing_city: string;
   billing_state: string;
@@ -150,6 +152,8 @@ const EMPTY_FORM: QuoteDraft = {
   amc_warranty: "none",
   amc_start_date: "",
   amc_end_date: "",
+  warranty: "none",
+  warranty_end_date: "",
   billing_street: "",
   billing_city: "",
   billing_state: "",
@@ -163,7 +167,7 @@ const EMPTY_FORM: QuoteDraft = {
   description: "",
   reason_for_discount: "",
   terms: "",
-  freight: "0",
+  freight: "",
 };
 
 function newLine(lineType: string = "hardware"): LineDraft {
@@ -375,6 +379,8 @@ export function QuoteFormPage({
           amc_warranty: quoteRow.amc_warranty ?? "none",
           amc_start_date: quoteRow.amc_start_date ?? "",
           amc_end_date: quoteRow.amc_end_date ?? "",
+          warranty: quoteRow.warranty ?? "none",
+          warranty_end_date: quoteRow.warranty_end_date ?? "",
           billing_street: quoteRow.billing_street ?? "",
           billing_city: quoteRow.billing_city ?? "",
           billing_state: quoteRow.billing_state ?? "",
@@ -388,7 +394,7 @@ export function QuoteFormPage({
           description: quoteRow.description ?? "",
           reason_for_discount: quoteRow.reason_for_discount ?? "",
           terms: quoteRow.terms ?? "",
-          freight: String(quoteRow.freight ?? 0),
+          freight: Number(quoteRow.freight) > 0 ? String(Number(quoteRow.freight)) : "",
         });
         const mappedLines =
           lineRows.length > 0
@@ -513,6 +519,8 @@ export function QuoteFormPage({
         amc_warranty: "none",
         amc_start_date: "",
         amc_end_date: "",
+        warranty: "none",
+        warranty_end_date: "",
         billing_street: leadRow?.street || companyRow?.billing_street || "",
         billing_city: leadRow?.city || companyRow?.billing_city || "",
         billing_state: leadRow?.state || companyRow?.billing_state || "",
@@ -526,7 +534,7 @@ export function QuoteFormPage({
         description: leadRow?.notes || companyRow?.description || "",
         reason_for_discount: "",
         terms: await getDefaultQuoteTerms().catch(() => ""),
-        freight: "0",
+        freight: "",
       });
       const selectedTypes = parseLeadProductTypes(productTypeSource);
       const wantsServices =
@@ -721,7 +729,7 @@ export function QuoteFormPage({
     const sellTotal = rows.reduce((sum, row) => sum + row.sellTotal, 0);
     const marginAmount = rows.reduce((sum, row) => sum + row.totalMarginValue, 0);
     const grandTotal = sellTotal;
-    const freight = Number(form.freight) || 0;
+    const freight = Math.max(0, Number(form.freight) || 0);
     // Mean of each row's Margin % - only rows that look like real line items
     // (have a product, price, or non-zero margin) so blank "Add row" lines don't dilute.
     const activeMarginPcts = lines
@@ -742,6 +750,7 @@ export function QuoteFormPage({
       avgMargin,
       marginAmount,
       grandTotal,
+      freight,
       grandWithFreight: grandTotal + freight,
     };
   }, [form.freight, lines]);
@@ -877,7 +886,9 @@ export function QuoteFormPage({
       entity_contact: form.entity_contact || null,
       amc_warranty: form.amc_warranty || "none",
       amc_start_date: form.amc_start_date || null,
-      amc_end_date: form.amc_end_date || null,
+      amc_end_date: form.amc_warranty === "yes" ? form.amc_end_date || null : null,
+      warranty: form.warranty || "none",
+      warranty_end_date: form.warranty === "yes" ? form.warranty_end_date || null : null,
       billing_street: form.billing_street || null,
       billing_city: form.billing_city || null,
       billing_state: form.billing_state || null,
@@ -888,7 +899,7 @@ export function QuoteFormPage({
       shipping_state: form.shipping_state || null,
       shipping_zip: form.shipping_zip || null,
       shipping_country: form.shipping_country || null,
-      freight: Number(form.freight) || 0,
+      freight: Math.max(0, Number(form.freight) || 0),
       terms: form.terms || null,
       description: form.description || null,
       reason_for_discount: form.reason_for_discount || null,
@@ -901,6 +912,8 @@ export function QuoteFormPage({
     const missing: string[] = [];
     pushRequired(missing, quoteFields, "subject", "Subject", !form.subject.trim(), true);
     pushRequired(missing, quoteFields, "valid_until", "Price Validity Date", !form.valid_until.trim(), true);
+    if (form.amc_warranty === "yes" && !form.amc_end_date) missing.push("AMC Valid Upto");
+    if (form.warranty === "yes" && !form.warranty_end_date) missing.push("Warranty Valid Upto");
     if (lines.length === 0) {
       missing.push("At least one quoted item row");
     }
@@ -1099,30 +1112,65 @@ export function QuoteFormPage({
               className="min-h-[180px]"
             />
           </FinanceField>
-          <FinanceField label="AMC/Warranty">
-            <FinanceSelect
-              value={form.amc_warranty}
-              onChange={(e) => setField("amc_warranty", e.target.value)}
-            >
-              <option value="none">None</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </FinanceSelect>
-          </FinanceField>
-          <FinanceField label="Start Date">
-            <Input
-              type="date"
-              value={form.amc_start_date}
-              onChange={(e) => setField("amc_start_date", e.target.value)}
-            />
-          </FinanceField>
-          <FinanceField label="End Date">
-            <Input
-              type="date"
-              value={form.amc_end_date}
-              onChange={(e) => setField("amc_end_date", e.target.value)}
-            />
-          </FinanceField>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <FinanceField label="Freight Charges (₹)">
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                placeholder="Optional"
+                value={form.freight}
+                onChange={(e) => setField("freight", e.target.value)}
+              />
+            </FinanceField>
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <FinanceField label="AMC">
+              <FinanceSelect
+                value={form.amc_warranty}
+                onChange={(e) => setField("amc_warranty", e.target.value)}
+                className="cursor-pointer"
+              >
+                <option value="none">None</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </FinanceSelect>
+            </FinanceField>
+            {form.amc_warranty === "yes" ? (
+              <FinanceField label="AMC Valid Upto *">
+                <Input
+                  type="date"
+                  value={form.amc_end_date}
+                  onChange={(e) => setField("amc_end_date", e.target.value)}
+                  className="cursor-pointer"
+                />
+              </FinanceField>
+            ) : null}
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <FinanceField label="Warranty">
+              <FinanceSelect
+                value={form.warranty}
+                onChange={(e) => setField("warranty", e.target.value)}
+                className="cursor-pointer"
+              >
+                <option value="none">None</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </FinanceSelect>
+            </FinanceField>
+            {form.warranty === "yes" ? (
+              <FinanceField label="Warranty Valid Upto *">
+                <Input
+                  type="date"
+                  value={form.warranty_end_date}
+                  onChange={(e) => setField("warranty_end_date", e.target.value)}
+                  className="cursor-pointer"
+                />
+              </FinanceField>
+            ) : null}
+          </div>
         </div>
       </CrmSection>
 
@@ -1580,6 +1628,12 @@ export function QuoteFormPage({
             <span className="shrink-0 text-muted-foreground">Grand Total (ex. GST)</span>
             <span className="tabular-nums text-foreground">{formatInrPrecise(totals.grandTotal)}</span>
           </div>
+          {totals.freight > 0 ? (
+            <div className="flex items-baseline justify-between gap-6">
+              <span className="shrink-0 text-muted-foreground">Freight Charges</span>
+              <span className="tabular-nums text-foreground">{formatInrPrecise(totals.freight)}</span>
+            </div>
+          ) : null}
           <div className="flex items-baseline justify-between gap-6 border-t border-border/70 pt-3 font-medium text-foreground">
             <span className="shrink-0">Grand Total</span>
             <span className="tabular-nums">{formatInrPrecise(totals.grandWithFreight)}</span>

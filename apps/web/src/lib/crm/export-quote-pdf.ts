@@ -71,11 +71,21 @@ export const QUOTE_DEFAULT_GENERAL_TERMS = `General Terms & Conditions
 7. Installation: included only where explicitly quoted.
 8. Orders once placed with the OEM cannot be cancelled or returned.`;
 
-function joinAddressParts(parts: Array<string | null | undefined>): string {
-  return parts
-    .map((part) => (part || "").trim())
-    .filter(Boolean)
-    .join(", ");
+/** Imported records use these as "unknown" — never print them as an address. */
+const ADDRESS_PLACEHOLDER_RE = /^(n\/?a|none|null|nil|-+|\.+|0+)$/i;
+
+function addressPart(part: string | null | undefined): string {
+  const value = (part || "").trim().replace(/,+$/, "").trim();
+  return value && !ADDRESS_PLACEHOLDER_RE.test(value) ? value : "";
+}
+
+export function joinAddressParts(parts: Array<string | null | undefined>): string {
+  return parts.map(addressPart).filter(Boolean).join(", ");
+}
+
+/** True when street / city / state / zip carry real data (country alone is not an address). */
+export function hasAddressDetail(parts: Array<string | null | undefined>): boolean {
+  return parts.slice(0, -1).some((part) => Boolean(addressPart(part)));
 }
 
 /** Seller letterhead from lead-selected Cache Legal Entity on the quote. */
@@ -115,15 +125,18 @@ export function customerPartyFromQuote(
     name = "";
   }
 
-  let address =
-    (overrides?.address || "").trim() ||
-    joinAddressParts([
-      quote.billing_street,
-      quote.billing_city,
-      quote.billing_state,
-      quote.billing_zip,
-      quote.billing_country,
-    ]);
+  const billingParts = [
+    quote.billing_street,
+    quote.billing_city,
+    quote.billing_state,
+    quote.billing_zip,
+    quote.billing_country,
+  ];
+  const billing = joinAddressParts(billingParts);
+  const fallback = (overrides?.address || "").trim();
+  // Quote billing snapshot is what the user edits on the quote; lead/company
+  // address is only a fallback when the quote has no real billing address.
+  let address = hasAddressDetail(billingParts) ? billing : fallback || billing;
   if (address && entityAddress && normParty(address) === entityAddress) {
     address = "";
   }
@@ -227,10 +240,12 @@ function formatDisplayDateTime(value: string | null | undefined): string {
  * not a synthetic entity/FY code like CT/26-27/V1.
  */
 export function buildQuoteRef(quote: Quote): string {
-  const formatted = formatCrmCode(quote.quote_no);
-  if (formatted) return formatted;
-  const raw = (quote.quote_no || "").trim();
-  return raw || "-";
+  const base = formatCrmCode(quote.quote_no) || (quote.quote_no || "").trim();
+  if (!base) return "-";
+  // Deal quote numbers (…/Q3) already carry the version; legacy series do not.
+  if (/\/Q\d+$/.test(base)) return base;
+  const rev = Math.max(1, Number(quote.quote_revision) || 1);
+  return rev > 1 ? `${base} V${rev}` : base;
 }
 
 function defaultCoverLetter(): string {
@@ -356,7 +371,7 @@ export async function exportQuotePdf(
   const cover = (input.coverLetter || "").trim() || defaultCoverLetter();
   const ref = buildQuoteRef(quote);
   const validity = formatDisplayDate(quote.valid_until);
-  const quoteDate = formatDisplayDateTime(quote.created_at);
+  const quoteDate = formatDisplayDateTime(quote.revision_date || quote.created_at);
 
   const bodyWidth = CONTENT_RIGHT - BODY_X;
   const contentBottom = PAGE_H - FOOTER_BAND;
@@ -485,6 +500,20 @@ export async function exportQuotePdf(
   const gtW = 102;
   const gtH = 8;
   const gtX = CONTENT_RIGHT - gtW;
+  const freight = Number(quote.freight) || 0;
+  if (freight > 0) {
+    ensureSpace(gtH * 2 + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(...TEXT);
+    doc.text(
+      pdfSafe(`Freight Charges : ${formatMoneyLabel(freight)}`),
+      gtX + gtW - 3,
+      y + 4.5,
+      { align: "right" },
+    );
+    y += 7;
+  }
   ensureSpace(gtH + 6);
   drawFilledBox(doc, gtX, y, gtW, gtH);
   doc.setFont("helvetica", "bold");

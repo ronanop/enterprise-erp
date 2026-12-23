@@ -107,6 +107,9 @@ class AttachmentService:
         self._visibility = CrmRecordVisibility(db)
 
     def list_for_entity(self, ctx: TenantContext, entity_type: str, entity_id: UUID):
+        if (entity_type or "").strip().lower() == "company":
+            # Company-account documents (e.g. NDAs) follow company account visibility.
+            self._parent_scope_after_access(ctx, "company", entity_id)
         return self._repo.list_for_entity(ctx, entity_type, entity_id)
 
     def list_by_category(
@@ -192,7 +195,7 @@ class AttachmentService:
         not re-fail with ``Company scope mismatch`` after the parent is accessible.
         """
         et = (entity_type or "").strip().lower()
-        if et in {"lead", "opportunity", "quote", "ovf"}:
+        if et in {"lead", "opportunity", "quote", "ovf", "company"}:
             company_id_from_parent, branch_id_from_parent = self._parent_scope_after_access(
                 ctx, et, entity_id
             )
@@ -248,6 +251,16 @@ class AttachmentService:
                     CrmOvf.is_deleted.is_(False),
                 )
             )
+        if entity_type == "company":
+            from modules.crm.models.company import CrmCompany
+
+            return self._db.scalar(
+                select(CrmCompany).where(
+                    CrmCompany.id == entity_id,
+                    CrmCompany.tenant_id == ctx.tenant_id,
+                    CrmCompany.is_deleted.is_(False),
+                )
+            )
         return None
 
     def _parent_scope_after_access(
@@ -264,6 +277,8 @@ class AttachmentService:
             self._visibility.ensure_quote_access(ctx, row)
         elif entity_type == "ovf":
             self._visibility.ensure_ovf_access(ctx, row)
+        elif entity_type == "company":
+            self._visibility.ensure_company_access(ctx, row)
         return row.company_id, row.branch_id
 
     def create(

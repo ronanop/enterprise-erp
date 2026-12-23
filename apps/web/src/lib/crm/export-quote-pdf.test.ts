@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildQuoteRef,
+  customerPartyFromQuote,
   quoteRefPrefixFromEntityName,
   sellerFromQuoteEntity,
 } from "@/lib/crm/export-quote-pdf";
@@ -46,5 +47,56 @@ describe("buildQuoteRef", () => {
       ),
     ).toBe("CT-2026-3/Q2");
     expect(buildQuoteRef(quoteStub("CACHE TECHNOLOGIES", { quote_no: null }))).toBe("-");
+  });
+
+  it("does not repeat the version when the deal quote number already carries it", () => {
+    expect(
+      buildQuoteRef(
+        quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {
+          quote_no: "CD-2026-000012/Q3",
+          quote_revision: 3,
+        }),
+      ),
+    ).toBe("CD-2026-12/Q3");
+  });
+
+  it("appends the version to legacy quote numbers from V2 onwards", () => {
+    expect(
+      buildQuoteRef(
+        quoteStub("CACHE TECHNOLOGIES", { quote_no: "QN/091126/01610", quote_revision: 2 }),
+      ),
+    ).toMatch(/ V2$/);
+  });
+});
+
+describe("customerPartyFromQuote", () => {
+  const billing = {
+    account_name: "National Highway Infra Trust Limited",
+    billing_street: "E-44/13, Okhla Phase II,",
+    billing_city: "New Delhi",
+    billing_state: "Delhi",
+    billing_zip: "110020",
+    billing_country: "India",
+  };
+
+  it("prints the quote billing address over a placeholder lead address", () => {
+    const party = customerPartyFromQuote(quoteStub("CACHE DIGITECH PVT LTD (Delhi)", billing), {
+      address: "N/A, N/A, N/A, 000000, India",
+    });
+    expect(party.address).toBe("E-44/13, Okhla Phase II, New Delhi, Delhi, 110020, India");
+  });
+
+  it("falls back to the lead address when the quote billing is only placeholders", () => {
+    const party = customerPartyFromQuote(
+      quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {
+        billing_street: "N/A",
+        billing_city: "N/A",
+        billing_state: "N/A",
+        billing_zip: "000000",
+        billing_country: "India",
+      }),
+      { address: "Plot 5, Noida, UP, 201301, India" },
+    );
+    expect(party.address).toBe("Plot 5, Noida, UP, 201301, India");
   });
 });
