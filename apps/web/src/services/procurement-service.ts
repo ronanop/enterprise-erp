@@ -1148,6 +1148,8 @@ export type ProcGrnDocSplit = {
   dc_file_name?: string | null;
   invoice_file_names?: string[];
   dc_file_names?: string[];
+  billing_invoice_number?: string | null;
+  billing_file_names?: string[];
   sequence?: number;
   vendor_dispatch_id?: string | null;
   receipt_batch_id?: string | null;
@@ -1308,7 +1310,7 @@ export async function recordScmDispatchGrn(
 export async function downloadInvoiceJobSplitDoc(
   taskId: string,
   splitId: string,
-  kind: "invoice" | "dc",
+  kind: "invoice" | "dc" | "billing",
   fallbackName: string,
   index = 0,
 ): Promise<void> {
@@ -1747,8 +1749,33 @@ export async function submitInvoiceGenerationTask(
     file_name?: string | null;
     content_base64?: string | null;
     content_type?: string | null;
+    splits?: Array<{
+      split_id: string;
+      invoice_number: string;
+      files: Array<{
+        file_name: string;
+        content_base64: string;
+        content_type?: string | null;
+      }>;
+    }>;
   },
 ): Promise<ProcInvoiceGenerationTask> {
+  if (body.splits && body.splits.length > 0) {
+    const res = await apiClient<ProcInvoiceGenerationTask>(
+      `${SCM_API}/invoice-generation-tasks/${encodeURIComponent(taskId)}/submit`,
+      {
+        method: "POST",
+        body: {
+          invoice_number: body.invoice_number,
+          invoice_date: body.invoice_date,
+          invoice_quantity: body.invoice_quantity ?? null,
+          invoice_amount: body.invoice_amount ?? null,
+          splits: body.splits,
+        },
+      },
+    );
+    return unwrapData(res);
+  }
   if (body.file) {
     const form = new FormData();
     form.append("invoice_number", body.invoice_number);

@@ -1254,8 +1254,8 @@ def download_invoice_job_grn_doc(
     db: Annotated[Session, Depends(get_db)],
     index: Annotated[int, Query(ge=0)] = 0,
 ) -> Response:
-    if kind not in {"invoice", "dc"}:
-        raise ValidationException("Document kind must be invoice or dc")
+    if kind not in {"invoice", "dc", "billing"}:
+        raise ValidationException("Document kind must be invoice, dc, or billing")
     name, raw = ProcInvoiceGenerationTaskService(db).split_attachment(
         ctx, task_id, split_id, kind, index
     )
@@ -1288,6 +1288,7 @@ def submit_invoice_generation_task(
         file_name=body.file_name,
         content_base64=body.content_base64,
         content_type=body.content_type,
+        splits=body.splits,
     )
     db.commit()
     return APIResponse(

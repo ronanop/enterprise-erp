@@ -814,15 +814,21 @@ export async function downloadPurchaseOrderPdf(
   };
 
   const drawLineRow = (row: (typeof lineRows)[number]) => {
-    const partLines = wrap(doc, row.partNo || "-", col.part - 3);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    const partW = col.part - 3;
+    const descW = col.desc - 3;
+    const partLines = wrap(doc, row.partNo || "-", partW);
     const descLines = wrap(
       doc,
       row.hsnCode ? `${row.description}\nHSN: ${row.hsnCode}` : row.description || "-",
-      col.desc - 3,
+      descW,
     );
     const h = Math.max(8, Math.max(partLines.length, descLines.length) * 3.5 + 3);
     if (y + h > itemBottom) {
       startItemsContinuationPage();
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
     }
     strokeRect(doc, L, y, W, h);
     {
@@ -832,17 +838,15 @@ export async function downloadPurchaseOrderPdf(
         vLine(doc, x, y, y + h);
       }
     }
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
     doc.text(String(row.sNo), L + col.sno / 2, y + 4.8, { align: "center" });
     let py = y + 4.5;
     for (const pl of partLines) {
-      doc.text(pl, L + col.sno + 1.5, py);
+      doc.text(pl, L + col.sno + 1.5, py, { maxWidth: partW });
       py += 3.5;
     }
     let dy = y + 4.5;
     for (const dl of descLines) {
-      doc.text(dl, L + col.sno + col.part + 1.5, dy);
+      doc.text(dl, L + col.sno + col.part + 1.5, dy, { maxWidth: descW });
       dy += 3.5;
     }
     const numX = L + col.sno + col.part + col.desc;
