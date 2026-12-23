@@ -201,6 +201,27 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
     },
 }
 
+# Hardware/services opportunity states before Customer PO. Imported (Zoho) deals
+# can sit in any of these when their quote is accepted because their quotes were
+# created outside the opportunity blueprint; acceptance must still land on
+# ``po_pending`` so Attach Customer PO is offered.
+PRE_PO_OPPORTUNITY_STATES: frozenset[str] = frozenset(
+    {
+        "open",
+        "boq_pending",
+        "boq_attachment_pending",
+        "sow_attachment_pending",
+        "boq_approval",
+        "sow_approval",
+        "sow_optional",
+        "deal_reg",
+        "oem_pending",
+        "oem_attached",
+        "quote_ready",
+        "quote_in_progress",
+    }
+)
+
 TERMINAL_STATES: dict[str, set[str]] = {
     LEAD: {"converted", "lost"},
     OPPORTUNITY: {"won", "lost"},

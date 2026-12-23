@@ -30,6 +30,7 @@ from modules.crm.repository.opportunity_repository import OpportunityRepository
 from modules.crm.repository.quote_repository import QuoteLineRepository, QuoteRepository
 from modules.crm.repository.quote_revision_repository import QuoteRevisionRepository
 from modules.crm.service.blueprint_service import log_state_history
+from modules.crm.service.cloud_flow import is_cloud_opportunity
 from modules.crm.service.crm_module_admin import CrmModuleAdminService
 from modules.crm.service.crm_record_visibility import CrmRecordVisibility
 from modules.crm.service.crm_scope_validator import CrmScopeValidator
@@ -1518,6 +1519,12 @@ class QuoteService:
             next_opp_state = sales_blueprint_engine.transition(
                 "opportunity", from_opp_state, "quote_accepted"
             )
+        elif (
+            from_opp_state in sales_blueprint_engine.PRE_PO_OPPORTUNITY_STATES
+            and not is_cloud_opportunity(opp)
+        ):
+            next_opp_state = "po_pending"
+        if next_opp_state != from_opp_state:
             opp_updates["blueprint_state"] = next_opp_state
             log_state_history(
                 self._db,

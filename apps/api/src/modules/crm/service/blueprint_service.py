@@ -297,6 +297,8 @@ class OpportunityBlueprintService:
         current = opp.blueprint_state or "open"
         opp = self._heal_retired_po_management(ctx, opp, current=current)
         current = opp.blueprint_state or current
+        opp = self._heal_won_before_customer_po(ctx, opp, current=current)
+        current = opp.blueprint_state or current
         opp = self._heal_stale_opportunity_lock(ctx, opp, current=current)
         current = opp.blueprint_state or current
         overlay_transitions = self._blueprint_overlay_transitions(ctx)
@@ -415,6 +417,55 @@ class OpportunityBlueprintService:
             return row or opp
         # Any other stage with zero open My Jobs is a stuck lock — clear it.
         row = self._repo.update(ctx, opp.id, locked=False)
+        return row or opp
+
+    def _heal_won_before_customer_po(
+        self,
+        ctx: TenantContext,
+        opp: CrmOpportunity,
+        *,
+        current: str,
+    ) -> CrmOpportunity:
+        """Move won deals stuck before Customer PO onto ``po_pending``.
+
+        Quote acceptance used to advance only from ``quote_in_progress``; Zoho
+        imports accept quotes from ``quote_ready`` / ``open`` etc., leaving a won
+        deal with no Attach Customer PO action.
+        """
+        if str(getattr(opp, "status", None) or "").lower() != "won":
+            return opp
+        if current not in sales_blueprint_engine.PRE_PO_OPPORTUNITY_STATES:
+            return opp
+        if (
+            is_cloud_opportunity(opp)
+            or getattr(opp, "customer_po_attached", False)
+            or getattr(opp, "customer_po_approved", False)
+        ):
+            return opp
+        from modules.crm.models.ovf import CrmOvf
+
+        has_ovf = (
+            self._db.query(CrmOvf.id)
+            .filter(CrmOvf.opportunity_id == opp.id, CrmOvf.is_deleted.is_(False))
+            .first()
+            is not None
+        )
+        if has_ovf:
+            return opp
+        row = self._repo.update(ctx, opp.id, blueprint_state="po_pending", locked=False)
+        StateHistoryRepository(self._db).create(
+            ctx,
+            company_id=opp.company_id,
+            branch_id=opp.branch_id,
+            entity_type="opportunity",
+            entity_id=opp.id,
+            from_state=current,
+            to_state="po_pending",
+            action="quote_accepted",
+            remark="Won deal moved to Customer PO stage",
+            performed_by=ctx.user_id,
+            performed_at=utcnow(),
+        )
         return row or opp
 
     def _heal_retired_po_management(
