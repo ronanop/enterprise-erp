@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { publishPendingMyJobs } from "@/hooks/use-pending-my-jobs";
 import { isErpAdmin } from "@/lib/module-access";
 import { cn } from "@/lib/utils";
 import {
@@ -122,6 +123,7 @@ export function PlatformMyJobsPage() {
         currentUserId: user?.id ?? null,
       });
       setSections(data);
+      publishPendingMyJobs(data);
     } catch (err) {
       setSections([]);
       setError(err instanceof Error ? err.message : "Failed to load My Jobs");

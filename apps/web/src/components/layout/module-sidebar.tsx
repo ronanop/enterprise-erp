@@ -13,6 +13,11 @@ import {
   useSidebarCollapse,
 } from "@/components/layout/sidebar-rail";
 import { Button } from "@/components/ui/button";
+import {
+  pendingMyJobsBadge,
+  usePendingMyJobs,
+  type PendingMyJobsCounts,
+} from "@/hooks/use-pending-my-jobs";
 import { cn } from "@/lib/utils";
 
 export type ModuleNavIcon = ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
@@ -23,6 +28,8 @@ export type ModuleNavItem = {
   icon?: ModuleNavIcon;
   /** Unread / pending count shown as a pill. */
   badge?: number;
+  /** Animate the badge (pending My Jobs). */
+  pulse?: boolean;
   /** Nested links rendered as an expandable group under this item. */
   children?: readonly ModuleNavItem[];
   /** Extra text matched by topbar module search. */
@@ -68,18 +75,41 @@ function initials(title: string): string {
     .join("");
 }
 
-function NavBadge({ count, collapsed }: { count: number; collapsed?: boolean }) {
+export function NavBadge({
+  count,
+  collapsed,
+  pulse,
+}: {
+  count: number;
+  collapsed?: boolean;
+  /** Soft repeating ping to draw attention to pending work. */
+  pulse?: boolean;
+}) {
   return (
     <span
       className={cn(
-        "inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] leading-none font-bold text-slate-950 tabular-nums",
+        "relative isolate inline-flex min-w-5 items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] leading-none font-bold text-slate-950 tabular-nums",
         collapsed && "absolute -top-0.5 -right-0.5 min-w-4 px-1",
       )}
       aria-hidden
     >
+      {pulse ? (
+        <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-amber-400/60 [animation-duration:1.8s] motion-reduce:hidden" />
+      ) : null}
       {count > 99 ? "99+" : count}
     </span>
   );
+}
+
+function withPendingMyJobs(
+  item: ModuleNavItem,
+  counts: PendingMyJobsCounts,
+): ModuleNavItem {
+  if (item.badge !== undefined) return item;
+  const badge = pendingMyJobsBadge(item.href, counts);
+  const children = item.children?.map((child) => withPendingMyJobs(child, counts));
+  if (badge === undefined && !children) return item;
+  return { ...item, ...(badge !== undefined ? { badge, pulse: true } : {}), children };
 }
 
 function accessibleName(item: ModuleNavItem): string {
@@ -95,7 +125,7 @@ export function ModuleSidebar({
   title,
   subtitle,
   icon: ModuleIcon,
-  groups,
+  groups: rawGroups,
   isActive,
   loading = false,
   showAccount = true,
@@ -107,6 +137,15 @@ export function ModuleSidebar({
   const { collapsed, layoutCollapsed, toggle } = useSidebarCollapse();
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
   const landmark = ariaLabel ?? `${title} workspace`;
+  const pendingMyJobs = usePendingMyJobs();
+  const groups = useMemo(
+    () =>
+      rawGroups.map((group) => ({
+        ...group,
+        items: group.items.map((item) => withPendingMyJobs(item, pendingMyJobs)),
+      })),
+    [rawGroups, pendingMyJobs],
+  );
 
   const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
@@ -209,7 +248,7 @@ export function ModuleSidebar({
                         {initials(item.title)}
                       </span>
                     )}
-                    {item.badge && item.badge > 0 ? <NavBadge count={item.badge} collapsed /> : null}
+                    {item.badge && item.badge > 0 ? <NavBadge count={item.badge} collapsed pulse={item.pulse} /> : null}
                   </Link>
                 </li>
               );
@@ -369,7 +408,7 @@ function ModuleNavLink({
         />
       ) : null}
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {item.badge && item.badge > 0 ? <NavBadge count={item.badge} /> : null}
+      {item.badge && item.badge > 0 ? <NavBadge count={item.badge} pulse={item.pulse} /> : null}
     </Link>
   );
 }
