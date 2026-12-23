@@ -589,6 +589,23 @@ class ScmHandoffService:
                 vendor_name = vendor_name_by_id.get(order.vendor_id)
             else:
                 vendor_name = self._vendor_display_name(ctx, order.vendor_id)
+            lines: list[dict] = []
+            for ln in getattr(order, "lines", None) or []:
+                if getattr(ln, "is_deleted", False):
+                    continue
+                status = str(getattr(ln, "status", None) or "").strip().lower()
+                if status == "cancelled":
+                    continue
+                qty = float(getattr(ln, "quantity", 0) or 0)
+                if qty <= 0:
+                    continue
+                lines.append(
+                    {
+                        "product_name": (getattr(ln, "product_name", None) or "").strip()
+                        or None,
+                        "quantity": round(qty, 4),
+                    }
+                )
             out.append(
                 {
                     "id": order.id,
@@ -598,7 +615,10 @@ class ScmHandoffService:
                     "company_po_number": order.company_po_number,
                     "status": order.status,
                     "fulfillment_stage": getattr(order, "fulfillment_stage", None),
+                    "source_of_supply": (getattr(order, "source_of_supply", None) or "").strip()
+                    or None,
                     "total_qty": self._order_total_qty(order),
+                    "lines": lines,
                 }
             )
         return out
@@ -1573,12 +1593,14 @@ class ScmHandoffService:
                         )
                     tax_rate = float(raw.get("tax_rate") or 0)
                     product = product_map[(product_name or "").strip().lower() or "scm line item"]
+                    description = str(raw.get("description") or "").strip() or None
                     line_payloads.append(
                         {
                             "line_number": idx,
                             "product_id": product.id,
                             "product_code": scm_line_product_code(product),
                             "product_name": product_name[:255],
+                            "description": description[:4000] if description else None,
                             "quantity": qty,
                             "uom_id": getattr(product, "uom_id", None) or uom_id,
                             "unit_cost": unit_cost,
@@ -1646,12 +1668,14 @@ class ScmHandoffService:
                     )
                 tax_rate = float(raw.get("tax_rate") or 0)
                 product = product_map[(product_name or "").strip().lower() or "scm line item"]
+                description = str(raw.get("description") or "").strip() or None
                 line_payloads.append(
                     {
                         "line_number": idx,
                         "product_id": product.id,
                         "product_code": scm_line_product_code(product),
                         "product_name": product_name[:255],
+                        "description": description[:4000] if description else None,
                         "quantity": qty,
                         "uom_id": getattr(product, "uom_id", None) or uom_id,
                         "unit_cost": unit_cost,

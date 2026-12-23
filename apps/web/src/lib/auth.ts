@@ -149,8 +149,7 @@ export function redirectToLogin(): void {
     return;
   }
   const next = `${path}${window.location.search}`;
-  const loginBase = path === "/admin" || path.startsWith("/admin/") ? "/admin-login" : "/login";
-  window.location.assign(`${loginBase}?next=${encodeURIComponent(next)}`);
+  window.location.assign(`/login?next=${encodeURIComponent(next)}`);
 }
 
 /** Best-effort JWT `sub` for UI-only checks (SoD hints). Not a security boundary. */

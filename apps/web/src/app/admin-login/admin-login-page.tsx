@@ -78,7 +78,7 @@ export default function AdminLoginPage() {
     if (submitting) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const idValue = String(data.get("username") ?? "").trim();
+    const idValue = String(data.get("admin_email") ?? data.get("username") ?? "").trim();
     const passwordValue = String(data.get("password") ?? "");
     const otpValue = String(data.get("otp") ?? otp).trim();
     if (!idValue) {
@@ -159,8 +159,8 @@ export default function AdminLoginPage() {
           </Label>
           <Input
             id="admin-login-user-id"
-            name="username"
-            autoComplete="username"
+            name="admin_email"
+            autoComplete="email"
             autoFocus
             required
             defaultValue=""

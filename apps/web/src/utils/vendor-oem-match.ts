@@ -213,14 +213,10 @@ export function scoreVendorLabelForOem(label: string, oem: string): number {
   return scoreVendorLabelForParty(label, oem);
 }
 
-/** Short address/state line so same-named vendors stay distinguishable. */
+/** State only — street address is not shown in vendor pickers. */
 export function vendorPickerDetail(vendor: VendorOption | null | undefined): string {
   if (!vendor) return "";
-  const states = vendorSupplyStates(vendor);
-  const address = (vendor.address || "").replace(/\s+/g, " ").trim();
-  const shortAddress =
-    address.length > 56 ? `${address.slice(0, 55).trimEnd()}…` : address;
-  return [...states, shortAddress].filter(Boolean).join(" · ");
+  return vendorSupplyStates(vendor).join(", ");
 }
 
 /** Resolve a plan/PO vendor by id first, then name+state, then name. */
