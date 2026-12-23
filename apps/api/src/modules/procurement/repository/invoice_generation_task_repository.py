@@ -64,6 +64,8 @@ class ProcInvoiceGenerationTaskRepository:
         receipt_batch_id: UUID,
         assigned_user_id: UUID,
         status: str | None = None,
+        grn_doc_split_id: UUID | None = None,
+        unmatched_split: bool = False,
     ) -> ProcInvoiceGenerationTask | None:
         stmt = select(ProcInvoiceGenerationTask).where(
             ProcInvoiceGenerationTask.tenant_id == ctx.tenant_id,
@@ -71,6 +73,10 @@ class ProcInvoiceGenerationTaskRepository:
             ProcInvoiceGenerationTask.assigned_user_id == assigned_user_id,
             ProcInvoiceGenerationTask.is_deleted.is_(False),
         )
+        if unmatched_split:
+            stmt = stmt.where(ProcInvoiceGenerationTask.grn_doc_split_id.is_(None))
+        else:
+            stmt = stmt.where(ProcInvoiceGenerationTask.grn_doc_split_id == grn_doc_split_id)
         if status:
             stmt = stmt.where(ProcInvoiceGenerationTask.status == status)
         stmt = stmt.order_by(ProcInvoiceGenerationTask.created_at.desc())

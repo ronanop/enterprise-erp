@@ -85,8 +85,9 @@ import {
   findVendorAddressEntryByState,
   formatVendorPdfAddress,
   matchVendorByDistributor,
+  matchVendorForPlanRow,
   vendorHasSupplyState,
-  vendorLabelWithStates,
+  vendorPickerDetail,
   vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
@@ -786,6 +787,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const orderIdParam = (searchParams.get("orderId") || "").trim();
   const distributorParam = searchParams.get("distributor");
   const distributorStateParam = normalizeIndianState(searchParams.get("state"));
+  const vendorIdParam = (searchParams.get("vendorId") || "").trim();
   const combineOvfIds = useMemo(() => {
     const raw = (searchParams.get("combine") || "").trim();
     if (!raw) return [] as string[];
@@ -1123,7 +1125,11 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             : keepVendor
               ? null
               : (() => {
-                  const hit = matchVendorByDistributor(vendorRows, selectedDistributor);
+                  const hit = matchVendorForPlanRow(vendorRows, {
+                    vendorId: vendorIdParam,
+                    name: selectedDistributor,
+                    state: distributorStateParam,
+                  });
                   return hit && vendorHasSupplyState(hit) ? hit : null;
                 })();
         const matchedEntry =
@@ -1413,6 +1419,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     remainderFromStock,
     distributorParam,
     distributorStateParam,
+    vendorIdParam,
     combineOvfIds,
     orderIdParam,
   ]);
@@ -2192,12 +2199,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
         .map((row) => {
           const usd = isUsdLine(row);
           return {
-            partNo: (row.partNumber || row.itemDetails || "").trim() || "-",
-            description:
-              (row.description || "").trim() ||
-              resolveVendorItemDescription(row.itemDetails) ||
-              (row.itemDetails || row.partNumber || "").trim() ||
-              "-",
+            partNo: (row.itemDetails || row.partNumber || "").trim() || "-",
+            description: (row.description || "").trim() || "-",
             hsnCode: row.hsnCode?.trim() || undefined,
             qty: toNumber(row.qty),
             unitPriceInr: usd
@@ -2543,7 +2546,8 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                           .filter((row) => vendorHasSupplyState(row))
                           .map((row) => (
                             <option key={row.id} value={row.id}>
-                              {vendorLabelWithStates(row)}
+                              {row.label}
+                              {vendorPickerDetail(row) ? ` — ${vendorPickerDetail(row)}` : ""}
                             </option>
                           ))}
                       </FinanceSelect>

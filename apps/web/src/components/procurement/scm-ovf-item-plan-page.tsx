@@ -33,7 +33,6 @@ import {
   ovfCreatePoRemainderHref,
   ovfProductKey,
   saveOvfItemPlanSplits,
-  ovfDistributorKey,
   setOvfPendingItemPlanPoRows,
   setOvfPoLineQtyOverrides,
   setOvfPoRemainderProducts,
@@ -44,6 +43,7 @@ import {
 import { normalizeIndianState } from "@/utils/indian-states";
 import {
   matchVendorByDistributor,
+  matchVendorForPlanRow,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 import { downloadOrderPdf } from "@/utils/purchase-order-pdf";
@@ -85,9 +85,13 @@ function planQtyForLine(line: ScmItemPlanLine): number {
 function defaultStateForDistributor(
   distributorName: string,
   vendors: VendorOption[],
+  vendorId?: string | null,
 ): string {
   if (!distributorName || isInStockDistributor(distributorName)) return "";
-  const vendor = matchVendorByDistributor(vendors, distributorName);
+  const vendor = matchVendorForPlanRow(vendors, {
+    vendorId,
+    name: distributorName,
+  });
   return vendorSupplyStates(vendor)[0] || "";
 }
 
@@ -98,11 +102,19 @@ function rowsFromApiLines(
   return lines.map((line, index) => {
     const qty = planQtyForLine(line);
     const distributorName = resolveDistributorLabel(line, vendors);
+    const matched = isInStockDistributor(distributorName)
+      ? null
+      : matchVendorForPlanRow(vendors, { name: distributorName });
+    const sameNameCount = vendors.filter(
+      (vendor) =>
+        vendor.label.trim().toLowerCase() === distributorName.trim().toLowerCase(),
+    ).length;
     return {
       id: newRowId(),
       product_name: line.product_name,
       distributor_name: distributorName,
-      distributor_state: defaultStateForDistributor(distributorName, vendors) || null,
+      distributor_vendor_id: sameNameCount === 1 ? matched?.id || null : null,
+      distributor_state: defaultStateForDistributor(distributorName, vendors, matched?.id) || null,
       source: line.source,
       action: line.action,
       api_line_index: index,
@@ -129,7 +141,12 @@ function normalizeSavedRows(
     const poStarted = Boolean(linkedPoId);
     const distributorName = (row.distributor_name || "").trim();
     const savedState = normalizeIndianState(row.distributor_state);
-    const states = vendorSupplyStates(matchVendorByDistributor(vendors, distributorName));
+    const matched = matchVendorForPlanRow(vendors, {
+      vendorId: row.distributor_vendor_id,
+      name: distributorName,
+      state: savedState,
+    });
+    const states = vendorSupplyStates(matched);
     // Only keep a State that exists on the vendor address book — never Source of Supply
     // leftovers or orphan saved values (those used to show Haryana with Create PO enabled).
     const distributorState =
@@ -138,6 +155,7 @@ function normalizeSavedRows(
         : states[0] || null;
     return {
       ...row,
+      distributor_vendor_id: matched?.id || row.distributor_vendor_id || null,
       distributor_state: distributorState,
       api_line_index:
         typeof row.api_line_index === "number" && Number.isFinite(row.api_line_index)
@@ -323,18 +341,25 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     );
   }
 
-  async function persistDistributor(row: OvfItemPlanSplitRow, label: string) {
+  async function persistDistributor(
+    row: OvfItemPlanSplitRow,
+    label: string,
+    vendor: VendorOption | null,
+  ) {
     const distributorName = isInStockDistributor(label)
       ? IN_STOCK_DISTRIBUTOR_LABEL
       : label.trim();
     if (!distributorName) return;
 
-    const nextState = defaultStateForDistributor(distributorName, vendors) || null;
+    const vendorId = isInStockDistributor(distributorName) ? null : vendor?.id || null;
+    const nextState =
+      defaultStateForDistributor(distributorName, vendors, vendorId) || null;
     const nextRows = planRows.map((current) =>
       current.id === row.id
         ? {
           ...current,
           distributor_name: distributorName,
+          distributor_vendor_id: vendorId,
           distributor_state: nextState,
         }
         : current,
@@ -365,15 +390,7 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     if (!vendor || isInStockDistributor(vendor)) return;
     if (rowHasCreatedPo(row)) return;
 
-    const groupKey = (current: OvfItemPlanSplitRow) =>
-      `${ovfDistributorKey(current.distributor_name)}|${(current.distributor_state || "").trim().toLowerCase()}`;
-    const group = planRows.filter(
-      (current) =>
-        groupKey(current) === groupKey(row) &&
-        !isInStockDistributor(current.distributor_name) &&
-        !rowHasCreatedPo(current),
-    );
-    if (group.length === 0) return;
+    const group = [row];
 
     const groupIds = new Set(group.map((current) => current.id));
     const nextRows: OvfItemPlanSplitRow[] = [];
@@ -424,7 +441,14 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
     setOvfPoLineQtyOverrides(ovfId, qtyByProduct);
     const distributorState = (row.distributor_state || "").trim() || null;
     startCreatePoNav(() => {
-      router.push(ovfCreatePoRemainderHref(ovfId, vendor, distributorState));
+      router.push(
+        ovfCreatePoRemainderHref(
+          ovfId,
+          vendor,
+          distributorState,
+          row.distributor_vendor_id,
+        ),
+      );
     });
   }
 
@@ -592,7 +616,11 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                       const vendorName = row.distributor_name;
                       const matchedVendor = isInStockDistributor(vendorName)
                         ? null
-                        : matchVendorByDistributor(vendors, vendorName);
+                        : matchVendorForPlanRow(vendors, {
+                            vendorId: row.distributor_vendor_id,
+                            name: vendorName,
+                            state: row.distributor_state,
+                          });
                       const vendorMissingFromMaster =
                         Boolean((vendorName || "").trim()) &&
                         !isInStockDistributor(vendorName) &&
@@ -700,12 +728,13 @@ export function ScmOvfItemPlanPage({ ovfId }: { ovfId: string }) {
                             <div className="flex min-w-[10rem] max-w-[18rem] flex-col gap-0.5">
                               <VendorSearchSelect
                                 value={vendorName}
+                                selectedVendorId={row.distributor_vendor_id}
                                 vendors={vendors}
                                 includeInStock
                                 disabled={!canChangeDistributor || savingRowId === row.id}
                                 placeholder="Select vendor…"
-                                onChange={(label) => {
-                                  void persistDistributor(row, label);
+                                onChange={(label, vendor) => {
+                                  void persistDistributor(row, label, vendor);
                                 }}
                               />
                               {vendorMissingFromMaster ? (

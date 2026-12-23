@@ -189,12 +189,15 @@ export function ovfCreatePoHref(
   ovfId: string,
   distributorName?: string | null,
   distributorState?: string | null,
+  vendorId?: string | null,
 ): string {
   const params = new URLSearchParams();
   const name = (distributorName || "").trim();
   if (name) params.set("distributor", name);
   const state = (distributorState || "").trim();
   if (state) params.set("state", state);
+  const id = (vendorId || "").trim();
+  if (id) params.set("vendorId", id);
   const qs = params.toString();
   return qs ? `/procurement/scm/ovf/${ovfId}/po?${qs}` : `/procurement/scm/ovf/${ovfId}/po`;
 }
@@ -203,8 +206,9 @@ export function ovfCreatePoRemainderHref(
   ovfId: string,
   distributorName?: string | null,
   distributorState?: string | null,
+  vendorId?: string | null,
 ): string {
-  const base = ovfCreatePoHref(ovfId, distributorName, distributorState);
+  const base = ovfCreatePoHref(ovfId, distributorName, distributorState, vendorId);
   return `${base}${base.includes("?") ? "&" : "?"}from=stock-remainder`;
 }
 
@@ -348,6 +352,8 @@ export type OvfItemPlanSplitRow = {
   id: string;
   product_name: string;
   distributor_name: string;
+  /** Exact vendor master row when several records share the same name. */
+  distributor_vendor_id?: string | null;
   /** Vendor supply state used to pick the matching address entry. */
   distributor_state?: string | null;
   source: string;
@@ -528,19 +534,6 @@ function isRejectedVendorPo(row: OvfPoLinkCandidate | null | undefined): boolean
   return (row?.fulfillment_stage || "").trim().toLowerCase() === "vendor_rejected";
 }
 
-function newItemPlanRowId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `row-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-/**
- * Attach PO refs to item-plan rows from server purchase orders / po_groups.
- * Does not require local `po_started` — after a PO is saved (and approved),
- * Create PO is replaced by a clickable PO number. Partial cover splits a
- * remainder row that still offers Create PO.
- */
 /** True when the item-plan Action column would still show Create PO for this row. */
 export function itemPlanRowOffersCreatePo(
   row: OvfItemPlanSplitRow,
@@ -558,216 +551,52 @@ export function itemPlanRowOffersCreatePo(
   return needsPo && !hasCreatedPo && (Number(row.create_qty) || 0) > 0;
 }
 
+/** Keep a PO number only on the line it was created for — never stamp every vendor row. */
 export function assignUniquePosToItemPlanRows(
   rows: OvfItemPlanSplitRow[],
   purchaseOrders: OvfPoLinkCandidate[] | null | undefined,
-  poGroups?: ScmPoGroup[] | null,
+  _poGroups?: ScmPoGroup[] | null,
 ): OvfItemPlanSplitRow[] {
   const rejectedIds = new Set(
     (purchaseOrders || [])
       .filter((row) => isRejectedVendorPo(row) || isCancelledPoStatus(row.status))
       .map((row) => String(row.id)),
   );
-  const unused = [...(purchaseOrders || [])].filter(
-    (row) => Boolean(row?.id) && !rejectedIds.has(String(row.id)),
-  );
-  const claimed = new Set<string>();
-  const poByDistributor = new Map<string, { id: string; label: string }>();
-  const coverLeft = new Map<string, number>();
-
-  for (const group of poGroups || []) {
-    const key = ovfDistributorKey(group.distributor_name);
-    if (!key || isCancelledPoStatus(group.status)) continue;
-    const ordered = Number(group.ordered_qty);
-    if (Number.isFinite(ordered) && ordered > 0) {
-      coverLeft.set(key, (coverLeft.get(key) || 0) + ordered);
-    }
-  }
-  for (const po of unused) {
-    const key = ovfDistributorKey(po.vendor_name || "");
-    if (!key || coverLeft.has(key)) continue;
+  const qtyLeft = new Map<string, number>();
+  for (const po of purchaseOrders || []) {
+    const id = String(po?.id || "").trim();
+    if (!id || rejectedIds.has(id)) continue;
     const qty = Number(po.total_qty);
-    if (Number.isFinite(qty) && qty > 0) coverLeft.set(key, qty);
+    qtyLeft.set(id, Number.isFinite(qty) && qty > 0 ? qty : Number.POSITIVE_INFINITY);
   }
 
-  for (const row of rows) {
-    if (!row.linked_po_id) continue;
-    const id = String(row.linked_po_id);
-    if (rejectedIds.has(id)) continue;
-    claimed.add(id);
-    const still = unused.findIndex((po) => String(po.id) === id);
-    if (still >= 0) unused.splice(still, 1);
-    const distKey = ovfDistributorKey(row.distributor_name);
-    if (distKey && !poByDistributor.has(distKey)) {
-      poByDistributor.set(distKey, {
-        id,
-        label: (row.linked_po_label || "").trim() || id,
-      });
-    }
-    if (distKey && coverLeft.has(distKey)) {
-      const left = Math.max(0, (coverLeft.get(distKey) || 0) - (Number(row.qty) || 0));
-      coverLeft.set(distKey, Number(left.toFixed(4)));
-    }
-  }
-
-  const takeMatch = (distributorName: string): { id: string; label: string } | null => {
-    const needle = ovfDistributorKey(distributorName);
-    if (needle && poByDistributor.has(needle)) {
-      return poByDistributor.get(needle) || null;
-    }
-    const group = findPoGroupForDistributor(poGroups || undefined, distributorName);
-    if (group?.purchase_order_id && !isCancelledPoStatus(group.status)) {
-      const linked = {
-        id: String(group.purchase_order_id),
-        label:
-          (group.company_po_number || group.document_number || "").trim() ||
-          String(group.purchase_order_id),
+  return rows.map((row) => {
+    const linkedId = (row.linked_po_id || "").trim();
+    if (!linkedId) return row;
+    if (rejectedIds.has(linkedId)) {
+      return {
+        ...row,
+        po_started: false,
+        linked_po_id: null,
+        linked_po_label: null,
       };
-      claimed.add(linked.id);
-      const still = unused.findIndex((po) => String(po.id) === linked.id);
-      if (still >= 0) unused.splice(still, 1);
-      if (needle) poByDistributor.set(needle, linked);
-      return linked;
     }
-    const matchIdx = unused.findIndex((po) => {
-      const id = String(po.id);
-      if (claimed.has(id)) return false;
-      if (!needle) return true;
-      const vendorName = ovfDistributorKey(po.vendor_name || "");
-      return (
-        Boolean(vendorName) &&
-        (vendorName === needle || vendorName.includes(needle) || needle.includes(vendorName))
-      );
-    });
-    if (matchIdx < 0) return null;
-    const [po] = unused.splice(matchIdx, 1);
-    const linked = {
-      id: String(po.id),
-      label:
-        (po.company_po_number || po.document_number || "").trim() || String(po.id),
-    };
-    claimed.add(linked.id);
-    if (needle) poByDistributor.set(needle, linked);
-    return linked;
-  };
-
-  const out: OvfItemPlanSplitRow[] = [];
-  for (const row of rows) {
-    if (row.linked_po_id && rejectedIds.has(String(row.linked_po_id))) {
-      out.push({
-        ...row,
-        po_started: false,
-        linked_po_id: null,
-        linked_po_label: null,
-      });
-      continue;
-    }
-    if (row.linked_po_id) {
-      out.push({ ...row, po_started: true });
-      continue;
-    }
-    if (isInStockDistributor(row.distributor_name)) {
-      out.push(row);
-      continue;
-    }
-    const matched = takeMatch(row.distributor_name);
-    if (!matched) {
-      out.push(row);
-      continue;
-    }
-    const distKey = ovfDistributorKey(row.distributor_name);
+    const left = qtyLeft.has(linkedId)
+      ? (qtyLeft.get(linkedId) as number)
+      : Number.POSITIVE_INFINITY;
     const rowQty = Math.max(0, Number(row.qty) || 0);
-    const available =
-      distKey && coverLeft.has(distKey)
-        ? Math.max(0, coverLeft.get(distKey) || 0)
-        : rowQty;
-    if (available <= 1e-9) {
-      out.push(row);
-      continue;
-    }
-    const coveredQty = Math.min(rowQty, available);
-    const remainderQty = Math.max(0, Number((rowQty - coveredQty).toFixed(4)));
-    if (distKey) {
-      coverLeft.set(distKey, Number(Math.max(0, available - coveredQty).toFixed(4)));
-    }
-    out.push({
-      ...row,
-      qty: coveredQty,
-      create_qty: coveredQty,
-      po_started: true,
-      linked_po_id: matched.id,
-      linked_po_label: matched.label,
-    });
-    if (remainderQty > 1e-9) {
-      out.push({
+    if (left <= 1e-9) {
+      return {
         ...row,
-        id: newItemPlanRowId(),
-        qty: remainderQty,
-        create_qty: remainderQty,
         po_started: false,
         linked_po_id: null,
         linked_po_label: null,
-      });
+      };
     }
-  }
-
-  // Connected / leftover POs often don't share the OVF distributor name.
-  // If this OVF has one active PO, show that PO number on every still-open line.
-  const leftoverStamps = unused.map((po) => ({
-    id: String(po.id),
-    label:
-      (po.company_po_number || po.document_number || "").trim() || String(po.id),
-  }));
-  const activeStamps =
-    leftoverStamps.length > 0
-      ? leftoverStamps
-      : (purchaseOrders || [])
-          .filter(
-            (po) =>
-              Boolean(po?.id) &&
-              !rejectedIds.has(String(po.id)) &&
-              !isCancelledPoStatus(po.status) &&
-              !isRejectedVendorPo(po),
-          )
-          .map((po) => ({
-            id: String(po.id),
-            label:
-              (po.company_po_number || po.document_number || "").trim() ||
-              String(po.id),
-          }));
-  const reuseStamp =
-    leftoverStamps.length === 1
-      ? leftoverStamps[0]
-      : leftoverStamps.length === 0 && activeStamps.length === 1
-        ? activeStamps[0]
-        : null;
-  if (!reuseStamp && leftoverStamps.length === 0) return out;
-
-  return out.map((row) => {
-    if ((row.linked_po_id || "").trim()) return row;
-    const needle = ovfDistributorKey(row.distributor_name);
-    const matched =
-      leftoverStamps.find((po) => {
-        const source = unused.find((raw) => String(raw.id) === po.id);
-        const vendorName = ovfDistributorKey(source?.vendor_name || "");
-        return (
-          Boolean(needle) &&
-          Boolean(vendorName) &&
-          (vendorName === needle ||
-            vendorName.includes(needle) ||
-            needle.includes(vendorName))
-        );
-      }) ||
-      reuseStamp ||
-      leftoverStamps[0] ||
-      null;
-    if (!matched) return row;
-    return {
-      ...row,
-      po_started: true,
-      linked_po_id: matched.id,
-      linked_po_label: matched.label,
-    };
+    if (Number.isFinite(left)) {
+      qtyLeft.set(linkedId, Number(Math.max(0, left - rowQty).toFixed(4)));
+    }
+    return { ...row, po_started: true };
   });
 }
 

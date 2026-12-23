@@ -290,13 +290,35 @@ export function resolvePoPdfLineLabels(
   if (codeIsPlaceholder) {
     return {
       partNo: name || "-",
-      description: name || "-",
+      description: "-",
     };
   }
 
   return {
-    partNo: code,
-    description: name || code || "-",
+    partNo: name || code,
+    description: "-",
+  };
+}
+
+/** Product and Description stay separate — never copy item description into Product. */
+export function poPdfProductAndDescription(
+  productCode?: string | null,
+  productName?: string | null,
+  rawDescription?: string | null,
+): { partNo: string; description: string } {
+  const name = (productName || "").trim();
+  const desc = (rawDescription || "")
+    .replace(/\[quote:[^\]]+\]\s*/gi, "")
+    .trim();
+  const { partNo: codeOrName } = resolvePoPdfLineLabels(productCode, name);
+  let product = name || codeOrName;
+  const glued = desc ? ` - ${desc}` : "";
+  if (glued && product.endsWith(glued)) {
+    product = product.slice(0, -glued.length).trim();
+  }
+  return {
+    partNo: product || "-",
+    description: desc || "-",
   };
 }
 
@@ -340,18 +362,15 @@ export function purchaseOrderPdfInputFromOrder(
   },
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
-    const name = (ln.product_name || "").trim();
-    const desc = (ln.description || "")
-      .replace(/\[quote:[^\]]+\]\s*/gi, "")
-      .trim();
-    const { partNo, description } = resolvePoPdfLineLabels(
+    const { partNo, description } = poPdfProductAndDescription(
       ln.product_code,
-      desc ? `${name} - ${desc}` : name,
+      ln.product_name,
+      ln.description,
     );
     const isUsd = (ln.rate_currency || "INR").toUpperCase() === "USD";
     return {
-      partNo: name || partNo,
-      description: desc || description,
+      partNo,
+      description,
       hsnCode: (ln.hsn_code || "").trim() || undefined,
       qty: Number(ln.quantity) || 0,
       unitPriceInr: Number(ln.unit_cost) || 0,

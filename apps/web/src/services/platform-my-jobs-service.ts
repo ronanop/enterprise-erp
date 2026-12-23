@@ -59,6 +59,9 @@ export type PlatformMyJobRow = {
   showQuoteDownload?: boolean;
   /** Download OVF print PDF (CRM OVF approvals). */
   showOvfDownload?: boolean;
+  vendorInvoiceNumber?: string;
+  vendorInvoiceSplitId?: string;
+  vendorInvoiceFileNames?: string[];
   quoteId?: string;
   /** Who raised the job (CRM). */
   requestedByName?: string | null;
@@ -360,26 +363,39 @@ function invoiceGenerationRows(
 ): PlatformMyJobRow[] {
   return tasks
     .filter((task) => (task.status || "").toLowerCase() === "pending")
-    .map((task) => ({
-      id: `proc-inv-${task.id}`,
-      title: task.title || "Invoice generation",
-      reference: task.task_code || task.purchase_order_number || task.grn_number,
-      detail:
-        [task.customer_name, task.vendor_name, task.items_summary]
-          .filter(Boolean)
-          .join(" · ") || "Accounts invoice",
-      status: task.status,
-      href: "/finance/my-jobs",
-      openMode: "invoice_generation_dialog" as const,
-      invoiceTaskId: task.id,
-      orderId: task.order_header_id,
-      ovfId: task.ovf_id || undefined,
-      receiptBatchId: task.receipt_batch_id,
-      showPoDownload: true,
-      showOvfDownload: Boolean(task.ovf_id),
-      actionKind: "proc_invoice" as const,
-      approveLabel: "Generate invoice",
-    }));
+    .map((task) => {
+      const split = (task.document_splits || [])[0];
+      const vendorInvoiceNumber = (split?.invoice_number || "").trim();
+      const vendorInvoiceFileNames = (split?.invoice_file_names || []).filter(Boolean);
+      return {
+        id: `proc-inv-${task.id}`,
+        title: task.title || "Invoice generation",
+        reference: task.task_code || task.purchase_order_number || task.grn_number,
+        detail:
+          [
+            task.customer_name,
+            task.vendor_name,
+            task.items_summary,
+            vendorInvoiceNumber ? `Vendor invoice ${vendorInvoiceNumber}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Accounts invoice",
+        status: task.status,
+        href: "/finance/my-jobs",
+        openMode: "invoice_generation_dialog" as const,
+        invoiceTaskId: task.id,
+        orderId: task.order_header_id,
+        ovfId: task.ovf_id || undefined,
+        receiptBatchId: task.receipt_batch_id,
+        showPoDownload: true,
+        showOvfDownload: Boolean(task.ovf_id),
+        vendorInvoiceNumber: vendorInvoiceNumber || undefined,
+        vendorInvoiceSplitId: split?.id,
+        vendorInvoiceFileNames,
+        actionKind: "proc_invoice" as const,
+        approveLabel: "Generate invoice",
+      };
+    });
 }
 
 async function financeInvoiceRows(): Promise<PlatformMyJobRow[]> {

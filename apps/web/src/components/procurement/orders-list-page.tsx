@@ -50,7 +50,7 @@ import { grnStatusMatchesSearch } from "@/utils/grn-status-display";
 import { textTokenMatch } from "@/utils/procurement-search";
 import { deriveGrnStatus, filterOrdersByPoBucket, parsePoOverviewBucket, countPoBuckets, poOverviewBucketForOrder } from "@/utils/procurement-po-buckets";
 import {
-  isIssuedPoAwaitingVendorSend,
+  isIssuedPoReopenable,
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
@@ -85,7 +85,20 @@ function isCancelled(status: string): boolean {
   return status.toLowerCase() === "cancelled";
 }
 
-function canReopenScmPo(row: ProcOrder): boolean {
+function poHasRecordedGrn(row: ProcOrder, inventory: ProcurementInventoryRow[]): boolean {
+  const status = (row.status || "").toLowerCase();
+  if (status === "partially_received" || status === "received" || status === "closed") {
+    return true;
+  }
+  if (Number(row.received_amount) > 0) return true;
+  const derived = deriveGrnStatus(row);
+  if (derived === "partial" || derived === "closed") return true;
+  return inventory.some(
+    (inv) => inv.source === "grn" && (inv.order_id || "").trim() === row.id,
+  );
+}
+
+function canReopenScmPo(row: ProcOrder, hasRecordedGrn: boolean): boolean {
   const kind = (row.order_kind || "product").toLowerCase();
   const module = (row.source_module || "").toLowerCase();
   const docType = (row.source_document_type || "").toLowerCase();
@@ -97,7 +110,7 @@ function canReopenScmPo(row: ProcOrder): boolean {
   if (!scmKind) return false;
   const status = (row.status || "").toLowerCase();
   if (status === "submitted" || status === "cancelled") return true;
-  return isIssuedPoAwaitingVendorSend(row);
+  return isIssuedPoReopenable(row, hasRecordedGrn);
 }
 
 /** Units still in GRN stock, waiting on the Billing or delivery challan step. */
@@ -181,8 +194,8 @@ export function OrdersListPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
-  const { canDecideManagement } = useProcurementApprovalAccess();
-  const canReopenActor = isAdmin || canDecideManagement;
+  const { canDecideManagement, canDecideAcceptPo } = useProcurementApprovalAccess();
+  const canReopenActor = isAdmin || canDecideManagement || canDecideAcceptPo;
   const statusFilter = parseStatusFilter(searchParams.get("filter"));
   const bucketFilter = (() => {
     const raw = searchParams.get("bucket");
@@ -613,7 +626,7 @@ export function OrdersListPage() {
                     </td>
                     {canReopenActor ? (
                       <td className="px-3 py-3.5">
-                        {canReopenScmPo(row) ? (
+                        {canReopenScmPo(row, poHasRecordedGrn(row, inventory)) ? (
                           <Button
                             type="button"
                             size="sm"

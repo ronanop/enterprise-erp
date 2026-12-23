@@ -66,6 +66,7 @@ import {
   vendorHasSupplyState,
   vendorLabelWithStates,
   vendorMissingSupplyStateMessage,
+  vendorPickerDetail,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 
@@ -1121,7 +1122,9 @@ export function ProcurementManualCreatePoPage() {
                   const hasState = vendorHasSupplyState(v);
                   return (
                     <option key={v.id} value={v.id} disabled={!hasState}>
-                      {vendorLabelWithStates(v)}
+                      {hasState
+                        ? `${v.label}${vendorPickerDetail(v) ? ` — ${vendorPickerDetail(v)}` : ""}`
+                        : vendorLabelWithStates(v)}
                     </option>
                   );
                 })}

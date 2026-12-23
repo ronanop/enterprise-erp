@@ -60,7 +60,7 @@ import {
   type ScmVendorDispatch,
 } from "@/services/procurement-service";
 import {
-  isIssuedPoAwaitingVendorSend,
+  isIssuedPoReopenable,
   poLifecycleBadgeClass,
   poNeedsDraftWatermark,
   resolvePoLifecycleStatus,
@@ -313,7 +313,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
-  const { canDecideManagement } = useProcurementApprovalAccess();
+  const { canDecideManagement, canDecideAcceptPo } = useProcurementApprovalAccess();
   const [order, setOrder] = useState<ProcOrder | null>(null);
   const [ovfLineDescriptions, setOvfLineDescriptions] = useState<Map<string, string>>(
     () => new Map(),
@@ -1016,19 +1016,25 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
   const canEditDraftPo = Boolean(order && orderStatus === "draft" && editPoHref);
   const canCancelDraftPo = Boolean(order && orderStatus === "draft");
   const canWithdrawPending = Boolean(order && pendingApproval && !isAdmin);
-  const canReopenBeforeVendorSend = Boolean(
-    order &&
-      isIssuedPoAwaitingVendorSend(order) &&
-      (isAdmin || canDecideManagement),
+  const canReopenActor = isAdmin || canDecideManagement || canDecideAcceptPo;
+  const hasRecordedGrn = Boolean(
+    receiptBatches.some(
+      (batch) => String(batch.reversal_status || "posted").toLowerCase() !== "reversed",
+    ) ||
+      (order?.lines || []).some(
+        (ln) => Number(ln.quantity_received) > 0 || Number(ln.last_receipt_qty) > 0,
+      ) ||
+      Number(order?.received_amount) > 0,
+  );
+  const canReopenIssued = Boolean(
+    order && isIssuedPoReopenable(order, hasRecordedGrn) && canReopenActor,
   );
   const canReopenCancelled = Boolean(
-    order &&
-      orderStatus === "cancelled" &&
-      (isAdmin || canDecideManagement),
+    order && orderStatus === "cancelled" && canReopenActor,
   );
   const canReopenPending = Boolean(
     order &&
-      ((pendingApproval && isAdmin) || canReopenBeforeVendorSend || canReopenCancelled),
+      ((pendingApproval && canReopenActor) || canReopenIssued || canReopenCancelled),
   );
   const lineCount = order?.lines?.length ?? 0;
   const orderLines = useMemo(() => {
@@ -1301,7 +1307,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                 Roll back request
               </Button>
             ) : null}
-            {canReopenPending && !showGrnWorkspace ? (
+            {canReopenPending ? (
               <Button
                 type="button"
                 size="sm"
@@ -1446,6 +1452,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                   order={order}
                   isAdmin={isAdmin}
                   onSaved={() => void load()}
+                  canReopen={canReopenIssued}
+                  reopenBusy={rollbackBusy}
+                  onReopen={() => setReopenDialogOpen(true)}
                 />
               ) : null}
 
@@ -2062,10 +2071,10 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           <p>
             {canReopenCancelled
-              ? "This cancelled PO returns to draft for edit. The company PO number stays the same. After you resubmit, it goes to admin (Accept PO) and then Management again."
-              : canReopenBeforeVendorSend
-              ? "This PO is issued but not yet sent to the vendor. Reopening returns it to draft for edit. After you resubmit, it goes to admin (Accept PO) and then Management again. The company PO number does not change. After Send PO to vendor, reopen is not allowed."
-              : "The pending approval request is cancelled. Edit the PO, then resubmit — it goes to admin (Accept PO) and then Management again. The company PO number does not change."}
+              ? "This cancelled PO returns to draft for edit. The company PO number stays the same. After you resubmit, it goes to Accept PO and then Management again."
+              : canReopenIssued
+              ? "This PO has no GRN yet. Reopening returns it to draft for edit. After you resubmit, it goes to Accept PO and then Management again. The company PO number does not change. After the first GRN, reopen is not allowed."
+              : "The pending approval request is cancelled. Edit the PO, then resubmit — it goes to Accept PO and then Management again. The company PO number does not change."}
           </p>
         </div>
       </ConfirmDialog>

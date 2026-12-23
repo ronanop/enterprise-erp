@@ -213,6 +213,45 @@ export function scoreVendorLabelForOem(label: string, oem: string): number {
   return scoreVendorLabelForParty(label, oem);
 }
 
+/** Short address/state line so same-named vendors stay distinguishable. */
+export function vendorPickerDetail(vendor: VendorOption | null | undefined): string {
+  if (!vendor) return "";
+  const states = vendorSupplyStates(vendor);
+  const address = (vendor.address || "").replace(/\s+/g, " ").trim();
+  const shortAddress =
+    address.length > 56 ? `${address.slice(0, 55).trimEnd()}…` : address;
+  return [...states, shortAddress].filter(Boolean).join(" · ");
+}
+
+/** Resolve a plan/PO vendor by id first, then name+state, then name. */
+export function matchVendorForPlanRow(
+  vendors: VendorOption[],
+  input: {
+    vendorId?: string | null;
+    name?: string | null;
+    state?: string | null;
+  },
+): VendorOption | null {
+  const id = (input.vendorId || "").trim();
+  if (id) {
+    const byId = vendors.find((row) => String(row.id) === id);
+    if (byId) return byId;
+  }
+  const name = (input.name || "").trim();
+  if (!name) return null;
+  const needle = name.toLowerCase();
+  const sameName = vendors.filter((row) => row.label.trim().toLowerCase() === needle);
+  const state = normalizeIndianState(input.state).toLowerCase();
+  if (state) {
+    const byState = sameName.find((row) =>
+      vendorSupplyStates(row).some((value) => value.toLowerCase() === state),
+    );
+    if (byState) return byState;
+  }
+  if (sameName.length === 1) return sameName[0];
+  return matchVendorByDistributor(vendors, name);
+}
+
 /**
  * Pick best procurement vendor for a CRM distributor name.
  * Distributor ≡ vendor. OEM / brand must not be passed here.

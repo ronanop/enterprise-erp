@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { formatApiError } from "@/services/api-client";
 import {
+  downloadInvoiceJobSourceDoc,
   downloadInvoiceJobSplitDoc,
   getInvoiceGenerationTask,
   submitInvoiceGenerationTask,
@@ -85,6 +86,29 @@ function formatScmAmount(value: number | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+function sourceDocLabel(entityType: string, category?: string): string {
+  const source =
+    entityType === "purchase_order"
+      ? "PO"
+      : entityType === "ovf"
+        ? "OVF"
+        : entityType === "quote"
+          ? "Quote"
+          : entityType === "opportunity"
+            ? "Opportunity"
+            : entityType.replaceAll("_", " ");
+  const labels: Record<string, string> = {
+    customer_po: "Customer PO",
+    vendor_quote: "Vendor Quote",
+    vendor_invoice: "Vendor invoice",
+    ovf_pdf: "OVF PDF",
+    po_pdf: "PO PDF",
+    other: "Document",
+  };
+  const cat = labels[(category || "other").toLowerCase()] || (category || "Document");
+  return `${source} · ${cat}`;
 }
 
 function scmTotals(task: ProcInvoiceGenerationTask): { qty: number; amount: number } {
@@ -436,6 +460,45 @@ export function InvoiceGenerationTaskDialog({
                   GSTIN {task.vendor_gstin?.trim() || "—"}
                 </p>
               </div>
+              {(task.source_documents || []).length > 0 ? (
+                <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+                  <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    OVF & PO documents
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Files from OVF connect and documents uploaded when the purchase order was created.
+                  </p>
+                  <ul className="space-y-1.5">
+                    {(task.source_documents || []).map((doc) => (
+                      <li key={doc.id} className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs text-foreground" title={doc.file_name}>
+                          {sourceDocLabel(doc.entity_type, doc.category)} · {doc.file_name}
+                        </span>
+                        <button
+                          type="button"
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-primary underline-offset-2 transition-colors duration-200 hover:underline"
+                          disabled={saving}
+                          onClick={() => {
+                            const external = (doc.external_url || "").trim();
+                            if (external) {
+                              window.open(external, "_blank", "noopener,noreferrer");
+                              return;
+                            }
+                            void downloadInvoiceJobSourceDoc(
+                              task.id,
+                              doc.id,
+                              doc.file_name || "document",
+                            );
+                          }}
+                        >
+                          <FileDown className="size-3.5" aria-hidden />
+                          Open
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 {task.ovf_id ? (
                   <Button

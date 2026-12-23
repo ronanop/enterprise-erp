@@ -43,6 +43,7 @@ import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
 import {
   vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
+  vendorPickerDetail,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 
@@ -581,7 +582,9 @@ export function ProcurementInventoryCreatePoPage() {
                   const hasState = vendorHasSupplyState(v);
                   return (
                     <option key={v.id} value={v.id} disabled={!hasState}>
-                      {hasState ? v.label : `${v.label} (State not defined)`}
+                      {hasState
+                        ? `${v.label}${vendorPickerDetail(v) ? ` — ${vendorPickerDetail(v)}` : ""}`
+                        : `${v.label} (State not defined)`}
                     </option>
                   );
                 })}

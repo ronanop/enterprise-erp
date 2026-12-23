@@ -232,9 +232,18 @@ type Props = {
   /** @deprecated Kept optional for callers; correspondence UI is hidden. */
   isAdmin?: boolean;
   onSaved: () => void;
+  canReopen?: boolean;
+  reopenBusy?: boolean;
+  onReopen?: () => void;
 };
 
-export function PoFulfillmentPanel({ order, onSaved }: Props) {
+export function PoFulfillmentPanel({
+  order,
+  onSaved,
+  canReopen = false,
+  reopenBusy = false,
+  onReopen,
+}: Props) {
   const router = useRouter();
   const [state, setState] = useState<ScmFulfillmentState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1004,7 +1013,21 @@ export function PoFulfillmentPanel({ order, onSaved }: Props) {
             </p>
           </div>
         </div>
-        {statusBadge}
+        <div className="flex flex-wrap items-center gap-2">
+          {canReopen && onReopen ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="cursor-pointer transition-colors duration-200"
+              disabled={reopenBusy || busy}
+              onClick={onReopen}
+            >
+              Reopen PO
+            </Button>
+          ) : null}
+          {statusBadge}
+        </div>
       </header>
 
       <div className="space-y-4 p-4 sm:p-5">

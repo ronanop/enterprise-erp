@@ -971,7 +971,9 @@ class ProcInvoiceGenerationTaskResponse(BaseModel):
     vendor_gstin: str | None = None
     ovf_id: UUID | None = None
     ovf_no: str | None = None
+    grn_doc_split_id: UUID | None = None
     document_splits: list["ProcGrnDocSplitResponse"] = Field(default_factory=list)
+    source_documents: list["ScmCommercialAttachmentSummary"] = Field(default_factory=list)
     completed_at: datetime | None = None
     created_at: datetime | None = None
 

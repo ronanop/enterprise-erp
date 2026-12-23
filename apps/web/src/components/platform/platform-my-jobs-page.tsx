@@ -35,6 +35,7 @@ import {
   acceptScmOvfCharges,
   acceptScmOvfHold,
   acceptScmPoApproval,
+  downloadInvoiceJobSplitDoc,
   finalizeScmOrder,
   rejectScmFinalizeApproval,
   rejectScmOvfCharges,
@@ -174,6 +175,31 @@ export function PlatformMyJobsPage() {
         err instanceof Error && err.message.trim()
           ? err.message
           : "Failed to download GRN PDF",
+      );
+    } finally {
+      setPdfBusyKey(null);
+    }
+  }
+
+  async function onDownloadVendorInvoice(job: PlatformMyJobRow, index = 0) {
+    if (!job.invoiceTaskId || !job.vendorInvoiceSplitId) return;
+    const key = `vinv-${job.id}-${index}`;
+    setPdfBusyKey(key);
+    setPdfError(null);
+    try {
+      const name = job.vendorInvoiceFileNames?.[index] || "vendor-invoice";
+      await downloadInvoiceJobSplitDoc(
+        job.invoiceTaskId,
+        job.vendorInvoiceSplitId,
+        "invoice",
+        name,
+        index,
+      );
+    } catch (err) {
+      setPdfError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "Failed to download vendor invoice",
       );
     } finally {
       setPdfBusyKey(null);
@@ -727,6 +753,11 @@ export function PlatformMyJobsPage() {
                           >
                             <td className="px-4 py-3 font-medium text-foreground sm:px-5">
                               <div>{job.title}</div>
+                              {job.vendorInvoiceNumber ? (
+                                <p className="mt-0.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                                  Vendor invoice {job.vendorInvoiceNumber}
+                                </p>
+                              ) : null}
                               {job.requestedByName ? (
                                 <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
                                   Requested by {job.requestedByName}
@@ -806,6 +837,29 @@ export function PlatformMyJobsPage() {
                                         {grnBusy ? "GRN…" : "GRN PDF"}
                                       </Button>
                                     ) : null}
+                                    {(job.vendorInvoiceFileNames || []).map((name, index) => {
+                                      const busy = pdfBusyKey === `vinv-${job.id}-${index}`;
+                                      return (
+                                        <Button
+                                          key={`${job.id}-vinv-${index}`}
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-200"
+                                          disabled={Boolean(pdfBusyKey)}
+                                          title={name || "Vendor invoice from procurement"}
+                                          aria-label={name || "Download vendor invoice"}
+                                          onClick={() => void onDownloadVendorInvoice(job, index)}
+                                        >
+                                          <FileDown className="size-3.5" aria-hidden />
+                                          {busy
+                                            ? "Invoice…"
+                                            : (job.vendorInvoiceFileNames || []).length > 1
+                                              ? `Invoice ${index + 1}`
+                                              : "Vendor invoice"}
+                                        </Button>
+                                      );
+                                    })}
                                   </span>
                                 ) : null}
                               </div>

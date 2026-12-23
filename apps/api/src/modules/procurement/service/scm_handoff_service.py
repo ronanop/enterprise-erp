@@ -2960,43 +2960,70 @@ class ScmHandoffService:
             workflow_status=WorkflowStatus.CANCELLED.value,
         )
 
-    def _is_issued_unsent_po(self, order: ProcOrderHeader) -> bool:
-        """Issued PO that has not yet been marked sent to the vendor."""
-        if order.status != OrderStatus.SENT.value:
+    def _order_has_recorded_grn(self, order: ProcOrderHeader) -> bool:
+        """True once any non-reversed GRN receipt batch exists for this PO."""
+        stmt = (
+            select(ProcOrderReceiptBatch.id)
+            .where(
+                ProcOrderReceiptBatch.order_header_id == order.id,
+                ProcOrderReceiptBatch.is_deleted.is_(False),
+                func.lower(func.coalesce(ProcOrderReceiptBatch.reversal_status, "posted"))
+                != "reversed",
+            )
+            .limit(1)
+        )
+        return self._db.scalar(stmt) is not None
+
+    def _is_issued_without_grn(self, order: ProcOrderHeader) -> bool:
+        """Issued / open PO that has not recorded a GRN yet (dispatch wave alone does not count)."""
+        status = (order.status or "").strip().lower()
+        if status in {
+            OrderStatus.PARTIALLY_RECEIVED.value,
+            OrderStatus.RECEIVED.value,
+            OrderStatus.CLOSED.value,
+        }:
             return False
-        if getattr(order, "po_sent_to_vendor_at", None) is not None:
+        if status not in {
+            OrderStatus.SENT.value,
+            OrderStatus.APPROVED.value,
+            "ordered",
+        }:
             return False
-        stage = (getattr(order, "fulfillment_stage", None) or "").strip().lower()
-        return stage in {"", "awaiting_vendor_send"}
+        return not self._order_has_recorded_grn(order)
+
+    def _can_reopen_actor(self, ctx: TenantContext) -> bool:
+        """Module admin, Accept PO (manager), or Management step owners."""
+        return self._approvers.can_decide_stage(
+            ctx, "accept_po"
+        ) or self._approvers.can_decide_stage(ctx, "management")
 
     def reopen_finalize_approval(
         self, ctx: TenantContext, order_id: UUID
     ) -> ProcOrderHeader:
-        """Admin/Management reopen: pending, cancelled, or issued PO not yet sent to vendor."""
+        """Accept PO / Management / admin: pending, cancelled, or issued PO with no GRN."""
         order = self._order_service.get_order(ctx, order_id)
         if not self._is_scm_finalizable(order):
             raise InvalidDocumentState(
                 "Only CRM OVF or inventory-initiated POs can be reopened for edit"
             )
         pending = order.status == OrderStatus.SUBMITTED.value
-        issued_unsent = self._is_issued_unsent_po(order)
+        issued_open = self._is_issued_without_grn(order)
         cancelled = order.status == OrderStatus.CANCELLED.value
-        if not pending and not issued_unsent and not cancelled:
-            if getattr(order, "po_sent_to_vendor_at", None) is not None:
+        if not pending and not issued_open and not cancelled:
+            if self._order_has_recorded_grn(order):
                 raise InvalidDocumentState(
-                    "This PO was already sent to the vendor and cannot be reopened"
+                    "This PO already has a GRN and cannot be reopened"
                 )
             raise InvalidDocumentState(
-                "Only a pending approval request, a cancelled PO, or an issued PO not yet sent to the vendor can be reopened"
+                "Only a pending approval request, a cancelled PO, or an issued PO with no GRN can be reopened"
             )
-        if pending:
-            stage = getattr(order, "scm_approval_stage", None) or "accept_po"
-            self._ensure_can_decide_stage(ctx, stage)
-        else:
-            # Cancelled or issued-unsent: only module admin or Management may reopen.
-            if not self._approvers.can_decide_stage(ctx, "management"):
+        if not self._can_reopen_actor(ctx):
+            if pending:
+                stage = getattr(order, "scm_approval_stage", None) or "accept_po"
+                self._ensure_can_decide_stage(ctx, stage)
+            else:
                 raise ForbiddenException(
-                    "Only admin or Management can reopen this purchase order"
+                    "Only Accept PO, Management, or admin can reopen this purchase order"
                 )
         # Always restart Accept PO → Management after the PO is re-edited.
         return self._return_submitted_po_to_draft(
@@ -3890,6 +3917,17 @@ class ScmHandoffService:
                     docs.extend(self.list_opportunity_service_attachments(ctx, source_id))
                 else:
                     docs.extend(self.list_ovf_attachments(ctx, source_id))
+            except Exception:
+                pass
+        for linked in getattr(order, "linked_ovf_ids", None) or []:
+            try:
+                linked_id = linked if isinstance(linked, UUID) else UUID(str(linked))
+            except (TypeError, ValueError):
+                continue
+            if source_id is not None and linked_id == source_id:
+                continue
+            try:
+                docs.extend(self.list_ovf_attachments(ctx, linked_id))
             except Exception:
                 pass
         docs.extend(self.list_po_attachments(ctx, order_id))

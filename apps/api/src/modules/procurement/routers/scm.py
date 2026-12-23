@@ -1178,7 +1178,7 @@ def list_invoice_generation_tasks(
         message="Invoice generation tasks retrieved",
         data=[
             ProcInvoiceGenerationTaskResponse.model_validate(payload)
-            for payload in service.serialize_many(ctx, rows)
+            for payload in service.serialize_many(ctx, rows, lite=True)
         ],
     )
 
@@ -1194,6 +1194,7 @@ def list_my_invoice_generation_tasks(
 ) -> APIResponse[list[ProcInvoiceGenerationTaskResponse]]:
     service = ProcInvoiceGenerationTaskService(db)
     rows = service.list_my_tasks(ctx, status=status)
+    db.commit()
     return APIResponse(
         message="Invoice generation tasks retrieved",
         data=[
@@ -1259,6 +1260,50 @@ def get_invoice_generation_task(
     return APIResponse(
         message="Invoice generation task retrieved",
         data=ProcInvoiceGenerationTaskResponse.model_validate(service.serialize(ctx, row)),
+    )
+
+
+@scm_router.get("/invoice-generation-tasks/{task_id}/source-documents/{attachment_id}")
+def download_invoice_job_source_document(
+    task_id: UUID,
+    attachment_id: UUID,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+    download: Annotated[bool, Query(description="Force download instead of inline view")] = True,
+):
+    from io import BytesIO
+
+    from fastapi.responses import StreamingResponse
+    from shared.upload_safety import content_disposition_type
+
+    path, file_name, content_type, external_url, content = ProcInvoiceGenerationTaskService(
+        db
+    ).source_attachment(ctx, task_id, attachment_id)
+    if external_url:
+        return RedirectResponse(url=external_url, status_code=status.HTTP_302_FOUND)
+    media = content_type or "application/octet-stream"
+    disposition = (
+        "attachment"
+        if download
+        else content_disposition_type(file_name, content_type)
+    )
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if content is not None:
+        return StreamingResponse(
+            BytesIO(content),
+            media_type=media,
+            headers={
+                **headers,
+                "Content-Disposition": f'{disposition}; filename="{file_name}"',
+            },
+        )
+    assert path is not None
+    return FileResponse(
+        path=path,
+        filename=file_name,
+        media_type=media,
+        content_disposition_type=disposition,
+        headers=headers,
     )
 
 

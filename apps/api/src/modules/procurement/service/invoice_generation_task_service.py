@@ -110,8 +110,6 @@ class ProcInvoiceGenerationTaskService:
         override_grn = (grn_number or "").strip()
         batch_grn = (batch.grn_number or order.current_grn_number or "").strip()
         grn_label = (override_grn or batch_grn)[:80]
-        # Always title on the PO — My Jobs must not look like a single GRN wave.
-        title = f"Invoice generation · {po_number or grn_label or 'Billing'}"
         summary = (items_summary or "").strip()[:500]
         vendor = (vendor_name or "").strip()[:255]
         customer = (customer_name or "").strip()[:255]
@@ -130,123 +128,32 @@ class ProcInvoiceGenerationTaskService:
             if billing_amount is not None and float(billing_amount) >= 0
             else None
         )
-        if bill_qty is None and summary:
-            # Fallback: sum "(qty)" groups from items_summary when client omitted totals.
-            parsed = [
-                float(m)
-                for m in re.findall(r"\((\d+(?:\.\d+)?)\)", summary)
-                if float(m) > 0
-            ]
-            if parsed:
-                bill_qty = round(sum(parsed), 4)
-        scm_qty, scm_amt = self.billing_totals_for_batch(
+        specs = self._item_job_specs(
             ctx,
-            order_id=order_id,
+            order,
             receipt_batch_id=receipt_batch_id,
+            po_number=po_number,
+            grn_label=grn_label,
+            fallback_summary=summary,
+            fallback_qty=bill_qty,
+            fallback_amount=bill_amt,
         )
-        if (bill_qty is None or bill_qty <= 0) and scm_qty > 1e-9:
-            bill_qty = scm_qty
-            if bill_amt is None or bill_amt <= 0:
-                bill_amt = scm_amt
-        if bill_qty is not None and (bill_amt is None or bill_amt <= 0):
-            if scm_amt > 0 and bill_qty > 0 and scm_qty > 1e-9:
-                # Scale batch estimate when selection qty differs from full GRN bill qty.
-                bill_amt = round(scm_amt * (bill_qty / scm_qty), 2)
-            if bill_amt is None or bill_amt <= 0:
-                # Estimate from PO line unit cost × selected qty.
-                active_lines = [
-                    ln
-                    for ln in (order.lines or [])
-                    if not getattr(ln, "is_deleted", False)
-                ]
-                if active_lines:
-                    ordered = sum(float(getattr(ln, "quantity", 0) or 0) for ln in active_lines)
-                    line_total = sum(
-                        float(getattr(ln, "line_total", 0) or 0) for ln in active_lines
-                    )
-                    unit = (line_total / ordered) if ordered > 1e-9 else float(
-                        getattr(active_lines[0], "unit_cost", 0) or 0
-                    )
-                    bill_amt = round(float(bill_qty) * unit, 2)
-
         created: list[ProcInvoiceGenerationTask] = []
         newly_created: list[ProcInvoiceGenerationTask] = []
-        now = datetime.now(timezone.utc)
         for user_id in owner_ids:
-            # One My Jobs row per billing selection: drop other pending jobs on this PO.
-            for other in self._repo.list_pending_for_order_assignee(
+            rows, born = self._sync_split_jobs(
                 ctx,
-                order_header_id=order_id,
-                assigned_user_id=user_id,
-            ):
-                if other.receipt_batch_id == receipt_batch_id:
-                    continue
-                other.is_deleted = True
-                other.deleted_at = now
-                other.deleted_by = ctx.user_id
-                other.updated_by = ctx.user_id
-
-            # Unique (tenant, batch, assignee) among active rows.
-            # Reuse pending; reopen completed so re-billing from stock reaches My Jobs.
-            existing = self._repo.find_for_batch_assignee(
-                ctx,
+                order=order,
                 receipt_batch_id=receipt_batch_id,
                 assigned_user_id=user_id,
+                specs=specs,
+                vendor=vendor,
+                customer=customer,
+                grn_label=grn_label,
+                po_number=po_number,
             )
-            if existing is not None:
-                existing.title = title
-                existing.grn_number = grn_label
-                existing.purchase_order_number = po_number[:100]
-                existing.vendor_name = vendor
-                existing.customer_name = customer
-                existing.items_summary = summary
-                existing.requested_by = ctx.user_id
-                existing.updated_by = ctx.user_id
-                if bill_qty is not None:
-                    existing.invoice_quantity = bill_qty
-                if bill_amt is not None:
-                    existing.invoice_amount = bill_amt
-                if existing.status == "pending":
-                    created.append(existing)
-                    continue
-                existing.status = "pending"
-                existing.invoice_number = None
-                existing.invoice_date = None
-                if bill_qty is None:
-                    existing.invoice_quantity = None
-                if bill_amt is None:
-                    existing.invoice_amount = None
-                existing.completed_at = None
-                existing.completed_by = None
-                created.append(existing)
-                newly_created.append(existing)
-                continue
-            short = str(uuid4()).replace("-", "")[:8].upper()
-            row = ProcInvoiceGenerationTask(
-                id=uuid4(),
-                tenant_id=ctx.tenant_id,
-                company_id=company_id,
-                branch_id=branch_id,
-                task_code=f"INV-{short}",
-                title=title,
-                status="pending",
-                order_header_id=order_id,
-                receipt_batch_id=receipt_batch_id,
-                grn_number=grn_label,
-                purchase_order_number=po_number[:100],
-                vendor_name=vendor,
-                customer_name=customer,
-                items_summary=summary,
-                assigned_user_id=user_id,
-                requested_by=ctx.user_id,
-                invoice_quantity=bill_qty,
-                invoice_amount=bill_amt,
-                created_by=ctx.user_id,
-                updated_by=ctx.user_id,
-            )
-            saved = self._repo.add(row)
-            created.append(saved)
-            newly_created.append(saved)
+            created.extend(rows)
+            newly_created.extend(born)
 
         if newly_created:
             self._notify_assignees(
@@ -256,6 +163,233 @@ class ProcInvoiceGenerationTaskService:
                 po_number=po_number,
             )
         return created
+
+    def _item_job_specs(
+        self,
+        ctx: TenantContext,
+        order: ProcOrderHeader,
+        *,
+        receipt_batch_id: UUID,
+        po_number: str,
+        grn_label: str,
+        fallback_summary: str,
+        fallback_qty: float | None,
+        fallback_amount: float | None,
+    ) -> list[dict]:
+        from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+
+        po_label = po_number or grn_label or "Billing"
+        lines = {
+            ln.id: ln
+            for ln in (order.lines or [])
+            if not getattr(ln, "is_deleted", False)
+        }
+        fulfillment = ScmFulfillmentService(self._db)
+        splits = fulfillment.list_doc_splits(
+            order_header_id=order.id,
+            receipt_batch_id=receipt_batch_id,
+        )
+        if not splits:
+            order_splits = fulfillment.list_doc_splits(order_header_id=order.id)
+            splits = [
+                row
+                for row in order_splits
+                if row.receipt_batch_id is None or row.receipt_batch_id == receipt_batch_id
+            ] or order_splits
+        if not splits:
+            qty = fallback_qty
+            amt = fallback_amount
+            if qty is None and fallback_summary:
+                parsed = [
+                    float(m)
+                    for m in re.findall(r"\((\d+(?:\.\d+)?)\)", fallback_summary)
+                    if float(m) > 0
+                ]
+                if parsed:
+                    qty = round(sum(parsed), 4)
+            scm_qty, scm_amt = self.billing_totals_for_batch(
+                ctx,
+                order_id=order.id,
+                receipt_batch_id=receipt_batch_id,
+            )
+            if (qty is None or qty <= 0) and scm_qty > 1e-9:
+                qty = scm_qty
+                if amt is None or amt <= 0:
+                    amt = scm_amt
+            if qty is not None and (amt is None or amt <= 0) and scm_amt > 0 and scm_qty > 1e-9:
+                amt = round(scm_amt * (float(qty) / scm_qty), 2)
+            return [
+                {
+                    "split_id": None,
+                    "title": f"Invoice generation · {po_label}"[:255],
+                    "summary": (fallback_summary or "")[:500],
+                    "qty": qty,
+                    "amt": amt,
+                }
+            ]
+
+        specs: list[dict] = []
+        for split in splits:
+            line = lines.get(split.order_line_id)
+            name = (
+                (getattr(line, "product_name", None) or getattr(line, "product_code", None) or "")
+                if line is not None
+                else ""
+            ).strip() or "Item"
+            qty = float(split.quantity or 0)
+            amt = None
+            if line is not None:
+                ordered = float(getattr(line, "quantity", 0) or 0)
+                line_total = float(getattr(line, "line_total", 0) or 0)
+                unit = (
+                    (line_total / ordered)
+                    if ordered > 1e-9
+                    else float(getattr(line, "unit_cost", 0) or 0)
+                )
+                if qty > 0 and unit > 0:
+                    amt = round(qty * unit, 2)
+            summary = f"{name} ({qty:g})"[:500]
+            title = f"Invoice generation · {po_label} · {name}"[:255]
+            specs.append(
+                {
+                    "split_id": split.id,
+                    "title": title,
+                    "summary": summary,
+                    "qty": qty if qty > 0 else None,
+                    "amt": amt,
+                }
+            )
+        return specs or [
+            {
+                "split_id": None,
+                "title": f"Invoice generation · {po_label}"[:255],
+                "summary": (fallback_summary or "")[:500],
+                "qty": fallback_qty,
+                "amt": fallback_amount,
+            }
+        ]
+
+    def _apply_item_job_fields(
+        self,
+        row: ProcInvoiceGenerationTask,
+        spec: dict,
+        *,
+        vendor: str,
+        customer: str,
+        grn_label: str,
+        po_number: str,
+        user_id: UUID | None,
+    ) -> None:
+        row.title = spec["title"]
+        row.grn_doc_split_id = spec["split_id"]
+        row.grn_number = grn_label
+        row.purchase_order_number = po_number[:100]
+        row.vendor_name = vendor
+        row.customer_name = customer
+        row.items_summary = spec["summary"]
+        row.requested_by = user_id
+        row.updated_by = user_id
+        if spec["qty"] is not None:
+            row.invoice_quantity = spec["qty"]
+        if spec["amt"] is not None:
+            row.invoice_amount = spec["amt"]
+
+    def _sync_split_jobs(
+        self,
+        ctx: TenantContext,
+        *,
+        order: ProcOrderHeader,
+        receipt_batch_id: UUID,
+        assigned_user_id: UUID,
+        specs: list[dict],
+        vendor: str,
+        customer: str,
+        grn_label: str,
+        po_number: str,
+    ) -> tuple[list[ProcInvoiceGenerationTask], list[ProcInvoiceGenerationTask]]:
+        """One pending My Jobs row per GRN item split. Never reuse a claimed row."""
+        existing_rows = [
+            row
+            for row in self._repo.list_for_batch(ctx, receipt_batch_id=receipt_batch_id)
+            if row.assigned_user_id == assigned_user_id and row.status == "pending"
+        ]
+        by_split: dict[UUID, ProcInvoiceGenerationTask] = {}
+        unmatched: list[ProcInvoiceGenerationTask] = []
+        for row in existing_rows:
+            sid = getattr(row, "grn_doc_split_id", None)
+            if sid is not None:
+                by_split[sid] = row
+            else:
+                unmatched.append(row)
+        used: set[UUID] = set()
+        keep_split_ids = {spec["split_id"] for spec in specs if spec["split_id"] is not None}
+        created: list[ProcInvoiceGenerationTask] = []
+        newly_created: list[ProcInvoiceGenerationTask] = []
+        for spec in specs:
+            sid = spec["split_id"]
+            row = by_split.get(sid) if sid is not None else None
+            if row is None and unmatched:
+                row = unmatched.pop(0)
+            if row is not None and row.id in used:
+                row = None
+            if row is not None:
+                used.add(row.id)
+                self._apply_item_job_fields(
+                    row,
+                    spec,
+                    vendor=vendor,
+                    customer=customer,
+                    grn_label=grn_label,
+                    po_number=po_number,
+                    user_id=ctx.user_id,
+                )
+                if sid is not None:
+                    by_split[sid] = row
+                created.append(row)
+                self._db.flush()
+                continue
+            short = str(uuid4()).replace("-", "")[:8].upper()
+            saved = self._repo.add(
+                ProcInvoiceGenerationTask(
+                    id=uuid4(),
+                    tenant_id=ctx.tenant_id,
+                    company_id=order.company_id,
+                    branch_id=order.branch_id,
+                    task_code=f"INV-{short}",
+                    title=spec["title"],
+                    status="pending",
+                    order_header_id=order.id,
+                    receipt_batch_id=receipt_batch_id,
+                    grn_doc_split_id=sid,
+                    grn_number=grn_label,
+                    purchase_order_number=po_number[:100],
+                    vendor_name=vendor,
+                    customer_name=customer,
+                    items_summary=spec["summary"],
+                    assigned_user_id=assigned_user_id,
+                    requested_by=ctx.user_id,
+                    invoice_quantity=spec["qty"],
+                    invoice_amount=spec["amt"],
+                    created_by=ctx.user_id,
+                    updated_by=ctx.user_id,
+                )
+            )
+            used.add(saved.id)
+            if sid is not None:
+                by_split[sid] = saved
+            created.append(saved)
+            newly_created.append(saved)
+        now = datetime.now(timezone.utc)
+        if keep_split_ids:
+            for row in existing_rows:
+                if row.id in used:
+                    continue
+                if row.grn_doc_split_id and row.grn_doc_split_id not in keep_split_ids:
+                    row.is_deleted = True
+                    row.deleted_at = now
+                    row.deleted_by = ctx.user_id
+                    row.updated_by = ctx.user_id
+        return created, newly_created
 
     def _po_print_email_attachments(
         self, ctx: TenantContext, order_id: UUID
@@ -337,7 +471,57 @@ class ProcInvoiceGenerationTaskService:
     ) -> list[ProcInvoiceGenerationTask]:
         if ctx.user_id is None:
             return []
-        return self._repo.list_for_assignee(ctx, user_id=ctx.user_id, status=status)
+        rows = self._repo.list_for_assignee(ctx, user_id=ctx.user_id, status=status)
+        if status == "pending" and self._expand_pending_item_jobs(ctx, rows):
+            self._db.flush()
+            return self._repo.list_for_assignee(ctx, user_id=ctx.user_id, status=status)
+        return rows
+
+    def _expand_pending_item_jobs(
+        self,
+        ctx: TenantContext,
+        rows: list[ProcInvoiceGenerationTask],
+    ) -> bool:
+        changed = False
+        seen: set[tuple[UUID, UUID, UUID]] = set()
+        for row in rows:
+            key = (row.order_header_id, row.receipt_batch_id, row.assigned_user_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            order = self._db.scalars(
+                select(ProcOrderHeader)
+                .where(ProcOrderHeader.id == row.order_header_id)
+                .options(selectinload(ProcOrderHeader.lines))
+            ).first()
+            if order is None:
+                continue
+            specs = self._item_job_specs(
+                ctx,
+                order,
+                receipt_batch_id=row.receipt_batch_id,
+                po_number=row.purchase_order_number or "",
+                grn_label=row.grn_number or "",
+                fallback_summary=row.items_summary or "",
+                fallback_qty=float(row.invoice_quantity) if row.invoice_quantity is not None else None,
+                fallback_amount=float(row.invoice_amount) if row.invoice_amount is not None else None,
+            )
+            if len(specs) <= 1:
+                continue
+            synced, born = self._sync_split_jobs(
+                ctx,
+                order=order,
+                receipt_batch_id=row.receipt_batch_id,
+                assigned_user_id=row.assigned_user_id,
+                specs=specs,
+                vendor=row.vendor_name or "",
+                customer=row.customer_name or "",
+                grn_label=row.grn_number or "",
+                po_number=row.purchase_order_number or "",
+            )
+            if born or len(synced) > 1:
+                changed = True
+        return changed
 
     def get_for_actor(
         self, ctx: TenantContext, task_id: UUID
@@ -491,32 +675,150 @@ class ProcInvoiceGenerationTaskService:
 
         return round(qty_total, 4), round(amount_total, 4)
 
+    def list_source_documents(self, ctx: TenantContext, order_id: UUID) -> list[dict]:
+        """OVF-connect files plus documents uploaded while creating the PO."""
+        from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
+        from modules.procurement.service.scm_handoff_service import ScmHandoffService
+
+        order = self._db.get(ProcOrderHeader, order_id)
+        if order is None or order.is_deleted or order.tenant_id != ctx.tenant_id:
+            return []
+        filters: list[tuple[str, UUID]] = [
+            (ScmHandoffService.PO_ATTACHMENT_ENTITY, order_id),
+        ]
+        source_module = (getattr(order, "source_module", None) or "").strip().lower()
+        source_type = (getattr(order, "source_document_type", None) or "").strip().lower()
+        source_id = getattr(order, "source_document_id", None)
+        if source_module == "crm" and source_id is not None:
+            if source_type in {"ovf", ""}:
+                filters.append((ScmHandoffService.OVF_ATTACHMENT_ENTITY, source_id))
+            elif source_type in {"opportunity", "opportunity_service"}:
+                filters.append(("opportunity", source_id))
+        for linked in getattr(order, "linked_ovf_ids", None) or []:
+            try:
+                linked_id = linked if isinstance(linked, UUID) else UUID(str(linked))
+            except (TypeError, ValueError):
+                continue
+            pair = (ScmHandoffService.OVF_ATTACHMENT_ENTITY, linked_id)
+            if pair not in filters:
+                filters.append(pair)
+        rows = ProcurementCrmAdapter(self._db).list_attachments(
+            ctx,
+            entity_filters=filters,
+        )
+        seen: set[UUID] = set()
+        out: list[dict] = []
+        for row in rows:
+            if row.id in seen:
+                continue
+            seen.add(row.id)
+            out.append(ScmHandoffService._attachment_summary(row))
+        return out
+
+    def source_attachment(
+        self,
+        ctx: TenantContext,
+        task_id: UUID,
+        attachment_id: UUID,
+    ) -> tuple:
+        """(path, file_name, content_type, external_url, content) for a source doc."""
+        from pathlib import Path
+
+        from core import object_storage
+        from core.config import settings
+        from modules.procurement.adapters.crm_adapter import ProcurementCrmAdapter
+
+        task = self.get_for_actor(ctx, task_id)
+        allowed = {doc["id"] for doc in self.list_source_documents(ctx, task.order_header_id)}
+        if attachment_id not in allowed:
+            raise NotFoundException("Attachment not found")
+        row = ProcurementCrmAdapter(self._db).get_attachment(ctx, attachment_id)
+        if row is None:
+            raise NotFoundException("Attachment not found")
+        stored = (row.file_path or "").strip()
+        source = (getattr(row, "source", None) or "upload").strip().lower()
+        if source != "upload" or stored.lower().startswith(("http://", "https://")):
+            if not stored.lower().startswith(("http://", "https://")):
+                raise NotFoundException("Attachment link is missing")
+            return None, row.file_name, row.content_type, stored, None
+        if object_storage.is_object_uri(stored):
+            try:
+                content = object_storage.get_bytes(stored)
+            except Exception as exc:  # noqa: BLE001
+                raise NotFoundException("Attachment file is missing in object storage") from exc
+            return None, row.file_name, row.content_type, None, content
+        path = Path(stored)
+        if not path.is_file():
+            candidate = settings.resolved_crm_upload_root / path.name
+            if candidate.is_file():
+                path = candidate
+            else:
+                raise NotFoundException("Attachment file is missing on disk")
+        return path, row.file_name, row.content_type, None, None
+
     def serialize(
         self,
         ctx: TenantContext,
         row: ProcInvoiceGenerationTask,
         *,
         requester_names: dict[UUID, str] | None = None,
+        lite: bool = False,
     ) -> dict:
-        suggested_qty, suggested_amount = self.billing_totals_for_batch(
-            ctx,
-            order_id=row.order_header_id,
-            receipt_batch_id=row.receipt_batch_id,
-        )
-        # Stock/partial billing stores selection totals on the task while pending
-        # (GRN batch billing_quantity is often 0 for receive-into-stock waves).
         draft_qty = (
             float(row.invoice_quantity) if row.invoice_quantity is not None else None
         )
         draft_amt = float(row.invoice_amount) if row.invoice_amount is not None else None
-        if suggested_qty <= 1e-9 and draft_qty is not None and draft_qty > 0:
-            suggested_qty = draft_qty
-        if suggested_amount <= 1e-9 and draft_amt is not None and draft_amt > 0:
-            suggested_amount = draft_amt
         requester_id = getattr(row, "requested_by", None) or getattr(row, "created_by", None)
         names = requester_names
         if names is None and requester_id is not None:
             names = self._resolve_user_names(ctx.tenant_id, {requester_id})
+        if lite:
+            return {
+                "id": row.id,
+                "task_code": row.task_code,
+                "title": row.title,
+                "status": row.status,
+                "order_header_id": row.order_header_id,
+                "receipt_batch_id": row.receipt_batch_id,
+                "grn_doc_split_id": getattr(row, "grn_doc_split_id", None),
+                "grn_number": row.grn_number or "",
+                "purchase_order_number": row.purchase_order_number or "",
+                "vendor_name": row.vendor_name or "",
+                "customer_name": row.customer_name or "",
+                "items_summary": row.items_summary or "",
+                "assigned_user_id": row.assigned_user_id,
+                "company_id": row.company_id,
+                "branch_id": row.branch_id,
+                "requested_by_id": requester_id,
+                "requested_by_name": (names or {}).get(requester_id) if requester_id else None,
+                "invoice_number": row.invoice_number,
+                "invoice_date": row.invoice_date,
+                "invoice_quantity": draft_qty,
+                "invoice_amount": draft_amt,
+                "suggested_quantity": draft_qty,
+                "suggested_amount": draft_amt,
+                "vendor_gstin": None,
+                "ovf_id": None,
+                "ovf_no": None,
+                "document_splits": [],
+                "source_documents": [],
+                "completed_at": row.completed_at,
+                "created_at": row.created_at,
+            }
+        split_id = getattr(row, "grn_doc_split_id", None)
+        if split_id is not None and draft_qty is not None and draft_qty > 0:
+            suggested_qty = draft_qty
+            suggested_amount = draft_amt if draft_amt is not None else 0.0
+        else:
+            suggested_qty, suggested_amount = self.billing_totals_for_batch(
+                ctx,
+                order_id=row.order_header_id,
+                receipt_batch_id=row.receipt_batch_id,
+            )
+            if suggested_qty <= 1e-9 and draft_qty is not None and draft_qty > 0:
+                suggested_qty = draft_qty
+            if suggested_amount <= 1e-9 and draft_amt is not None and draft_amt > 0:
+                suggested_amount = draft_amt
         order = self._db.get(ProcOrderHeader, row.order_header_id)
         ovf_id = None
         ovf_no = None
@@ -529,34 +831,45 @@ class ProcInvoiceGenerationTaskService:
             ):
                 ovf_id = order.source_document_id
                 ovf_no = getattr(order, "ovf_no", None)
-            try:
-                from modules.procurement.service.vendor_snapshot import vendor_print_fields
+            if not lite:
+                try:
+                    from modules.procurement.service.vendor_snapshot import vendor_print_fields
 
-                snap = vendor_print_fields(
-                    ProcurementMasterDataAdapter(self._db).get_vendor(ctx, order.vendor_id)
+                    snap = vendor_print_fields(
+                        ProcurementMasterDataAdapter(self._db).get_vendor(ctx, order.vendor_id)
+                    )
+                    vendor_name = vendor_name or (snap.get("vendor_name") or "")
+                    vendor_gstin = snap.get("vendor_gstin")
+                except Exception:
+                    pass
+        splits_payload: list[dict] = []
+        if not lite:
+            order_lines = self._db.scalars(
+                select(ProcOrderLine).where(
+                    ProcOrderLine.order_header_id == row.order_header_id,
+                    ProcOrderLine.is_deleted.is_(False),
                 )
-                vendor_name = vendor_name or (snap.get("vendor_name") or "")
-                vendor_gstin = snap.get("vendor_gstin")
-            except Exception:
-                pass
-        order_lines = self._db.scalars(
-            select(ProcOrderLine).where(
-                ProcOrderLine.order_header_id == row.order_header_id,
-                ProcOrderLine.is_deleted.is_(False),
-            )
-        ).all()
-        line_names = {
-            ln.id: (ln.product_name or ln.product_code) for ln in order_lines
-        }
-        from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
+            ).all()
+            line_names = {
+                ln.id: (ln.product_name or ln.product_code) for ln in order_lines
+            }
+            from modules.procurement.service.scm_fulfillment_service import ScmFulfillmentService
 
-        fulfillment = ScmFulfillmentService(self._db)
-        splits = fulfillment.list_doc_splits(
-            order_header_id=row.order_header_id,
-            receipt_batch_id=row.receipt_batch_id,
-        )
-        if not splits:
-            splits = fulfillment.list_doc_splits(order_header_id=row.order_header_id)
+            fulfillment = ScmFulfillmentService(self._db)
+            splits = fulfillment.list_doc_splits(
+                order_header_id=row.order_header_id,
+                receipt_batch_id=row.receipt_batch_id,
+            )
+            if not splits:
+                splits = fulfillment.list_doc_splits(order_header_id=row.order_header_id)
+            splits_payload = [
+                fulfillment.serialize_doc_split(
+                    split, product_name=line_names.get(split.order_line_id)
+                )
+                for split in splits
+                if split_id is None or split.id == split_id
+            ]
+        source_documents = self.list_source_documents(ctx, row.order_header_id)
         return {
             "id": row.id,
             "task_code": row.task_code,
@@ -583,12 +896,9 @@ class ProcInvoiceGenerationTaskService:
             "vendor_gstin": vendor_gstin,
             "ovf_id": ovf_id,
             "ovf_no": ovf_no,
-            "document_splits": [
-                fulfillment.serialize_doc_split(
-                    split, product_name=line_names.get(split.order_line_id)
-                )
-                for split in splits
-            ],
+            "grn_doc_split_id": split_id,
+            "document_splits": splits_payload,
+            "source_documents": source_documents,
             "completed_at": row.completed_at,
             "created_at": row.created_at,
         }
@@ -632,7 +942,11 @@ class ProcInvoiceGenerationTaskService:
         return name, raw
 
     def serialize_many(
-        self, ctx: TenantContext, rows: list[ProcInvoiceGenerationTask]
+        self,
+        ctx: TenantContext,
+        rows: list[ProcInvoiceGenerationTask],
+        *,
+        lite: bool = False,
     ) -> list[dict]:
         requester_ids: set[UUID] = set()
         for row in rows:
@@ -640,7 +954,9 @@ class ProcInvoiceGenerationTaskService:
             if rid is not None:
                 requester_ids.add(rid)
         names = self._resolve_user_names(ctx.tenant_id, requester_ids)
-        return [self.serialize(ctx, row, requester_names=names) for row in rows]
+        return [
+            self.serialize(ctx, row, requester_names=names, lite=lite) for row in rows
+        ]
 
     def _store_billing_split_docs(
         self,
@@ -661,6 +977,11 @@ class ProcInvoiceGenerationTaskService:
             expected = fulfillment.list_doc_splits(order_header_id=task.order_header_id)
         if not expected:
             raise ConflictException("No GRN quantity splits found for this invoice job")
+        scoped = getattr(task, "grn_doc_split_id", None)
+        if scoped is not None:
+            expected = [row for row in expected if row.id == scoped]
+            if not expected:
+                raise ConflictException("Document split not found for this invoice job")
         by_id = {row.id: row for row in expected}
         seen: set[UUID] = set()
         numbers: list[str] = []
@@ -775,13 +1096,25 @@ class ProcInvoiceGenerationTaskService:
                 raise ConflictException("Invoice document attachment is required")
             first_raw = raw
 
-        scm_qty, scm_amount = self.billing_totals_for_batch(
-            ctx,
-            order_id=task.order_header_id,
-            receipt_batch_id=task.receipt_batch_id,
-        )
-        qty = scm_qty if scm_qty > 0 else float(invoice_quantity or 0)
-        amount = scm_amount if scm_amount > 0 else float(invoice_amount or 0)
+        if getattr(task, "grn_doc_split_id", None) is not None:
+            qty = float(
+                invoice_quantity
+                if invoice_quantity is not None
+                else (task.invoice_quantity or 0)
+            )
+            amount = float(
+                invoice_amount
+                if invoice_amount is not None
+                else (task.invoice_amount or 0)
+            )
+        else:
+            scm_qty, scm_amount = self.billing_totals_for_batch(
+                ctx,
+                order_id=task.order_header_id,
+                receipt_batch_id=task.receipt_batch_id,
+            )
+            qty = scm_qty if scm_qty > 0 else float(invoice_quantity or 0)
+            amount = scm_amount if scm_amount > 0 else float(invoice_amount or 0)
         if qty < 0:
             raise ConflictException("Invoice quantity cannot be negative")
         if amount < 0:

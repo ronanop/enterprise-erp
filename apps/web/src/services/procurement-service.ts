@@ -1319,6 +1319,18 @@ export async function recordScmDispatchGrn(
   return unwrapData(res);
 }
 
+export async function downloadInvoiceJobSourceDoc(
+  taskId: string,
+  attachmentId: string,
+  fallbackName: string,
+): Promise<void> {
+  await downloadApiFile(
+    `${SCM_API}/invoice-generation-tasks/${encodeURIComponent(taskId)}/source-documents/${encodeURIComponent(attachmentId)}?download=true`,
+    undefined,
+    fallbackName,
+  );
+}
+
 export async function downloadInvoiceJobSplitDoc(
   taskId: string,
   splitId: string,
@@ -1643,7 +1655,16 @@ export type ProcInvoiceGenerationTask = {
   vendor_gstin?: string | null;
   ovf_id?: string | null;
   ovf_no?: string | null;
+  grn_doc_split_id?: string | null;
   document_splits?: ProcGrnDocSplit[];
+  source_documents?: Array<{
+    id: string;
+    file_name: string;
+    category?: string;
+    entity_type: string;
+    source?: string;
+    external_url?: string | null;
+  }>;
   completed_at?: string | null;
   created_at?: string | null;
 };
