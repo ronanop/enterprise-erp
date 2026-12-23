@@ -11,6 +11,7 @@ Product rules enforced here:
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -41,6 +42,7 @@ from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.master_data.service.employee_service import EmployeeService
 
 
+_DEAL_QUOTE_NO_RE = re.compile(r"^(.+/Q)(\d+)$")
 _MONEY = Decimal("0.0001")
 _MARGIN_PCT = Decimal("0.0000000001")
 
@@ -156,6 +158,26 @@ class QuoteService:
             ctx, row, max(1, int(row.quote_revision or 1))
         )
         return row
+
+    def _quote_no_for_revision(self, quote: CrmQuote, revision_no: int) -> str | None:
+        """``CD-2026-65/Q1`` → ``CD-2026-65/Q{revision_no}``; None if legacy series or taken."""
+        match = _DEAL_QUOTE_NO_RE.match(quote.quote_no or "")
+        if not match:
+            return None
+        candidate = f"{match.group(1)}{max(1, int(revision_no))}"
+        if candidate == quote.quote_no:
+            return None
+        from sqlalchemy import select
+
+        # Unique (company_id, quote_no) also covers soft-deleted rows.
+        taken = self._db.scalar(
+            select(CrmQuote.id).where(
+                CrmQuote.company_id == quote.company_id,
+                CrmQuote.quote_no == candidate,
+                CrmQuote.id != quote.id,
+            )
+        )
+        return None if taken else candidate
 
     def _revision_issued_at(
         self, ctx: TenantContext, quote: CrmQuote, revision_no: int
@@ -1283,6 +1305,7 @@ class QuoteService:
                 pass
 
         header_updates: dict[str, Any] = {
+            "quote_no": self._quote_no_for_revision(quote, prior_rev) or quote.quote_no,
             "quote_revision": prior_rev,
             "quote_stage": restored_stage,
             "approval_status": "approved",
@@ -1511,7 +1534,11 @@ class QuoteService:
             self._recompute(ctx, quote_id)
             quote = self.get(ctx, quote_id)
             self._snapshot_revision(ctx, quote, remark=payload.get("remark"))
-            updates["quote_revision"] = max(1, int(quote.quote_revision or 1)) + 1
+            next_rev = max(1, int(quote.quote_revision or 1)) + 1
+            updates["quote_revision"] = next_rev
+            next_no = self._quote_no_for_revision(quote, next_rev)
+            if next_no:
+                updates["quote_no"] = next_no
             updates["quote_stage"] = "draft"
             updates["approval_status"] = "not_required"
             updates["locked"] = False

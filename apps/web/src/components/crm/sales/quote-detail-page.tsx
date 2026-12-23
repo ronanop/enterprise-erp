@@ -39,6 +39,7 @@ import {
   buildQuotePrintPdfAttachment,
   downloadQuoteExport,
 } from "@/lib/crm/crm-record-actions";
+import { buildQuoteRef } from "@/lib/crm/export-quote-pdf";
 import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { ApiClientError } from "@/services/api-client";
@@ -588,7 +589,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <ApprovalBanner locked={blueprint.locked} approvalStatus={blueprint.state} label="This quote" />
 
       <PageHeader
-        title={`${formatCrmCode(quote.quote_no)}${quote.quote_revision > 1 ? ` V${quote.quote_revision}` : ""}`}
+        title={buildQuoteRef(quote)}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canShowQuoteEdit(quote, blueprint.locked) ? (

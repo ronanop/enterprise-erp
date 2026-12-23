@@ -232,12 +232,13 @@ export function ModuleSidebar({
                   const expanded =
                     kids.length > 0 &&
                     (override ?? (childActive || isActive(item)));
+                  const rowActive = selfActive || (childActive && !expanded);
                   return (
                     <li key={`${item.href}-${item.title}`}>
                       <div className="relative flex items-center">
                         <ModuleNavLink
                           item={item}
-                          active={selfActive || (childActive && !expanded)}
+                          active={rowActive}
                           onNavigate={onItemNavigate}
                           warm={warmHandlers(item)}
                         />
@@ -246,7 +247,12 @@ export function ModuleSidebar({
                             type="button"
                             aria-label={expanded ? `Collapse ${item.title}` : `Expand ${item.title}`}
                             aria-expanded={expanded}
-                            className="absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                            className={cn(
+                              "absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                              rowActive
+                                ? "text-foreground/70 hover:bg-foreground/10 hover:text-foreground"
+                                : "text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                            )}
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
@@ -346,20 +352,17 @@ function ModuleNavLink({
         nested ? "px-2.5 py-1.5 text-[12px]" : "px-2.5 py-2 text-[13px]",
         hasKids && "pr-9",
         active
-          ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+          ? "-mr-2.5 rounded-r-none bg-background font-semibold text-foreground"
           : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
-      {active && !nested ? (
-        <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" aria-hidden />
-      ) : null}
       {Icon ? (
         <Icon
           className={cn(
             "shrink-0",
             nested ? "size-3.5" : "size-4",
             active
-              ? "text-sidebar-primary"
+              ? "text-foreground"
               : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground/85",
           )}
           aria-hidden

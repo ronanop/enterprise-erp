@@ -229,6 +229,8 @@ function formatDisplayDateTime(value: string | null | undefined): string {
 export function buildQuoteRef(quote: Quote): string {
   const base = formatCrmCode(quote.quote_no) || (quote.quote_no || "").trim();
   if (!base) return "-";
+  // Deal quote numbers (…/Q3) already carry the version; legacy series do not.
+  if (/\/Q\d+$/.test(base)) return base;
   const rev = Math.max(1, Number(quote.quote_revision) || 1);
   return rev > 1 ? `${base} V${rev}` : base;
 }

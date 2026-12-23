@@ -48,9 +48,22 @@ describe("buildQuoteRef", () => {
     expect(buildQuoteRef(quoteStub("CACHE TECHNOLOGIES", { quote_no: null }))).toBe("-");
   });
 
-  it("appends the quote version from V2 onwards", () => {
+  it("does not repeat the version when the deal quote number already carries it", () => {
     expect(
-      buildQuoteRef(quoteStub("CACHE DIGITECH PVT LTD (Delhi)", { quote_revision: 2 })),
-    ).toBe("CD-2026-12/Q1 V2");
+      buildQuoteRef(
+        quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {
+          quote_no: "CD-2026-000012/Q3",
+          quote_revision: 3,
+        }),
+      ),
+    ).toBe("CD-2026-12/Q3");
+  });
+
+  it("appends the version to legacy quote numbers from V2 onwards", () => {
+    expect(
+      buildQuoteRef(
+        quoteStub("CACHE TECHNOLOGIES", { quote_no: "QN/091126/01610", quote_revision: 2 }),
+      ),
+    ).toMatch(/ V2$/);
   });
 });

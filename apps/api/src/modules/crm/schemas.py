@@ -2348,6 +2348,7 @@ class AttachmentResponse(OrmModel):
     uploaded_by: UUID | None
     company_id: UUID
     branch_id: UUID
+    created_at: datetime | None = None
 
     @field_serializer("file_path")
     def _safe_file_path(self, value: str) -> str:

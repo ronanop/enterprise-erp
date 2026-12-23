@@ -2246,6 +2246,7 @@ export type Attachment = {
   uploaded_by: string | null;
   company_id: string;
   branch_id: string;
+  created_at?: string | null;
 };
 
 export type AttachmentFormInput = {

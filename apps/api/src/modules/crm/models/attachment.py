@@ -1,4 +1,4 @@
-"""Generic CRM attachment metadata (BOQ / SOW / OEM quote / customer PO / vendor quote / other)."""
+"""Generic CRM attachment metadata (BOQ / SOW / OEM quote / customer PO / vendor quote / NDA / other)."""
 
 from uuid import UUID, uuid4
 
@@ -16,7 +16,7 @@ class CrmAttachment(Base, *CrmDetailMixin):
         CheckConstraint(
             "category IN ("
             "'boq','sow','oem_quote','customer_po','vendor_quote','vendor_invoice',"
-            "'contract','other','ovf_pdf','po_pdf'"
+            "'contract','other','ovf_pdf','po_pdf','nda'"
             ")",
             name="ck_crm_attachment_category",
         ),
