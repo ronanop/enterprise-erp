@@ -477,17 +477,6 @@ export function QuoteFormPage({
       });
       setContacts(resolvedContact.contacts);
 
-      const billingAddress = companyRow
-        ? [
-          companyRow.billing_street,
-          companyRow.billing_city,
-          companyRow.billing_state,
-          companyRow.billing_code,
-          companyRow.billing_country,
-        ]
-          .filter(Boolean)
-          .join(", ")
-        : "";
       const ownerLabel = stripEmployeeCodeSuffix(
         (companyRow?.account_owner_id
           ? employeeRows.find((employee) => employee.id === companyRow.account_owner_id)?.label ||
@@ -513,7 +502,7 @@ export function QuoteFormPage({
         valid_until: "",
         entity_name: leadRow?.entity_name || companyRow?.customer_name || "",
         entity_email: leadRow?.entity_email || companyRow?.customer_email || "",
-        entity_address: leadRow?.entity_address || billingAddress,
+        entity_address: leadRow?.entity_address || "",
         entity_gst: leadRow?.entity_gst || "",
         entity_contact: leadRow?.entity_contact || companyRow?.phone || "",
         amc_warranty: "none",

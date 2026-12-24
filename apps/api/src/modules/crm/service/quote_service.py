@@ -286,20 +286,6 @@ class QuoteService:
         current: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         current = current or {}
-        billing_address = None
-        if account is not None:
-            billing_address = ", ".join(
-                str(value)
-                for value in (
-                    account.billing_street,
-                    account.billing_city,
-                    account.billing_state,
-                    account.billing_code,
-                    account.billing_country,
-                )
-                if value
-            )
-
         service_type = _first(
             current.get("service_type"),
             lead.product_type if lead is not None else None,
@@ -366,10 +352,12 @@ class QuoteService:
                 lead.entity_email if lead is not None else None,
                 account.customer_email if account is not None else None,
             ),
+            # Seller address only. The customer billing address is not a fallback:
+            # copying it here made the PDF treat the saved billing address as the
+            # Cache entity and print a blank customer address.
             "entity_address": _first(
                 current.get("entity_address"),
                 lead.entity_address if lead is not None else None,
-                billing_address,
             ),
             "entity_gst": _first(
                 current.get("entity_gst"),

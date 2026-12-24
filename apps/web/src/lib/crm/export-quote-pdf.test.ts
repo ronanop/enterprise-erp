@@ -86,6 +86,17 @@ describe("customerPartyFromQuote", () => {
     expect(party.address).toBe("E-44/13, Okhla Phase II, New Delhi, Delhi, 110020, India");
   });
 
+  it("keeps the saved billing address when Entity Address holds the same text", () => {
+    const party = customerPartyFromQuote(
+      quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {
+        ...billing,
+        entity_address:
+          "E-44/13, Okhla Phase II, New Delhi, Delhi, 110020, India",
+      }),
+    );
+    expect(party.address).toBe("E-44/13, Okhla Phase II, New Delhi, Delhi, 110020, India");
+  });
+
   it("falls back to the lead address when the quote billing is only placeholders", () => {
     const party = customerPartyFromQuote(
       quoteStub("CACHE DIGITECH PVT LTD (Delhi)", {

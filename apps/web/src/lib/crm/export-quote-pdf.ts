@@ -117,7 +117,6 @@ export function customerPartyFromQuote(
   overrides?: { name?: string | null; address?: string | null },
 ): { name: string; address: string } {
   const entityName = normParty(quote.entity_name);
-  const entityAddress = normParty(quote.entity_address);
 
   let name = (overrides?.name || quote.account_name || "").trim();
   // Guard: account_name must not accidentally be the selling entity.
@@ -136,10 +135,10 @@ export function customerPartyFromQuote(
   const fallback = (overrides?.address || "").trim();
   // Quote billing snapshot is what the user edits on the quote; lead/company
   // address is only a fallback when the quote has no real billing address.
-  let address = hasAddressDetail(billingParts) ? billing : fallback || billing;
-  if (address && entityAddress && normParty(address) === entityAddress) {
-    address = "";
-  }
+  // A saved billing address is always the customer's, even when the quote's
+  // Entity Address was filled with the same text. Clearing it here left the
+  // PDF "To" block blank.
+  const address = hasAddressDetail(billingParts) ? billing : fallback || billing;
 
   return {
     name: name || "-",
