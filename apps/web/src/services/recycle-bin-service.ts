@@ -47,7 +47,7 @@ export async function listRecycleBin(
   if (opts?.q?.trim()) params.set("q", opts.q.trim());
   if (opts?.limit) params.set("limit", String(opts.limit));
   const qs = params.toString();
-  const res = await apiClient.get<RecycleBinListResult>(
+  const res = await apiClient<RecycleBinListResult>(
     `${basePath(module)}${qs ? `?${qs}` : ""}`,
   );
   return unwrap(res, "Failed to load recycle bin");
@@ -58,8 +58,9 @@ export async function restoreRecycleBinItem(
   entityType: string,
   rowId: string,
 ): Promise<RecycleBinItem> {
-  const res = await apiClient.post<RecycleBinItem>(
+  const res = await apiClient<RecycleBinItem>(
     `${basePath(module)}/${encodeURIComponent(entityType)}/${encodeURIComponent(rowId)}/restore`,
+    { method: "POST" },
   );
   return unwrap(res, "Failed to restore item");
 }
@@ -69,7 +70,8 @@ export async function permanentDeleteRecycleBinItem(
   entityType: string,
   rowId: string,
 ): Promise<void> {
-  await apiClient.delete(
+  await apiClient(
     `${basePath(module)}/${encodeURIComponent(entityType)}/${encodeURIComponent(rowId)}`,
+    { method: "DELETE" },
   );
 }

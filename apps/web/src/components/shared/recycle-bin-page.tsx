@@ -157,7 +157,7 @@ export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
         }
       />
 
-      {error ? <ErrorBanner message={error} /> : null}
+      {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
       <ListPanel>
         <div className="flex flex-wrap items-end gap-3 border-b border-border/70 px-3 py-3">
