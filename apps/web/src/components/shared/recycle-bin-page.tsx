@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
 import { ErrorBanner } from "@/components/shared/error-banner";
@@ -56,7 +58,9 @@ type Props = {
 };
 
 export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
+  const router = useRouter();
   const typeOptions = module === "crm" ? CRM_TYPES : SCM_TYPES;
+  const listHref = module === "crm" ? "/crm/recycle-bin" : "/procurement/recycle-bin";
   const [rows, setRows] = useState<RecycleBinItem[]>([]);
   const [retentionDays, setRetentionDays] = useState(30);
   const [loading, setLoading] = useState(true);
@@ -117,6 +121,15 @@ export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
     } finally {
       setBusyId(null);
     }
+  }
+
+  function itemHref(row: RecycleBinItem): string {
+    return `${listHref}/${encodeURIComponent(row.entity_type)}/${encodeURIComponent(row.id)}`;
+  }
+
+  function onOpen(row: RecycleBinItem) {
+    if (busyId) return;
+    router.push(itemHref(row));
   }
 
   async function onPermanentDelete(row: RecycleBinItem) {
@@ -218,9 +231,18 @@ export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
                 return (
                   <tr
                     key={`${row.entity_type}-${row.id}`}
-                    className="border-b border-border/50 transition-colors duration-200 hover:bg-muted/30"
+                    className="cursor-pointer border-b border-border/50 transition-colors duration-200 hover:bg-muted/30"
+                    onClick={() => void onOpen(row)}
                   >
-                    <td className="px-3 py-2.5 font-medium text-foreground">{row.display_name}</td>
+                    <td className="px-3 py-2.5 font-medium text-foreground">
+                      <Link
+                        href={itemHref(row)}
+                        className="cursor-pointer font-medium text-primary transition-colors duration-200 hover:underline"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {row.display_name}
+                      </Link>
+                    </td>
                     <td className="px-3 py-2.5 text-muted-foreground">
                       {entityLabel(row.entity_type)}
                     </td>
@@ -230,7 +252,10 @@ export function RecycleBinPage({ module, title = "Recycle Bin" }: Props) {
                     <td className="px-3 py-2.5 tabular-nums text-muted-foreground">
                       {row.days_remaining}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td
+                      className="px-3 py-2.5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <div className="flex justify-end gap-2">
                         <Button
                           type="button"

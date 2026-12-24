@@ -7,7 +7,8 @@ drop object storage bytes when permanently removed or auto-purged.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
@@ -16,12 +17,13 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ForbiddenException, NotFoundException, ValidationException
 from modules.crm.models.attachment import CrmAttachment
+from modules.crm.models.company import CrmCompany
 from modules.crm.models.lead import CrmLead
 from modules.crm.models.opportunity import CrmOpportunity
-from modules.crm.models.ovf import CrmOvf
-from modules.crm.models.quote import CrmQuote
+from modules.crm.models.ovf import CrmOvf, CrmOvfLine
+from modules.crm.models.quote import CrmQuote, CrmQuoteLine
 from modules.crm.repository.base import utcnow
-from modules.crm.service.attachment_service import AttachmentService
+from modules.crm.service.attachment_service import AttachmentDownload, AttachmentService
 from modules.crm.service.crm_module_admin import CrmModuleAdminService
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade
@@ -83,6 +85,29 @@ def _days_remaining(deleted_at: datetime | None, *, now: datetime | None = None)
     expires = when + timedelta(days=RECYCLE_BIN_DAYS)
     remaining = int((expires - anchor).total_seconds() // 86400)
     return max(0, remaining)
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        when = _as_utc(value)
+        return when.isoformat() if when else ""
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, UUID):
+        return str(value)
+    return str(value).strip()
+
+
+def _fields(*pairs: tuple[str, Any]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for label, value in pairs:
+        text = _text(value)
+        out.append({"label": label, "value": text or "—"})
+    return out
 
 
 def _display_name(entity_type: str, row: Any) -> str:
@@ -150,6 +175,29 @@ class RecycleBinService:
 
         out.sort(key=lambda r: r.get("deleted_at") or "", reverse=True)
         return out[:cap]
+
+    def get_preview(self, ctx: TenantContext, entity_type: str, row_id: UUID) -> dict:
+        """Read-only snapshot of a recycle-bin item, including files and lines."""
+        self._ensure_admin(ctx)
+        row = self._get_deleted(ctx, entity_type, row_id)
+        self._ensure_in_window(row)
+        item = self._to_item(entity_type, row)
+        preview: dict[str, Any] = {
+            "item": item,
+            "fields": self._preview_fields(entity_type, row),
+            "lines": self._preview_lines(entity_type, row_id),
+            "attachments": self._preview_attachments(ctx, entity_type, row),
+            "parent": self._preview_parent(ctx, entity_type, row),
+        }
+        return preview
+
+    def resolve_attachment_download(
+        self, ctx: TenantContext, row_id: UUID
+    ) -> AttachmentDownload:
+        self._ensure_admin(ctx)
+        row = self._get_deleted(ctx, "attachment", row_id)
+        self._ensure_in_window(row)
+        return AttachmentService(self._db).download_from_row(row)
 
     def restore(self, ctx: TenantContext, entity_type: str, row_id: UUID) -> dict:
         self._ensure_admin(ctx)
@@ -268,6 +316,13 @@ class RecycleBinService:
 
         return counts
 
+    def _ensure_in_window(self, row: Any) -> None:
+        deleted_at = _as_utc(getattr(row, "deleted_at", None))
+        if deleted_at is None or deleted_at < recycle_bin_cutoff():
+            raise ValidationException(
+                f"Recycle bin restore window is {RECYCLE_BIN_DAYS} days; this item is no longer in the bin"
+            )
+
     def _get_deleted(self, ctx: TenantContext, entity_type: str, row_id: UUID):
         if entity_type not in CRM_ENTITY_TYPES:
             raise ValidationException(f"Unsupported recycle-bin entity_type: {entity_type}")
@@ -309,10 +364,212 @@ class RecycleBinService:
             "meta": {
                 "category": getattr(row, "category", None),
                 "entity_type": getattr(row, "entity_type", None) if entity_type == "attachment" else None,
+                "entity_id": (
+                    str(row.entity_id) if entity_type == "attachment" and getattr(row, "entity_id", None) else None
+                ),
                 "file_name": getattr(row, "file_name", None),
+                "content_type": getattr(row, "content_type", None) if entity_type == "attachment" else None,
+                "source": getattr(row, "source", None) if entity_type == "attachment" else None,
+                "file_path": getattr(row, "file_path", None) if entity_type == "attachment" else None,
                 "code": getattr(row, "lead_code", None)
                 or getattr(row, "opportunity_code", None)
                 or getattr(row, "quote_no", None)
                 or getattr(row, "ovf_no", None),
             },
+        }
+
+    def _company_name(self, company_account_id: UUID | None) -> str | None:
+        if company_account_id is None:
+            return None
+        row = self._db.scalar(select(CrmCompany).where(CrmCompany.id == company_account_id))
+        name = getattr(row, "customer_name", None) if row is not None else None
+        text = str(name or "").strip()
+        return text or None
+
+    def _preview_fields(self, entity_type: str, row: Any) -> list[dict[str, str]]:
+        if entity_type == "lead":
+            contact = " ".join(
+                part
+                for part in (
+                    str(getattr(row, "first_name", "") or "").strip(),
+                    str(getattr(row, "last_name", "") or "").strip(),
+                )
+                if part
+            )
+            address = ", ".join(
+                part
+                for part in (
+                    getattr(row, "street", None),
+                    getattr(row, "city", None),
+                    getattr(row, "state", None),
+                    getattr(row, "zip", None),
+                    getattr(row, "country", None),
+                )
+                if str(part or "").strip()
+            )
+            return _fields(
+                ("Lead code", row.lead_code),
+                ("Company", row.company_name or self._company_name(row.company_account_id)),
+                ("Contact", contact),
+                ("Email", row.email),
+                ("Mobile", row.mobile),
+                ("Project title", row.project_title),
+                ("Product type", row.product_type),
+                ("Status", row.status),
+                ("Blueprint", row.blueprint_state),
+                ("Sale type", row.sale_type),
+                ("End customer", row.end_customer_name),
+                ("Expected amount", row.expected_amount),
+                ("Expected closure", row.expected_closure_date),
+                ("Address", address),
+                ("Notes", row.notes),
+                ("Lost reason", row.lost_reason),
+            )
+        if entity_type == "opportunity":
+            return _fields(
+                ("Opportunity code", row.opportunity_code),
+                ("Name", row.opportunity_name),
+                ("Project title", row.project_title),
+                ("Company", self._company_name(row.company_account_id)),
+                ("Stage", row.current_stage),
+                ("Status", row.status),
+                ("Blueprint", row.blueprint_state),
+                ("Expected revenue", row.expected_revenue),
+                ("Expected close", row.expected_close_date),
+                ("Deal won amount", row.deal_won_amount),
+                ("Notes", row.notes),
+                ("Lost reason", row.lost_reason),
+            )
+        if entity_type == "quote":
+            return _fields(
+                ("Quote no", row.quote_no),
+                ("Revision", row.quote_revision),
+                ("Subject", row.subject),
+                ("Project title", row.project_title),
+                ("Account", row.account_name or self._company_name(row.company_account_id)),
+                ("Stage", row.quote_stage),
+                ("Approval", row.approval_status),
+                ("Grand total", row.grand_total),
+                ("Valid until", row.valid_until),
+                ("Owner", row.owner_name),
+                ("Description", row.description),
+                ("Terms", row.terms),
+            )
+        if entity_type == "ovf":
+            return _fields(
+                ("OVF no", row.ovf_no),
+                ("Customer", row.customer_name),
+                ("Account", row.account_name or self._company_name(row.company_account_id)),
+                ("Quote", row.quote_name),
+                ("PO number", row.po_number),
+                ("PO date", row.po_date),
+                ("Approval", row.approval_status),
+                ("Blueprint", row.blueprint_state),
+                ("Owner", row.owner_name),
+                ("Billing address", row.billing_address),
+                ("Shipping address", row.shipping_address),
+            )
+        if entity_type == "attachment":
+            return _fields(
+                ("File name", row.file_name),
+                ("Category", row.category),
+                ("Attached to", row.entity_type),
+                ("Size", row.size),
+                ("Content type", row.content_type),
+                ("Source", row.source),
+            )
+        return []
+
+    def _preview_lines(self, entity_type: str, row_id: UUID) -> list[dict[str, str]]:
+        if entity_type == "quote":
+            rows = list(
+                self._db.scalars(
+                    select(CrmQuoteLine)
+                    .where(CrmQuoteLine.quote_id == row_id, CrmQuoteLine.is_deleted.is_(False))
+                    .order_by(CrmQuoteLine.line_no.asc())
+                ).all()
+            )
+            return [
+                {
+                    "line_no": _text(line.line_no),
+                    "product_name": _text(line.product_name),
+                    "item_code": _text(line.item_code),
+                    "qty": _text(line.qty),
+                    "unit_sell": _text(line.unit_sell),
+                    "line_total": _text(line.line_total),
+                }
+                for line in rows
+            ]
+        if entity_type == "ovf":
+            rows = list(
+                self._db.scalars(
+                    select(CrmOvfLine)
+                    .where(CrmOvfLine.ovf_id == row_id, CrmOvfLine.is_deleted.is_(False))
+                    .order_by(CrmOvfLine.side.asc(), CrmOvfLine.line_no.asc())
+                ).all()
+            )
+            return [
+                {
+                    "line_no": _text(line.line_no),
+                    "side": _text(line.side),
+                    "product_name": _text(line.product_name),
+                    "item_code": _text(line.item_code),
+                    "qty": _text(line.qty),
+                    "unit_price": _text(line.unit_price),
+                    "line_total": _text(line.line_total),
+                }
+                for line in rows
+            ]
+        return []
+
+    def _preview_attachments(
+        self, ctx: TenantContext, entity_type: str, row: Any
+    ) -> list[dict[str, Any]]:
+        if entity_type == "attachment":
+            return [self._attachment_preview_row(row)]
+        rows = list(
+            self._db.scalars(
+                select(CrmAttachment)
+                .where(
+                    CrmAttachment.tenant_id == ctx.tenant_id,
+                    CrmAttachment.entity_type == entity_type,
+                    CrmAttachment.entity_id == row.id,
+                )
+                .order_by(CrmAttachment.file_name.asc())
+            ).all()
+        )
+        return [self._attachment_preview_row(att) for att in rows]
+
+    def _attachment_preview_row(self, row: CrmAttachment) -> dict[str, Any]:
+        return {
+            "id": str(row.id),
+            "file_name": row.file_name,
+            "category": row.category,
+            "entity_type": row.entity_type,
+            "entity_id": str(row.entity_id),
+            "content_type": row.content_type,
+            "size": row.size,
+            "source": row.source,
+            "file_path": row.file_path,
+            "is_deleted": bool(row.is_deleted),
+        }
+
+    def _preview_parent(self, ctx: TenantContext, entity_type: str, row: Any) -> dict | None:
+        if entity_type != "attachment":
+            return None
+        parent_type = str(row.entity_type or "")
+        parent_id = getattr(row, "entity_id", None)
+        model = _MODEL_BY_TYPE.get(parent_type)
+        if model is None or parent_id is None:
+            return None
+        parent = self._db.scalar(
+            select(model).where(model.id == parent_id, model.tenant_id == ctx.tenant_id)
+        )
+        if parent is None:
+            return None
+        return {
+            "entity_type": parent_type,
+            "id": str(parent_id),
+            "display_name": _display_name(parent_type, parent),
+            "is_deleted": bool(getattr(parent, "is_deleted", False)),
         }

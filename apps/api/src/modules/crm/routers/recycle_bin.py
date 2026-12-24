@@ -1,9 +1,11 @@
 """CRM recycle bin REST endpoints."""
 
-from typing import Annotated, Literal
+from io import BytesIO
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -38,6 +40,38 @@ class RecycleBinListResponse(BaseModel):
     entity_types: list[str] = list(CRM_ENTITY_TYPES)
 
 
+class RecycleBinPreviewResponse(BaseModel):
+    item: RecycleBinItemResponse
+    fields: list[dict[str, str]]
+    lines: list[dict[str, str]]
+    attachments: list[dict[str, Any]]
+    parent: dict[str, Any] | None = None
+
+
+def _attachment_file_response(download):
+    from shared.upload_safety import content_disposition_type
+
+    media = download.content_type or "application/octet-stream"
+    disposition = content_disposition_type(download.file_name, download.content_type)
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if download.path is not None:
+        return FileResponse(
+            path=download.path,
+            filename=download.file_name,
+            media_type=media,
+            content_disposition_type=disposition,
+            headers=headers,
+        )
+    return StreamingResponse(
+        BytesIO(download.content or b""),
+        media_type=media,
+        headers={
+            **headers,
+            "Content-Disposition": f'{disposition}; filename="{download.file_name}"',
+        },
+    )
+
+
 @recycle_bin_router.get("", response_model=APIResponse[RecycleBinListResponse])
 def list_recycle_bin(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:read"))],
@@ -51,6 +85,32 @@ def list_recycle_bin(
         message="OK",
         data=RecycleBinListResponse(items=items),
     )
+
+
+@recycle_bin_router.get(
+    "/attachment/{row_id}/content",
+)
+def download_recycle_bin_attachment(
+    row_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:read"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    download = RecycleBinService(db).resolve_attachment_download(ctx, row_id)
+    return _attachment_file_response(download)
+
+
+@recycle_bin_router.get(
+    "/{entity_type}/{row_id}",
+    response_model=APIResponse[RecycleBinPreviewResponse],
+)
+def get_recycle_bin_item(
+    entity_type: EntityType,
+    row_id: UUID,
+    ctx: Annotated[TenantContext, Depends(require_permission("crm.opportunity:read"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    preview = RecycleBinService(db).get_preview(ctx, entity_type, row_id)
+    return APIResponse(message="OK", data=preview)
 
 
 @recycle_bin_router.post(

@@ -137,7 +137,9 @@ class AttachmentService:
         return download.path, download.file_name, download.content_type
 
     def resolve_download(self, ctx: TenantContext, row_id: UUID) -> AttachmentDownload:
-        row = self.get(ctx, row_id)
+        return self.download_from_row(self.get(ctx, row_id))
+
+    def download_from_row(self, row) -> AttachmentDownload:
         stored = (row.file_path or "").strip()
         if object_storage.is_object_uri(stored):
             try:
