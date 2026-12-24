@@ -19,6 +19,7 @@ import { ApiClientError } from "@/services/api-client";
 import { respondMyJob } from "@/services/crm-deal-controls-service";
 import { Input } from "@/components/ui/input";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { currentQuoteVendorQuoteAttachments } from "@/lib/crm/quote-approval-attachments";
 import { OvfFreightJobBrief } from "@/components/crm/sales/ovf-freight-job-brief";
 import { supportingRowsFromOvfLines } from "@/components/crm/sales/ovf-order-lines-section";
 import {
@@ -371,9 +372,12 @@ export function MyJobsPage({
     async function vendorQuotesForQuote(quoteId: string): Promise<Attachment[]> {
       const cached = byQuoteId.get(quoteId);
       if (cached) return cached;
-      // Only quote-create attachments — never opportunity OEM / early vendor step files.
-      const rows = await listAttachments("quote", quoteId).catch(() => [] as Attachment[]);
-      const vendorQuotes = rows.filter((row) => row.category === "vendor_quote");
+      // Current quote vendor quotation only — never BOQ, OEM, or earlier revisions.
+      const [rows, quote] = await Promise.all([
+        listAttachments("quote", quoteId).catch(() => [] as Attachment[]),
+        getQuote(quoteId).catch(() => null),
+      ]);
+      const vendorQuotes = currentQuoteVendorQuoteAttachments(rows, quote?.revision_date);
       byQuoteId.set(quoteId, vendorQuotes);
       return vendorQuotes;
     }

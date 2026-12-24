@@ -42,6 +42,10 @@ import {
 import { buildQuoteRef } from "@/lib/crm/export-quote-pdf";
 import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
+import {
+  currentQuoteVendorQuoteAttachments,
+  isQuotePendingApproval,
+} from "@/lib/crm/quote-approval-attachments";
 import { ApiClientError } from "@/services/api-client";
 import {
   applyOpportunityAction,
@@ -139,8 +143,9 @@ function formatQuoteStage(stage: string): string {
 
 export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   const router = useRouter();
-  const { recordHref, preserveHref, backHref: contextualBackHref } =
+  const { recordHref, preserveHref, backHref: contextualBackHref, searchParams } =
     useCrmReturnNav();
+  const fromMyJobs = searchParams.get("from") === "my-jobs";
   const backHref = useMemo(
     () => contextualBackHref("quotes", "/crm/quotes"),
     [contextualBackHref],
@@ -187,7 +192,12 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       ]);
       setOpportunity(opp);
       setOppBlueprint(oppBp);
-      setAttachments(mergeQuoteAttachments(quoteAttachments, opportunityAttachments));
+      const approvalReview = fromMyJobs || isQuotePendingApproval(quoteRow);
+      setAttachments(
+        approvalReview
+          ? currentQuoteVendorQuoteAttachments(quoteAttachments, quoteRow.revision_date)
+          : mergeQuoteAttachments(quoteAttachments, opportunityAttachments),
+      );
       setContacts(
         opp?.company_account_id
           ? await listContacts(opp.company_account_id).catch(() => [] as Contact[])
@@ -203,7 +213,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [quoteId]);
+  }, [quoteId, fromMyJobs]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
