@@ -443,6 +443,8 @@ class AttachmentService:
                 record_title=record_title,
                 record_url=entity_record_url(entity_type, entity_id),
                 created_by=ctx.user_id,
+                entity_type=entity_type,
+                entity_id=entity_id,
             )
         except Exception:  # noqa: BLE001
             pass

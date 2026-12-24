@@ -759,6 +759,8 @@ class ApprovalTaskService:
                     comments=remark,
                     record_url=record_url,
                     created_by=ctx.user_id,
+                    entity_type=task.entity_type,
+                    entity_id=task.entity_id,
                 )
 
             # Attachment / provide-* tasks: notify the assignee who submitted work.
@@ -780,6 +782,8 @@ class ApprovalTaskService:
                     comments=remark,
                     record_url=record_url,
                     created_by=ctx.user_id,
+                    entity_type=task.entity_type,
+                    entity_id=task.entity_id,
                 )
         except Exception:  # noqa: BLE001
             pass

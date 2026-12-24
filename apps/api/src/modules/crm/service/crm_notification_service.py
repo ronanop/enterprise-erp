@@ -256,6 +256,9 @@ def notify_stale_lead(
             days_idle=days_idle,
             record_url=entity_record_url("lead", lead_id),
             created_by=created_by,
+            entity_type="lead",
+            entity_id=lead_id,
+            company_name=company_name,
         )
     except Exception:  # noqa: BLE001
         pass
