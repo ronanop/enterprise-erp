@@ -618,12 +618,58 @@ function buildPoCoverBuckets(purchaseOrders: OvfPoLinkCandidate[]): PoCoverBucke
   return out;
 }
 
-function consumePoCover(cover: PoCoverBucket, productKey: string, qty: number): void {
+function productMatchKeys(name: string | null | undefined): string[] {
+  const key = ovfProductKey(name);
+  if (!key) return [];
+  const head = key.split(" - ")[0].trim();
+  return head && head !== key ? [key, head] : [key];
+}
+
+function productsCompatible(poName: string, rowName: string): boolean {
+  const poKeys = productMatchKeys(poName);
+  const rowKeys = productMatchKeys(rowName);
+  if (poKeys.length === 0 || rowKeys.length === 0) return false;
+  return poKeys.some((poKey) =>
+    rowKeys.some(
+      (rowKey) =>
+        poKey === rowKey ||
+        poKey.startsWith(`${rowKey} - `) ||
+        rowKey.startsWith(`${poKey} - `),
+    ),
+  );
+}
+
+function coverQtyForProduct(cover: PoCoverBucket, productName: string): number {
+  if (!cover.hasProductLines) return cover.remaining;
+  let available = 0;
+  for (const [poKey, qty] of cover.productLeft) {
+    if (qty <= 1e-9) continue;
+    if (productsCompatible(poKey, productName)) available += qty;
+  }
+  return Number(available.toFixed(4));
+}
+
+function consumePoCover(cover: PoCoverBucket, productName: string, qty: number): void {
   const take = Math.max(0, qty);
   cover.remaining = Number(Math.max(0, cover.remaining - take).toFixed(4));
-  if (!productKey || !cover.hasProductLines) return;
-  const left = Math.max(0, (cover.productLeft.get(productKey) || 0) - take);
-  cover.productLeft.set(productKey, Number(left.toFixed(4)));
+  if (!cover.hasProductLines || take <= 1e-9) return;
+  let leftover = take;
+  for (const [poKey, qtyLeft] of cover.productLeft) {
+    if (leftover <= 1e-9) break;
+    if (qtyLeft <= 1e-9 || !productsCompatible(poKey, productName)) continue;
+    const used = Math.min(qtyLeft, leftover);
+    cover.productLeft.set(poKey, Number((qtyLeft - used).toFixed(4)));
+    leftover = Number((leftover - used).toFixed(4));
+  }
+}
+
+function vendorCoversForRow(covers: PoCoverBucket[], row: OvfItemPlanSplitRow): PoCoverBucket[] {
+  const vendorKey = ovfDistributorKey(row.distributor_name);
+  return covers.filter((cover) => {
+    if (cover.remaining <= 1e-9) return false;
+    if (cover.vendorKey && vendorKey && !vendorsMatch(cover.vendorKey, vendorKey)) return false;
+    return true;
+  });
 }
 
 function matchPoCoverForRow(
@@ -632,29 +678,31 @@ function matchPoCoverForRow(
 ): { cover: PoCoverBucket; coveredQty: number } | null {
   const rowQty = Math.max(0, Number(row.qty) || 0);
   if (rowQty <= 1e-9) return null;
-  const productKey = ovfProductKey(row.product_name);
-  const vendorKey = ovfDistributorKey(row.distributor_name);
   const stateKey = rowSupplyState(row);
+  const vendorCovers = vendorCoversForRow(covers, row);
+  if (vendorCovers.length === 0) return null;
 
-  const tryCover = (requireProduct: boolean): { cover: PoCoverBucket; coveredQty: number } | null => {
-    for (const cover of covers) {
-      if (cover.remaining <= 1e-9) continue;
-      if (cover.vendorKey && vendorKey && !vendorsMatch(cover.vendorKey, vendorKey)) continue;
-      if (!coverAllowsRowState(cover, stateKey)) continue;
-      let available = cover.remaining;
-      if (requireProduct) {
-        if (!cover.hasProductLines || !productKey) continue;
-        available = Math.min(available, cover.productLeft.get(productKey) || 0);
-      } else if (cover.hasProductLines) {
-        continue;
-      }
+  const pick = (
+    filter: (cover: PoCoverBucket) => number,
+  ): { cover: PoCoverBucket; coveredQty: number } | null => {
+    for (const cover of vendorCovers) {
+      const available = Math.min(cover.remaining, filter(cover));
       if (available <= 1e-9) continue;
       return { cover, coveredQty: Math.min(rowQty, available) };
     }
     return null;
   };
 
-  return tryCover(true) || tryCover(false);
+  return (
+    pick((cover) =>
+      coverAllowsRowState(cover, stateKey) ? coverQtyForProduct(cover, row.product_name) : 0,
+    ) ||
+    pick((cover) => coverQtyForProduct(cover, row.product_name)) ||
+    pick((cover) => (coverAllowsRowState(cover, stateKey) ? cover.remaining : 0)) ||
+    (vendorCovers.length === 1
+      ? pick((cover) => cover.remaining)
+      : null)
+  );
 }
 
 /** True when the item-plan Action column would still show Create PO for this row. */
@@ -733,8 +781,9 @@ export function assignUniquePosToItemPlanRows(
     cover: PoCoverBucket,
     coveredQty: number,
   ): OvfItemPlanSplitRow => {
-    lockCoverState(cover, rowSupplyState(row));
-    consumePoCover(cover, ovfProductKey(row.product_name), coveredQty);
+    const coverState = cover.boundStateKey || cover.stateKey;
+    lockCoverState(cover, rowSupplyState(row) || coverState);
+    consumePoCover(cover, row.product_name, coveredQty);
     return {
       ...row,
       qty: coveredQty,
@@ -742,6 +791,10 @@ export function assignUniquePosToItemPlanRows(
       po_started: true,
       linked_po_id: cover.id,
       linked_po_label: cover.label,
+      distributor_state:
+        rowSupplyState(row) || coverState
+          ? normalizeIndianState(row.distributor_state || coverState)
+          : row.distributor_state,
     };
   };
 
@@ -768,13 +821,8 @@ export function assignUniquePosToItemPlanRows(
         out.push({ ...row, po_started: true });
         continue;
       }
-      if (cover.remaining <= 1e-9 || !coverAllowsRowState(cover, rowSupplyState(row))) {
-        out.push({
-          ...row,
-          po_started: false,
-          linked_po_id: null,
-          linked_po_label: null,
-        });
+      if (cover.remaining <= 1e-9) {
+        out.push({ ...row, po_started: true, linked_po_id: linkedId, linked_po_label: cover.label });
         continue;
       }
       const coveredQty = Math.min(rowQty, cover.remaining);
