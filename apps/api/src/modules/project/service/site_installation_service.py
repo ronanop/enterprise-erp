@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -45,6 +45,7 @@ from modules.project.repository.project_repository import ProjectRepository
 from modules.project.repository.project_task_repository import ProjectTaskRepository
 from modules.project.repository.site_installation_repository import SiteInstallationRepository
 from modules.project.service.document_number_service import DocumentNumberService
+from modules.project.service.engines import ProjectEngine
 from modules.project.service.engines import site_installation_engine as engine
 from modules.project.service.engines.site_installation_template import wbs_for_delivery_type
 from modules.project.service.notification_service import NotificationService
@@ -469,6 +470,8 @@ class SiteInstallationService:
         self._ensure_current_stage_editor(ctx, row, project)
         if row.status == SiteInstallationStatus.COMPLETED.value:
             raise InvalidSiteInstallationState("Completed site installation cannot be edited")
+        if row.status == SiteInstallationStatus.CANCELLED.value:
+            raise InvalidSiteInstallationState("Cancelled site installation cannot be edited")
         if "workflow_stage" in fields or "status" in fields:
             raise InvalidSiteInstallationState("Use advance actions to change workflow stage")
         if "delivery_type" in fields and fields["delivery_type"] != row.delivery_type:
@@ -476,6 +479,8 @@ class SiteInstallationService:
                 raise InvalidSiteInstallationState(
                     "Delivery type can only change during Intake"
                 )
+        self._guard_skipped_stage_progress(row, fields)
+        self._preserve_received_material_rows(row, fields)
         self._apply_material_line_side_effects(fields)
         self._merge_iut_stamps_from_existing(row, fields)
         iut_transfers = self._maybe_apply_iut_transfers(ctx, project, row, fields)
@@ -577,6 +582,9 @@ class SiteInstallationService:
                     "iut_yes_at",
                     "iut_new_site_name",
                     "iut_original_site_name",
+                    "iut_received_from_project_id",
+                    "iut_received_from_site",
+                    "iut_transfer_ref",
                 ):
                     raw_val = item.get(key)
                     if raw_val is None:
@@ -596,6 +604,13 @@ class SiteInstallationService:
                     )
                 except (TypeError, ValueError):
                     line["iut_transferred_quantity"] = None
+                waves = engine.iut_waves_for_line(
+                    {**line, "iut_waves": item.get("iut_waves")}
+                )
+                if waves:
+                    engine.sync_iut_totals_from_waves(line, waves, material=True)
+                else:
+                    line["iut_waves"] = None
                 out.append(line)
         return out
 
@@ -822,16 +837,71 @@ class SiteInstallationService:
             "iut_received_from_site",
         )
 
-        def merge_list(incoming: object, existing: object) -> list:
+        def merge_locked_waves(next_line: dict, match: dict, *, material: bool) -> None:
+            """Transferred waves cannot be dropped, reduced or re-pointed by the client."""
+            if not engine._iut_done_is_yes(next_line.get("iut_done")):
+                return
+            locked = [
+                w for w in engine.iut_waves_for_line(match) if w["transferred_quantity"] > 0
+            ]
+            if not locked:
+                return
+            waves = engine.iut_waves_for_line(next_line)
+            by_no = {w["wave_no"]: w for w in waves}
+            for old in locked:
+                current = by_no.get(old["wave_no"])
+                if current is None:
+                    waves.insert(min(old["wave_no"] - 1, len(waves)), dict(old))
+                    continue
+                current["transferred_quantity"] = max(
+                    current["transferred_quantity"], old["transferred_quantity"]
+                )
+                current["quantity"] = max(
+                    current["quantity"], current["transferred_quantity"]
+                )
+                current["dest_site_name"] = old["dest_site_name"]
+                current["dest_project_id"] = old.get("dest_project_id")
+                current["transfer_date"] = (
+                    old["transfer_date"] or current["transfer_date"]
+                )
+            for index, wave in enumerate(waves, start=1):
+                wave["wave_no"] = index
+            engine.sync_iut_totals_from_waves(next_line, waves, material=material)
+
+        def merge_list(
+            incoming: object, existing: object, *, material: bool = False
+        ) -> list:
             if not isinstance(incoming, list):
                 return list(incoming or []) if isinstance(incoming, list) else []
             prior = existing if isinstance(existing, list) else []
+            if material:
+                ref = lambda item: str(item.get("iut_transfer_ref") or "").strip()  # noqa: E731
+                prior_by_ref = {
+                    ref(item): item
+                    for item in prior
+                    if isinstance(item, dict) and ref(item)
+                }
+                prior = [
+                    item for item in prior if not (isinstance(item, dict) and ref(item))
+                ]
             out: list = []
-            for index, line in enumerate(incoming):
+            plain_index = -1
+            for line in incoming:
                 if not isinstance(line, dict):
                     out.append(line)
                     continue
                 next_line = dict(line)
+                if material and ref(next_line):
+                    match = prior_by_ref.get(ref(next_line))
+                    if isinstance(match, dict):
+                        for key in ("iut_transferred_quantity",):
+                            if next_line.get(key) is None and match.get(key) is not None:
+                                next_line[key] = match.get(key)
+                        merge_locked_waves(next_line, match, material=True)
+                    out.append(next_line)
+                    continue
+                plain_index += 1
+                index = plain_index
                 match = prior[index] if index < len(prior) and isinstance(prior[index], dict) else None
                 if match is None:
                     fp = (
@@ -860,6 +930,7 @@ class SiteInstallationService:
                     for key in stamp_keys:
                         if next_line.get(key) is None and match.get(key) is not None:
                             next_line[key] = match.get(key)
+                    merge_locked_waves(next_line, match, material=material)
                 out.append(next_line)
             return out
 
@@ -869,29 +940,179 @@ class SiteInstallationService:
             )
         for attr in ("cable_lines", "industrial_socket_lines", "lug_lines"):
             if attr in fields:
-                fields[attr] = merge_list(fields[attr], getattr(row, attr, None))
+                fields[attr] = merge_list(
+                    fields[attr], getattr(row, attr, None), material=True
+                )
+
+    _MATERIAL_LINE_ATTRS = ("cable_lines", "industrial_socket_lines", "lug_lines")
+
+    def _apply_iut_material_transfers(
+        self,
+        ctx: TenantContext,
+        project: PrjProject,
+        source_row: PrjSiteInstallation,
+        material_by_attr: dict[str, list],
+    ) -> tuple[dict[str, list], list[dict]]:
+        """Push untransferred material wave qty into the dest project's Survey lines.
+
+        Each wave delta becomes its own new row on the destination (never merged
+        into an existing row), tagged with where it came from.
+        """
+        applied: list[dict] = []
+        dest_cache: dict[str, tuple[PrjProject, PrjSiteInstallation, dict[str, list]]] = {}
+        out_by_attr: dict[str, list] = {}
+        today = date.today().isoformat()
+
+        for attr, lines in material_by_attr.items():
+            out: list = []
+            for line in lines:
+                if not isinstance(line, dict):
+                    out.append(line)
+                    continue
+                next_line = dict(line)
+                line_label = str(next_line.get("type") or "Material")
+                if not engine._iut_done_is_yes(next_line.get("iut_done")):
+                    if engine._iut_done_is_no(next_line.get("iut_done")) and (
+                        self._line_qty_int(next_line.get("iut_transferred_quantity")) > 0
+                    ):
+                        raise ValidationException(
+                            "Cannot mark IUT No after quantity was already transferred "
+                            f"for material line '{line_label}'."
+                        )
+                    out.append(next_line)
+                    continue
+
+                waves = engine.cap_iut_waves(
+                    engine.iut_waves_for_line(next_line),
+                    engine._material_iut_cap_qty(next_line),
+                )
+                source_site = (
+                    str(
+                        source_row.site_name
+                        or next_line.get("iut_original_site_name")
+                        or next_line.get("site_name")
+                        or project.project_name
+                        or ""
+                    ).strip()
+                    or None
+                )
+                for wave in waves:
+                    dest_name = wave["dest_site_name"]
+                    wanted = wave["quantity"]
+                    already = wave["transferred_quantity"]
+                    delta = wanted - already
+                    if not dest_name or delta <= 0:
+                        continue
+
+                    dest_project = self._resolve_iut_dest_project(ctx, project, dest_name)
+                    stamped_dest = str(wave.get("dest_project_id") or "").strip()
+                    if stamped_dest and stamped_dest != str(dest_project.id) and already > 0:
+                        raise ValidationException(
+                            f"IUT wave {wave['wave_no']} of material line '{line_label}' "
+                            "was already transferred to a different project. Add a new "
+                            "wave to send the remaining qty to another site."
+                        )
+
+                    cache_key = str(dest_project.id)
+                    if cache_key not in dest_cache:
+                        dest_site = self._repo.get_by_project(ctx, dest_project.id)
+                        if dest_site is None:
+                            raise ValidationException(
+                                f"Destination project '{dest_project.project_name}' has no "
+                                "site installation record yet."
+                            )
+                        dest_cache[cache_key] = (dest_project, dest_site, {})
+                    _, dest_site, dest_lists = dest_cache[cache_key]
+                    if attr not in dest_lists:
+                        existing = getattr(dest_site, attr, None)
+                        dest_lists[attr] = list(existing) if isinstance(existing, list) else []
+                    dest_lists[attr].append(
+                        {
+                            "type": next_line.get("type"),
+                            "quantity": delta,
+                            "date": today,
+                            "site_name": str(
+                                dest_site.site_name or dest_project.project_name or ""
+                            ).strip()
+                            or None,
+                            "iut_done": None,
+                            "iut_received_from_project_id": str(project.id),
+                            "iut_received_from_site": source_site,
+                            "iut_transfer_ref": uuid4().hex,
+                        }
+                    )
+
+                    wave["transferred_quantity"] = wanted
+                    wave["dest_project_id"] = str(dest_project.id)
+                    wave["transfer_date"] = wave["transfer_date"] or today
+                    applied.append(
+                        {
+                            "kind": attr,
+                            "line_label": f"{line_label} (wave {wave['wave_no']})",
+                            "quantity": delta,
+                            "dest_project_id": str(dest_project.id),
+                            "dest_project_name": str(dest_project.project_name or dest_name),
+                        }
+                    )
+                engine.sync_iut_totals_from_waves(next_line, waves, material=True)
+                out.append(next_line)
+            out_by_attr[attr] = out
+
+        for _dest_project, dest_site, dest_lists in dest_cache.values():
+            if not dest_lists:
+                continue
+            dest_fields: dict = dict(dest_lists)
+            self._apply_material_line_side_effects(dest_fields)
+            self._repo.update(ctx, dest_site.id, **dest_fields)
+
+        return out_by_attr, applied
 
     @classmethod
-    def _stamp_survey_material_iut_only(cls, lines: list | None) -> list:
-        """Survey materials: stamp transferred qty on source only — never push to dest SCM."""
-        if not isinstance(lines, list):
-            return []
-        out: list = []
-        for line in lines:
-            if not isinstance(line, dict):
-                out.append(line)
+    def _preserve_received_material_rows(
+        cls, row: PrjSiteInstallation, fields: dict
+    ) -> None:
+        """Rows received via IUT stay on the destination with their type and qty locked."""
+        for attr in cls._MATERIAL_LINE_ATTRS:
+            if attr not in fields:
                 continue
-            next_line = dict(line)
-            if engine._iut_done_is_yes(next_line.get("iut_done")):
-                wanted = engine._parse_iut_quantity(next_line.get("iut_quantity")) or 0
-                cap = engine._material_iut_cap_qty(next_line)
-                if cap > 0:
-                    wanted = min(wanted, cap)
-                already = cls._line_qty_int(next_line.get("iut_transferred_quantity"))
-                if wanted > already:
-                    next_line["iut_transferred_quantity"] = wanted
-            out.append(next_line)
-        return out
+            existing = getattr(row, attr, None)
+            received: dict[str, dict] = {}
+            if isinstance(existing, list):
+                for line in existing:
+                    if isinstance(line, dict) and str(line.get("iut_transfer_ref") or "").strip():
+                        received[str(line["iut_transfer_ref"]).strip()] = line
+            incoming = cls._normalize_lines(fields[attr])
+            out: list = []
+            seen: set[str] = set()
+            for line in incoming:
+                if not isinstance(line, dict):
+                    out.append(line)
+                    continue
+                next_line = dict(line)
+                ref = str(next_line.get("iut_transfer_ref") or "").strip()
+                original = received.get(ref) if ref else None
+                if original is None:
+                    for key in (
+                        "iut_transfer_ref",
+                        "iut_received_from_project_id",
+                        "iut_received_from_site",
+                    ):
+                        next_line[key] = None
+                else:
+                    seen.add(ref)
+                    for key in (
+                        "type",
+                        "quantity",
+                        "date",
+                        "iut_received_from_project_id",
+                        "iut_received_from_site",
+                    ):
+                        next_line[key] = original.get(key)
+                out.append(next_line)
+            for ref, original in received.items():
+                if ref not in seen:
+                    out.append(dict(original))
+            fields[attr] = out
 
     @classmethod
     def _build_dest_po_line_from_transfer(
@@ -1053,70 +1274,66 @@ class SiteInstallationService:
                 out.append(next_line)
                 continue
 
-            dest_name = str(next_line.get("iut_new_site_name") or "").strip()
-            wanted = engine._parse_iut_quantity(next_line.get("iut_quantity"))
-            if not dest_name or wanted is None or wanted <= 0:
-                out.append(next_line)
-                continue
+            line_label = str(next_line.get("line_type") or "PO")
+            waves = engine.cap_iut_waves(
+                engine.iut_waves_for_line(next_line),
+                engine._line_iut_cap_qty(next_line),
+            )
+            for wave in waves:
+                dest_name = wave["dest_site_name"]
+                wanted = wave["quantity"]
+                already = wave["transferred_quantity"]
+                delta = wanted - already
+                if not dest_name or delta <= 0:
+                    continue
 
-            cap = engine._line_iut_cap_qty(next_line)
-            if cap > 0:
-                wanted = min(wanted, cap)
-            next_line["iut_quantity"] = wanted
-
-            already = self._line_qty_int(next_line.get("iut_transferred_quantity"))
-            stamped_dest = str(
-                next_line.get("iut_transfer_dest_project_id") or ""
-            ).strip()
-            delta = wanted - already
-            if delta <= 0:
-                out.append(next_line)
-                continue
-
-            dest_project = self._resolve_iut_dest_project(ctx, project, dest_name)
-            if stamped_dest and stamped_dest != str(dest_project.id) and already > 0:
-                raise ValidationException(
-                    f"PO line '{next_line.get('line_type') or '?'}' was already "
-                    "transferred to a different destination project. "
-                    "Keep the same New site or contact an admin."
-                )
-
-            cache_key = str(dest_project.id)
-            if cache_key not in dest_cache:
-                dest_site = self._repo.get_by_project(ctx, dest_project.id)
-                if dest_site is None:
+                dest_project = self._resolve_iut_dest_project(ctx, project, dest_name)
+                stamped_dest = str(wave.get("dest_project_id") or "").strip()
+                if stamped_dest and stamped_dest != str(dest_project.id) and already > 0:
                     raise ValidationException(
-                        f"Destination project '{dest_project.project_name}' has no "
-                        "site installation record yet."
+                        f"IUT wave {wave['wave_no']} of PO line '{line_label}' was "
+                        "already transferred to a different project. Add a new wave "
+                        "to send the remaining qty to another site."
                     )
-                dest_lines = list(dest_site.cloud_po_lines or [])
-                if not isinstance(dest_lines, list):
-                    dest_lines = []
+
+                cache_key = str(dest_project.id)
+                if cache_key not in dest_cache:
+                    dest_site = self._repo.get_by_project(ctx, dest_project.id)
+                    if dest_site is None:
+                        raise ValidationException(
+                            f"Destination project '{dest_project.project_name}' has no "
+                            "site installation record yet."
+                        )
+                    dest_lines = list(dest_site.cloud_po_lines or [])
+                    if not isinstance(dest_lines, list):
+                        dest_lines = []
+                    dest_cache[cache_key] = (dest_project, dest_site, dest_lines)
+
+                dest_project, dest_site, dest_lines = dest_cache[cache_key]
+                incoming = self._build_dest_po_line_from_transfer(
+                    next_line,
+                    delta=delta,
+                    source_project=project,
+                    source_row=source_row,
+                    dest_project=dest_project,
+                    dest_row=dest_site,
+                )
+                dest_lines = self._merge_iut_po_into_dest(dest_lines, incoming)
                 dest_cache[cache_key] = (dest_project, dest_site, dest_lines)
 
-            dest_project, dest_site, dest_lines = dest_cache[cache_key]
-            incoming = self._build_dest_po_line_from_transfer(
-                next_line,
-                delta=delta,
-                source_project=project,
-                source_row=source_row,
-                dest_project=dest_project,
-                dest_row=dest_site,
-            )
-            dest_lines = self._merge_iut_po_into_dest(dest_lines, incoming)
-            dest_cache[cache_key] = (dest_project, dest_site, dest_lines)
-
-            next_line["iut_transferred_quantity"] = wanted
-            next_line["iut_transfer_dest_project_id"] = str(dest_project.id)
-            applied.append(
-                {
-                    "kind": "po",
-                    "line_label": str(next_line.get("line_type") or "PO"),
-                    "quantity": delta,
-                    "dest_project_id": str(dest_project.id),
-                    "dest_project_name": str(dest_project.project_name or dest_name),
-                }
-            )
+                wave["transferred_quantity"] = wanted
+                wave["dest_project_id"] = str(dest_project.id)
+                wave["transfer_date"] = wave["transfer_date"] or date.today().isoformat()
+                applied.append(
+                    {
+                        "kind": "po",
+                        "line_label": f"{line_label} (wave {wave['wave_no']})",
+                        "quantity": delta,
+                        "dest_project_id": str(dest_project.id),
+                        "dest_project_name": str(dest_project.project_name or dest_name),
+                    }
+                )
+            engine.sync_iut_totals_from_waves(next_line, waves)
             out.append(next_line)
 
         for dest_project, dest_site, dest_lines in dest_cache.values():
@@ -1134,8 +1351,18 @@ class SiteInstallationService:
         *,
         force: bool = False,
     ) -> list[dict]:
-        """On IUT-stage save (or complete_iut), transfer new PO Yes qty to dest SCM."""
-        if not force and row.workflow_stage != SiteWorkflowStage.IUT.value:
+        """On an IUT form save (or complete_iut), move new wave qty to the destination.
+
+        The IUT form can be saved while the workflow stage is still Survey/SCM
+        (partial-completed stages run in parallel); it always sends
+        ``iut_progress_status``, which other stage forms never send.
+        """
+        iut_form_save = "iut_progress_status" in fields
+        if (
+            not force
+            and not iut_form_save
+            and row.workflow_stage != SiteWorkflowStage.IUT.value
+        ):
             return []
 
         applied: list[dict] = []
@@ -1151,14 +1378,21 @@ class SiteInstallationService:
                 fields["cloud_po_lines"] = stamped
                 applied.extend(po_applied)
 
-        # Survey materials: stamp only — never inject into dest SCM / D&I.
-        for attr in ("cable_lines", "industrial_socket_lines", "lug_lines"):
+        # Survey materials go into the destination's Survey lines (never its SCM).
+        material_by_attr: dict[str, list] = {}
+        for attr in self._MATERIAL_LINE_ATTRS:
             if attr in fields or force:
                 material = fields.get(attr)
                 if material is None and force:
                     material = getattr(row, attr, None)
                 if isinstance(material, list):
-                    fields[attr] = self._stamp_survey_material_iut_only(material)
+                    material_by_attr[attr] = material
+        if material_by_attr:
+            stamped_materials, material_applied = self._apply_iut_material_transfers(
+                ctx, project, row, material_by_attr
+            )
+            fields.update(stamped_materials)
+            applied.extend(material_applied)
 
         if applied:
             logger.info(
@@ -2142,7 +2376,56 @@ class SiteInstallationService:
 
     def blueprint(self, ctx: TenantContext, project_id: UUID) -> dict:
         row = self.get_or_bootstrap(ctx, project_id)
-        return engine.blueprint_state(row)
+        data = engine.blueprint_state(row)
+        project = self._projects.get(ctx, project_id)
+        pm_id = project.project_manager_employee_id if project is not None else None
+
+        assignments = data.get("stage_assignments") or []
+        employee_ids = {
+            a["assignee_employee_id"] for a in assignments if a.get("assignee_employee_id")
+        }
+        if pm_id is not None:
+            employee_ids.add(pm_id)
+        names = self._employee_display_names(ctx, employee_ids)
+        for assignment in assignments:
+            assignment["assignee_name"] = names.get(assignment.get("assignee_employee_id"))
+
+        can_skip = False
+        if project is not None and row.status == SiteInstallationStatus.ACTIVE.value:
+            try:
+                self._ensure_admin_or_project_manager(ctx, project)
+                can_skip = True
+            except Exception:  # noqa: BLE001 - read-only view must still load
+                can_skip = False
+
+        data["project_manager_employee_id"] = pm_id
+        data["project_manager_name"] = names.get(pm_id) if pm_id is not None else None
+        data["can_skip_steps"] = can_skip
+        return data
+
+    def _employee_display_names(
+        self, ctx: TenantContext, employee_ids: set
+    ) -> dict:
+        """Employee id → "First Last" straight from the employee master (any module)."""
+        if not employee_ids:
+            return {}
+        from sqlalchemy import select
+
+        from modules.master_data.published import EmployeeRead
+
+        rows = self._db.scalars(
+            select(EmployeeRead).where(
+                EmployeeRead.id.in_(list(employee_ids)),
+                EmployeeRead.tenant_id == ctx.tenant_id,
+            )
+        ).all()
+        names: dict = {}
+        for employee in rows:
+            name = f"{employee.first_name or ''} {employee.last_name or ''}".strip()
+            names[employee.id] = (
+                name or (employee.employee_code or "").strip() or str(employee.id)
+            )
+        return names
 
     def advance(
         self, ctx: TenantContext, project_id: UUID, action: str
@@ -2163,7 +2446,7 @@ class SiteInstallationService:
             row.workflow_stage, action, row.delivery_type
         )
         if new_stage is not None:
-            updates["workflow_stage"] = new_stage
+            updates["workflow_stage"] = engine.next_unskipped_stage(row, new_stage)
         final_stage = updates.get("workflow_stage", row.workflow_stage)
         # Keep survey start = creation day if somehow missing when entering survey work
         if (
@@ -2238,6 +2521,327 @@ class SiteInstallationService:
             entity_name="prj_site_installation",
             entity_id=row.id,
             operation=f"advance:{action}",
+            performed_by=ctx.user_id,
+        )
+        return updated
+
+    def _ensure_admin_or_project_manager(
+        self, ctx: TenantContext, project: PrjProject
+    ) -> None:
+        if self._module_admin.is_admin(ctx):
+            return
+        employee_id = self._assignment.resolve_employee_id(ctx)
+        pm_id = project.project_manager_employee_id
+        if employee_id is None or pm_id is None or employee_id != pm_id:
+            raise ForbiddenException(
+                "Only the Project Management admin or this project's manager can skip steps"
+            )
+
+    @staticmethod
+    def _skippable_stage(stage: str) -> str:
+        key = (stage or "").strip()
+        if key == SiteWorkflowStage.ONSITE.value:
+            key = SiteWorkflowStage.ONSITE_DELIVERY.value
+        if key not in engine.ASSIGNABLE_STAGE_ORDER:
+            raise ValidationException(f"'{stage}' is not a Project Tracking step")
+        return key
+
+    def _load_for_skip(
+        self, ctx: TenantContext, project_id: UUID
+    ) -> tuple[PrjSiteInstallation, PrjProject]:
+        row = self.get_by_project(ctx, project_id)
+        project = self._projects.get(ctx, project_id)
+        if project is None:
+            raise NotFoundException("Project not found")
+        self._ensure_admin_or_project_manager(ctx, project)
+        if row.status != SiteInstallationStatus.ACTIVE.value:
+            raise InvalidSiteInstallationState(
+                "Steps can only be skipped on an active site installation"
+            )
+        return row, project
+
+    def skip_stage(
+        self,
+        ctx: TenantContext,
+        project_id: UUID,
+        stage: str,
+        reason: str | None = None,
+    ) -> PrjSiteInstallation:
+        """Mark one Project Tracking step Skipped and assign it to whoever skipped it."""
+        row, project = self._load_for_skip(ctx, project_id)
+        stage = self._skippable_stage(stage)
+        if engine.is_stage_skipped(row, stage):
+            raise InvalidSiteInstallationState("This step is already skipped")
+        skipper_id = (
+            self._assignment.resolve_employee_id(ctx)
+            or project.project_manager_employee_id
+        )
+        if skipper_id is None:
+            raise ValidationException(
+                "Your login is not linked to an employee, and this project has no manager"
+            )
+
+        progress_field = engine.STAGE_PROGRESS_FIELDS[stage]
+        assignee_field = engine.STAGE_ASSIGNEE_FIELDS[stage]
+        assigned_field, finished_field = engine.STAGE_DATE_FIELDS[stage]
+        previous_assignee = getattr(row, assignee_field, None)
+        previous_finished = getattr(row, finished_field, None)
+        today = date.today()
+
+        skip_info: dict = {
+            "reason": (reason or "").strip() or None,
+            "skipped_by": str(ctx.user_id) if ctx.user_id else None,
+            "skipped_at": datetime.now(timezone.utc).isoformat(),
+            "previous_progress_status": getattr(row, progress_field, None),
+            "previous_assignee_employee_id": (
+                str(previous_assignee) if previous_assignee else None
+            ),
+            "previous_finished_date": (
+                previous_finished.isoformat() if previous_finished else None
+            ),
+        }
+        updates: dict = {
+            progress_field: engine.PROGRESS_SKIPPED_STATUS,
+            assignee_field: skipper_id,
+            assigned_field: today,
+            finished_field: today,
+        }
+
+        current = row.workflow_stage
+        if current == SiteWorkflowStage.ASSIGNMENT.value:
+            current = SiteWorkflowStage.SURVEY.value
+        if current == SiteWorkflowStage.ONSITE.value:
+            current = SiteWorkflowStage.ONSITE_DELIVERY.value
+        if current == stage:
+            overlay = SimpleNamespace(
+                **{
+                    field: getattr(row, field, None)
+                    for field in engine.STAGE_PROGRESS_FIELDS.values()
+                }
+            )
+            setattr(overlay, progress_field, engine.PROGRESS_SKIPPED_STATUS)
+            next_stage = engine.next_unskipped_stage(overlay, stage)
+            if next_stage != stage:
+                updates["workflow_stage"] = next_stage
+                skip_info["workflow_moved_from"] = row.workflow_stage
+                skip_info["workflow_moved_to"] = next_stage
+
+        skips = dict(row.stage_skips or {})
+        skips[stage] = skip_info
+        updates["stage_skips"] = skips
+
+        updated = self._repo.update(ctx, row.id, **updates)
+        if updated is None:
+            raise NotFoundException("Site installation not found")
+        if "workflow_stage" in updates:
+            self._sync_phase_status(ctx, project_id, updates["workflow_stage"])
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="prj_site_installation",
+            entity_id=row.id,
+            operation=f"skip_stage:{stage}",
+            performed_by=ctx.user_id,
+        )
+        return updated
+
+    def unskip_stage(
+        self, ctx: TenantContext, project_id: UUID, stage: str
+    ) -> PrjSiteInstallation:
+        """Undo a skip: the step goes back to its earlier progress (Pending if none)."""
+        row, _project = self._load_for_skip(ctx, project_id)
+        stage = self._skippable_stage(stage)
+        if not engine.is_stage_skipped(row, stage):
+            raise InvalidSiteInstallationState("This step is not skipped")
+
+        skips = dict(row.stage_skips or {})
+        info = skips.pop(stage, None)
+        if not isinstance(info, dict):
+            info = {}
+        progress_field = engine.STAGE_PROGRESS_FIELDS[stage]
+        _assigned_field, finished_field = engine.STAGE_DATE_FIELDS[stage]
+
+        previous_progress = info.get("previous_progress_status")
+        if previous_progress == engine.PROGRESS_SKIPPED_STATUS:
+            previous_progress = None
+        previous_finished = info.get("previous_finished_date")
+        updates: dict = {
+            progress_field: previous_progress,
+            finished_field: (
+                date.fromisoformat(previous_finished) if previous_finished else None
+            ),
+            "stage_skips": skips,
+        }
+        previous_assignee = info.get("previous_assignee_employee_id")
+        if previous_assignee:
+            updates[engine.STAGE_ASSIGNEE_FIELDS[stage]] = UUID(previous_assignee)
+        moved_to = info.get("workflow_moved_to")
+        moved_from = info.get("workflow_moved_from")
+        if moved_to and moved_from and row.workflow_stage == moved_to:
+            updates["workflow_stage"] = moved_from
+
+        updated = self._repo.update(ctx, row.id, **updates)
+        if updated is None:
+            raise NotFoundException("Site installation not found")
+        if "workflow_stage" in updates:
+            self._sync_phase_status(ctx, project_id, updates["workflow_stage"])
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="prj_site_installation",
+            entity_id=row.id,
+            operation=f"unskip_stage:{stage}",
+            performed_by=ctx.user_id,
+        )
+        return updated
+
+    @staticmethod
+    def _guard_skipped_stage_progress(row: PrjSiteInstallation, fields: dict) -> None:
+        """Skip / Unskip only through their own actions, never via a stage form save."""
+        for stage, progress_field in engine.STAGE_PROGRESS_FIELDS.items():
+            if progress_field not in fields:
+                continue
+            incoming = fields[progress_field]
+            current = getattr(row, progress_field, None)
+            if incoming == current:
+                continue
+            if incoming == engine.PROGRESS_SKIPPED_STATUS:
+                raise InvalidSiteInstallationState(
+                    "Use Skip in Project Tracking to skip a step"
+                )
+            if current == engine.PROGRESS_SKIPPED_STATUS:
+                raise InvalidSiteInstallationState(
+                    f"{engine.STAGE_LABELS.get(stage, stage)} is skipped. "
+                    "Unskip it in Project Tracking before editing."
+                )
+
+    _CANCEL_IUT_FIELDS = frozenset(
+        {
+            "cloud_po_lines",
+            "cable_lines",
+            "industrial_socket_lines",
+            "lug_lines",
+            "iut_attachment_name",
+            "iut_remarks",
+        }
+    )
+
+    @classmethod
+    def _ensure_cancel_transfers_everything(
+        cls, row: PrjSiteInstallation, updates: dict
+    ) -> None:
+        """A cancelled project must not keep stock: every delivered qty needs a wave."""
+        pending: list[str] = []
+        sources = [("cloud_po_lines", False)] + [
+            (attr, True) for attr in cls._MATERIAL_LINE_ATTRS
+        ]
+        for attr, material in sources:
+            lines = updates.get(attr, getattr(row, attr, None))
+            if not isinstance(lines, list):
+                continue
+            for line in lines:
+                if not isinstance(line, dict):
+                    continue
+                cap = (
+                    engine._material_iut_cap_qty(line)
+                    if material
+                    else engine._line_iut_cap_qty(line)
+                )
+                if cap <= 0:
+                    continue
+                planned = 0
+                if engine._iut_done_is_yes(line.get("iut_done")):
+                    planned = sum(
+                        w["quantity"]
+                        for w in engine.cap_iut_waves(engine.iut_waves_for_line(line), cap)
+                        if w["dest_site_name"]
+                    )
+                if planned < cap:
+                    label = str(line.get("line_type") or line.get("type") or "line")
+                    pending.append(f"{label} ({cap - planned} remaining)")
+        if pending:
+            raise ValidationException(
+                "Transfer the full quantity of every line before cancelling the project. "
+                "Still at this site: " + ", ".join(pending)
+            )
+
+    def cancel_project(
+        self, ctx: TenantContext, project_id: UUID, **fields
+    ) -> PrjSiteInstallation:
+        """Admin: move material out via IUT, then end the project as cancelled.
+
+        IUT transfers run regardless of the current workflow stage so stock can
+        leave a project cancelled at Survey / SCM / Onsite too.
+        """
+        self._module_admin.ensure_admin(ctx)
+        row = self.get_by_project(ctx, project_id)
+        project = self._projects.get(ctx, project_id)
+        if project is None:
+            raise NotFoundException("Project not found")
+        if (
+            row.status != SiteInstallationStatus.ACTIVE.value
+            or row.workflow_stage == SiteWorkflowStage.COMPLETED.value
+        ):
+            raise InvalidSiteInstallationState(
+                "Only an active site installation can be cancelled"
+            )
+        if project.status in {
+            ProjectStatus.COMPLETED.value,
+            ProjectStatus.CLOSED.value,
+            ProjectStatus.CANCELLED.value,
+        }:
+            raise InvalidSiteInstallationState(
+                "Project is already completed, closed or cancelled"
+            )
+
+        updates = {k: v for k, v in fields.items() if k in self._CANCEL_IUT_FIELDS}
+        self._preserve_received_material_rows(row, updates)
+        self._apply_material_line_side_effects(updates)
+        self._merge_iut_stamps_from_existing(row, updates)
+        if isinstance(updates.get("cloud_po_lines"), list):
+            updates["cloud_po_lines"] = engine.apply_iut_site_overwrites(
+                updates["cloud_po_lines"]
+            )
+        for material_attr in self._MATERIAL_LINE_ATTRS:
+            if isinstance(updates.get(material_attr), list):
+                updates[material_attr] = engine.apply_iut_site_overwrites(
+                    updates[material_attr], material=True
+                )
+        self._ensure_cancel_transfers_everything(row, updates)
+        iut_transfers = self._maybe_apply_iut_transfers(
+            ctx, project, row, updates, force=True
+        )
+
+        today = date.today()
+        updates["status"] = SiteInstallationStatus.CANCELLED.value
+        if getattr(row, "iut_finished_date", None) is None:
+            updates["iut_finished_date"] = today
+
+        ProjectEngine().cancel(project)
+        self._projects.update(
+            ctx,
+            project_id,
+            status=ProjectStatus.CANCELLED.value,
+            actual_end_date=project.actual_end_date or today,
+        )
+        for phase in self._phases.list_rows(ctx, project.company_id):
+            if phase.project_id != project_id:
+                continue
+            if phase.status in {
+                ProjectPhaseStatus.PLANNED.value,
+                ProjectPhaseStatus.ACTIVE.value,
+            }:
+                self._phases.update(
+                    ctx, phase.id, status=ProjectPhaseStatus.CANCELLED.value
+                )
+
+        updated = self._repo.update(ctx, row.id, **updates)
+        if updated is None:
+            raise NotFoundException("Site installation not found")
+        setattr(updated, "iut_transfers_applied", iut_transfers or None)
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="prj_site_installation",
+            entity_id=row.id,
+            operation="cancel_project",
             performed_by=ctx.user_id,
         )
         return updated
@@ -2794,6 +3398,8 @@ class SiteInstallationService:
         stage_rank = {s: i for i, s in enumerate(engine.STAGE_ORDER)}
 
         for site in sites:
+            if site.status == SiteInstallationStatus.CANCELLED.value:
+                continue
             if not completed:
                 if site.workflow_stage == SiteWorkflowStage.COMPLETED.value:
                     continue
@@ -2875,6 +3481,8 @@ class SiteInstallationService:
 
     @staticmethod
     def _my_job_matches_completed_filter(work_status: str, completed: bool) -> bool:
+        if work_status == "skipped":
+            return False
         if completed:
             return work_status == "done"
         return work_status != "done"

@@ -14,6 +14,8 @@ import {
   MapPinned,
   Package,
   Server,
+  SkipForward,
+  Undo2,
   Users,
 } from "lucide-react";
 
@@ -45,6 +47,8 @@ import {
   getProject,
   listEmployeeOptions,
   listSiteStageFollowUps,
+  skipSiteStage,
+  unskipSiteStage,
   updateSiteInstallationByProject,
   type SiteInstallation,
   type SiteInstallationBlueprint,
@@ -144,6 +148,13 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
   const [followUps, setFollowUps] = useState<SiteStageFollowUp[]>([]);
   const [assignDrafts, setAssignDrafts] = useState<Record<string, string>>({});
   const [assignBusyStage, setAssignBusyStage] = useState<string | null>(null);
+  const [skipTarget, setSkipTarget] = useState<{
+    stage: string;
+    label: string;
+    mode: "skip" | "unskip";
+  } | null>(null);
+  const [skipReason, setSkipReason] = useState("");
+  const [skipBusy, setSkipBusy] = useState(false);
 
   const refreshFollowUpsOnly = useCallback(async () => {
     const rows = await listSiteStageFollowUps(projectId).catch(() => []);
@@ -269,10 +280,21 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
     });
   };
 
+  const masterNames: Record<string, string> = {};
+  for (const sa of blueprint.stage_assignments ?? []) {
+    if (sa.assignee_employee_id && sa.assignee_name) {
+      masterNames[sa.assignee_employee_id] = sa.assignee_name;
+    }
+  }
+  if (blueprint.project_manager_employee_id && blueprint.project_manager_name) {
+    masterNames[blueprint.project_manager_employee_id] = blueprint.project_manager_name;
+  }
+
   const employeeName = (employeeId: string | null | undefined) => {
     if (!employeeId) return "Unassigned";
     const label = employeeOptions.find((e) => e.id === employeeId)?.label;
-    return label ? employeeNameOnly(label) : "Assigned";
+    if (label) return employeeNameOnly(label);
+    return masterNames[employeeId] ?? "Assigned";
   };
 
   const employeeNames = Object.fromEntries(
@@ -282,6 +304,7 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
     site,
     employeeNames,
   });
+  const canSkipSteps = Boolean(blueprint.can_skip_steps);
 
   return (
     <ProjectsSection title="Project Tracking" icon={Users}>
@@ -313,6 +336,37 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
                   ? employeeName(sa.assignee_employee_id)
                   : "Unassigned";
                 const stageWorkDone = isStageWorkDone(sa.progress_status, sa.work_status);
+                const stageSkipped = sa.progress_status === "skipped";
+                const skipButton = canSkipSteps ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="h-8 shrink-0 cursor-pointer gap-1 transition-colors duration-200"
+                    disabled={skipBusy}
+                    onClick={() => {
+                      setFollowUpFeedback(null);
+                      setSkipReason("");
+                      setSkipTarget({
+                        stage: sa.stage,
+                        label: sa.label,
+                        mode: stageSkipped ? "unskip" : "skip",
+                      });
+                    }}
+                  >
+                    {stageSkipped ? (
+                      <>
+                        <Undo2 className="size-3" />
+                        Unskip
+                      </>
+                    ) : (
+                      <>
+                        <SkipForward className="size-3" />
+                        Skip
+                      </>
+                    )}
+                  </Button>
+                ) : null;
                 const adminCanViewStage =
                   Boolean(projectModuleAdmin) &&
                   site != null &&
@@ -369,7 +423,12 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {canAssign ? (
-                        <div className="flex min-w-[220px] flex-col gap-1.5">
+                        <div
+                          className={cn(
+                            "flex flex-col gap-1.5",
+                            canSkipSteps ? "min-w-[300px]" : "min-w-[220px]",
+                          )}
+                        >
                           <div className="flex items-center gap-2">
                             <FinanceSelect
                               value={draftValue}
@@ -409,12 +468,18 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
                             >
                               {assignBusy ? "Saving…" : sa.assignee_employee_id ? "Update" : "Assign"}
                             </Button>
+                            {skipButton}
                           </div>
                         </div>
-                      ) : waitingHint && !sa.assignee_employee_id ? (
-                        <span className="text-xs italic text-muted-foreground">{waitingHint}</span>
                       ) : (
-                        assigneeLabel
+                        <div className="flex items-center gap-2">
+                          {waitingHint && !sa.assignee_employee_id ? (
+                            <span className="text-xs italic text-muted-foreground">{waitingHint}</span>
+                          ) : (
+                            <span>{assigneeLabel}</span>
+                          )}
+                          {skipButton}
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
@@ -424,7 +489,20 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
                       {displayDate(sa.completed_date)}
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">
-                      {statusText(sa.work_status, sa.progress_status)}
+                      {stageSkipped ? (
+                        <span
+                          className="inline-flex rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
+                          title={
+                            sa.skip_reason?.trim()
+                              ? `Skipped: ${sa.skip_reason.trim()}`
+                              : "Skipped"
+                          }
+                        >
+                          Skipped
+                        </span>
+                      ) : (
+                        statusText(sa.work_status, sa.progress_status)
+                      )}
                     </td>
                     {projectModuleAdmin ? (
                       <td className="px-3 py-2">
@@ -630,6 +708,79 @@ export function SiteInstallationTrackingSummary({ projectId }: { projectId: stri
               disabled={followUpBusy}
             />
           </label>
+        </ConfirmDialog>
+      ) : null}
+
+      {canSkipSteps ? (
+        <ConfirmDialog
+          open={Boolean(skipTarget)}
+          title={
+            skipTarget?.mode === "unskip"
+              ? `Unskip ${skipTarget.label}`
+              : `Skip ${skipTarget?.label ?? "step"}`
+          }
+          description={
+            skipTarget?.mode === "unskip"
+              ? "The step goes back to its earlier status so it can be worked on again."
+              : "The step will be marked Skipped and assigned to you. You can unskip it later."
+          }
+          confirmLabel={skipTarget?.mode === "unskip" ? "Unskip step" : "Skip step"}
+          cancelLabel="Cancel"
+          busy={skipBusy}
+          onCancel={() => {
+            if (skipBusy) return;
+            setSkipTarget(null);
+            setSkipReason("");
+          }}
+          onConfirm={() => {
+            if (!skipTarget) return;
+            const target = skipTarget;
+            setSkipBusy(true);
+            setError(null);
+            const request =
+              target.mode === "unskip"
+                ? unskipSiteStage(projectId, target.stage)
+                : skipSiteStage(projectId, target.stage, skipReason);
+            void request
+              .then(async () => {
+                setSkipTarget(null);
+                setSkipReason("");
+                await load();
+                setFollowUpFeedback(
+                  target.mode === "unskip"
+                    ? `${target.label} restored.`
+                    : `${target.label} skipped and assigned to the project manager.`,
+                );
+              })
+              .catch((err) => {
+                setSkipTarget(null);
+                setError(
+                  err instanceof ApiClientError
+                    ? err.message
+                    : err instanceof Error
+                      ? err.message
+                      : "Failed to update the step",
+                );
+              })
+              .finally(() => setSkipBusy(false));
+          }}
+        >
+          {skipTarget?.mode === "skip" ? (
+            <label className="mt-3 block space-y-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Reason (optional)
+              </span>
+              <textarea
+                value={skipReason}
+                onChange={(e) => setSkipReason(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                placeholder="Why is this step being skipped?"
+                className="w-full rounded-md border border-border/80 bg-background px-2.5 py-2 text-sm text-foreground outline-none transition-colors duration-200 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+                disabled={skipBusy}
+              />
+            </label>
+          ) : null}
         </ConfirmDialog>
       ) : null}
     </ProjectsSection>

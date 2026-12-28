@@ -59,7 +59,11 @@ export function normalizeWorkflowStage(stage: string): string {
 }
 
 export function isSiteWorkflowTerminal(site: SiteInstallation): boolean {
-  return site.workflow_stage === "completed" || site.status === "completed";
+  return (
+    site.workflow_stage === "completed" ||
+    site.status === "completed" ||
+    site.status === "cancelled"
+  );
 }
 
 function progressForStage(
@@ -206,7 +210,7 @@ export function canEditSiteStageForm(
   isProjectModuleAdmin = false,
 ): boolean {
   void project;
-  if (site.status === "completed" || site.workflow_stage === "completed") return false;
+  if (isSiteWorkflowTerminal(site)) return false;
 
   const current = normalizeWorkflowStage(site.workflow_stage);
   const resolved = resolveFormStage(formStage);

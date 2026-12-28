@@ -505,6 +505,17 @@ export async function createCloudProjectFromHandoff(
 
 export const SITE_INSTALLATIONS_API = "/projects/site-installations";
 
+/** One IUT transfer of part of a line's SCM qty to another site/project. */
+export type IutTransferWave = {
+  wave_no: number;
+  quantity: number;
+  dest_site_name?: string | null;
+  transfer_date?: string | null;
+  /** Server stamps — qty already applied to the destination. */
+  transferred_quantity?: number | null;
+  dest_project_id?: string | null;
+};
+
 export type MaterialLine = {
   type: string;
   quantity: number;
@@ -515,8 +526,13 @@ export type MaterialLine = {
   iut_new_site_name?: string | null;
   iut_original_site_name?: string | null;
   iut_quantity?: number | null;
-  /** Survey materials: stamped on source only (no dest SCM push). */
+  /** Qty already moved into destination Survey lines (never dest SCM). */
   iut_transferred_quantity?: number | null;
+  iut_waves?: IutTransferWave[] | null;
+  /** Set on destination rows created by an IUT wave; read-only there. */
+  iut_received_from_project_id?: string | null;
+  iut_received_from_site?: string | null;
+  iut_transfer_ref?: string | null;
 };
 
 /** One SCM arrival under a PO line — later partials become new waves. */
@@ -567,6 +583,8 @@ export type CloudPoLine = {
   /** Cumulative qty already applied to the destination project. */
   iut_transferred_quantity?: number | null;
   iut_transfer_dest_project_id?: string | null;
+  /** Wave-wise transfers; iut_quantity / iut_new_site_name are their totals. */
+  iut_waves?: IutTransferWave[] | null;
   iut_received_from_project_id?: string | null;
   iut_received_from_site?: string | null;
 };
@@ -839,11 +857,15 @@ export type SiteStageAssignment = {
   stage: string;
   label: string;
   assignee_employee_id: string | null;
+  /** Name from the employee master (works even if not a Projects module member). */
+  assignee_name?: string | null;
   work_status: "pending" | "in_progress" | "done" | "skipped" | string;
   progress_status?: string | null;
   remarks?: string | null;
   assigned_date?: string | null;
   completed_date?: string | null;
+  skip_reason?: string | null;
+  skipped_at?: string | null;
 };
 
 export type SiteInstallationBlueprint = {
@@ -854,6 +876,10 @@ export type SiteInstallationBlueprint = {
   action_labels: Record<string, string>;
   stages: Array<{ key: string; label: string }>;
   stage_assignments?: SiteStageAssignment[];
+  project_manager_employee_id?: string | null;
+  project_manager_name?: string | null;
+  /** True for the Projects admin or this project's manager on an active site. */
+  can_skip_steps?: boolean;
   terminal: boolean;
 };
 
@@ -1007,6 +1033,53 @@ export async function advanceSiteInstallation(
     await apiClient<SiteInstallation>(
       `${SITE_INSTALLATIONS_API}/by-project/${projectId}/advance`,
       { method: "POST", body: { action } },
+    ),
+  );
+}
+
+/** Admin / project manager: mark a Project Tracking step Skipped (assigned to the PM). */
+export async function skipSiteStage(
+  projectId: string,
+  stage: string,
+  reason?: string | null,
+): Promise<SiteInstallation> {
+  return unwrap(
+    await apiClient<SiteInstallation>(
+      `${SITE_INSTALLATIONS_API}/by-project/${projectId}/skip-stage`,
+      { method: "POST", body: { stage, reason: reason?.trim() || null } },
+    ),
+  );
+}
+
+export async function unskipSiteStage(
+  projectId: string,
+  stage: string,
+): Promise<SiteInstallation> {
+  return unwrap(
+    await apiClient<SiteInstallation>(
+      `${SITE_INSTALLATIONS_API}/by-project/${projectId}/unskip-stage`,
+      { method: "POST", body: { stage } },
+    ),
+  );
+}
+
+/** Admin: apply IUT for remaining material, then mark the project cancelled. */
+export async function cancelProjectWithIut(
+  projectId: string,
+  body: Pick<
+    SiteInstallationFormInput,
+    | "cloud_po_lines"
+    | "cable_lines"
+    | "industrial_socket_lines"
+    | "lug_lines"
+    | "iut_attachment_name"
+    | "iut_remarks"
+  >,
+): Promise<SiteInstallation> {
+  return unwrap(
+    await apiClient<SiteInstallation>(
+      `${SITE_INSTALLATIONS_API}/by-project/${projectId}/cancel`,
+      { method: "POST", body },
     ),
   );
 }

@@ -39,10 +39,13 @@ const editableMeta: SiteStageFormReadOnlyMeta = { readOnly: false };
 export function SiteStageFormGate({
   projectId,
   stage,
+  cancelMode = false,
   children,
 }: {
   projectId: string;
   stage: SiteStageFormKey;
+  /** Admin cancelling the project: IUT form is editable at any active stage. */
+  cancelMode?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -71,6 +74,23 @@ export function SiteStageFormGate({
           stageRow?.progress_status,
           stageRow?.work_status ?? "",
         );
+
+        if (cancelMode) {
+          if (cancelled) return;
+          if (
+            parsed.projectModuleAdmin &&
+            site.status === "active" &&
+            !isSiteWorkflowTerminal(site) &&
+            !["completed", "closed", "cancelled"].includes(project.status)
+          ) {
+            setReadOnlyMeta(editableMeta);
+            setState("allowed");
+          } else {
+            setState("denied");
+            router.replace(`/projects/projects/${projectId}`);
+          }
+          return;
+        }
 
         if (
           parsed.projectModuleAdmin &&
@@ -167,7 +187,7 @@ export function SiteStageFormGate({
     return () => {
       cancelled = true;
     };
-  }, [projectId, stage, router]);
+  }, [projectId, stage, cancelMode, router]);
 
   if (state === "blocked") {
     return (

@@ -213,11 +213,15 @@ class ProjectService:
         procurement = ProjectProcurementAdapter(self._db)
         resolved: dict[UUID, str] = {}
         for order_id in order_ids:
+            # Savepoint: a failed lookup must not abort the caller's transaction.
+            savepoint = self._db.begin_nested()
             try:
                 order = procurement.get_order_response(
                     ctx, order_id, enrich_commercial=True
                 )
+                savepoint.commit()
             except Exception:
+                savepoint.rollback()
                 continue
             name = (getattr(order, "customer_name", None) or "").strip()
             if name:

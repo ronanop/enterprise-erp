@@ -83,6 +83,10 @@ class PrjSiteInstallation(Base, *PrjDetailMixin):
     cloud_po_lines: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     # Map of checklist field name → ISO datetime when Yes was clicked.
     checkpoint_yes_at: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    # Map of skipped stage → {reason, skipped_by, skipped_at, previous_progress_status}.
+    stage_skips: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     site_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     power_requirements: Mapped[str | None] = mapped_column(Text, nullable=True)
     rfai_request_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
