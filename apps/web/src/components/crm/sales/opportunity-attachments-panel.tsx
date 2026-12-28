@@ -11,6 +11,10 @@ import {
 } from "lucide-react";
 
 import {
+  isVendorQuoteCategory,
+  VendorQuoteDeleteButton,
+} from "@/components/crm/sales/vendor-quote-delete-button";
+import {
   FinanceField,
   FinanceSelect,
 } from "@/components/finance/journals/finance-form-field";
@@ -456,10 +460,10 @@ export function OpportunityAttachmentsPanel({
             ) : (
               <ul className="space-y-1.5">
                 {rows.map((row) => (
-                  <li key={row.id}>
+                  <li key={row.id} className="flex items-center gap-1">
                     <button
                       type="button"
-                      className="flex w-full cursor-pointer items-start justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-left transition-colors duration-150 hover:bg-muted/50"
+                      className="flex w-full min-w-0 flex-1 cursor-pointer items-start justify-between gap-2 rounded-lg border border-border/70 bg-card px-3 py-2 text-left transition-colors duration-150 hover:bg-muted/50"
                       onClick={() => void onOpen(row)}
                     >
                       <span className="min-w-0">
@@ -468,6 +472,7 @@ export function OpportunityAttachmentsPanel({
                         </span>
                         <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                           <span className="capitalize">{row.entity_type}</span>
+                          {isVendorQuoteCategory(row.category) ? <span>· Vendor quote</span> : null}
                           {formatSize(row.size) ? <span>· {formatSize(row.size)}</span> : null}
                         </span>
                       </span>
@@ -478,6 +483,16 @@ export function OpportunityAttachmentsPanel({
                         <ExternalLink className="size-3.5 text-muted-foreground" aria-hidden />
                       </span>
                     </button>
+                    {isVendorQuoteCategory(row.category) ? (
+                      <VendorQuoteDeleteButton
+                        attachmentId={row.id}
+                        fileName={row.file_name}
+                        entityType={row.entity_type}
+                        iconOnly
+                        className="h-8 w-8 shrink-0 p-0"
+                        onDeleted={load}
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>

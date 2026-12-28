@@ -322,6 +322,7 @@ _SKIP_STAGE_ACTIONS = frozenset(
         "reject_po_finance",
         "reject_po_terms",
         "reject_po",
+        "delete_oem_quote",
         "lost",
         "create_ovf",
         "negotiate",

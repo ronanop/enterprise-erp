@@ -451,6 +451,64 @@ class AttachmentService:
         except Exception:  # noqa: BLE001
             pass
 
+    def admin_delete(self, ctx: TenantContext, row_id: UUID) -> None:
+        """User-initiated soft delete; CRM module admin only."""
+        from modules.crm.service.crm_module_admin import CrmModuleAdminService
+
+        CrmModuleAdminService(self._db).ensure_admin(ctx)
+        row = self.get(ctx, row_id)
+        entity_type, entity_id = row.entity_type, row.entity_id
+        category, file_name = row.category, row.file_name
+        self.delete(ctx, row_id)
+        if entity_type == "opportunity" and category in _OUTLOOK_ONLY_CATEGORIES:
+            self._reopen_vendor_quote_step(ctx, entity_id, file_name)
+
+    def _reopen_vendor_quote_step(
+        self, ctx: TenantContext, opportunity_id: UUID, file_name: str
+    ) -> None:
+        """Send a quote-ready opportunity back to Attach Vendor Quotation once none remain."""
+        from sqlalchemy import select
+
+        from modules.crm.models import CrmQuote
+        from modules.crm.repository.base import utcnow
+        from modules.crm.service.blueprint_service import log_state_history
+
+        if self.opportunity_has_vendor_quote(ctx, opportunity_id):
+            return
+        opp = self._load_parent_row(ctx, "opportunity", opportunity_id)
+        if opp is None or opp.blueprint_state != "quote_ready" or opp.locked:
+            return
+        has_quote = self._db.scalar(
+            select(CrmQuote.id)
+            .where(
+                CrmQuote.tenant_id == ctx.tenant_id,
+                CrmQuote.opportunity_id == opportunity_id,
+                CrmQuote.is_deleted.is_(False),
+            )
+            .limit(1)
+        )
+        if has_quote is not None:
+            return
+        opp.blueprint_state = "oem_pending"
+        opp.oem_quote_attached = False
+        opp.oem_quotation_received = False
+        opp.updated_at = utcnow()
+        opp.updated_by = ctx.user_id
+        opp.version = int(opp.version or 1) + 1
+        self._db.flush()
+        log_state_history(
+            self._db,
+            ctx,
+            company_id=opp.company_id,
+            branch_id=opp.branch_id,
+            entity_type="opportunity",
+            entity_id=opportunity_id,
+            from_state="quote_ready",
+            to_state="oem_pending",
+            action="delete_oem_quote",
+            remark=f"Vendor quotation deleted: {file_name}",
+        )
+
     def delete(self, ctx: TenantContext, row_id: UUID) -> None:
         row = self.get(ctx, row_id)
         entity_type = row.entity_type

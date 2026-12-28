@@ -3,6 +3,10 @@
 import { useRef, useState } from "react";
 import { Download, Eye, Plus, RefreshCw, Trash2 } from "lucide-react";
 
+import {
+  isVendorQuoteCategory,
+  VendorQuoteDeleteButton,
+} from "@/components/crm/sales/vendor-quote-delete-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/hooks/use-auth-user";
@@ -229,7 +233,9 @@ export function EntityAttachmentsList({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-foreground">{row.file_name}</p>
                   <Badge variant="secondary" className="mt-1 capitalize">
-                    {row.category.replaceAll("_", " ")}
+                    {isVendorQuoteCategory(row.category)
+                      ? "Vendor quote"
+                      : row.category.replaceAll("_", " ")}
                   </Badge>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -268,7 +274,7 @@ export function EntityAttachmentsList({
                         <RefreshCw className="size-3" />
                         Replace
                       </Button>
-                      {canDelete ? (
+                      {canDelete && !isVendorQuoteCategory(row.category) ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -282,6 +288,15 @@ export function EntityAttachmentsList({
                         </Button>
                       ) : null}
                     </>
+                  ) : null}
+                  {canDelete && isVendorQuoteCategory(row.category) ? (
+                    <VendorQuoteDeleteButton
+                      attachmentId={row.id}
+                      fileName={row.file_name}
+                      entityType={row.entity_type}
+                      disabled={Boolean(busyId)}
+                      onDeleted={onChanged}
+                    />
                   ) : null}
                 </div>
               </li>

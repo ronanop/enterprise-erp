@@ -26,6 +26,7 @@ import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { useUnsavedChangesWarning } from "@/hooks/use-unsaved-changes";
 import { quoteServiceTypeOptions } from "@/services/crm-settings-service";
+import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import { formFieldsMap, pushRequired } from "@/lib/crm/crm-settings-ui";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import {
@@ -286,7 +287,8 @@ export function QuoteFormPage({
   const router = useRouter();
   const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const isEdit = Boolean(quoteId);
-  const { user } = useAuthUser();
+  const { user, adminModuleKeys } = useAuthUser();
+  const canDeleteSavedVendorQuote = isCrmModuleAdmin(adminModuleKeys, user?.userType);
   const { settings } = useCrmSettingsEffective();
   const quoteFields = useMemo(() => formFieldsMap(settings, "quote"), [settings]);
   const serviceTypeOptions = useMemo(() => quoteServiceTypeOptions(settings), [settings]);
@@ -1281,16 +1283,18 @@ export function QuoteFormPage({
                     <Eye className="size-3.5" />
                     View
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
-                    aria-label={`Remove ${row.fileName}`}
-                    onClick={() => void removeVendorQuote(row)}
-                  >
-                    <X className="size-3.5" />
-                  </Button>
+                  {!row.attachment || canDeleteSavedVendorQuote ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 cursor-pointer px-2 text-destructive hover:text-destructive"
+                      aria-label={`Remove ${row.fileName}`}
+                      onClick={() => void removeVendorQuote(row)}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
