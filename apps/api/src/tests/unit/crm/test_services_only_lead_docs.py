@@ -124,6 +124,31 @@ def test_stale_services_only_lead_drops_boq_and_routes_sow(monkeypatch: pytest.M
     service.convert.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    ("product_type", "expected"),
+    [("Services", "oem_pending"), ("Services, Software", "boq_pending")],
+)
+def test_approved_sow_after_boq_rejection(product_type, expected) -> None:
+    opp = SimpleNamespace(
+        id=uuid4(),
+        product_type=product_type,
+        blueprint_state="boq_pending",
+        locked=False,
+        boq_attached=False,
+        boq_approved=False,
+        sow_attached=True,
+        sow_approved=True,
+        sow_skipped=False,
+        deal_reg_number="CD-2026-62",
+        opportunity_code="CD-2026-62",
+    )
+    service = OpportunityBlueprintService(MagicMock())
+    service._repo = MagicMock()
+    service._repo.update.side_effect = lambda _c, _i, **f: SimpleNamespace(**{**vars(opp), **f})
+
+    assert service._reconcile_post_lead_docs(MagicMock(), opp).blueprint_state == expected
+
+
 def test_services_only_opportunity_hides_boq_request() -> None:
     opp = SimpleNamespace(
         product_type="Services",

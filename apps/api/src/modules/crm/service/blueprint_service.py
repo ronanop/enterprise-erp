@@ -546,7 +546,16 @@ class OpportunityBlueprintService:
         boq_needs = bool(opp.boq_attached) and not bool(opp.boq_approved)
         sow_needs = bool(opp.sow_attached) and not bool(opp.sow_approved) and not bool(opp.sow_skipped)
         if not boq_needs and not sow_needs:
-            if current == "open" and (opp.boq_approved or opp.sow_approved):
+            from modules.crm.domain.product_types import entity_is_services_only
+
+            # A rejected leftover BOQ can strand a Services-only deal in boq_pending
+            # after its SOW was already approved.
+            services_done = (
+                current == "boq_pending"
+                and bool(opp.sow_approved)
+                and entity_is_services_only(opp)
+            )
+            if services_done or (current == "open" and (opp.boq_approved or opp.sow_approved)):
                 row = self._repo.update(
                     ctx,
                     opp.id,
@@ -887,10 +896,17 @@ class OpportunityBlueprintService:
             )
             updates["locked"] = lock
         elif action == "reject_boq":
+            from modules.crm.domain.product_types import entity_is_services_only
+
             self._clear_approval_attachment(ctx, opp.id, "boq")
             updates["boq_approved"] = False
             updates["boq_attached"] = False
             updates["locked"] = False
+            if entity_is_services_only(opp) and (opp.sow_approved or opp.sow_attached):
+                next_state, lock = self._advance_after_doc_approval(
+                    ctx, opp, approved_doc="boq", updates=updates
+                )
+                updates["locked"] = lock
         elif action == "approve_sow":
             updates["sow_approved"] = True
             next_state, lock = self._advance_after_doc_approval(
