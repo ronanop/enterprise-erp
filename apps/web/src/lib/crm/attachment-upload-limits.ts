@@ -17,3 +17,16 @@ export function crmUploadSizeError(files: readonly Pick<File, "name" | "size">[]
   }
   return null;
 }
+
+/** Appends newly picked files to the current selection, skipping duplicates. */
+export function mergeSelectedFiles(current: readonly File[], picked: readonly File[]): File[] {
+  const key = (file: File) => `${file.name}:${file.size}:${file.lastModified}`;
+  const seen = new Set(current.map(key));
+  const merged = [...current];
+  for (const file of picked) {
+    if (seen.has(key(file))) continue;
+    seen.add(key(file));
+    merged.push(file);
+  }
+  return merged;
+}

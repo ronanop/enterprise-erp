@@ -120,25 +120,34 @@ export function EntityAttachmentsList({
     }
   }
 
-  async function onUploadFileSelected(file: File | null) {
-    if (!file) return;
+  async function onUploadFilesSelected(files: File[]) {
+    if (files.length === 0) return;
     setBusyId("upload");
     setError(null);
+    const failures: string[] = [];
+    let uploaded = 0;
     try {
-      const content_base64 = await fileToBase64(file);
-      await createAttachment({
-        entity_type: entityType,
-        entity_id: entityId,
-        branch_id: branchId,
-        company_id: companyId,
-        file_name: file.name,
-        category: uploadCategory || "other",
-        content_base64,
-        content_type: file.type || "application/octet-stream",
-      });
-      await onChanged();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to upload attachment");
+      for (const file of files) {
+        try {
+          const content_base64 = await fileToBase64(file);
+          await createAttachment({
+            entity_type: entityType,
+            entity_id: entityId,
+            branch_id: branchId,
+            company_id: companyId,
+            file_name: file.name,
+            category: uploadCategory || "other",
+            content_base64,
+            content_type: file.type || "application/octet-stream",
+          });
+          uploaded += 1;
+        } catch (err) {
+          const reason = err instanceof ApiClientError ? err.message : "Failed to upload attachment";
+          failures.push(files.length > 1 ? `${file.name}: ${reason}` : reason);
+        }
+      }
+      if (uploaded > 0) await onChanged();
+      if (failures.length > 0) setError(failures.join(" · "));
     } finally {
       setBusyId(null);
       if (uploadInputRef.current) uploadInputRef.current.value = "";
@@ -179,9 +188,11 @@ export function EntityAttachmentsList({
       <input
         ref={uploadInputRef}
         type="file"
+        multiple
+        aria-label="Choose attachments"
         className="sr-only"
         disabled={Boolean(busyId)}
-        onChange={(e) => void onUploadFileSelected(e.target.files?.[0] ?? null)}
+        onChange={(e) => void onUploadFilesSelected(Array.from(e.target.files ?? []))}
       />
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
@@ -209,7 +220,7 @@ export function EntityAttachmentsList({
             onClick={() => uploadInputRef.current?.click()}
           >
             <Plus className="size-3" />
-            {busyId === "upload" ? "Uploading…" : "Upload attachment"}
+            {busyId === "upload" ? "Uploading…" : "Upload attachments"}
           </Button>
         </div>
       ) : null}

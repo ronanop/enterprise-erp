@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { mergeSelectedFiles } from "@/lib/crm/attachment-upload-limits";
 import { cn } from "@/lib/utils";
 import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { ApiClientError } from "@/services/api-client";
@@ -86,7 +87,7 @@ export function OpportunityAttachmentsPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<AddMode>("upload");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [linkName, setLinkName] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [cloudProvider, setCloudProvider] = useState<CloudProvider>("google_drive");
@@ -126,9 +127,9 @@ export function OpportunityAttachmentsPanel({
     void load();
   }, [open, load]);
 
-  async function onUploadFile() {
-    if (!file) {
-      setError("Choose a file to upload.");
+  async function onUploadFiles() {
+    if (files.length === 0) {
+      setError("Choose one or more files to upload.");
       return;
     }
     if (!opportunity?.branch_id) {
@@ -137,25 +138,34 @@ export function OpportunityAttachmentsPanel({
     }
     setSaving(true);
     setError(null);
+    const failed: File[] = [];
+    const failures: string[] = [];
     try {
-      assertSafeUploadFile(file);
-      const content_base64 = await fileToBase64(file);
-      await createAttachment({
-        entity_type: "opportunity",
-        entity_id: opportunityId,
-        branch_id: opportunity.branch_id,
-        company_id: opportunity.company_id,
-        file_name: file.name,
-        category: "other",
-        source: "upload",
-        content_base64,
-        content_type: file.type || "application/octet-stream",
-      });
-      setFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to upload file");
+      for (const file of files) {
+        try {
+          assertSafeUploadFile(file);
+          const content_base64 = await fileToBase64(file);
+          await createAttachment({
+            entity_type: "opportunity",
+            entity_id: opportunityId,
+            branch_id: opportunity.branch_id,
+            company_id: opportunity.company_id,
+            file_name: file.name,
+            category: "other",
+            source: "upload",
+            content_base64,
+            content_type: file.type || "application/octet-stream",
+          });
+        } catch (err) {
+          failed.push(file);
+          const reason = err instanceof Error && err.message ? err.message : "Failed to upload file";
+          failures.push(files.length > 1 ? `${file.name}: ${reason}` : reason);
+        }
+      }
+      // Keep failed files selected so they can be retried or removed.
+      setFiles(failed);
+      if (failed.length < files.length) await load();
+      if (failures.length > 0) setError(failures.join(" · "));
     } finally {
       setSaving(false);
     }
@@ -325,7 +335,7 @@ export function OpportunityAttachmentsPanel({
           {mode === "upload" ? (
             <div className="space-y-2 rounded-lg border border-border/70 p-3">
               <p className="text-[11px] text-muted-foreground">
-                Upload any file type for this opportunity.
+                Upload one or more files for this opportunity.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -337,28 +347,65 @@ export function OpportunityAttachmentsPanel({
                   onClick={() => fileInputRef.current?.click()}
                 >
                   <Paperclip className="size-3.5" />
-                  Choose file
+                  {files.length > 0 ? "Add more files" : "Choose files"}
                 </Button>
                 <input
                   ref={fileInputRef}
                   type="file"
+                  multiple
+                  aria-label="Choose files"
                   className="sr-only"
                   disabled={saving}
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    if (picked.length === 0) return;
+                    setError(null);
+                    setFiles((current) => mergeSelectedFiles(current, picked));
+                  }}
                 />
                 <span className="max-w-[180px] truncate text-xs text-muted-foreground">
-                  {file?.name ?? "No file selected"}
+                  {files.length === 0
+                    ? "No files selected"
+                    : `${files.length} file${files.length === 1 ? "" : "s"} selected`}
                 </span>
               </div>
+              {files.length > 0 ? (
+                <ul className="space-y-1 rounded-lg border border-border/70 bg-muted/30 p-2">
+                  {files.map((file, index) => (
+                    <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-xs text-foreground" title={file.name}>
+                        {file.name}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">
+                        {formatSize(file.size)}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 w-6 shrink-0 cursor-pointer p-0 text-destructive hover:text-destructive"
+                        aria-label={`Remove ${file.name}`}
+                        disabled={saving}
+                        onClick={() =>
+                          setFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))
+                        }
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
                 className="h-8 cursor-pointer"
-                disabled={saving || !file}
-                onClick={() => void onUploadFile()}
+                disabled={saving || files.length === 0}
+                onClick={() => void onUploadFiles()}
               >
                 <Upload className="size-3.5" />
-                {saving ? "Uploading…" : "Upload"}
+                {saving ? "Uploading…" : files.length > 1 ? `Upload ${files.length} files` : "Upload"}
               </Button>
             </div>
           ) : null}

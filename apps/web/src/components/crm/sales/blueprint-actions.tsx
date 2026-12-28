@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
-import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
+import { crmUploadSizeError, mergeSelectedFiles } from "@/lib/crm/attachment-upload-limits";
 import {
   OUTLOOK_MAIL_ACCEPT,
   OUTLOOK_MAIL_HINT,
@@ -1056,14 +1056,11 @@ export function BlueprintActions({
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <Paperclip className="size-3.5" />
-                        Choose file
-                        {activeAction === "attach_boq" ||
-                          activeAction === "attach_sow" ||
-                          activeAction === "attach_oem_quote" ||
-                          activeAction === "attach_po" ||
-                          activeAction === "attach_contract"
-                          ? "s"
-                          : ""}
+                        {activeAction && ATTACH_ACTIONS.has(activeAction)
+                          ? files.length > 0
+                            ? "Add more files"
+                            : "Choose files"
+                          : "Choose file"}
                       </Button>
                       <input
                         ref={fileInputRef}
@@ -1071,58 +1068,43 @@ export function BlueprintActions({
                         accept={
                           activeAction === "attach_oem_quote" ? OUTLOOK_MAIL_ACCEPT : undefined
                         }
-                        multiple={
-                          activeAction === "attach_boq" ||
-                          activeAction === "attach_sow" ||
-                          activeAction === "attach_oem_quote" ||
-                          activeAction === "attach_po" ||
-                          activeAction === "attach_contract"
-                        }
+                        multiple={Boolean(activeAction && ATTACH_ACTIONS.has(activeAction))}
                         className="sr-only"
                         onChange={(e) => {
                           const selected = Array.from(e.target.files ?? []);
-                          const sizeError = crmUploadSizeError(selected);
+                          // Reset so picking the same file again still fires onChange.
+                          e.target.value = "";
+                          if (selected.length === 0) return;
+                          if (!activeAction || !ATTACH_ACTIONS.has(activeAction)) {
+                            const sizeError = crmUploadSizeError(selected);
+                            setError(sizeError);
+                            setFile(sizeError ? null : selected[0]);
+                            setFiles(sizeError ? [] : [selected[0]]);
+                            return;
+                          }
+                          const valid =
+                            activeAction === "attach_oem_quote"
+                              ? selected.filter(isOutlookMailExportFile)
+                              : selected;
+                          if (valid.length === 0) {
+                            setError(OUTLOOK_MAIL_HINT);
+                            return;
+                          }
+                          const next = mergeSelectedFiles(files, valid);
+                          const sizeError = crmUploadSizeError(next);
                           if (sizeError) {
                             setError(sizeError);
-                            setFiles([]);
-                            setFile(null);
-                            setPoExtract(null);
-                            e.target.value = "";
                             return;
                           }
-                          if (activeAction === "attach_oem_quote") {
-                            const valid = selected.filter(isOutlookMailExportFile);
-                            if (selected.length > 0 && valid.length === 0) {
-                              setError(OUTLOOK_MAIL_HINT);
-                              setFiles([]);
-                              setFile(null);
-                              e.target.value = "";
-                              return;
-                            }
-                            if (valid.length < selected.length) {
-                              setError(
-                                `${OUTLOOK_MAIL_HINT} Skipped ${selected.length - valid.length} unsupported file(s).`,
-                              );
-                            } else {
-                              setError(null);
-                            }
-                            setFiles(valid);
-                            setFile(valid[0] ?? null);
-                            return;
-                          }
-                          if (
-                            activeAction === "attach_boq" ||
-                            activeAction === "attach_sow" ||
-                            activeAction === "attach_po" ||
-                            activeAction === "attach_contract"
-                          ) {
-                            setError(null);
-                            setFiles(selected);
-                            setFile(selected[0] ?? null);
-                            if (activeAction === "attach_po") void previewCustomerPo(selected[0]);
-                          } else {
-                            setFile(selected[0] ?? null);
-                            setFiles(selected[0] ? [selected[0]] : []);
+                          setError(
+                            valid.length < selected.length
+                              ? `${OUTLOOK_MAIL_HINT} Skipped ${selected.length - valid.length} unsupported file(s).`
+                              : null,
+                          );
+                          setFiles(next);
+                          setFile(next[0] ?? null);
+                          if (activeAction === "attach_po" && files.length === 0) {
+                            void previewCustomerPo(next[0]);
                           }
                         }}
                       />
@@ -1172,6 +1154,9 @@ export function BlueprintActions({
                                 const next = files.filter((_, fileIndex) => fileIndex !== index);
                                 setFiles(next);
                                 setFile(next[0] ?? null);
+                                if (activeAction === "attach_po" && index === 0) {
+                                  void previewCustomerPo(next[0]);
+                                }
                               }}
                             >
                               <X className="size-3.5" />

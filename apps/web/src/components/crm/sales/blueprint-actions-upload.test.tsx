@@ -56,3 +56,27 @@ describe("BlueprintActions vendor quote upload", () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 });
+
+describe("BlueprintActions customer PO upload", () => {
+  it("keeps earlier files when more are added", async () => {
+    render(
+      <BlueprintActions allowedActions={["attach_po"]} entityType="opportunity" onAction={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Attach Customer PO/i }));
+    const input = await waitFor(() => {
+      const el = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!el) throw new Error("file input missing");
+      return el;
+    });
+    const pdf = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
+    const first = pdf("po-1.pdf");
+
+    fireEvent.change(input, { target: { files: [first, pdf("po-2.pdf")] } });
+    fireEvent.change(input, { target: { files: [pdf("po-3.pdf"), first] } });
+
+    expect(await screen.findByText("3 files selected")).toBeTruthy();
+    for (const name of ["po-1.pdf", "po-2.pdf", "po-3.pdf"]) {
+      expect(screen.getByText(name)).toBeTruthy();
+    }
+  });
+});
