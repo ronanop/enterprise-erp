@@ -12,10 +12,7 @@ import {
   IN_STOCK_DISTRIBUTOR_LABEL,
   isInStockDistributor,
 } from "@/utils/ovf-stock";
-import {
-  vendorHasSupplyState,
-  vendorSupplyStates,
-} from "@/utils/vendor-oem-match";
+import { vendorSupplyStates } from "@/utils/vendor-oem-match";
 
 type MenuCoords = {
   top: number;
@@ -28,13 +25,14 @@ type VendorPickRow = {
   id?: string;
   label: string;
   states: string[];
+  detail: string;
   selectable: boolean;
 };
 
 type VendorSearchSelectProps = {
   value: string;
   vendors: VendorOption[];
-  onChange: (label: string) => void;
+  onChange: (label: string, vendor: VendorOption | null) => void;
   disabled?: boolean;
   placeholder?: string;
   className?: string;
@@ -45,6 +43,8 @@ type VendorSearchSelectProps = {
    * Defaults to true.
    */
   requireSupplyState?: boolean;
+  /** Exact vendor master row when several records share the same name. */
+  selectedVendorId?: string | null;
 };
 
 export function VendorSearchSelect({
@@ -56,6 +56,7 @@ export function VendorSearchSelect({
   className,
   includeInStock = false,
   requireSupplyState = true,
+  selectedVendorId = null,
 }: VendorSearchSelectProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -65,82 +66,82 @@ export function VendorSearchSelect({
   const [search, setSearch] = useState("");
   const [coords, setCoords] = useState<MenuCoords | null>(null);
 
-  const vendorByKey = useMemo(() => {
-    const map = new Map<string, VendorOption>();
-    for (const row of vendors) {
-      const label = row.label.trim();
-      if (!label || isInStockDistributor(label)) continue;
-      const key = label.toLowerCase();
-      const existing = map.get(key);
-      // Prefer a record that already has State when names collide.
-      if (!existing || (!vendorHasSupplyState(existing) && vendorHasSupplyState(row))) {
-        map.set(key, row);
-      }
-    }
-    return map;
-  }, [vendors]);
-
   const options = useMemo(() => {
-    const rows: VendorPickRow[] = [];
-    for (const [key, vendor] of vendorByKey.entries()) {
-      const label = vendor.label.trim();
-      const states = vendorSupplyStates(vendor);
-      const selectable = !requireSupplyState || states.length > 0;
-      rows.push({ id: vendor.id, label, states, selectable });
-      void key;
-    }
+    const rows: VendorPickRow[] = vendors
+      .filter((vendor) => {
+        const label = vendor.label.trim();
+        return Boolean(label) && !isInStockDistributor(label);
+      })
+      .map((vendor) => {
+        const states = vendorSupplyStates(vendor);
+        return {
+          id: vendor.id,
+          label: vendor.label.trim(),
+          states,
+          detail: states.join(", "),
+          selectable: !requireSupplyState || states.length > 0,
+        };
+      });
     rows.sort((a, b) => {
-      // Selectable (has State) first, then A–Z.
       if (a.selectable !== b.selectable) return a.selectable ? -1 : 1;
-      return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+      const byName = a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+      if (byName !== 0) return byName;
+      return a.detail.localeCompare(b.detail, undefined, { sensitivity: "base" });
     });
 
     const withStock: VendorPickRow[] = includeInStock
-      ? [{ label: IN_STOCK_DISTRIBUTOR_LABEL, states: [], selectable: true }, ...rows]
+      ? [{ label: IN_STOCK_DISTRIBUTOR_LABEL, states: [], detail: "", selectable: true }, ...rows]
       : rows;
 
     const current = value.trim();
-    if (
-      current &&
-      !withStock.some((row) => row.label.toLowerCase() === current.toLowerCase())
-    ) {
-      const matched = vendorByKey.get(current.toLowerCase());
-      const states = vendorSupplyStates(matched);
+    const hasCurrent = withStock.some((row) => {
+      if (selectedVendorId && row.id) return row.id === selectedVendorId;
+      return row.label.toLowerCase() === current.toLowerCase();
+    });
+    if (current && !hasCurrent && !isInStockDistributor(current)) {
       return [
         {
-          id: matched?.id,
+          id: selectedVendorId || undefined,
           label: current,
-          states,
-          selectable: !requireSupplyState || states.length > 0 || isInStockDistributor(current),
+          states: [] as string[],
+          detail: "",
+          selectable: !requireSupplyState,
         },
         ...withStock,
       ];
     }
     return withStock;
-  }, [vendorByKey, value, includeInStock, requireSupplyState]);
+  }, [vendors, value, includeInStock, requireSupplyState, selectedVendorId]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return options;
     return options.filter((row) => {
       if (row.label.toLowerCase().includes(q)) return true;
+      if (row.detail.toLowerCase().includes(q)) return true;
       return row.states.some((state) => state.toLowerCase().includes(q));
     });
   }, [options, search]);
 
-  const selectedStates = useMemo(() => {
+  const selectedRow = useMemo(() => {
+    const id = (selectedVendorId || "").trim();
+    if (id) {
+      const byId = options.find((row) => row.id === id);
+      if (byId) return byId;
+    }
     const key = value.trim().toLowerCase();
-    if (!key || isInStockDistributor(value)) return [] as string[];
-    const fromOptions = options.find((row) => row.label.toLowerCase() === key);
-    if (fromOptions) return fromOptions.states;
-    return vendorSupplyStates(vendorByKey.get(key));
-  }, [value, options, vendorByKey]);
+    if (!key) return null;
+    return options.find((row) => row.label.toLowerCase() === key) || null;
+  }, [options, selectedVendorId, value]);
+
+  const selectedStates = selectedRow?.states || [];
 
   const valueMissingFromMaster = useMemo(() => {
     const key = value.trim().toLowerCase();
     if (!key || isInStockDistributor(value)) return false;
-    return !vendorByKey.has(key);
-  }, [value, vendorByKey]);
+    if ((selectedVendorId || "").trim() && selectedRow?.id === selectedVendorId) return false;
+    return !vendors.some((row) => row.label.trim().toLowerCase() === key);
+  }, [value, vendors, selectedVendorId, selectedRow]);
 
   const updatePosition = useCallback(() => {
     const el = triggerRef.current;
@@ -183,7 +184,8 @@ export function VendorSearchSelect({
 
   function selectOption(row: VendorPickRow) {
     if (!row.selectable) return;
-    onChange(row.label);
+    const vendor = row.id ? vendors.find((item) => item.id === row.id) || null : null;
+    onChange(row.label, vendor);
     closePicker();
   }
 
@@ -239,7 +241,7 @@ export function VendorSearchSelect({
               : value.trim() || undefined
         }
         className={cn(
-          "flex h-8 w-full min-w-[160px] max-w-[280px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
+          "flex h-8 w-full min-w-[160px] max-w-[360px] cursor-pointer items-center justify-between gap-1.5 rounded-md border border-border bg-background px-2 text-left text-xs transition-colors duration-200",
           "hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           disabled && "cursor-not-allowed opacity-70 hover:bg-background",
           !value.trim() && "text-muted-foreground",
@@ -253,7 +255,14 @@ export function VendorSearchSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span className="min-w-0 truncate">{triggerText}</span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="min-w-0 truncate">{triggerText}</span>
+          {selectedStates.length > 0 ? (
+            <span className="max-w-[42%] shrink-0 truncate text-[10px] font-normal text-muted-foreground">
+              {selectedStates.join(", ")}
+            </span>
+          ) : null}
+        </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
 
@@ -266,7 +275,7 @@ export function VendorSearchSelect({
               style={{
                 top: coords.top,
                 left: coords.left,
-                width: Math.max(coords.width, 360),
+                width: Math.max(coords.width, 420),
                 maxHeight: coords.maxHeight,
               }}
             >
@@ -293,9 +302,11 @@ export function VendorSearchSelect({
                     No vendors match your search.
                   </li>
                 ) : (
-                  filtered.map((row) => {
-                    const selected =
-                      row.label.toLowerCase() === value.trim().toLowerCase();
+                  filtered.map((row, index) => {
+                    const selected = row.id
+                      ? row.id === (selectedVendorId || selectedRow?.id)
+                      : row.label.toLowerCase() === value.trim().toLowerCase() &&
+                        !selectedVendorId;
                     const missingState =
                       requireSupplyState &&
                       !row.selectable &&
@@ -303,9 +314,10 @@ export function VendorSearchSelect({
                     const vendorHref = row.id
                       ? `/procurement/vendors?edit=${encodeURIComponent(row.id)}`
                       : "/procurement/vendors";
+                    const itemKey = row.id || `${row.label}-${index}`;
                     if (missingState) {
                       return (
-                        <li key={row.label}>
+                        <li key={itemKey}>
                           <div
                             role="option"
                             aria-selected={false}
@@ -340,7 +352,7 @@ export function VendorSearchSelect({
                       );
                     }
                     return (
-                      <li key={row.label}>
+                      <li key={itemKey}>
                         <button
                           type="button"
                           role="option"

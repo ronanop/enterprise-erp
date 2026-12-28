@@ -101,5 +101,5 @@ def delete_attachment(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.attachment:delete"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    AttachmentService(db).delete(ctx, attachment_id)
+    AttachmentService(db).admin_delete(ctx, attachment_id)
     return APIResponse(message="Deleted", data=None)

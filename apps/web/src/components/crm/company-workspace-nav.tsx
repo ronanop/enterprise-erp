@@ -31,6 +31,7 @@ import {
   type SalesLead,
 } from "@/services/sales-crm-service";
 import { setCrmOpportunityContext, setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 
 type QuickCreateKind = "task" | "followup" | "lead" | "meeting" | "attachment" | "kyc" | "contact";
 
@@ -66,6 +67,7 @@ export const COMPANY_WORKSPACE_NAV: readonly NavItem[] = [
   { title: "Quotes", segment: "quotes" },
   { title: "Purchase Order", segment: "purchase-orders" },
   { title: "OVF", segment: "ovf" },
+  { title: "NDA", segment: "nda", companyOnly: true },
   { title: "Contacts", segment: "contacts", companyOnly: true, quickCreate: "contact" },
   { title: "Products", segment: "products" },
   { title: "Meetings", segment: "meetings", companyOnly: true, quickCreate: "meeting" },
@@ -132,6 +134,7 @@ async function loadCompanyNavCounts(
     sows,
     tasks,
     opportunityAttachments,
+    ndaDocuments,
   ] = await Promise.all([
     listSalesLeads(companyAccountId).catch(() => [] as SalesLead[]),
     listOpportunities({ company_account_id: companyAccountId }).catch(() => [] as Opportunity[]),
@@ -150,6 +153,9 @@ async function loadCompanyNavCounts(
     opportunityId
       ? listAttachments("opportunity", opportunityId).catch(() => [] as Attachment[])
       : Promise.resolve([] as Attachment[]),
+    opportunityId
+      ? Promise.resolve([] as Attachment[])
+      : listAttachments("company", companyAccountId, "nda").catch(() => [] as Attachment[]),
   ]);
 
   const oppIds = new Set(
@@ -165,6 +171,7 @@ async function loadCompanyNavCounts(
     attachments: opportunityAttachments.length,
     quotes: quotes.length,
     ovf: ovfs.length,
+    nda: ndaDocuments.length,
     // Org product catalog is huge; open Products pane for the full list (not a company-scoped count).
     "customer-followups": followups.length,
     contacts: contacts.length,
@@ -205,6 +212,7 @@ export function CompanyWorkspaceNav({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { preserveHref } = useCrmReturnNav();
   const base = `/crm/companies/${companyAccountId}`;
   const spacerRef = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState<number | null>(null);
@@ -225,7 +233,7 @@ export function CompanyWorkspaceNav({
   const isCompanyScope = scope === "company";
   const overviewHref =
     isOpportunityScope && opportunityId
-      ? `/crm/opportunities/${opportunityId}`
+      ? preserveHref(`/crm/opportunities/${opportunityId}`)
       : base;
 
   function rememberOpportunityContext() {

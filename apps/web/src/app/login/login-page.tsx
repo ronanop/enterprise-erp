@@ -34,9 +34,26 @@ function safeReturnPath(value: string | null): string | null {
   return value;
 }
 
+/** Admin panel / admin-login must not be a destination from employee sign-in. */
+function isAdminDestination(path: string | null | undefined): boolean {
+  if (!path) return false;
+  return (
+    path === "/admin" ||
+    path.startsWith("/admin/") ||
+    path === "/admin-login" ||
+    path.startsWith("/admin-login")
+  );
+}
+
+function employeeReturnPath(value: string | null): string | null {
+  const path = safeReturnPath(value);
+  if (!path || isAdminDestination(path)) return null;
+  return path;
+}
+
 export default function LoginPage() {
   const searchParams = useSearchParams();
-  const nextPath = safeReturnPath(searchParams.get("next"));
+  const nextPath = employeeReturnPath(searchParams.get("next"));
 
   // Keep userId lightly synced for forgot-password link only. Username/password
   // stay mostly uncontrolled so browser autofill is not wiped by React state.
@@ -77,10 +94,14 @@ export default function LoginPage() {
             redirect =
               redirectForAssignedModules(parsed.moduleKeys, parsed.adminModuleKeys) ??
               (user.email ? getPostLoginRedirect(user.email) : "/home");
-          } else if (user.email) {
-            redirect = getPostLoginRedirect(user.email);
+          } else {
+            // Employee sign-in always opens the workspace. Admin panel is /admin-login.
+            redirect = "/home";
           }
         }
+      }
+      if (isAdminDestination(redirect)) {
+        redirect = "/home";
       }
     } catch {
       // Session cookie is set; AuthGate re-validates on the next page.
@@ -101,7 +122,9 @@ export default function LoginPage() {
     // which left the Sign-in button stuck disabled when it keyed off React state.
     const form = event.currentTarget;
     const data = new FormData(form);
-    const idValue = String(data.get("username") ?? "").trim();
+    const idValue = String(
+      data.get("employee_id") ?? data.get("username") ?? "",
+    ).trim();
     const passwordValue = String(data.get("password") ?? "");
     const otpValue = String(data.get("otp") ?? otp).trim();
     if (!idValue) {
@@ -167,6 +190,7 @@ export default function LoginPage() {
       }
     >
       <form
+        id="erp-employee-login-form"
         method="post"
         action="/login"
         className="space-y-5"
@@ -181,7 +205,7 @@ export default function LoginPage() {
           </Label>
           <Input
             id="login-user-id"
-            name="username"
+            name="employee_id"
             autoComplete="username"
             autoFocus
             required

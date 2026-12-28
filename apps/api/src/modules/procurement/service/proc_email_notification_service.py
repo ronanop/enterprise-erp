@@ -227,46 +227,19 @@ class ProcEmailNotificationService:
         created_by: UUID | None = None,
         attachments: list[dict] | None = None,
     ) -> bool:
-        """Email the vendor the issued PO with PDF attachment (SMTP)."""
-        email = (to_address or "").strip()
-        if not email or "@" not in email:
-            logger.info("Vendor PO issued email skip: invalid recipient %r", to_address)
-            return False
-        try:
-            tpl = self._ensure_template(
-                tenant_id, "proc.email.vendor.po_issued", created_by
-            )
-            payload = {
-                "vendor_name": (vendor_name or "").strip() or "Vendor",
-                "po_number": (po_number or "").strip() or "PO",
-                "document_date": (document_date or "").strip() or "—",
-                "customer_reference": (customer_reference or "").strip() or "—",
-                "order_id": str(order_id) if order_id else None,
-                "kind": "vendor_po_issued",
-                "audience": "vendor",
-                "_mail_audience": "vendor",
-            }
-            subject = (
-                render_template(tpl.subject_template, payload)
-                or f"Purchase Order {payload['po_number']} issued"
-            )
-            body_html = render_template(tpl.body_template, payload) or ""
-            if attachments:
-                payload["_attachments"] = attachments
-            self._notif.send_email(
-                tenant_id=tenant_id,
-                to_address=email,
-                subject=subject,
-                body_html=body_html,
-                event_type="procurement.vendor_po_issued",
-                template_id=tpl.id,
-                payload_json=payload,
-                created_by=created_by,
-            )
-            return True
-        except Exception:  # noqa: BLE001 - never break PO issue on mail failure
-            logger.exception("Vendor PO issued email failed to=%s", email)
-            return False
+        """Vendor issue mail is disabled — Accept PO / Management only."""
+        _ = (
+            tenant_id,
+            to_address,
+            vendor_name,
+            po_number,
+            document_date,
+            customer_reference,
+            order_id,
+            created_by,
+            attachments,
+        )
+        return False
 
     def notify_scm_ovf_approved(
         self,

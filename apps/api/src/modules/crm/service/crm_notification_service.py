@@ -256,6 +256,9 @@ def notify_stale_lead(
             days_idle=days_idle,
             record_url=entity_record_url("lead", lead_id),
             created_by=created_by,
+            entity_type="lead",
+            entity_id=lead_id,
+            company_name=company_name,
         )
     except Exception:  # noqa: BLE001
         pass
@@ -287,7 +290,7 @@ _OPPORTUNITY_STATE_LABELS: dict[str, str] = {
 _STAGE_ACTION_LABELS: dict[str, str] = {
     "approve_po_finance": "Finance PO validation",
     "approve_po_terms": "Legal terms validation",
-    "approve_po": "Management PO approval",
+    "approve_po": "Customer PO approval (legacy)",
     "approve_boq": "BOQ approval",
     "approve_sow": "SOW approval",
     "approve_cloud_discount": "Cloud discount approval",
@@ -319,6 +322,7 @@ _SKIP_STAGE_ACTIONS = frozenset(
         "reject_po_finance",
         "reject_po_terms",
         "reject_po",
+        "delete_oem_quote",
         "lost",
         "create_ovf",
         "negotiate",

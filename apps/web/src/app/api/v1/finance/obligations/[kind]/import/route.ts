@@ -1,19 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  buildUpstreamAuthHeaders,
+  upstreamApiBase,
+} from "@/lib/upstream-api-proxy";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** Coolify / Vercel-style max; local Node ignores but documents intent. */
 export const maxDuration = 300;
-
-function upstreamBase(): string {
-  const explicit = process.env.API_INTERNAL_URL?.trim();
-  if (explicit) return explicit.replace(/\/+$/, "");
-  const publicApi = process.env.NEXT_PUBLIC_API_URL?.trim() || "";
-  if (publicApi && !publicApi.startsWith("/")) {
-    return publicApi.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
 
 /**
  * Long-running AR/AP Excel import bypasses Next's default rewrite proxy
@@ -31,14 +26,10 @@ export async function POST(
     );
   }
 
-  const url = `${upstreamBase()}/api/v1/finance/obligations/${kind}/import`;
-  const headers = new Headers();
-  const auth = req.headers.get("authorization");
-  const cookie = req.headers.get("cookie");
-  if (auth) headers.set("authorization", auth);
-  if (cookie) headers.set("cookie", cookie);
-  headers.set("accept", "application/json");
-  headers.set("content-type", "application/json");
+  const url = `${upstreamApiBase()}/api/v1/finance/obligations/${kind}/import`;
+  const headers = buildUpstreamAuthHeaders(req, {
+    contentType: "application/json",
+  });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 280_000);

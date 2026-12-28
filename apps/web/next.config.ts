@@ -55,6 +55,9 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts", "@base-ui/react"],
+    // Rewritten /api/v1 bodies are truncated at 10MB by default. Base64 uploads
+    // (25MB per file) need headroom; keep in sync with lib/crm/attachment-upload-limits.
+    proxyClientMaxBodySize: "64mb",
   },
   env: {
     NEXT_PUBLIC_LAN_ORIGIN: `http://${

@@ -419,71 +419,19 @@ class ScmDeliveryNotificationService:
         require_delivered: bool = False,
         attachments: list[dict[str, Any]] | None = None,
     ) -> None:
-        tpl = self._resolve_template(ctx, kind=kind, company_account_id=company_account_id)
-        if kind == KIND_ORDER_ACK and tpl is not None:
-            meta_for_upgrade = TEMPLATE_META[KIND_ORDER_ACK]
-            tpl = self._upgrade_order_ack_template(ctx, tpl, meta_for_upgrade)
-        meta = TEMPLATE_META[kind]
-        payload = {k: ("" if v is None else str(v)) for k, v in variables.items()}
-        if tpl is not None:
-            subject = render_template(tpl.subject_template, payload) or meta["default_subject"]
-            body_html = render_template(tpl.body_template, payload) or meta["default_body"]
-            template_id = tpl.id
-        else:
-            subject = render_template(meta["default_subject"], payload) or meta["default_subject"]
-            body_html = render_template(meta["default_body"], payload) or meta["default_body"]
-            template_id = None
-        # Wrap plain paragraphs if template forgot outer styling.
-        if "<" not in body_html:
-            body_html = _html([body_html])
-        sent_by_name = None
-        if ctx.user_id is not None:
-            from modules.foundation.models.security import SecUser
-
-            sender = self._db.get(SecUser, ctx.user_id)
-            if sender is not None and sender.tenant_id == ctx.tenant_id:
-                sent_by_name = (sender.display_name or sender.email or "").strip() or None
-        event_payload: dict[str, Any] = {
-            **payload,
-            "order_id": str(order.id),
-            "company_po_number": order.company_po_number,
-            "kind": kind,
-            "audience": meta.get("audience"),
-            "_mail_audience": meta.get("audience"),
-            "company_account_id": str(company_account_id) if company_account_id else None,
-            "sent_by_user_id": str(ctx.user_id) if ctx.user_id else None,
-            "sent_by_name": sent_by_name,
-        }
-        if attachments:
-            event_payload["_attachments"] = attachments
-        event = self._notifications.send_email(
-            tenant_id=ctx.tenant_id,
-            to_address=to_address,
-            subject=subject,
-            body_html=body_html,
-            event_type=EVENT_BY_KIND[kind],
-            template_id=template_id,
-            payload_json=event_payload,
-            created_by=ctx.user_id,
+        # Vendor / customer SMTP is off. In-house Accept PO and Management
+        # mails go through ProcEmailNotificationService.notify_step_approvers.
+        _ = (
+            ctx,
+            to_address,
+            kind,
+            order,
+            variables,
+            company_account_id,
+            require_delivered,
+            attachments,
         )
-        if not require_delivered:
-            return
-        delivery = self._db.scalars(
-            select(NtfDelivery)
-            .where(
-                NtfDelivery.tenant_id == ctx.tenant_id,
-                NtfDelivery.event_id == event.id,
-            )
-            .order_by(NtfDelivery.id.desc())
-            .limit(1)
-        ).first()
-        if delivery is None or (delivery.status or "").lower() != "delivered":
-            detail = (
-                (delivery.provider_response if delivery is not None else None)
-                or (delivery.status if delivery is not None else None)
-                or "smtp_send_failed"
-            )
-            raise ValidationException(f"Failed to send email: {detail}")
+        return
 
     def _order_reference(self, customer: dict[str, Any], order: ProcOrderHeader) -> str:
         return (
@@ -803,7 +751,7 @@ class ScmDeliveryNotificationService:
         email: str | None = None,
         expected_delivery_date: date | None = None,
     ) -> dict[str, Any]:
-        """Send order acknowledgement over SMTP and unlock Record GRN once delivered."""
+        """Record acknowledgement without SMTP (vendor/customer mail is disabled)."""
         order = self._require_order(ctx, order_id)
         if order.status not in _LIVE_STATUSES:
             raise ValidationException(
@@ -811,12 +759,7 @@ class ScmDeliveryNotificationService:
             )
         if order.customer_ack_sent_at is not None:
             raise ConflictException("Acknowledgement was already sent for this order")
-        if not settings.smtp_configured:
-            raise ValidationException(
-                "SMTP is not configured. Set SMTP_HOST and SMTP_FROM_ADDRESS before sending."
-            )
 
-        # One-click Send: persist ETD (if provided) before composing the mail.
         if expected_delivery_date is not None:
             order.expected_delivery_date = expected_delivery_date
             order.etd_confirmed_at = utcnow()
@@ -826,30 +769,9 @@ class ScmDeliveryNotificationService:
         customer: dict[str, Any] = {}
         if order.source_document_id is not None:
             customer = self._customer_contact(ctx, order.source_document_id)
-        to_address = (email or "").strip() or (customer.get("email") or "").strip()
-        if not to_address:
-            raise ValidationException(
-                "Enter a customer email (none found on the CRM company account)"
-            )
-        if "@" not in to_address or "." not in to_address.split("@")[-1]:
-            raise ValidationException("Enter a valid email address")
+        to_address = (email or "").strip() or (customer.get("email") or "").strip() or None
 
-        customer_for_send = {
-            **customer,
-            "email": to_address,
-            "customer_name": customer.get("customer_name")
-            or customer.get("account_name")
-            or "Customer",
-        }
-        sent = self.acknowledge_order(
-            ctx,
-            order,
-            customer_for_send,
-            require_delivered=True,
-        )
-        if not sent:
-            raise ValidationException("Failed to send acknowledgement email")
-
+        order.customer_ack_sent_at = utcnow()
         order.updated_by = ctx.user_id
         self._db.flush()
         etd_label = self._format_etd(order)
@@ -860,11 +782,11 @@ class ScmDeliveryNotificationService:
             "dummy": False,
             "etd": None if etd_label == "to be confirmed" else etd_label,
             "message": (
-                f"Acknowledgement emailed to {to_address} via SMTP"
+                "Acknowledgement recorded. Customer is not emailed."
                 + (
-                    f" (ETD {etd_label})."
+                    f" ETD {etd_label}."
                     if etd_label != "to be confirmed"
-                    else "."
+                    else ""
                 )
                 + " Record GRN is now available."
             ),
@@ -901,10 +823,7 @@ class ScmDeliveryNotificationService:
         self._db.flush()
 
         notified = False
-        if expected_delivery_date and notify_customer and order.source_document_id:
-            customer = self._customer_contact(ctx, order.source_document_id)
-            notified = self.share_delivery_date(ctx, order, customer)
-            self._db.flush()
+        _ = notify_customer
 
         return {
             "order_id": order.id,

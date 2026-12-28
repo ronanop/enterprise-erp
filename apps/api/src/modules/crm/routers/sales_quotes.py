@@ -95,7 +95,7 @@ def get_quote(
     ctx: Annotated[TenantContext, Depends(require_permission("crm.quote:read"))],
     db: Annotated[Session, Depends(get_db)],
 ):
-    return APIResponse(message="OK", data=QuoteService(db).get(ctx, quote_id))
+    return APIResponse(message="OK", data=QuoteService(db).get_for_display(ctx, quote_id))
 
 
 @quotes_router.patch("/{quote_id}", response_model=APIResponse[QuoteResponse])

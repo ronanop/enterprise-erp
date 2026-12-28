@@ -9,8 +9,7 @@ type StageStatus = PoValidationStage["status"];
 
 const STAGE_ORDER: { key: keyof PoValidation; label: string; caption: string }[] = [
   { key: "finance", label: "Finance", caption: "Tax, GST & commercials" },
-  { key: "legal", label: "Legal", caption: "Terms & conditions" },
-  { key: "management", label: "Management", caption: "Final go-ahead" },
+  { key: "legal", label: "Legal", caption: "Terms & conditions — unlocks OVF" },
 ];
 
 const STATUS_ICON: Record<StageStatus, LucideIcon> = {
@@ -36,9 +35,8 @@ const STATUS_LABEL: Record<StageStatus, string> = {
 };
 
 /**
- * Customer PO validation chain. Finance checks the tax and commercials, Legal
- * checks the terms & conditions, then Management approves - Sales never owns
- * terms validation.
+ * Customer PO validation chain. Finance checks tax and commercials, then Legal
+ * checks terms & conditions. Legal approval unlocks Create OVF.
  */
 export function PoValidationChain({ validation }: { validation: PoValidation }) {
   const started = STAGE_ORDER.some(({ key }) => validation[key].status !== "not_required");
@@ -49,7 +47,7 @@ export function PoValidationChain({ validation }: { validation: PoValidation }) 
       <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
         Customer PO Validation
       </p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {STAGE_ORDER.map(({ key, label, caption }, index) => {
           const stage = validation[key];
           const Icon = STATUS_ICON[stage.status];

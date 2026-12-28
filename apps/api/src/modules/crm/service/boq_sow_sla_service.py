@@ -297,6 +297,8 @@ class BoqSowSlaService:
                     remarks=body,
                     record_url=record_url,
                     created_by=None,
+                    entity_type=task.entity_type,
+                    entity_id=task.entity_id,
                 )
 
         task.escalation_level = level

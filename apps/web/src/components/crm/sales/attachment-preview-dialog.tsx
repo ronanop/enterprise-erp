@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileWarning, Loader2, Paperclip, X } from "lucide-react";
 
 import { DocumentPreviewContent } from "@/components/hr/shared/document-preview-content";
@@ -347,91 +347,138 @@ function OutlookMailView({
   mail: OutlookMailPreview;
   onPreviewNested: (att: OutlookMailAttachment) => void;
 }) {
-  const srcDoc = outlookBodySrcDoc(mail);
-  return (
-    <div className="space-y-4">
-      <dl className="grid gap-1.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 text-xs sm:grid-cols-2">
-        {mail.from ? (
-          <div>
-            <dt className="font-medium text-muted-foreground">From</dt>
-            <dd className="text-foreground">{mail.from}</dd>
-          </div>
-        ) : null}
-        {mail.to ? (
-          <div>
-            <dt className="font-medium text-muted-foreground">To</dt>
-            <dd className="text-foreground">{mail.to}</dd>
-          </div>
-        ) : null}
-        {mail.cc ? (
-          <div>
-            <dt className="font-medium text-muted-foreground">Cc</dt>
-            <dd className="text-foreground">{mail.cc}</dd>
-          </div>
-        ) : null}
-        {mail.date ? (
-          <div>
-            <dt className="font-medium text-muted-foreground">Date</dt>
-            <dd className="text-foreground">{mail.date}</dd>
-          </div>
-        ) : null}
-      </dl>
+  const srcDoc = useMemo(() => outlookBodySrcDoc(mail), [mail]);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [frameHeight, setFrameHeight] = useState(320);
 
-      <iframe
-        title="Mail body"
-        srcDoc={srcDoc}
-        sandbox=""
-        className="h-[min(48vh,420px)] w-full rounded-md border border-border/60 bg-white"
-      />
+  useEffect(() => {
+    setFrameHeight(320);
+  }, [srcDoc]);
+
+  function fitFrame() {
+    const doc = frameRef.current?.contentDocument;
+    if (!doc?.body) return;
+    const measure = () =>
+      setFrameHeight(Math.max(160, doc.documentElement.scrollHeight, doc.body.scrollHeight));
+    measure();
+    doc.querySelectorAll("img").forEach((img) => {
+      if (!img.complete) img.addEventListener("load", measure, { once: true });
+    });
+  }
+
+  const senderName = mail.fromName || mail.from;
+  const senderAddress = mailAddressOf(mail.from);
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border/70 bg-white">
+      <div className="flex items-start gap-3 border-b border-border/60 px-4 py-3">
+        {senderName ? (
+          <span
+            aria-hidden
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-sky-700 text-sm font-semibold text-white"
+          >
+            {mailInitials(senderName)}
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1 space-y-0.5 text-[13px] leading-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <p className="min-w-0 truncate text-slate-900">
+              <span className="font-semibold">{senderName || "Unknown sender"}</span>
+              {senderAddress && senderAddress !== senderName ? (
+                <span className="ml-1.5 text-slate-500">&lt;{senderAddress}&gt;</span>
+              ) : null}
+            </p>
+            {mail.date ? <p className="shrink-0 text-xs text-slate-500">{mail.date}</p> : null}
+          </div>
+          {mail.to ? (
+            <p className="text-slate-600">
+              <span className="text-slate-500">To:</span> {mail.to}
+            </p>
+          ) : null}
+          {mail.cc ? (
+            <p className="text-slate-600">
+              <span className="text-slate-500">Cc:</span> {mail.cc}
+            </p>
+          ) : null}
+        </div>
+      </div>
 
       {mail.attachments.length > 0 ? (
-        <div className="space-y-2">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <Paperclip className="size-3.5" />
-            Attachments ({mail.attachments.length})
-          </p>
-          <ul className="space-y-1.5">
-            {mail.attachments.map((att) => (
-              <li
-                key={`${att.fileName}-${att.size}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-xs"
+        <ul
+          aria-label={`Attachments (${mail.attachments.length})`}
+          className="flex flex-wrap gap-2 border-b border-border/60 px-4 py-2.5"
+        >
+          {mail.attachments.map((att, index) => (
+            <li
+              key={`${att.fileName}-${att.size}-${index}`}
+              className="flex max-w-full items-center gap-2 rounded-md border border-slate-200 bg-slate-50 py-1 pr-1 pl-2.5 text-xs"
+            >
+              <Paperclip className="size-3.5 shrink-0 text-slate-500" />
+              <button
+                type="button"
+                className="min-w-0 cursor-pointer text-left transition-colors duration-150 hover:text-sky-700 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                onClick={() => onPreviewNested(att)}
+                title={`View ${att.fileName}`}
               >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-foreground">{att.fileName}</p>
-                  <p className="text-muted-foreground">
-                    {(att.size / 1024).toFixed(1)} KB
-                    {att.mimeType ? ` · ${att.mimeType}` : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 cursor-pointer gap-1 px-2"
-                    onClick={() => onPreviewNested(att)}
-                  >
-                    <Eye className="size-3" />
-                    View
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 cursor-pointer gap-1 px-2"
-                    onClick={() => downloadOutlookNestedAttachment(att)}
-                  >
-                    <Download className="size-3" />
-                    Download
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">No nested attachments in this mail export.</p>
-      )}
+                <span className="block max-w-[220px] truncate font-medium text-slate-900">
+                  {att.fileName}
+                </span>
+                <span className="block text-[11px] text-slate-500">{formatAttachmentSize(att.size)}</span>
+              </button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="size-7 shrink-0 cursor-pointer p-0"
+                aria-label={`View ${att.fileName}`}
+                onClick={() => onPreviewNested(att)}
+              >
+                <Eye className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="size-7 shrink-0 cursor-pointer p-0"
+                aria-label={`Download ${att.fileName}`}
+                onClick={() => downloadOutlookNestedAttachment(att)}
+              >
+                <Download className="size-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <iframe
+        ref={frameRef}
+        title="Mail body"
+        srcDoc={srcDoc}
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        onLoad={fitFrame}
+        style={{ height: frameHeight }}
+        className="block w-full border-0 bg-white"
+      />
     </div>
   );
+}
+
+function mailAddressOf(value: string): string {
+  const match = /<([^>]+)>\s*$/.exec(value);
+  if (match) return match[1].trim();
+  return value.includes("@") ? value.trim() : "";
+}
+
+function mailInitials(name: string): string {
+  const cleaned = name.replace(/<[^>]*>/g, "").replace(/["']/g, "").trim();
+  const base = cleaned.includes("@") ? cleaned.split("@")[0] : cleaned;
+  const parts = base.split(/[\s._-]+/).filter(Boolean);
+  const initials = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || "?").slice(0, 2);
+  return initials.toUpperCase();
+}
+
+function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

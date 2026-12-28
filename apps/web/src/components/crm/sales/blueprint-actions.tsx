@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import {
   OUTLOOK_MAIL_ACCEPT,
   OUTLOOK_MAIL_HINT,
@@ -44,9 +45,9 @@ type FieldType =
 /**
  * Stages of the customer PO validation chain, in the order they run.
  * ``operations`` is not an approval - it is the team handed the services
- * scope the moment Management approves.
+ * scope the moment Legal approves.
  */
-type PoStage = "finance" | "legal" | "management" | "operations";
+type PoStage = "finance" | "legal" | "operations";
 
 type FieldConfig = {
   key:
@@ -61,7 +62,6 @@ type FieldConfig = {
   | "assigned_user_id"
   | "finance_user_ids"
   | "legal_user_ids"
-  | "management_user_ids"
   | "operations_user_ids"
   | "terms_accepted";
   label: string;
@@ -105,8 +105,7 @@ const QUOTE_SELF_APPROVAL_NOTE =
   "Margin meets the required threshold. After you send, this quote appears in your My Jobs so you can Approve or Reject it yourself.";
 
 // The customer PO is validated in sequence: Finance checks tax/GST and the
-// commercials, Legal checks terms & conditions, then Management approves.
-// Each stage's My Jobs task is raised only once the previous one is approved.
+// commercials, then Legal checks terms & conditions (final sign-off).
 const PO_APPROVAL_DIALOG_FIELDS: FieldConfig[] = [
   {
     key: "terms_accepted",
@@ -120,14 +119,12 @@ const PO_APPROVAL_DIALOG_FIELDS: FieldConfig[] = [
 const PO_STAGE_STEP_KEYS: Record<PoStage, string> = {
   finance: "po_finance",
   legal: "po_legal",
-  management: "po_management",
   operations: "service_scope",
 };
 
 const EMPTY_PO_STAGE_APPROVERS: Record<PoStage, string[]> = {
   finance: [],
   legal: [],
-  management: [],
   operations: [],
 };
 
@@ -222,7 +219,7 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
   attach_po: {
     label: "Attach Customer PO",
     description:
-      "Upload the customer PO and send it for Finance → Legal → Management approval in one step.",
+      "Upload the customer PO and send it for Finance → Legal approval in one step.",
     fields: [
       { key: "file_name", label: "Customer PO file", type: "file", required: true },
       ...PO_APPROVAL_DIALOG_FIELDS,
@@ -254,6 +251,12 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
     label: "Create Quote Version",
     fields: [REMARK_FIELD_ALT],
     description: "Freezes this version and opens the next quote draft for re-approval.",
+  },
+  revise_rejected: {
+    label: "Create Quote Version",
+    fields: [REMARK_FIELD_ALT],
+    description:
+      "Keeps the rejected version on record and opens the next quote draft for re-approval.",
   },
   follow_up: { label: "Move to Follow-up", fields: [REMARK_FIELD_ALT] },
   accept: {
@@ -304,7 +307,12 @@ const ATTACH_ACTIONS = new Set([
 const OEM_QUOTE_ACTIONS = new Set(["attach_oem_quote"]);
 
 
-const QUOTE_FLOW_ACTIONS = new Set(["send_to_customer", "negotiate", "follow_up"]);
+const QUOTE_FLOW_ACTIONS = new Set([
+  "send_to_customer",
+  "negotiate",
+  "revise_rejected",
+  "follow_up",
+]);
 
 const WON_ACTIONS = new Set(["accept", "deal_won"]);
 
@@ -541,7 +549,6 @@ export function BlueprintActions({
     return {
       finance: stepOwnerIds[PO_STAGE_STEP_KEYS.finance] ?? [],
       legal: stepOwnerIds[PO_STAGE_STEP_KEYS.legal] ?? [],
-      management: stepOwnerIds[PO_STAGE_STEP_KEYS.management] ?? [],
       operations: stepOwnerIds[PO_STAGE_STEP_KEYS.operations] ?? [],
     };
   }
@@ -755,6 +762,11 @@ export function BlueprintActions({
         return;
       }
     }
+    const sizeError = crmUploadSizeError(isMultiFile ? files : file ? [file] : []);
+    if (sizeError) {
+      setError(sizeError);
+      return;
+    }
 
     let resolvedPoStageOwners: Record<PoStage, string[]> | null = null;
     if (dispatchAction === "attach_po" || dispatchAction === "send_po_approval") {
@@ -799,7 +811,6 @@ export function BlueprintActions({
         payloadBase.terms_accepted = values.terms_accepted === "true";
         payloadBase.finance_user_ids = resolvedPoStageOwners.finance;
         payloadBase.legal_user_ids = resolvedPoStageOwners.legal;
-        payloadBase.management_user_ids = resolvedPoStageOwners.management;
         payloadBase.operations_user_ids = resolvedPoStageOwners.operations;
         // Only Finance is raised now; later stages are stored and raised as each approves.
         payloadBase.assigned_user_ids = resolvedPoStageOwners.finance;
@@ -817,12 +828,12 @@ export function BlueprintActions({
             content_base64: await fileToBase64(upload),
           })),
         );
+        // File bytes travel only in `files`; repeating them doubles the request size.
         await onAction(dispatchAction, {
           ...payloadBase,
           files: encoded,
           file_name: encoded[0]?.file_name,
           content_type: encoded[0]?.content_type,
-          content_base64: encoded[0]?.content_base64,
         });
       } else {
         await onAction(dispatchAction, payloadBase);
@@ -850,7 +861,7 @@ export function BlueprintActions({
       if (action === "send_sow_approval") return 5;
       if (action === "deal_reg") return 6;
       if (action === "send_to_customer") return 7;
-      if (action === "negotiate") return 8;
+      if (action === "negotiate" || action === "revise_rejected") return 8;
       if (action === "accept") return 9;
       if (action === "follow_up") return 10;
       if (action === "attach_po") return 11;
@@ -1070,6 +1081,15 @@ export function BlueprintActions({
                         className="sr-only"
                         onChange={(e) => {
                           const selected = Array.from(e.target.files ?? []);
+                          const sizeError = crmUploadSizeError(selected);
+                          if (sizeError) {
+                            setError(sizeError);
+                            setFiles([]);
+                            setFile(null);
+                            setPoExtract(null);
+                            e.target.value = "";
+                            return;
+                          }
                           if (activeAction === "attach_oem_quote") {
                             const valid = selected.filter(isOutlookMailExportFile);
                             if (selected.length > 0 && valid.length === 0) {
@@ -1096,6 +1116,7 @@ export function BlueprintActions({
                             activeAction === "attach_po" ||
                             activeAction === "attach_contract"
                           ) {
+                            setError(null);
                             setFiles(selected);
                             setFile(selected[0] ?? null);
                             if (activeAction === "attach_po") void previewCustomerPo(selected[0]);

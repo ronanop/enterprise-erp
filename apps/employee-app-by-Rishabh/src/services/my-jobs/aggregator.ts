@@ -290,7 +290,14 @@ function invoiceGenerationRows(
       title: task.title || "Invoice generation",
       reference: task.task_code || task.purchase_order_number || task.grn_number,
       detail:
-        [task.customer_name, task.vendor_name, task.items_summary]
+        [
+          task.customer_name,
+          task.vendor_name,
+          task.items_summary,
+          (task.document_splits || [])[0]?.invoice_number
+            ? `Vendor invoice ${(task.document_splits || [])[0]?.invoice_number}`
+            : "",
+        ]
           .filter(Boolean)
           .join(" · ") || "Accounts invoice",
       status: task.status,

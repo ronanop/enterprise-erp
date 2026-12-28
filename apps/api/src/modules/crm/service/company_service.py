@@ -73,6 +73,7 @@ class CompanyService:
         *,
         scope: str = "mine",
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -84,12 +85,12 @@ class CompanyService:
         if scope_key == "all":
             # Directory browse: every sales account in scope (Request Access for others).
             rows = self._repo.list_companies(
-                ctx, cid, account_ids=None, q=q, offset=offset, limit=limit
+                ctx, cid, account_ids=None, q=q, filters=filters, offset=offset, limit=limit
             )
         else:
             allowed = self._visibility.company_account_ids_for_user(ctx, cid)
             rows = self._repo.list_companies(
-                ctx, cid, account_ids=allowed, q=q, offset=offset, limit=limit
+                ctx, cid, account_ids=allowed, q=q, filters=filters, offset=offset, limit=limit
             )
 
         healed = [self._heal_unsafe_fields(row) for row in rows]
@@ -272,6 +273,14 @@ class CompanyService:
         lead_fields["project_title"] = _clip(lead_fields.get("project_title"), 255)
         lead_fields["end_customer_name"] = _clip(lead_fields.get("end_customer_name"), 255)
         lead_fields["sale_type"] = _clip(lead_fields.get("sale_type"), 30)
+        lead_fields["lead_type"] = _clip(lead_fields.get("lead_type"), 20)
+        lead_fields["bid_type"] = _clip(lead_fields.get("bid_type"), 20)
+        lead_fields["tender_id"] = _clip(lead_fields.get("tender_id"), 100)
+        if lead_fields.get("lead_type") != "RFP":
+            lead_fields["bid_type"] = None
+            lead_fields["tender_id"] = None
+            lead_fields["submission_due_date"] = None
+            lead_fields["emd_amount"] = None
         if not lead_fields.get("partner_names") and account.source in ("multi_tier", "partner"):
             lead_fields["partner_names"] = account.partner_names
         if not lead_fields.get("marketing_event_id") and account.source == "event":

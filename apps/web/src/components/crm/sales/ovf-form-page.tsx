@@ -3,11 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { sanitizeCrmReturnPath } from "@/lib/crm/company-workspace-href";
 import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, Plus, Trash2 } from "lucide-react";
 
 import { CrmErrorBanner, CrmPage, CrmSection } from "@/components/crm/crm-ui";
 import { CrmCustomFieldsSection } from "@/components/crm/sales/crm-custom-fields-section";
+import { OvfDistributorMarginSection } from "@/components/crm/sales/ovf-distributor-margin-section";
+import { OvfOrderTrackingSection } from "@/components/crm/sales/ovf-order-tracking-section";
 import { CrmSessionEmployeeField } from "@/components/crm/sales/crm-session-employee-field";
+import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
 import {
   OvfOrderLinesSection,
   buildAdditionalChargeVerticals,
@@ -249,6 +254,7 @@ async function distributorOptionsForOpportunity(opportunityRow: Opportunity): Pr
 
 export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: string }) {
   const router = useRouter();
+  const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const isEdit = Boolean(ovfId);
@@ -310,6 +316,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   const [leadProductType, setLeadProductType] = useState<string | null>(null);
   const [marginInputsDirty, setMarginInputsDirty] = useState(false);
   const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
+  const [ovfAttachments, setOvfAttachments] = useState<Attachment[]>([]);
   const [dirty, setDirty] = useState(false);
   const trackEditsRef = useRef(false);
 
@@ -404,6 +411,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
               : fromLinkedQuote;
         const copyPriorPo = ovfPoAttachments.length === 0 && poAttachments.length > 0;
         const copyPriorQuote = ovfQuoteAttachments.length === 0 && quoteAttachments.length > 0;
+        setOvfAttachments(attachments);
         setOvf(ovfRow);
         setCustomFields((ovfRow.custom_fields as Record<string, unknown> | undefined) ?? {});
         setQuote(quoteRow);
@@ -531,6 +539,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         throw new ApiClientError("Quote is required to create an OVF.", 400);
       }
 
+      setOvfAttachments([]);
       const quoteRow = await getQuote(quoteId);
       const opportunityRow = await getOpportunity(quoteRow.opportunity_id);
       const [companyRow, contactRows, memberRows, blueprint, existingOvfs, opportunityAttachments, quoteAttachments] =
@@ -731,6 +740,30 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const refreshOvfAttachments = useCallback(async () => {
+    if (!ovfId) return;
+    const rows = await listAttachments("ovf", ovfId).catch(() => [] as Attachment[]);
+    setOvfAttachments(rows);
+    const alive = new Set(rows.map((row) => row.id));
+    setCustomerRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        poFiles: row.poFiles.filter(
+          (file) => !file.attachmentId || alive.has(file.attachmentId) || file.copyOnSave,
+        ),
+      })),
+    );
+    setVendorRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        quoteFiles: row.quoteFiles.filter(
+          (file) => !file.attachmentId || alive.has(file.attachmentId) || file.copyOnSave,
+        ),
+      })),
+    );
+    markDirty();
+  }, [ovfId, markDirty]);
+
   function setField<K extends keyof OvfDraft>(key: K, value: OvfDraft[K]) {
     markDirty();
     if (
@@ -746,12 +779,40 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   function onCustomerRowsChange(rows: CustomerChargeRow[]) {
     markDirty();
     setMarginInputsDirty(true);
+    const prevIds = new Set(
+      customerRows.flatMap((row) =>
+        row.poFiles.map((file) => file.attachmentId).filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const nextIds = new Set(
+      rows.flatMap((row) =>
+        row.poFiles.map((file) => file.attachmentId).filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const removed = [...prevIds].filter((id) => !nextIds.has(id));
+    if (removed.length > 0) {
+      setOvfAttachments((prev) => prev.filter((att) => !removed.includes(att.id)));
+    }
     setCustomerRows(rows);
   }
 
   function onVendorRowsChange(rows: VendorChargeRow[]) {
     markDirty();
     setMarginInputsDirty(true);
+    const prevIds = new Set(
+      vendorRows.flatMap((row) =>
+        row.quoteFiles.map((file) => file.attachmentId).filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const nextIds = new Set(
+      rows.flatMap((row) =>
+        row.quoteFiles.map((file) => file.attachmentId).filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const removed = [...prevIds].filter((id) => !nextIds.has(id));
+    if (removed.length > 0) {
+      setOvfAttachments((prev) => prev.filter((att) => !removed.includes(att.id)));
+    }
     setVendorRows(rows);
   }
 
@@ -1046,7 +1107,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       }));
 
       if (!ovfId) {
-        router.replace(`/crm/ovf/${targetId}/edit`);
+        router.replace(preserveHref(`/crm/ovf/${targetId}/edit`));
       }
     } catch (err) {
       setError(formatApiError(err, "Failed to request freight from SCM"));
@@ -1068,7 +1129,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       setSupportingPending(true);
 
       if (!ovfId) {
-        router.replace(`/crm/ovf/${targetId}/edit`);
+        router.replace(preserveHref(`/crm/ovf/${targetId}/edit`));
       }
     } catch (err) {
       setError(formatApiError(err, "Failed to request supporting items from Operations"));
@@ -1123,7 +1184,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         });
         trackEditsRef.current = false;
         setDirty(false);
-        router.push(`/crm/ovf/${saved.id}`);
+        router.push(preserveHref(`/crm/ovf/${saved.id}`));
         return;
       }
 
@@ -1144,7 +1205,7 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
       );
       trackEditsRef.current = false;
       setDirty(false);
-      router.push(`/crm/ovf/${created.id}`);
+      router.push(preserveHref(`/crm/ovf/${created.id}`));
     } catch (err) {
       setError(formatApiError(err, isEdit ? "Failed to update OVF" : "Failed to create OVF"));
     } finally {
@@ -1157,8 +1218,9 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
   }
 
   const backHref = isEdit && ovfId
-    ? `/crm/ovf/${ovfId}`
-    : `/crm/opportunities/${opportunity?.id ?? ""}`;
+    ? preserveHref(`/crm/ovf/${ovfId}`)
+    : sanitizeCrmReturnPath(returnToFromQuery) ??
+      preserveHref(`/crm/opportunities/${opportunity?.id ?? ""}`);
   const backLabel = isEdit ? ovf?.ovf_no ?? "OVF" : "Opportunity";
 
   return (
@@ -1443,6 +1505,20 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         </div>
       </CrmSection>
 
+      <OvfDistributorMarginSection
+        ovf={ovf}
+        disabled={saving}
+        onSaved={(row) => setOvf(row)}
+      />
+
+      {ovf?.shared_to_scm ? (
+        <OvfOrderTrackingSection
+          ovf={ovf}
+          disabled={saving}
+          onSaved={(row) => setOvf(row)}
+        />
+      ) : null}
+
       <OvfOrderLinesSection
         customerRows={customerRows}
         vendorRows={vendorRows}
@@ -1482,6 +1558,18 @@ export function OvfFormPage({ quoteId, ovfId }: { quoteId?: string; ovfId?: stri
         additionalChargeRows={additionalChargeRows}
         customerPoOptions={customerPoOptions}
         disabled={saving}
+        attachmentsPanel={
+          isEdit && ovfId && ovf ? (
+            <EntityAttachmentsList
+              attachments={ovfAttachments}
+              entityType="ovf"
+              entityId={ovfId}
+              branchId={ovf.branch_id}
+              companyId={ovf.company_id}
+              onChanged={refreshOvfAttachments}
+            />
+          ) : undefined
+        }
       />
 
       <CrmCustomFieldsSection

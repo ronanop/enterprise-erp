@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { ApiClientError } from "@/services/api-client";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { formatInr, listQuotes, type Quote } from "@/services/sales-crm-service";
 
@@ -42,6 +43,7 @@ export function QuoteListPage({
   companyAccountId?: string;
   embedded?: boolean;
 } = {}) {
+  const { recordHref } = useCrmReturnNav();
   const [rows, setRows] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -145,11 +147,7 @@ export function QuoteListPage({
                     <CrmSerialTd index={index} />
                     <td className="px-4 py-2.5 font-medium text-foreground">
                       <Link
-                        href={
-                          companyAccountId
-                            ? `/crm/quotes/${row.id}?company=${encodeURIComponent(companyAccountId)}`
-                            : `/crm/quotes/${row.id}`
-                        }
+                        href={recordHref(`/crm/quotes/${row.id}`, companyAccountId)}
                         className="cursor-pointer hover:underline"
                       >
                         {formatCrmCode(row.quote_no)}

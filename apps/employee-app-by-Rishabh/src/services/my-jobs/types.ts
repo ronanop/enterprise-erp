@@ -214,4 +214,5 @@ export type ProcInvoiceGenerationTask = {
   vendor_name: string;
   customer_name?: string | null;
   items_summary?: string | null;
+  document_splits?: Array<{ invoice_number?: string | null }>;
 };

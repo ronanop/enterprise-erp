@@ -13,12 +13,16 @@ import {
   CRM_TABLE_HEAD_ROW,
 } from "@/components/crm/crm-ui";
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
+import { CrmListFilterPanel } from "@/components/crm/sales/crm-list-filter-panel";
 import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/crm-table-sort";
 import { PageHeader } from "@/components/layout/page-header";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
+import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { setCrmSidebarFocus } from "@/lib/crm-sidebar-focus";
+import { serializeListFilters, type CrmListFilter } from "@/lib/crm/list-filters";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { Button } from "@/components/ui/button";
 import { ApiClientError } from "@/services/api-client";
@@ -56,6 +60,7 @@ export function OpportunityListPage({
   companyAccountId?: string;
   embedded?: boolean;
 } = {}) {
+  const { recordHref } = useCrmReturnNav();
   const [rows, setRows] = useState<Opportunity[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -64,6 +69,9 @@ export function OpportunityListPage({
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
+  const [appliedFilters, setAppliedFilters] = useState<CrmListFilter[]>([]);
+  const filtersQuery = serializeListFilters(appliedFilters);
+  const { settings } = useCrmSettingsEffective();
   const { sortBy, sortDir, onSort } = useTableSort<SortKey>("created_at", "desc");
 
   const load = useCallback(async () => {
@@ -73,6 +81,7 @@ export function OpportunityListPage({
       const result = await listOpportunitiesPaged({
         company_account_id: companyAccountId,
         q: debouncedQuery,
+        filters: filtersQuery,
         page: 1,
         pageSize: PAGE_SIZE,
       });
@@ -86,7 +95,7 @@ export function OpportunityListPage({
     } finally {
       setLoading(false);
     }
-  }, [companyAccountId, debouncedQuery]);
+  }, [companyAccountId, debouncedQuery, filtersQuery]);
 
   useEffect(() => {
     void load();
@@ -103,6 +112,7 @@ export function OpportunityListPage({
       const result = await listOpportunitiesPaged({
         company_account_id: companyAccountId,
         q: debouncedQuery,
+        filters: filtersQuery,
         page: next,
         pageSize: PAGE_SIZE,
       });
@@ -138,6 +148,15 @@ export function OpportunityListPage({
 
       {error ? <CrmErrorBanner>{error}</CrmErrorBanner> : null}
 
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <CrmListFilterPanel
+          entity="opportunity"
+          applied={appliedFilters}
+          settings={settings}
+          onApply={setAppliedFilters}
+          onClear={() => setAppliedFilters([])}
+        />
+        <div className="min-w-0 flex-1">
       <CrmListPanel>
         <CrmListToolbar
           title="Opportunities"
@@ -181,11 +200,7 @@ export function OpportunityListPage({
                     <CrmSerialTd index={index} />
                     <td className="px-4 py-2.5 font-medium text-foreground">
                       <Link
-                        href={
-                          companyAccountId
-                            ? `/crm/opportunities/${row.id}?company=${encodeURIComponent(companyAccountId)}`
-                            : `/crm/opportunities/${row.id}`
-                        }
+                        href={recordHref(`/crm/opportunities/${row.id}`, companyAccountId)}
                         className="cursor-pointer hover:underline"
                       >
                         {row.opportunity_name}
@@ -238,6 +253,8 @@ export function OpportunityListPage({
           </div>
         ) : null}
       </CrmListPanel>
+        </div>
+      </div>
     </CrmPage>
   );
 }

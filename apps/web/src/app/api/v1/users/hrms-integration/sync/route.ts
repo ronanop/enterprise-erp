@@ -1,33 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  buildUpstreamAuthHeaders,
+  upstreamApiBase,
+} from "@/lib/upstream-api-proxy";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** Coolify / Vercel-style max; local Node ignores but documents intent. */
 export const maxDuration = 300;
-
-function upstreamBase(): string {
-  const explicit = process.env.API_INTERNAL_URL?.trim();
-  if (explicit) return explicit.replace(/\/+$/, "");
-  const publicApi = process.env.NEXT_PUBLIC_API_URL?.trim() || "";
-  if (publicApi && !publicApi.startsWith("/")) {
-    return publicApi.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
 
 /**
  * Long-running HRMS sync bypasses Next's default rewrite proxy (which resets
  * around ~30s with "socket hang up" → UI shows "Server error while saving").
  */
 export async function POST(req: NextRequest) {
-  const url = `${upstreamBase()}/api/v1/users/hrms-integration/sync`;
-  const headers = new Headers();
-  const auth = req.headers.get("authorization");
-  const cookie = req.headers.get("cookie");
-  if (auth) headers.set("authorization", auth);
-  if (cookie) headers.set("cookie", cookie);
-  headers.set("accept", "application/json");
-  headers.set("content-type", "application/json");
+  const url = `${upstreamApiBase()}/api/v1/users/hrms-integration/sync`;
+  const headers = buildUpstreamAuthHeaders(req, {
+    contentType: "application/json",
+  });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 280_000);

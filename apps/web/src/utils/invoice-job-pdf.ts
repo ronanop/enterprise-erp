@@ -44,7 +44,7 @@ export async function downloadInvoiceJobPoPdf(
     getPurchaseOrder(orderId),
     listVendorOptions().catch(() => [] as VendorOption[]),
   ]);
-  const vendor = resolveVendor(vendors, order.vendor_id);
+  const vendor = resolveVendor(vendors, order.vendor_id, order.vendor_name);
   const status = (order.status || "").toLowerCase();
   const approvalStage = (order.scm_approval_stage || "").toLowerCase();
   // Admin / management approval reviews must see Draft PO + watermark until issued.
@@ -58,10 +58,11 @@ export async function downloadInvoiceJobPoPdf(
     order,
     {
       name: vendor.name,
-      address: vendor.address,
+      address: (vendor.address || "").trim() || (order.vendor_address || "").trim() || "",
       gstin:
         vendor.option?.addressEntries?.[0]?.gstNumber?.trim() ||
         vendor.option?.taxNumber?.trim() ||
+        (order.vendor_gstin || "").trim() ||
         "",
     },
     undefined,
@@ -83,14 +84,21 @@ export async function downloadInvoiceJobGrnPdf(
   if (!batch) {
     throw new Error("GRN receipt batch not found for this job.");
   }
-  const vendor = resolveVendor(vendors, order.vendor_id);
+  const vendor = resolveVendor(vendors, order.vendor_id, order.vendor_name);
   const entry = vendor.option?.addressEntries?.[0];
   const pdfContext: GrnReceiptPdfContext = {
     poNumber: order.company_po_number?.trim() || order.document_number,
     documentDate: order.document_date,
     vendorName: vendor.name,
-    vendorAddressLines: vendorAddressLines(vendor.option),
-    vendorGstNumber: entry?.gstNumber || vendor.option?.taxNumber,
+    vendorAddressLines:
+      vendorAddressLines(vendor.option).length > 0
+        ? vendorAddressLines(vendor.option)
+        : (order.vendor_address || "")
+            .split(/\r?\n/)
+            .map((part) => part.trim())
+            .filter(Boolean),
+    vendorGstNumber:
+      entry?.gstNumber || vendor.option?.taxNumber || order.vendor_gstin || undefined,
     entityCode: order.entity_code,
     billingAddress: order.billing_address,
   };

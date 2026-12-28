@@ -17,6 +17,7 @@ import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/cr
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { ApiClientError } from "@/services/api-client";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { formatInr, listOvfs, type Ovf } from "@/services/sales-crm-service";
 
@@ -51,6 +52,7 @@ export function OvfListPage({
   opportunityId?: string;
   embedded?: boolean;
 } = {}) {
+  const { recordHref } = useCrmReturnNav();
   const [rows, setRows] = useState<Ovf[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -200,11 +202,7 @@ export function OvfListPage({
                     <CrmSerialTd index={index} />
                     <td className="px-4 py-2.5 font-medium text-foreground">
                       <Link
-                        href={
-                          companyAccountId
-                            ? `/crm/ovf/${row.id}?company=${encodeURIComponent(companyAccountId)}`
-                            : `/crm/ovf/${row.id}`
-                        }
+                        href={recordHref(`/crm/ovf/${row.id}`, companyAccountId)}
                         className="cursor-pointer transition-colors duration-200 hover:underline"
                       >
                         {formatCrmCode(row.ovf_no)}

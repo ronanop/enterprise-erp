@@ -59,6 +59,9 @@ export type PlatformMyJobRow = {
   showQuoteDownload?: boolean;
   /** Download OVF print PDF (CRM OVF approvals). */
   showOvfDownload?: boolean;
+  vendorInvoiceNumber?: string;
+  vendorInvoiceSplitId?: string;
+  vendorInvoiceFileNames?: string[];
   quoteId?: string;
   /** Who raised the job (CRM). */
   requestedByName?: string | null;
@@ -89,7 +92,7 @@ export type PlatformMyJobModuleSection = {
   error?: string;
 };
 
-const MODULE_ORDER = ["crm", "projects", "hr", "procurement"] as const;
+const MODULE_ORDER = ["crm", "projects", "hr", "finance", "procurement"] as const;
 
 const MODULE_META: Record<
   (typeof MODULE_ORDER)[number],
@@ -98,6 +101,7 @@ const MODULE_META: Record<
   crm: { title: "CRM", href: "/crm/my-jobs" },
   projects: { title: "Projects", href: "/projects/my-jobs" },
   hr: { title: "HR", href: "/hr/ess-inbox" },
+  finance: { title: "Finance", href: "/finance/my-jobs" },
   procurement: { title: "Procurement", href: "/procurement/my-jobs" },
 };
 
@@ -359,35 +363,54 @@ function invoiceGenerationRows(
 ): PlatformMyJobRow[] {
   return tasks
     .filter((task) => (task.status || "").toLowerCase() === "pending")
-    .map((task) => ({
-      id: `proc-inv-${task.id}`,
-      title: task.title || "Invoice generation",
-      reference: task.task_code || task.purchase_order_number || task.grn_number,
-      detail:
-        [task.customer_name, task.vendor_name, task.items_summary]
-          .filter(Boolean)
-          .join(" · ") || "Accounts invoice",
-      status: task.status,
-      href: "/procurement/my-jobs",
-      openMode: "invoice_generation_dialog" as const,
-      invoiceTaskId: task.id,
-      orderId: task.order_header_id,
-      receiptBatchId: task.receipt_batch_id,
-      showPoDownload: true,
-      actionKind: "proc_invoice" as const,
-      approveLabel: "Generate invoice",
-    }));
+    .map((task) => {
+      const split = (task.document_splits || [])[0];
+      const vendorInvoiceNumber = (split?.invoice_number || "").trim();
+      const vendorInvoiceFileNames = (split?.invoice_file_names || []).filter(Boolean);
+      return {
+        id: `proc-inv-${task.id}`,
+        title: task.title || "Invoice generation",
+        reference: task.task_code || task.purchase_order_number || task.grn_number,
+        detail:
+          [
+            task.customer_name,
+            task.vendor_name,
+            task.items_summary,
+            vendorInvoiceNumber ? `Vendor invoice ${vendorInvoiceNumber}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Accounts invoice",
+        status: task.status,
+        href: "/finance/my-jobs",
+        openMode: "invoice_generation_dialog" as const,
+        invoiceTaskId: task.id,
+        orderId: task.order_header_id,
+        ovfId: task.ovf_id || undefined,
+        receiptBatchId: task.receipt_batch_id,
+        showPoDownload: true,
+        showOvfDownload: Boolean(task.ovf_id),
+        vendorInvoiceNumber: vendorInvoiceNumber || undefined,
+        vendorInvoiceSplitId: split?.id,
+        vendorInvoiceFileNames,
+        actionKind: "proc_invoice" as const,
+        approveLabel: "Generate invoice",
+      };
+    });
+}
+
+async function financeInvoiceRows(): Promise<PlatformMyJobRow[]> {
+  const invoiceTasks = await listMyInvoiceGenerationTasks("pending").catch(
+    () => [] as ProcInvoiceGenerationTask[],
+  );
+  return invoiceGenerationRows(invoiceTasks);
 }
 
 async function procurementRows(currentUserId?: string | null): Promise<PlatformMyJobRow[]> {
-  const [finalizeRows, holdRows, chargeRows, invoiceTasks, crmMine, caps] =
+  const [finalizeRows, holdRows, chargeRows, crmMine, caps] =
     await Promise.all([
       listScmFinalizeApprovals().catch(() => [] as ScmFinalizeApproval[]),
       listScmHoldApprovals().catch(() => [] as ScmHoldApproval[]),
       listScmChargeApprovals().catch(() => [] as ScmChargeApproval[]),
-      listMyInvoiceGenerationTasks("pending").catch(
-        () => [] as ProcInvoiceGenerationTask[],
-      ),
       // SCM freight requests are CRM tasks but owned by Procurement assignees.
       listMyJobs({ mine: true, status: "pending" }).catch(() => [] as ApprovalTask[]),
       getProcApprovalCapabilities().catch(() => ({
@@ -402,7 +425,6 @@ async function procurementRows(currentUserId?: string | null): Promise<PlatformM
     ...finalizeApprovalRows(finalizeRows, caps),
     ...holdApprovalRows(holdRows, steps),
     ...freightApprovalRows(chargeRows, steps),
-    ...invoiceGenerationRows(invoiceTasks),
   ];
 }
 
@@ -475,6 +497,10 @@ export async function loadPlatformMyJobs(input?: {
               href: inboxItemHref(item),
             }));
         },
+      },
+      {
+        key: "finance",
+        run: async () => financeInvoiceRows(),
       },
       {
         key: "procurement",

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { crmRecordHref, sanitizeCrmReturnPath } from "@/lib/crm/company-workspace-href";
 import {
   Building2,
   Handshake,
@@ -62,10 +64,13 @@ import {
 import {
   HARDWARE_SOURCING_CHANNELS,
   SERVICE_SOURCING_CHANNELS,
+  channelsForProductType,
   formatLeadSourcingChannels,
-  leadNeedsHardwareSourcing,
   leadNeedsServiceSourcing,
+  leadSourcingProductTypes,
+  missingSourcingProductTypes,
   parseLeadSourcingChannels,
+  sourcingChannelKey,
 } from "@/lib/crm/lead-sourcing-channels";
 import { useAuthUser } from "@/hooks/use-auth-user";
 import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
@@ -172,6 +177,11 @@ const EMPTY: LeadCreateFromCompanyInput = {
   requires_sow: false,
   notes: "",
   presales_owner_id: "",
+  lead_type: "",
+  bid_type: "",
+  tender_id: "",
+  submission_due_date: "",
+  emd_amount: undefined,
 };
 
 type LeadSaleType = "sell_through" | "sell_to";
@@ -200,6 +210,7 @@ export function LeadFormPage({
   leadId?: string;
 }) {
   const router = useRouter();
+  const { preserveHref, returnToFromQuery } = useCrmReturnNav();
   const { user } = useAuthUser();
   const { settings } = useCrmSettingsEffective();
   const leadFields = formFieldsMap(settings, "lead");
@@ -464,6 +475,11 @@ export function LeadFormPage({
             requires_sow: Boolean(leadRow.requires_sow),
             owner_employee_id: leadRow.owner_employee_id ?? "",
             presales_owner_id: leadRow.presales_owner_id ?? "",
+            lead_type: leadRow.lead_type ?? "",
+            bid_type: leadRow.bid_type ?? "",
+            tender_id: leadRow.tender_id ?? "",
+            submission_due_date: leadRow.submission_due_date?.slice(0, 10) ?? "",
+            emd_amount: leadRow.emd_amount != null ? Number(leadRow.emd_amount) : undefined,
             notes: leadRow.notes ?? "",
           };
         }
@@ -537,8 +553,6 @@ export function LeadFormPage({
       );
       const cloudSelected = types.includes("Cloud");
       const channels = parseLeadSourcingChannels(f.deal_type);
-      if (!leadNeedsHardwareSourcing(types)) delete channels.hardware;
-      if (!leadNeedsServiceSourcing(types)) delete channels.service;
       return {
         ...f,
         product_type: formatLeadProductTypes(types),
@@ -575,43 +589,43 @@ export function LeadFormPage({
           return !parent || parents.has(parent);
         })
         .map((o) => o.label || o.value);
-      if (fromCatalog.length > 0) return fromCatalog;
+      if (fromCatalog.length > 0) return [...new Set(fromCatalog)];
     }
     return [...subProductOptionsForTypes(selectedProductTypes)];
   }, [settings, selectedProductTypes]);
   const isCloudProduct = isCloudLeadProductType(form.product_type);
-  const showHardwareSourcing = leadNeedsHardwareSourcing(selectedProductTypes);
+  const sourcingProductTypes = leadSourcingProductTypes(selectedProductTypes);
   const showServiceSourcing = leadNeedsServiceSourcing(selectedProductTypes);
   const sourcingChannels = parseLeadSourcingChannels(form.deal_type);
 
-  function setSourcingChannel(kind: "hardware" | "service", value: string | string[]) {
+  function setServiceSourcingChannel(value: string) {
     markDirty();
     setForm((f) => {
       const types = parseLeadProductTypes(f.product_type);
       const next = { ...parseLeadSourcingChannels(f.deal_type) };
-      if (kind === "hardware") {
-        const selected = Array.isArray(value)
-          ? value
-          : value
-            ? [value]
-            : [];
-        if (selected.length > 0) next.hardware = selected;
-        else delete next.hardware;
-      } else {
-        const text = Array.isArray(value) ? value[0] ?? "" : value;
-        if (text) next.service = text;
-        else delete next.service;
-      }
+      if (value) next.service = value;
+      else delete next.service;
       return { ...f, deal_type: formatLeadSourcingChannels(next, types) };
     });
   }
 
-  function toggleHardwareSourcingChannel(channel: string) {
-    const current = sourcingChannels.hardware ?? [];
-    const next = current.includes(channel)
-      ? current.filter((item) => item !== channel)
-      : [...current, channel];
-    setSourcingChannel("hardware", next);
+  function toggleProductSourcingChannel(productType: string, channel: string) {
+    markDirty();
+    setForm((f) => {
+      const types = parseLeadProductTypes(f.product_type);
+      const next = parseLeadSourcingChannels(f.deal_type);
+      const current = channelsForProductType(next, productType);
+      const selected = current.includes(channel)
+        ? current.filter((item) => item !== channel)
+        : [...current, channel];
+      const byType = { ...(next.byType ?? {}) };
+      if (selected.length > 0) byType[sourcingChannelKey(productType)] = selected;
+      else delete byType[sourcingChannelKey(productType)];
+      return {
+        ...f,
+        deal_type: formatLeadSourcingChannels({ ...next, byType }, types),
+      };
+    });
   }
 
   function onOemRowsChange(rows: LeadPartnerRow[]) {
@@ -712,11 +726,11 @@ export function LeadFormPage({
     );
     if (!form.requirement_type) missing.push("Requirement Type");
     pushRequired(missing, leadFields, "purchase_model", "Purchase Model", !form.purchase_model, false);
-    if (showHardwareSourcing && !(sourcingChannels.hardware && sourcingChannels.hardware.length > 0)) {
-      missing.push("Hardware Sourcing Channel");
+    for (const type of missingSourcingProductTypes(sourcingChannels, selectedProductTypes)) {
+      missing.push(`${type} Sourcing Channel`);
     }
     if (showServiceSourcing && !sourcingChannels.service?.trim()) {
-      missing.push("Service Sourcing Channel");
+      missing.push("Service Delivery Channel");
     }
     pushRequired(
       missing,
@@ -804,6 +818,13 @@ export function LeadFormPage({
         // owner unless CRM admin (server-enforced) — keep display-only on edit.
         ...(!isEdit && accountOwnerId ? { owner_employee_id: accountOwnerId } : {}),
         presales_owner_id: emptyToNull(form.presales_owner_id),
+        lead_type: emptyToNull(form.lead_type),
+        bid_type: form.lead_type === "RFP" ? emptyToNull(form.bid_type) : null,
+        tender_id: form.lead_type === "RFP" ? emptyToNull(form.tender_id) : null,
+        submission_due_date:
+          form.lead_type === "RFP" ? emptyToNull(form.submission_due_date) : null,
+        emd_amount:
+          form.lead_type === "RFP" && form.emd_amount != null ? Number(form.emd_amount) : null,
         portal_link: emptyToNull(form.portal_link),
         sub_product: emptyToNull(form.sub_product),
         sub_product_other: emptyToNull(form.sub_product_other),
@@ -822,16 +843,28 @@ export function LeadFormPage({
         trackEditsRef.current = false;
         setDirty(false);
         if (existingLead.converted_opportunity_id) {
-          router.push(`/crm/opportunities/${existingLead.converted_opportunity_id}`);
+          router.push(
+            crmRecordHref(`/crm/opportunities/${existingLead.converted_opportunity_id}`, {
+              companyAccountId,
+              returnTo:
+                sanitizeCrmReturnPath(returnToFromQuery) ??
+                `/crm/companies/${companyAccountId}`,
+            }),
+          );
         } else {
-          router.push(`/crm/leads/${leadId}`);
+          router.push(preserveHref(`/crm/leads/${leadId}`));
         }
         return;
       }
       const lead = await createLeadFromCompany(companyAccountId, payload);
       trackEditsRef.current = false;
       setDirty(false);
-      router.push(`/crm/leads/${lead.id}`);
+      router.push(
+        crmRecordHref(`/crm/leads/${lead.id}`, {
+          companyAccountId,
+          returnTo: `/crm/companies/${companyAccountId}`,
+        }),
+      );
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -1073,16 +1106,16 @@ export function LeadFormPage({
               ))}
             </FinanceSelect>
           </FinanceField>
-          {showHardwareSourcing ? (
-            <FinanceField label="Hardware Sourcing Channel *">
-              <div
-                role="group"
-                aria-label="Hardware sourcing channels"
-                className="flex flex-wrap gap-3 rounded-lg border border-input px-2.5 py-2"
-              >
-                {hardwareChannelOptions.map((channel) => {
-                  const checked = (sourcingChannels.hardware ?? []).includes(channel);
-                  return (
+          {sourcingProductTypes.map((productType) => {
+            const selected = channelsForProductType(sourcingChannels, productType);
+            return (
+              <FinanceField key={productType} label={`${productType} Sourcing Channel *`}>
+                <div
+                  role="group"
+                  aria-label={`${productType} sourcing channels`}
+                  className="flex flex-wrap gap-3 rounded-lg border border-input px-2.5 py-2"
+                >
+                  {hardwareChannelOptions.map((channel) => (
                     <label
                       key={channel}
                       className="inline-flex cursor-pointer items-center gap-2 text-sm transition-colors duration-150"
@@ -1090,21 +1123,21 @@ export function LeadFormPage({
                       <input
                         type="checkbox"
                         className="size-4 cursor-pointer accent-primary"
-                        checked={checked}
-                        onChange={() => toggleHardwareSourcingChannel(channel)}
+                        checked={selected.includes(channel)}
+                        onChange={() => toggleProductSourcingChannel(productType, channel)}
                       />
                       {channel}
                     </label>
-                  );
-                })}
-              </div>
-            </FinanceField>
-          ) : null}
+                  ))}
+                </div>
+              </FinanceField>
+            );
+          })}
           {showServiceSourcing ? (
-            <FinanceField label="Service Sourcing Channel *">
+            <FinanceField label="Service Delivery Channel *">
               <FinanceSelect
                 value={sourcingChannels.service ?? ""}
-                onChange={(e) => setSourcingChannel("service", e.target.value)}
+                onChange={(e) => setServiceSourcingChannel(e.target.value)}
               >
                 <option value="">None</option>
                 {serviceChannelOptions.map((channel) => (
@@ -1139,6 +1172,66 @@ export function LeadFormPage({
               ))}
             </FinanceSelect>
           </FinanceField>
+
+          <FinanceField label="Lead Type">
+            <FinanceSelect
+              value={form.lead_type ?? ""}
+              onChange={(e) => {
+                const next = e.target.value;
+                set("lead_type", next);
+                if (next !== "RFP") {
+                  set("bid_type", "");
+                  set("tender_id", "");
+                  set("submission_due_date", "");
+                  set("emd_amount", undefined);
+                }
+              }}
+            >
+              <option value="">Select…</option>
+              <option value="RFP">RFP</option>
+              <option value="Non-RFP">Non-RFP</option>
+            </FinanceSelect>
+          </FinanceField>
+
+          {form.lead_type === "RFP" ? (
+            <>
+              <FinanceField label="Bid Type">
+                <FinanceSelect
+                  value={form.bid_type ?? ""}
+                  onChange={(e) => set("bid_type", e.target.value)}
+                >
+                  <option value="">Select…</option>
+                  <option value="Reactive">Reactive</option>
+                  <option value="Proactive">Proactive</option>
+                </FinanceSelect>
+              </FinanceField>
+              <FinanceField label="Tender ID">
+                <Input
+                  value={form.tender_id ?? ""}
+                  onChange={(e) => set("tender_id", e.target.value)}
+                />
+              </FinanceField>
+              <FinanceField label="Submission Due Date">
+                <Input
+                  type="date"
+                  value={form.submission_due_date ?? ""}
+                  onChange={(e) => set("submission_due_date", e.target.value)}
+                  className="cursor-pointer"
+                />
+              </FinanceField>
+              <FinanceField label="EMD Amount (₹)">
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.emd_amount ?? ""}
+                  onChange={(e) =>
+                    set("emd_amount", e.target.value ? Number(e.target.value) : undefined)
+                  }
+                />
+              </FinanceField>
+            </>
+          ) : null}
 
           <FinanceField label="Expected Order Value *">
             <Input

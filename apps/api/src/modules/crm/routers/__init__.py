@@ -60,6 +60,7 @@ from modules.crm.schemas import (
     TaskResponse,
     VisitLogCreate,
 )
+from modules.crm.service.list_filters import parse_list_filters
 from modules.crm.service import (
     CallLogService,
     CampaignService,
@@ -154,12 +155,14 @@ def list_leads(
     company_id: UUID | None = None,
     company_account_id: UUID | None = None,
     q: Annotated[str | None, Query(description="Search lead code/name/mobile/email")] = None,
+    filters: Annotated[str | None, Query(description="JSON array of field filters")] = None,
 ):
     rows = LeadService(db).list(
         ctx,
         company_id,
         company_account_id,
         q=q,
+        filters=parse_list_filters(filters, "lead"),
         offset=pagination.offset,
         limit=pagination.page_size,
     )
@@ -315,12 +318,14 @@ def list_opportunities(
     company_id: UUID | None = None,
     company_account_id: UUID | None = None,
     q: Annotated[str | None, Query(description="Search opportunity code/name/title")] = None,
+    filters: Annotated[str | None, Query(description="JSON array of field filters")] = None,
 ):
     rows = OpportunityService(db).list(
         ctx,
         company_id,
         company_account_id=company_account_id,
         q=q,
+        filters=parse_list_filters(filters, "opportunity"),
         offset=pagination.offset,
         limit=pagination.page_size,
     )

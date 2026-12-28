@@ -7,6 +7,7 @@ import { ChevronDown, ChevronLeft } from "lucide-react";
 
 import { FEEDBACK_FORM_URL, navigation } from "@/config/navigation";
 import { filterNavigationGroups, hasModuleAssignments } from "@/lib/module-access";
+import { NavBadge } from "@/components/layout/module-sidebar";
 import { SidebarAccountSection } from "@/components/layout/sidebar-account-section";
 import {
   SIDEBAR_EASE as EASE,
@@ -17,6 +18,7 @@ import {
 } from "@/components/layout/sidebar-rail";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { pendingMyJobsBadge, usePendingMyJobs } from "@/hooks/use-pending-my-jobs";
 import { cn } from "@/lib/utils";
 
 function isActivePath(pathname: string, href: string) {
@@ -37,6 +39,7 @@ export function AppSidebar() {
     refresh,
   } = useAuthUser();
 
+  const pendingMyJobs = usePendingMyJobs();
   const hasModules = hasModuleAssignments(moduleKeys, user?.userType, adminModuleKeys);
   const sessionReady = authStatus === "authenticated";
   const sessionPending = userLoading || authStatus === "loading";
@@ -121,6 +124,7 @@ export function AppSidebar() {
               {flatItems.map((item) => {
                 const active = isActivePath(pathname, item.href);
                 const Icon = item.icon;
+                const collapsedBadge = pendingMyJobsBadge(item.href, pendingMyJobs);
                 return (
                   <li key={item.href}>
                     <Link
@@ -131,7 +135,7 @@ export function AppSidebar() {
                       title={item.title}
                       aria-label={item.title}
                       className={cn(
-                        "flex size-10 cursor-pointer items-center justify-center rounded-full transition-colors duration-200",
+                        "relative flex size-10 cursor-pointer items-center justify-center rounded-full transition-colors duration-200",
                         active
                           ? "bg-sidebar-accent text-sidebar-primary shadow-sm ring-1 ring-sidebar-primary/30"
                           : "bg-white/[0.08] text-sidebar-foreground/80 hover:bg-white/[0.14] hover:text-sidebar-foreground",
@@ -142,6 +146,9 @@ export function AppSidebar() {
                       ) : (
                         <span className="size-[18px]" />
                       )}
+                      {collapsedBadge && collapsedBadge > 0 ? (
+                        <NavBadge count={collapsedBadge} collapsed pulse />
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -163,6 +170,8 @@ export function AppSidebar() {
                       kids.length > 0 && (override ?? (childActive || active));
                     const Icon = item.icon;
                     const href = item.href;
+                    const rowActive = active && !childActive;
+                    const badge = pendingMyJobsBadge(href, pendingMyJobs);
                     return (
                       <li key={item.href}>
                         <div className="relative flex items-center">
@@ -172,41 +181,53 @@ export function AppSidebar() {
                               ? {}
                               : { target: "_blank", rel: "noopener noreferrer" })}
                             title={item.title}
+                            aria-label={badge ? `${item.title} (${badge})` : undefined}
+                            aria-current={rowActive ? "page" : undefined}
                             className={cn(
                               "group relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px]",
                               "cursor-pointer transition-colors duration-200",
                               kids.length > 0 && "pr-9",
-                              active && !childActive
-                                ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                              rowActive
+                                ? "-mr-2.5 rounded-r-none bg-background text-foreground"
                                 : "text-sidebar-foreground/90 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                             )}
                           >
-                            {active && !childActive ? (
-                              <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-primary" />
-                            ) : null}
                             {Icon ? (
                               <Icon
                                 className={cn(
                                   "size-5 shrink-0",
-                                  active
-                                    ? "text-sidebar-primary"
-                                    : "text-sidebar-foreground/75 group-hover:text-sidebar-foreground",
+                                  rowActive
+                                    ? "text-foreground"
+                                    : active
+                                      ? "text-sidebar-primary"
+                                      : "text-sidebar-foreground/75 group-hover:text-sidebar-foreground",
                                 )}
                                 strokeWidth={1.75}
                               />
                             ) : (
                               <span className="size-5 shrink-0" />
                             )}
-                            <span className="min-w-0 flex-1 truncate font-medium tracking-tight">
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate tracking-tight",
+                                rowActive ? "font-semibold" : "font-medium",
+                              )}
+                            >
                               {item.title}
                             </span>
+                            {badge && badge > 0 ? <NavBadge count={badge} pulse /> : null}
                           </Link>
                           {kids.length > 0 ? (
                             <button
                               type="button"
                               aria-label={expanded ? `Collapse ${item.title}` : `Expand ${item.title}`}
                               aria-expanded={expanded}
-                              className="absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors duration-150 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                              className={cn(
+                                "absolute right-1 z-10 flex size-7 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                                rowActive
+                                  ? "text-foreground/70 hover:bg-foreground/10 hover:text-foreground"
+                                  : "text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                              )}
                               onClick={(event) => {
                                 event.preventDefault();
                                 event.stopPropagation();
@@ -232,10 +253,11 @@ export function AppSidebar() {
                                   <Link
                                     href={child.href}
                                     title={child.title}
+                                    aria-current={nestedActive ? "page" : undefined}
                                     className={cn(
                                       "flex cursor-pointer items-center rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors duration-150",
                                       nestedActive
-                                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                                        ? "-mr-2.5 rounded-r-none bg-background font-semibold text-foreground"
                                         : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                                     )}
                                   >

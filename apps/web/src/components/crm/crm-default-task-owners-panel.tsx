@@ -26,7 +26,6 @@ const CRM_FLOW_STEP_ORDER = [
   "quote_send_for_approval",
   "po_finance",
   "po_legal",
-  "po_management",
   "service_scope",
   "ovf_provide_freight",
   "ovf_provide_supporting_items",

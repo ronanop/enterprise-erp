@@ -6,9 +6,9 @@ from __future__ import annotations
 # step_key -> (label, default team_role, seed emails)
 APPROVAL_STEP_CATALOG: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "boq_attachment": ("BOQ attachment", "presales", ()),
-    "sow_attachment": ("SOW attachment", "presales", ()),
-    "boq_approval": ("BOQ approval", "presales", ()),
-    "sow_approval": ("SOW approval", "presales", ()),
+    "sow_attachment": ("SOW attachment (SOW team)", "presales", ()),
+    "boq_approval": ("BOQ approval (Pre-Sales)", "presales", ()),
+    "sow_approval": ("SOW approval (SOW team)", "presales", ()),
     "cloud_discount": ("Cloud discount", "management", ()),
     "quote_send_for_approval": (
         "Quote — Send for approval",
@@ -21,7 +21,8 @@ APPROVAL_STEP_CATALOG: dict[str, tuple[str, str, tuple[str, ...]]] = {
         ("accounts@cachedigitech.com", "navneet.kumar@cachedigitech.com"),
     ),
     "po_legal": ("Customer PO — Legal", "legal", ()),
-    "po_management": ("Customer PO — Management", "management", ()),
+    # Kept in catalog for legacy data; disabled in settings — not in active PO chain.
+    "po_management": ("Customer PO — Management (retired)", "management", ()),
     "service_scope": ("Operations / service scope", "project", ()),
     "ovf_provide_freight": ("OVF — Provide freight", "scm", ()),
     "ovf_provide_supporting_items": (

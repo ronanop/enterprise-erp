@@ -13,11 +13,14 @@ import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/cr
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { canManageModuleUsers } from "@/lib/module-access";
 import { ApiClientError } from "@/services/api-client";
 import { respondMyJob } from "@/services/crm-deal-controls-service";
 import { Input } from "@/components/ui/input";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { currentQuoteVendorQuoteAttachments } from "@/lib/crm/quote-approval-attachments";
 import { OvfFreightJobBrief } from "@/components/crm/sales/ovf-freight-job-brief";
 import { supportingRowsFromOvfLines } from "@/components/crm/sales/ovf-order-lines-section";
 import {
@@ -53,9 +56,8 @@ const PRICE_SUPPORTING_ACTION = "price_supporting_items";
 const SERVICE_VISITS_ACTION = "provide_service_visits";
 const ATTACHMENT_ACTIONS = new Set(["provide_boq_attachment", "provide_sow_attachment"]);
 const DOC_APPROVAL_ACTIONS = new Set(["approve_boq", "approve_sow"]);
-/** Finance → Legal → Management customer PO chain (same two docs on every stage). */
-const PO_APPROVAL_ACTIONS = new Set(["approve_po_finance", "approve_po_terms", "approve_po"]);
-const ACCEPTED_QUOTE_PRINT_NAME = "Accepted_Quote_Print.pdf";
+/** Finance → Legal customer PO chain (same two docs on every stage). */
+const PO_APPROVAL_ACTIONS = new Set(["approve_po_finance", "approve_po_terms", "approve_po"]);const ACCEPTED_QUOTE_PRINT_NAME = "Accepted_Quote_Print.pdf";
 
 type PoApprovalDocs = {
   quotePrint: Attachment | null;
@@ -118,11 +120,11 @@ const SELECT_CLASS =
 
 type SortKey = "title" | "created_at";
 
-function myJobDetailHref(task: ApprovalTask): string {
+function myJobDetailHref(task: ApprovalTask, returnTo: string): string {
   const base = myJobEntityHref(task.entity_type, task.entity_id);
   if (base === "/crm/my-jobs" || base === "/crm/job-workspace") return base;
   const sep = base.includes("?") ? "&" : "?";
-  return `${base}${sep}from=my-jobs`;
+  return `${base}${sep}from=my-jobs&returnTo=${encodeURIComponent(returnTo)}`;
 }
 
 function approveLabel(task: ApprovalTask): string {
@@ -215,6 +217,7 @@ export function MyJobsPage({
   embedded?: boolean;
 } = {}) {
   const { user, adminModuleKeys, loading: authLoading } = useAuthUser();
+  const { currentPath, recordHref } = useCrmReturnNav();
   /** Match backend CrmModuleAdminService — ERP admin or CRM module-admin keys only. */
   const isCrmAdmin = canManageModuleUsers("crm", adminModuleKeys, user?.userType);
   const [rows, setRows] = useState<ApprovalTask[]>([]);
@@ -370,9 +373,12 @@ export function MyJobsPage({
     async function vendorQuotesForQuote(quoteId: string): Promise<Attachment[]> {
       const cached = byQuoteId.get(quoteId);
       if (cached) return cached;
-      // Only quote-create attachments — never opportunity OEM / early vendor step files.
-      const rows = await listAttachments("quote", quoteId).catch(() => [] as Attachment[]);
-      const vendorQuotes = rows.filter((row) => row.category === "vendor_quote");
+      // Current quote vendor quotation only — never BOQ, OEM, or earlier revisions.
+      const [rows, quote] = await Promise.all([
+        listAttachments("quote", quoteId).catch(() => [] as Attachment[]),
+        getQuote(quoteId).catch(() => null),
+      ]);
+      const vendorQuotes = currentQuoteVendorQuoteAttachments(rows, quote?.revision_date);
       byQuoteId.set(quoteId, vendorQuotes);
       return vendorQuotes;
     }
@@ -760,6 +766,13 @@ export function MyJobsPage({
       setDecideError("Upload at least one file to complete this task.");
       return;
     }
+    if (decision.outcome === "approved" && action && ATTACHMENT_ACTIONS.has(action)) {
+      const sizeError = crmUploadSizeError(attachmentFiles);
+      if (sizeError) {
+        setDecideError(sizeError);
+        return;
+      }
+    }
 
     setDeciding(true);
     setDecideError(null);
@@ -814,7 +827,6 @@ export function MyJobsPage({
         extras.files = encoded;
         extras.file_name = encoded[0]?.file_name;
         extras.content_type = encoded[0]?.content_type;
-        extras.content_base64 = encoded[0]?.content_base64;
       }
       await decideMyJob(
         decision.task.id,
@@ -836,7 +848,7 @@ export function MyJobsPage({
       ) {
         const lead = await getSalesLead(completedTask.entity_id).catch(() => null);
         if (lead?.converted_opportunity_id) {
-          router.push(`/crm/opportunities/${lead.converted_opportunity_id}`);
+          router.push(recordHref(`/crm/opportunities/${lead.converted_opportunity_id}`));
           return;
         }
       }
@@ -938,7 +950,7 @@ export function MyJobsPage({
                     <tr key={task.id} className="border-b border-border/50 last:border-0 hover:bg-accent/30">
                       <td className="px-3 py-2.5 align-middle">
                         <Link
-                          href={myJobDetailHref(task)}
+                          href={myJobDetailHref(task, currentPath)}
                           className="cursor-pointer font-medium text-foreground transition-colors duration-200 hover:text-primary hover:underline"
                         >
                           {task.title}

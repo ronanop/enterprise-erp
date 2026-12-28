@@ -290,13 +290,64 @@ export function resolvePoPdfLineLabels(
   if (codeIsPlaceholder) {
     return {
       partNo: name || "-",
-      description: name || "-",
+      description: "-",
     };
   }
 
   return {
-    partNo: code,
-    description: name || code || "-",
+    partNo: name || code,
+    description: "-",
+  };
+}
+
+function stripHsnSuffix(value: string): { rest: string; hsnSac: string } {
+  const match = value.match(/\s*\|\s*HSN\s+(.+)$/i);
+  if (!match || match.index == null) return { rest: value, hsnSac: "" };
+  return { rest: value.slice(0, match.index).trim(), hsnSac: match[1].trim() };
+}
+
+function stripGluedDescriptionSuffix(product: string, description: string): string {
+  const desc = description.trim();
+  if (!desc || desc === "-") return product;
+  const escaped = desc.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return product.replace(new RegExp(`(?:\\s+[-–—]\\s+)${escaped}$`), "").trim();
+}
+
+function splitLegacyGluedProduct(product: string): { product: string; description: string } {
+  const match = product.match(/^(.*)\s+[-–—]\s+(.+)$/);
+  if (!match) return { product, description: "" };
+  return { product: match[1].trim(), description: match[2].trim() };
+}
+
+/** Product and Description stay in separate PDF columns — never print them as one cell. */
+export function poPdfProductAndDescription(
+  productCode?: string | null,
+  productName?: string | null,
+  rawDescription?: string | null,
+): { partNo: string; description: string; hsnSac: string } {
+  const name = (productName || "").trim();
+  let desc = (rawDescription || "")
+    .replace(/\[quote:[^\]]+\]\s*/gi, "")
+    .trim();
+  const { partNo: codeOrName } = resolvePoPdfLineLabels(productCode, name);
+  let product = name || codeOrName;
+  const fromName = stripHsnSuffix(product);
+  product = fromName.rest;
+  let hsnSac = fromName.hsnSac;
+  if (desc && desc !== "-") {
+    product = stripGluedDescriptionSuffix(product, desc);
+  } else {
+    const split = splitLegacyGluedProduct(product);
+    product = split.product;
+    if (split.description) desc = split.description;
+  }
+  const splitAgain = stripHsnSuffix(product);
+  product = splitAgain.rest;
+  if (splitAgain.hsnSac) hsnSac = splitAgain.hsnSac;
+  return {
+    partNo: product || "-",
+    description: desc && desc !== "-" ? desc : "-",
+    hsnSac,
   };
 }
 
@@ -340,19 +391,16 @@ export function purchaseOrderPdfInputFromOrder(
   },
 ): PurchaseOrderPdfInput {
   const lines = (order.lines || []).map((ln) => {
-    const name = (ln.product_name || "").trim();
-    const desc = (ln.description || "")
-      .replace(/\[quote:[^\]]+\]\s*/gi, "")
-      .trim();
-    const { partNo, description } = resolvePoPdfLineLabels(
+    const { partNo, description, hsnSac } = poPdfProductAndDescription(
       ln.product_code,
-      desc ? `${name} - ${desc}` : name,
+      ln.product_name,
+      ln.description,
     );
     const isUsd = (ln.rate_currency || "INR").toUpperCase() === "USD";
     return {
-      partNo: name || partNo,
-      description: desc || description,
-      hsnCode: (ln.hsn_code || "").trim() || undefined,
+      partNo,
+      description,
+      hsnCode: (ln.hsn_code || "").trim() || hsnSac || undefined,
       qty: Number(ln.quantity) || 0,
       unitPriceInr: Number(ln.unit_cost) || 0,
       rateCurrency: isUsd ? ("USD" as const) : ("INR" as const),
@@ -814,15 +862,21 @@ export async function downloadPurchaseOrderPdf(
   };
 
   const drawLineRow = (row: (typeof lineRows)[number]) => {
-    const partLines = wrap(doc, row.partNo || "-", col.part - 3);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    const partW = col.part - 3;
+    const descW = col.desc - 3;
+    const partLines = wrap(doc, row.partNo || "-", partW);
     const descLines = wrap(
       doc,
       row.hsnCode ? `${row.description}\nHSN: ${row.hsnCode}` : row.description || "-",
-      col.desc - 3,
+      descW,
     );
     const h = Math.max(8, Math.max(partLines.length, descLines.length) * 3.5 + 3);
     if (y + h > itemBottom) {
       startItemsContinuationPage();
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
     }
     strokeRect(doc, L, y, W, h);
     {
@@ -832,17 +886,15 @@ export async function downloadPurchaseOrderPdf(
         vLine(doc, x, y, y + h);
       }
     }
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
     doc.text(String(row.sNo), L + col.sno / 2, y + 4.8, { align: "center" });
     let py = y + 4.5;
     for (const pl of partLines) {
-      doc.text(pl, L + col.sno + 1.5, py);
+      doc.text(pl, L + col.sno + 1.5, py, { maxWidth: partW });
       py += 3.5;
     }
     let dy = y + 4.5;
     for (const dl of descLines) {
-      doc.text(dl, L + col.sno + col.part + 1.5, dy);
+      doc.text(dl, L + col.sno + col.part + 1.5, dy, { maxWidth: descW });
       dy += 3.5;
     }
     const numX = L + col.sno + col.part + col.desc;

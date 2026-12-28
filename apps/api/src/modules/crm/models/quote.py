@@ -41,6 +41,10 @@ class CrmQuote(Base, *CrmTransactionMixin):
             "amc_warranty IS NULL OR amc_warranty IN ('none','yes','no')",
             name="ck_crm_quote_amc_warranty",
         ),
+        CheckConstraint(
+            "warranty IS NULL OR warranty IN ('none','yes','no')",
+            name="ck_crm_quote_warranty",
+        ),
         {"schema": "crm"},
     )
 
@@ -84,6 +88,8 @@ class CrmQuote(Base, *CrmTransactionMixin):
     amc_warranty: Mapped[str | None] = mapped_column(String(10), nullable=True)
     amc_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     amc_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    warranty: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    warranty_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     billing_street: Mapped[str | None] = mapped_column(String(255), nullable=True)
     billing_city: Mapped[str | None] = mapped_column(String(100), nullable=True)

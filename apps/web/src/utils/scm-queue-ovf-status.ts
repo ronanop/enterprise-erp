@@ -140,10 +140,10 @@ export function scmOvfPoItemCoverage(row: ScmOvfStatusSource): {
  * OVF status for SCM queue / dashboard.
  *
  * - Open    = no Create PO yet for any required item
- * - Partial = Create PO done for some (not all) required qty/items
+ * - Draft   = covering POs exist but every one is still draft (not sent for approval)
+ * - Partial = some (not all) items covered by a PO that has been sent for approval
  * - Close   = Create PO done for every required qty (or stock covers all demand)
  * - Hold    = SCM parked the OVF (or cancelled without a live PO)
- * - Draft   = reserved (mapped into Open KPIs)
  *
  * Important: do not use `can_create_po` alone - the API keeps it true while a draft
  * exists so the Create PO screen can reopen the draft for editing.
@@ -187,13 +187,13 @@ export function deriveScmOvfQueueStatus(
     return "open";
   }
 
+  // Draft POs are not yet in approval — keep OVF as Draft, never Partial/Close.
+  if (allActiveDraft) return "draft";
+
   if (covered + 1e-9 < total) return "partial";
 
   // A distributor group that still has no PO means items are left to create.
   if (openDistributorCount(row) > 0) return "partial";
-
-  // All required qty/items have a PO. Keep Draft while every covering PO is still draft.
-  if (allActiveDraft) return "draft";
 
   // Issued / approved / sent covering POs → Close on the SCM queue.
   return "close";

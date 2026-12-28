@@ -20,6 +20,10 @@ import {
   procurementUi,
 } from "@/components/procurement/procurement-ui";
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
+import {
+  ConnectPoOvfDialog,
+  purchaseOrderNeedsOvfConnect,
+} from "@/components/procurement/connect-po-ovf-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,7 +50,7 @@ import { grnStatusMatchesSearch } from "@/utils/grn-status-display";
 import { textTokenMatch } from "@/utils/procurement-search";
 import { deriveGrnStatus, filterOrdersByPoBucket, parsePoOverviewBucket, countPoBuckets, poOverviewBucketForOrder } from "@/utils/procurement-po-buckets";
 import {
-  isIssuedPoAwaitingVendorSend,
+  isIssuedPoReopenable,
   poLifecycleBadgeClass,
   resolvePoLifecycleStatus,
 } from "@/utils/procurement-po-lifecycle-status";
@@ -81,7 +85,20 @@ function isCancelled(status: string): boolean {
   return status.toLowerCase() === "cancelled";
 }
 
-function canReopenScmPo(row: ProcOrder): boolean {
+function poHasRecordedGrn(row: ProcOrder, inventory: ProcurementInventoryRow[]): boolean {
+  const status = (row.status || "").toLowerCase();
+  if (status === "partially_received" || status === "received" || status === "closed") {
+    return true;
+  }
+  if (Number(row.received_amount) > 0) return true;
+  const derived = deriveGrnStatus(row);
+  if (derived === "partial" || derived === "closed") return true;
+  return inventory.some(
+    (inv) => inv.source === "grn" && (inv.order_id || "").trim() === row.id,
+  );
+}
+
+function canReopenScmPo(row: ProcOrder, hasRecordedGrn: boolean): boolean {
   const kind = (row.order_kind || "product").toLowerCase();
   const module = (row.source_module || "").toLowerCase();
   const docType = (row.source_document_type || "").toLowerCase();
@@ -93,7 +110,7 @@ function canReopenScmPo(row: ProcOrder): boolean {
   if (!scmKind) return false;
   const status = (row.status || "").toLowerCase();
   if (status === "submitted" || status === "cancelled") return true;
-  return isIssuedPoAwaitingVendorSend(row);
+  return isIssuedPoReopenable(row, hasRecordedGrn);
 }
 
 /** Units still in GRN stock, waiting on the Billing or delivery challan step. */
@@ -177,8 +194,8 @@ export function OrdersListPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { isAdmin } = useProcurementRole();
-  const { canDecideManagement } = useProcurementApprovalAccess();
-  const canReopenActor = isAdmin || canDecideManagement;
+  const { canDecideManagement, canDecideAcceptPo } = useProcurementApprovalAccess();
+  const canReopenActor = isAdmin || canDecideManagement || canDecideAcceptPo;
   const statusFilter = parseStatusFilter(searchParams.get("filter"));
   const bucketFilter = (() => {
     const raw = searchParams.get("bucket");
@@ -199,6 +216,7 @@ export function OrdersListPage() {
   const [error, setError] = useState<string | null>(null);
   const [reopenRow, setReopenRow] = useState<ProcOrder | null>(null);
   const [reopenBusy, setReopenBusy] = useState(false);
+  const [connectOrder, setConnectOrder] = useState<ProcOrder | null>(null);
 
   const setStatusFilter = useCallback(
     (next: StatusFilter) => {
@@ -550,7 +568,22 @@ export function OrdersListPage() {
                       </span>
                     </td>
                     <td className="px-3 py-3.5 font-medium tabular-nums text-muted-foreground">
-                      {row.ovf_no?.trim() || "-"}
+                      {row.ovf_no?.trim() ? (
+                        row.ovf_no.trim()
+                      ) : purchaseOrderNeedsOvfConnect(row) ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded-md border border-primary/30 bg-primary/5 px-2 py-0.5 text-xs font-semibold text-primary transition-colors duration-200 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setConnectOrder(row);
+                          }}
+                        >
+                          Connect
+                        </button>
+                      ) : (
+                        "-"
+                      )}
                     </td>
                     <td className={cn(procurementUi.tdNumeric, "py-3.5 text-muted-foreground")}>
                       {row.document_date || "-"}
@@ -593,7 +626,7 @@ export function OrdersListPage() {
                     </td>
                     {canReopenActor ? (
                       <td className="px-3 py-3.5">
-                        {canReopenScmPo(row) ? (
+                        {canReopenScmPo(row, poHasRecordedGrn(row, inventory)) ? (
                           <Button
                             type="button"
                             size="sm"
@@ -637,6 +670,16 @@ export function OrdersListPage() {
           </p>
         </div>
       </ConfirmDialog>
+      <ConnectPoOvfDialog
+        open={Boolean(connectOrder)}
+        order={connectOrder}
+        onClose={() => setConnectOrder(null)}
+        onConnected={(updated) => {
+          setRows((current) =>
+            current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
+          );
+        }}
+      />
     </ProcurementPage>
   );
 }

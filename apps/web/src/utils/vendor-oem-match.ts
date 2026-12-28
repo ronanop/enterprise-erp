@@ -11,6 +11,17 @@ export function vendorHasSupplyState(
   return vendorSupplyStates(vendor).length > 0;
 }
 
+/** Vendor name with address State(s) for Create PO pickers. */
+export function vendorLabelWithStates(
+  vendor: VendorOption | null | undefined,
+): string {
+  const name = (vendor?.label || "").trim();
+  if (!name) return "";
+  const states = vendorSupplyStates(vendor);
+  if (states.length === 0) return `${name} (State not defined)`;
+  return `${name} — ${states.join(", ")}`;
+}
+
 /**
  * Unique address States from the vendor master (full names, e.g. Haryana not HR).
  * IGST / CGST+SGST place-of-supply uses this State only — never Source of Supply.
@@ -200,6 +211,41 @@ export function scoreVendorLabelForParty(label: string, party: string): number {
 /** @deprecated OEM is brand, not vendor - use scoreVendorLabelForParty / matchVendorByDistributor. */
 export function scoreVendorLabelForOem(label: string, oem: string): number {
   return scoreVendorLabelForParty(label, oem);
+}
+
+/** State only — street address is not shown in vendor pickers. */
+export function vendorPickerDetail(vendor: VendorOption | null | undefined): string {
+  if (!vendor) return "";
+  return vendorSupplyStates(vendor).join(", ");
+}
+
+/** Resolve a plan/PO vendor by id first, then name+state, then name. */
+export function matchVendorForPlanRow(
+  vendors: VendorOption[],
+  input: {
+    vendorId?: string | null;
+    name?: string | null;
+    state?: string | null;
+  },
+): VendorOption | null {
+  const id = (input.vendorId || "").trim();
+  if (id) {
+    const byId = vendors.find((row) => String(row.id) === id);
+    if (byId) return byId;
+  }
+  const name = (input.name || "").trim();
+  if (!name) return null;
+  const needle = name.toLowerCase();
+  const sameName = vendors.filter((row) => row.label.trim().toLowerCase() === needle);
+  const state = normalizeIndianState(input.state).toLowerCase();
+  if (state) {
+    const byState = sameName.find((row) =>
+      vendorSupplyStates(row).some((value) => value.toLowerCase() === state),
+    );
+    if (byState) return byState;
+  }
+  if (sameName.length === 1) return sameName[0];
+  return matchVendorByDistributor(vendors, name);
 }
 
 /**

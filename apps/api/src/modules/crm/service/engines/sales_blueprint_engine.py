@@ -8,7 +8,7 @@ legacy CRM lead & opportunity flows:
     OPPORTUNITY: open -> boq_pending -> boq_approval -> deal_reg ->
                  oem_pending -> quote_ready ->
                  quote_in_progress -> po_pending -> po_approval
-                 (finance -> legal terms -> management) ->
+                 (finance -> legal terms) ->
                  ovf_ready -> won
     QUOTE:       draft -> internal_approval -> approved_internal ->
                  sent_to_customer -> negotiation | follow_up | accepted | lost
@@ -132,16 +132,15 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
         # fulfilment. Deal Lost is not offered after the quote is accepted.
         "quote_in_progress": {"quote_accepted": "po_pending", "lost": "lost"},
         "po_pending": {
-            # Attach Customer PO also starts the Finance → Legal → Management chain.
+            # Attach Customer PO also starts the Finance → Legal chain.
             "attach_po": "po_approval",
         },
-        # Customer PO validation runs Finance (tax/GST) → Legal (terms &
-        # conditions) → Management. The first two stages stay in ``po_approval``
-        # and each one raises the next stage's My Jobs task on approval.
+        # Customer PO validation: Finance (tax/GST) → Legal (terms).
+        # Legal approval unlocks OVF. Legacy ``approve_po`` kept for in-flight jobs.
         "po_approval": {
             "approve_po_finance": "po_approval",
             "reject_po_finance": "po_pending",
-            "approve_po_terms": "po_approval",
+            "approve_po_terms": "ovf_ready",
             "reject_po_terms": "po_pending",
             "approve_po": "ovf_ready",
             "reject_po": "po_pending",
@@ -156,6 +155,8 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
         # the quote is locked in ``internal_approval``.
         "draft": {
             "send_for_approval": "internal_approval",
+            # Only offered after Management rejects this version (QuoteService gates it).
+            "revise_rejected": "draft",
             "lost": "lost",
         },
         "internal_approval": {
@@ -201,6 +202,27 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
         "deal_won": {},
     },
 }
+
+# Hardware/services opportunity states before Customer PO. Imported (Zoho) deals
+# can sit in any of these when their quote is accepted because their quotes were
+# created outside the opportunity blueprint; acceptance must still land on
+# ``po_pending`` so Attach Customer PO is offered.
+PRE_PO_OPPORTUNITY_STATES: frozenset[str] = frozenset(
+    {
+        "open",
+        "boq_pending",
+        "boq_attachment_pending",
+        "sow_attachment_pending",
+        "boq_approval",
+        "sow_approval",
+        "sow_optional",
+        "deal_reg",
+        "oem_pending",
+        "oem_attached",
+        "quote_ready",
+        "quote_in_progress",
+    }
+)
 
 TERMINAL_STATES: dict[str, set[str]] = {
     LEAD: {"converted", "lost"},

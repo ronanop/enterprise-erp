@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
@@ -39,8 +39,13 @@ import {
   buildQuotePrintPdfAttachment,
   downloadQuoteExport,
 } from "@/lib/crm/crm-record-actions";
-import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
+import { buildQuoteRef } from "@/lib/crm/export-quote-pdf";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
+import {
+  currentQuoteVendorQuoteAttachments,
+  isQuotePendingApproval,
+} from "@/lib/crm/quote-approval-attachments";
 import { ApiClientError } from "@/services/api-client";
 import {
   applyOpportunityAction,
@@ -125,6 +130,12 @@ function canShowQuoteEdit(quote: Quote, locked: boolean): boolean {
   return true;
 }
 
+function coverageLabel(value: string | null | undefined): string {
+  if (value === "yes") return "Yes";
+  if (value === "no") return "No";
+  return "None";
+}
+
 function formatQuoteStage(stage: string): string {
   if (!stage) return "-";
   return stage.replaceAll("_", " ");
@@ -132,11 +143,12 @@ function formatQuoteStage(stage: string): string {
 
 export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const companyFromQuery = searchParams.get("company");
+  const { recordHref, preserveHref, backHref: contextualBackHref, searchParams } =
+    useCrmReturnNav();
+  const fromMyJobs = searchParams.get("from") === "my-jobs";
   const backHref = useMemo(
-    () => companySectionBackHref("quotes", companyFromQuery, "/crm/quotes"),
-    [companyFromQuery],
+    () => contextualBackHref("quotes", "/crm/quotes"),
+    [contextualBackHref],
   );
   const [quote, setQuote] = useState<Quote | null>(null);
   const [blueprint, setBlueprint] = useState<BlueprintState | null>(null);
@@ -180,7 +192,12 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       ]);
       setOpportunity(opp);
       setOppBlueprint(oppBp);
-      setAttachments(mergeQuoteAttachments(quoteAttachments, opportunityAttachments));
+      const approvalReview = fromMyJobs || isQuotePendingApproval(quoteRow);
+      setAttachments(
+        approvalReview
+          ? currentQuoteVendorQuoteAttachments(quoteAttachments, quoteRow.revision_date)
+          : mergeQuoteAttachments(quoteAttachments, opportunityAttachments),
+      );
       setContacts(
         opp?.company_account_id
           ? await listContacts(opp.company_account_id).catch(() => [] as Contact[])
@@ -196,7 +213,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [quoteId]);
+  }, [quoteId, fromMyJobs]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -225,7 +242,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             409,
           );
         }
-        router.push(`/crm/quotes/${anchor.id}/ovf/new`);
+        router.push(recordHref(`/crm/quotes/${anchor.id}/ovf/new`));
         return;
       }
       const oppActions = new Set([
@@ -289,9 +306,9 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
         });
       } else if (action === "approve_internally") {
         await approveQuoteInternally(quoteId, { remark: payload.remark });
-      } else if (action === "negotiate") {
+      } else if (action === "negotiate" || action === "revise_rejected") {
         await applyQuoteAction(quoteId, action, payload);
-        router.push(`/crm/quotes/${quoteId}/edit`);
+        router.push(preserveHref(`/crm/quotes/${quoteId}/edit`));
         return;
       } else {
         await applyQuoteAction(quoteId, action, payload);
@@ -411,6 +428,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     !blueprint.locked;
   const createOvfActions = canCreateOvf ? ["create_ovf"] : [];
   const revisionNo = Math.max(1, Number(quote.quote_revision) || 1);
+  const rejectedDraft = quote.quote_stage === "draft" && quote.approval_status === "rejected";
   const createOvfLabels: Record<string, string> = {
     ...(canCreateOvf
       ? {
@@ -420,10 +438,13 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             : "Create OVF",
       }
       : {}),
-    ...(revisionNo > 1
-      ? { send_for_approval: `Send V${revisionNo} for Approval` }
-      : {}),
+    ...(rejectedDraft
+      ? { send_for_approval: `Resend V${revisionNo} for Approval` }
+      : revisionNo > 1
+        ? { send_for_approval: `Send V${revisionNo} for Approval` }
+        : {}),
     negotiate: `Create Quote V${revisionNo + 1}`,
+    revise_rejected: `Create Quote V${revisionNo + 1}`,
     accept: "Deal Won",
     lost: "Deal Lost",
   };
@@ -444,9 +465,11 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   // V1 already sent/approved must not re-offer Send for Approval. After
   // negotiate, quote_revision >= 2 and draft correctly shows the action again.
   // Frozen snapshots set snapshotted_at; the live draft stub must leave it null
-  // so brand-new V1 drafts still show Send for Approval.
+  // so brand-new V1 drafts still show Send for Approval. A rejected V1 keeps its
+  // submission snapshot but was never approved, so it can be resent.
   const v1AlreadyApproved =
     revisionNo <= 1 &&
+    !rejectedDraft &&
     (quote.approval_status === "approved" ||
       quote.approval_status === "pending" ||
       ["internal_approval", "approved_internal", "sent_to_customer", "negotiation", "follow_up", "accepted"].includes(
@@ -471,8 +494,8 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   function canDownloadRevision(row: QuoteRevisionRow): boolean {
     // Current version: only after internal approval (or later customer stages).
     if (row.is_current) return isQuoteApproved(quote);
-    // Prior versions exist only after negotiate from an approved/sent quote.
-    return Boolean(row.snapshotted_at);
+    // Prior versions exist after negotiate from an approved/sent quote, or after a rejection.
+    return Boolean(row.snapshotted_at) && !row.is_rejected;
   }
 
   function canRemoveCurrentRevision(row: QuoteRevisionRow): boolean {
@@ -486,9 +509,14 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   async function onRemoveCurrentRevision() {
     if (!quote) return;
     const currentRev = Math.max(1, Number(quote.quote_revision) || 1);
+    const priorRev = currentRev - 1;
+    const priorRejected = revisions.some((row) => row.revision_no === priorRev && row.is_rejected);
+    const priorLabel = priorRejected ? `rejected V${priorRev}` : `approved V${priorRev}`;
     if (
       !window.confirm(
-        `Remove V${currentRev} and restore approved V${currentRev - 1}? Create Quote V${currentRev}, Deal Won, and Deal Lost will return.`,
+        priorRejected
+          ? `Remove V${currentRev} and restore ${priorLabel}?`
+          : `Remove V${currentRev} and restore ${priorLabel}? Create Quote V${currentRev}, Deal Won, and Deal Lost will return.`,
       )
     ) {
       return;
@@ -499,7 +527,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     try {
       await discardQuoteCurrentRevision(quoteId);
       setBanner({
-        text: `V${currentRev} removed. Restored approved V${currentRev - 1}.`,
+        text: `V${currentRev} removed. Restored ${priorLabel}.`,
         tone: "success",
       });
       await load();
@@ -524,7 +552,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
           remark: "Edit opened a new quote version for re-approval",
         });
       }
-      router.push(`/crm/quotes/${quoteId}/edit`);
+      router.push(preserveHref(`/crm/quotes/${quoteId}/edit`));
     } catch (err) {
       setBanner({
         text: err instanceof ApiClientError ? err.message : "Failed to open quote for edit",
@@ -588,7 +616,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <ApprovalBanner locked={blueprint.locked} approvalStatus={blueprint.state} label="This quote" />
 
       <PageHeader
-        title={`${formatCrmCode(quote.quote_no)}${quote.quote_revision > 1 ? ` V${quote.quote_revision}` : ""}`}
+        title={buildQuoteRef(quote)}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canShowQuoteEdit(quote, blueprint.locked) ? (
@@ -608,7 +636,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             ) : null}
             {existingOvf ? (
               <Link
-                href={`/crm/ovf/${existingOvf.id}`}
+                href={recordHref(`/crm/ovf/${existingOvf.id}`)}
                 className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-[0.8rem] font-medium text-foreground shadow-sm transition-colors duration-200 hover:bg-muted/60"
               >
                 Open OVF
@@ -622,7 +650,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
         <p className="text-xs text-muted-foreground">
           For opportunity{" "}
           <Link
-            href={`/crm/opportunities/${opportunity.id}`}
+            href={recordHref(`/crm/opportunities/${opportunity.id}`)}
             className="cursor-pointer font-medium text-primary underline underline-offset-2"
           >
             {opportunity.opportunity_name}
@@ -693,6 +721,11 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
                             Current
                           </span>
                         ) : null}
+                        {row.is_rejected ? (
+                          <span className="text-[10px] font-semibold tracking-wide text-destructive uppercase">
+                            Rejected
+                          </span>
+                        ) : null}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
@@ -730,7 +763,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
                             className="h-7 cursor-pointer gap-1.5 px-2.5 text-[0.8rem] text-destructive transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
                             disabled={removingCurrentRevision || busy}
                             onClick={() => void onRemoveCurrentRevision()}
-                            aria-label={`Remove current quote V${row.revision_no} and restore previous approved version`}
+                            aria-label={`Remove current quote V${row.revision_no} and restore previous version`}
                           >
                             <Trash2 className="size-3.5" />
                             {removingCurrentRevision ? "…" : "Remove"}
@@ -791,18 +824,24 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
       <CrmSection title="Terms and Conditions" icon={Scale}>
         <div className="grid min-w-0 grid-cols-1 gap-y-3">
           <CrmReadOnlyTextarea label="Terms and Conditions" value={textOrDash(quote.terms)} />
-          <CrmReadOnlyField
-            label="AMC/Warranty"
-            value={
-              quote.amc_warranty === "yes"
-                ? "Yes"
-                : quote.amc_warranty === "no"
-                  ? "No"
-                  : "None"
-            }
-          />
-          <CrmReadOnlyField label="Start Date" value={textOrDash(quote.amc_start_date)} />
-          <CrmReadOnlyField label="End Date" value={textOrDash(quote.amc_end_date)} />
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField
+              label="Freight Charges (₹)"
+              value={Number(quote.freight) > 0 ? formatInrPrecise(Number(quote.freight)) : ""}
+            />
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="AMC" value={coverageLabel(quote.amc_warranty)} />
+            {quote.amc_warranty === "yes" ? (
+              <CrmReadOnlyField label="AMC Valid Upto" value={textOrDash(quote.amc_end_date)} />
+            ) : null}
+          </div>
+          <div className="grid min-w-0 gap-x-6 gap-y-3 md:grid-cols-2">
+            <CrmReadOnlyField label="Warranty" value={coverageLabel(quote.warranty)} />
+            {quote.warranty === "yes" ? (
+              <CrmReadOnlyField label="Warranty Valid Upto" value={textOrDash(quote.warranty_end_date)} />
+            ) : null}
+          </div>
         </div>
       </CrmSection>
 

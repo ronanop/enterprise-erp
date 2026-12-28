@@ -43,6 +43,7 @@ import { buildPoTaxesFromBuckets } from "@/utils/purchase-order-pdf";
 import {
   vendorHasSupplyState,
   vendorMissingSupplyStateMessage,
+  vendorPickerDetail,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 
@@ -52,7 +53,7 @@ type PoLineDraft = {
   id: string;
   productName: string;
   quantity: number;
-  unitCost: number;
+  unitCost: string;
 };
 
 function stockRowKey(row: ProcurementInventoryRow, index: number): string {
@@ -99,6 +100,17 @@ function groupSelectionState(
 function toNumber(value: string): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+function parseMoneyDraft(raw: string): string | null {
+  const value = raw.trim();
+  if (value === "") return "";
+  if (!/^\d*\.?\d*$/.test(value)) return null;
+  return value;
+}
+
+function moneyValue(value: string | number): number {
+  return Math.max(0, toNumber(String(value)));
 }
 
 export function ProcurementInventoryCreatePoPage() {
@@ -243,7 +255,7 @@ export function ProcurementInventoryCreatePoPage() {
         id: `line-${idx}-${productName}`,
         productName,
         quantity: data.quantity,
-        unitCost: data.unitCost,
+        unitCost: data.unitCost > 0 ? String(data.unitCost) : "",
       })),
     );
   }, [selectedKeys, stockRows]);
@@ -295,7 +307,7 @@ export function ProcurementInventoryCreatePoPage() {
   }
 
   const itemsSubtotal = useMemo(
-    () => poLines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0),
+    () => poLines.reduce((sum, line) => sum + line.quantity * moneyValue(line.unitCost), 0),
     [poLines],
   );
 
@@ -447,7 +459,7 @@ export function ProcurementInventoryCreatePoPage() {
       lines.push({
         product_name: line.productName,
         quantity: consume.length > 0 ? consume.length : qty,
-        unit_cost: line.unitCost,
+        unit_cost: moneyValue(line.unitCost),
       });
     }
 
@@ -581,7 +593,9 @@ export function ProcurementInventoryCreatePoPage() {
                   const hasState = vendorHasSupplyState(v);
                   return (
                     <option key={v.id} value={v.id} disabled={!hasState}>
-                      {hasState ? v.label : `${v.label} (State not defined)`}
+                      {hasState
+                        ? `${v.label}${vendorPickerDetail(v) ? ` — ${vendorPickerDetail(v)}` : ""}`
+                        : `${v.label} (State not defined)`}
                     </option>
                   );
                 })}
@@ -802,15 +816,17 @@ export function ProcurementInventoryCreatePoPage() {
                       <Input
                         className="ml-auto h-8 w-28 text-right tabular-nums"
                         inputMode="decimal"
-                        value={String(line.unitCost)}
+                        value={line.unitCost}
                         disabled={busy}
-                        onChange={(e) =>
-                          updatePoLine(line.id, { unitCost: toNumber(e.target.value) })
-                        }
+                        onChange={(e) => {
+                          const next = parseMoneyDraft(e.target.value);
+                          if (next === null) return;
+                          updatePoLine(line.id, { unitCost: next });
+                        }}
                       />
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">
-                      {(line.quantity * line.unitCost).toFixed(2)}
+                      {(line.quantity * moneyValue(line.unitCost)).toFixed(2)}
                     </td>
                   </tr>
                 ))

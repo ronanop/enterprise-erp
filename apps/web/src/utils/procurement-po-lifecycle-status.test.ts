@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { poNeedsDraftWatermark } from "@/utils/procurement-po-lifecycle-status";
+import {
+  isIssuedPoReopenable,
+  poNeedsDraftWatermark,
+} from "@/utils/procurement-po-lifecycle-status";
 
 describe("poNeedsDraftWatermark", () => {
   it("stamps draft and submitted POs awaiting approval", () => {
@@ -42,5 +45,26 @@ describe("poNeedsDraftWatermark", () => {
     expect(poNeedsDraftWatermark({ status: "received" })).toBe(false);
     expect(poNeedsDraftWatermark({ status: "closed" })).toBe(false);
     expect(poNeedsDraftWatermark({ status: "cancelled" })).toBe(false);
+  });
+});
+
+describe("isIssuedPoReopenable", () => {
+  it("allows issued POs with a dispatch wave but no GRN", () => {
+    expect(
+      isIssuedPoReopenable(
+        { status: "sent", fulfillment_stage: "vendor_dispatch_recorded" },
+        false,
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks after any GRN", () => {
+    expect(
+      isIssuedPoReopenable(
+        { status: "sent", fulfillment_stage: "vendor_dispatch_recorded" },
+        true,
+      ),
+    ).toBe(false);
+    expect(isIssuedPoReopenable({ status: "partially_received" }, false)).toBe(false);
   });
 });

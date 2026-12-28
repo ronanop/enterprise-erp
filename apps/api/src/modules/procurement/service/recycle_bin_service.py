@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
@@ -11,11 +12,11 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import NotFoundException, ValidationException
 from modules.crm.models.attachment import CrmAttachment
-from modules.crm.service.attachment_service import AttachmentService
+from modules.crm.service.attachment_service import AttachmentDownload, AttachmentService
 from modules.foundation.domain.value_objects import TenantContext
 from modules.platform.compat.audit_facade import PlatformAuditFacade
 from modules.platform.retention import RECYCLE_BIN_DAYS, recycle_bin_cutoff, restore
-from modules.procurement.models.order import ProcOrderHeader
+from modules.procurement.models.order import ProcOrderHeader, ProcOrderLine
 from modules.procurement.repository.base import utcnow
 from modules.procurement.service.procurement_module_admin import ProcurementModuleAdminService
 
@@ -40,6 +41,29 @@ def _as_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        when = _as_utc(value)
+        return when.isoformat() if when else ""
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, UUID):
+        return str(value)
+    return str(value).strip()
+
+
+def _fields(*pairs: tuple[str, Any]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for label, value in pairs:
+        text = _text(value)
+        out.append({"label": label, "value": text or "—"})
+    return out
 
 
 def _days_remaining(deleted_at: datetime | None, *, now: datetime | None = None) -> int:
@@ -120,6 +144,89 @@ class ProcurementRecycleBinService:
 
         out.sort(key=lambda r: r.get("deleted_at") or "", reverse=True)
         return out[:cap]
+
+    def get_preview(self, ctx: TenantContext, entity_type: str, row_id: UUID) -> dict:
+        self._admin.ensure_admin(ctx)
+        if entity_type == "attachment":
+            row = self._get_deleted_attachment(ctx, row_id)
+            self._ensure_in_window(row)
+            return {
+                "item": self._attachment_item(row),
+                "fields": _fields(
+                    ("File name", row.file_name),
+                    ("Category", row.category),
+                    ("Attached to", row.entity_type),
+                    ("Size", row.size),
+                    ("Content type", row.content_type),
+                    ("Source", row.source),
+                ),
+                "lines": [],
+                "attachments": [self._attachment_preview_row(row)],
+                "parent": self._preview_parent(ctx, row),
+            }
+        if entity_type == "order":
+            row = self._get_deleted_order(ctx, row_id)
+            self._ensure_in_window(row)
+            lines = list(
+                self._db.scalars(
+                    select(ProcOrderLine)
+                    .where(
+                        ProcOrderLine.order_header_id == row_id,
+                        ProcOrderLine.is_deleted.is_(False),
+                    )
+                    .order_by(ProcOrderLine.line_number.asc())
+                ).all()
+            )
+            attachments = list(
+                self._db.scalars(
+                    select(CrmAttachment)
+                    .where(
+                        CrmAttachment.tenant_id == ctx.tenant_id,
+                        CrmAttachment.entity_type == "purchase_order",
+                        CrmAttachment.entity_id == row_id,
+                    )
+                    .order_by(CrmAttachment.file_name.asc())
+                ).all()
+            )
+            return {
+                "item": self._order_item(row),
+                "fields": _fields(
+                    ("PO number", row.company_po_number or row.document_number),
+                    ("Document number", row.document_number),
+                    ("Document date", row.document_date),
+                    ("Status", row.status),
+                    ("Currency", row.currency_code),
+                    ("Total", row.total_amount),
+                    ("Payment terms", row.payment_terms),
+                    ("Expected delivery", row.expected_delivery_date),
+                ),
+                "lines": [
+                    {
+                        "line_no": _text(line.line_number),
+                        "product_name": _text(line.product_name or line.product_code),
+                        "item_code": _text(line.product_code),
+                        "qty": _text(line.quantity),
+                        "unit_sell": _text(line.unit_cost),
+                        "line_total": _text(
+                            (line.quantity or 0) * (line.unit_cost or 0)
+                            if line.quantity is not None and line.unit_cost is not None
+                            else None
+                        ),
+                    }
+                    for line in lines
+                ],
+                "attachments": [self._attachment_preview_row(att) for att in attachments],
+                "parent": None,
+            }
+        raise ValidationException(f"Unsupported recycle-bin entity_type: {entity_type}")
+
+    def resolve_attachment_download(
+        self, ctx: TenantContext, row_id: UUID
+    ) -> AttachmentDownload:
+        self._admin.ensure_admin(ctx)
+        row = self._get_deleted_attachment(ctx, row_id)
+        self._ensure_in_window(row)
+        return AttachmentService(self._db).download_from_row(row)
 
     def restore(self, ctx: TenantContext, entity_type: str, row_id: UUID) -> dict:
         self._admin.ensure_admin(ctx)
@@ -271,8 +378,50 @@ class ProcurementRecycleBinService:
             "meta": {
                 "category": row.category,
                 "entity_type": row.entity_type,
+                "entity_id": str(row.entity_id),
                 "file_name": row.file_name,
+                "content_type": row.content_type,
+                "source": row.source,
+                "file_path": row.file_path,
             },
+        }
+
+    def _attachment_preview_row(self, row: CrmAttachment) -> dict[str, Any]:
+        return {
+            "id": str(row.id),
+            "file_name": row.file_name,
+            "category": row.category,
+            "entity_type": row.entity_type,
+            "entity_id": str(row.entity_id),
+            "content_type": row.content_type,
+            "size": row.size,
+            "source": row.source,
+            "file_path": row.file_path,
+            "is_deleted": bool(row.is_deleted),
+        }
+
+    def _preview_parent(self, ctx: TenantContext, row: CrmAttachment) -> dict | None:
+        if row.entity_type != "purchase_order":
+            return {
+                "entity_type": row.entity_type,
+                "id": str(row.entity_id),
+                "display_name": row.entity_type,
+                "is_deleted": False,
+            }
+        parent = self._db.scalar(
+            select(ProcOrderHeader).where(
+                ProcOrderHeader.id == row.entity_id,
+                ProcOrderHeader.tenant_id == ctx.tenant_id,
+            )
+        )
+        if parent is None:
+            return None
+        code = (parent.company_po_number or parent.document_number or str(parent.id)).strip()
+        return {
+            "entity_type": "order",
+            "id": str(parent.id),
+            "display_name": code,
+            "is_deleted": bool(parent.is_deleted),
         }
 
     def _order_item(self, row: ProcOrderHeader, *, now: datetime | None = None) -> dict:

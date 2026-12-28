@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ExternalLink,
   Filter,
+  GripVertical,
   Pencil,
   Plus,
   RefreshCw,
@@ -40,9 +41,13 @@ import {
   draftsToFilters,
   filtersToDrafts,
   formatRelativeUpdated,
+  mergePreservedOrder,
+  moveListBlock,
+  moveListItem,
   newReportFilterDraft,
   paginateReportRows,
   reportRecordHref,
+  reportRowId,
   sortReportRows,
   type ReportFilterDraft,
 } from "@/lib/crm/report-runtime";
@@ -90,6 +95,12 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
   const [settingsName, setSettingsName] = useState("");
   const [settingsFolder, setSettingsFolder] = useState("");
   const [settingsDescription, setSettingsDescription] = useState("");
+  const [columnKeys, setColumnKeys] = useState<string[]>([]);
+  const [rowOrderIds, setRowOrderIds] = useState<string[]>([]);
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
+  const [dragColKey, setDragColKey] = useState<string | null>(null);
+  const [dragRowId, setDragRowId] = useState<string | null>(null);
+  const [persistingColumns, setPersistingColumns] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,6 +121,9 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
       setAppliedFilters(draftsToFilters(drafts));
       setPage(1);
       setExpandedRows(new Set());
+      setSelectedRowIds(new Set());
+      setColumnKeys(result.columns.map((c) => c.key));
+      setRowOrderIds([]);
     } catch (err) {
       setReport(null);
       setRun(null);
@@ -128,19 +142,94 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
     return () => window.clearInterval(id);
   }, []);
 
-  const columns = run?.columns ?? [];
+  const columnMetaByKey = useMemo(() => {
+    const map = new Map((run?.columns ?? []).map((c) => [c.key, c]));
+    return map;
+  }, [run]);
 
-  const filteredRows = useMemo(() => {
+  const columns = useMemo(() => {
+    const keys =
+      columnKeys.length > 0
+        ? columnKeys
+        : (run?.columns ?? []).map((c) => c.key);
+    return keys
+      .map((key) => columnMetaByKey.get(key))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+  }, [columnKeys, columnMetaByKey]);
+
+  const baseFilteredRows = useMemo(() => {
     if (!run) return [];
     const afterSavedAndAdhoc = applyReportFilters(run.rows, appliedFilters);
     const afterSearch = applyReportSearch(afterSavedAndAdhoc, columns, search);
     return sortReportRows(afterSearch, sortKey, sortDir);
   }, [run, appliedFilters, columns, search, sortKey, sortDir]);
 
+  const baseFilteredRowIds = useMemo(
+    () => baseFilteredRows.map((row, index) => reportRowId(row, index)),
+    [baseFilteredRows],
+  );
+
+  useEffect(() => {
+    setRowOrderIds((prev) => {
+      const next = mergePreservedOrder(prev, baseFilteredRowIds);
+      if (next.length === prev.length && next.every((id, i) => id === prev[i])) return prev;
+      return next;
+    });
+    setSelectedRowIds((prev) => {
+      if (prev.size === 0) return prev;
+      const avail = new Set(baseFilteredRowIds);
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (avail.has(id)) next.add(id);
+      }
+      if (next.size === prev.size) return prev;
+      return next;
+    });
+  }, [baseFilteredRowIds]);
+
+  const filteredRows = useMemo(() => {
+    if (sortKey || rowOrderIds.length === 0) return baseFilteredRows;
+    const byId = new Map(
+      baseFilteredRows.map((row, index) => [reportRowId(row, index), row] as const),
+    );
+    const ordered: Record<string, unknown>[] = [];
+    for (const id of rowOrderIds) {
+      const row = byId.get(id);
+      if (row) {
+        ordered.push(row);
+        byId.delete(id);
+      }
+    }
+    for (const row of byId.values()) ordered.push(row);
+    return ordered;
+  }, [baseFilteredRows, rowOrderIds, sortKey]);
+
+  const filteredRowIds = useMemo(
+    () => filteredRows.map((row, index) => reportRowId(row, index)),
+    [filteredRows],
+  );
+
+  useEffect(() => {
+    if (!run) return;
+    const available = run.columns.map((c) => c.key);
+    setColumnKeys((prev) =>
+      prev.length === 0 ? available : mergePreservedOrder(prev, available),
+    );
+  }, [run]);
+
   const paged = useMemo(
     () => paginateReportRows(filteredRows, page, pageSize),
     [filteredRows, page, pageSize],
   );
+
+  const pageRowIds = useMemo(
+    () => paged.pageRows.map((row, idx) => reportRowId(row, (paged.page - 1) * pageSize + idx)),
+    [paged.pageRows, paged.page, pageSize],
+  );
+
+  const allPageSelected =
+    pageRowIds.length > 0 && pageRowIds.every((id) => selectedRowIds.has(id));
+  const somePageSelected = pageRowIds.some((id) => selectedRowIds.has(id));
 
   useEffect(() => {
     if (page !== paged.page) setPage(paged.page);
@@ -155,6 +244,99 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
     }
     setPage(1);
   }
+
+  async function persistColumnOrder(nextKeys: string[]) {
+    if (!report) {
+      setColumnKeys(nextKeys);
+      return;
+    }
+    setColumnKeys(nextKeys);
+    setPersistingColumns(true);
+    try {
+      const updated = await updateSavedCrmReport(report.id, {
+        columns: nextKeys,
+        version: report.version,
+      });
+      setReport(updated);
+      if (run) {
+        const byKey = new Map(run.columns.map((c) => [c.key, c]));
+        setRun({
+          ...run,
+          columns: nextKeys
+            .map((key) => byKey.get(key))
+            .filter((c): c is NonNullable<typeof c> => Boolean(c)),
+        });
+      }
+    } catch (err) {
+      setError(formatApiError(err, "Failed to save column order"));
+    } finally {
+      setPersistingColumns(false);
+    }
+  }
+
+  function onDropColumn(targetKey: string) {
+    if (!dragColKey || dragColKey === targetKey) {
+      setDragColKey(null);
+      return;
+    }
+    const keys = columns.map((c) => c.key);
+    const from = keys.indexOf(dragColKey);
+    const to = keys.indexOf(targetKey);
+    setDragColKey(null);
+    if (from < 0 || to < 0) return;
+    void persistColumnOrder(moveListItem(keys, from, to));
+  }
+
+  function onDropRow(targetId: string) {
+    if (!dragRowId) {
+      setDragRowId(null);
+      return;
+    }
+    const moving =
+      selectedRowIds.has(dragRowId) && selectedRowIds.size > 1
+        ? filteredRowIds.filter((id) => selectedRowIds.has(id))
+        : [dragRowId];
+    setRowOrderIds((prev) => {
+      const base = mergePreservedOrder(prev, filteredRowIds);
+      return moveListBlock(base, moving, targetId);
+    });
+    // Manual row order wins over sort until the user sorts again.
+    setSortKey(null);
+    setDragRowId(null);
+  }
+
+  function toggleRowSelected(id: string) {
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAllPage() {
+    setSelectedRowIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        for (const id of pageRowIds) next.delete(id);
+      } else {
+        for (const id of pageRowIds) next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function clearSelection() {
+    setSelectedRowIds(new Set());
+  }
+
+  const exportRows = useMemo(() => {
+    if (selectedRowIds.size === 0) return filteredRows;
+    const selected = filteredRows.filter((row, index) =>
+      selectedRowIds.has(reportRowId(row, index)),
+    );
+    return selected.length > 0 ? selected : filteredRows;
+  }, [filteredRows, selectedRowIds]);
 
   function applyFilters() {
     setAppliedFilters(draftsToFilters(filterDrafts));
@@ -200,8 +382,9 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
       const userName = user?.displayName?.trim() || user?.email?.trim() || "User";
       const exportRun: CrmReportRunResult = {
         ...run,
-        rows: filteredRows,
-        record_count: filteredRows.length,
+        columns,
+        rows: exportRows,
+        record_count: exportRows.length,
       };
       await exportCrmReportXlsx({
         reportName: report.report_name,
@@ -227,8 +410,9 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
         userName,
         run: {
           ...run,
-          rows: filteredRows,
-          record_count: filteredRows.length,
+          columns,
+          rows: exportRows,
+          record_count: exportRows.length,
         },
       });
     } catch (err) {
@@ -402,7 +586,7 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
             {showDetails ? "Hide Details" : "Show Details"}
           </button>
         </div>
-        <div className="w-full sm:max-w-xs">
+        <div className="flex w-full flex-col gap-2 sm:max-w-md">
           <Input
             value={search}
             onChange={(e) => {
@@ -413,6 +597,29 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
             aria-label="Search records"
             className="h-8"
           />
+          {selectedRowIds.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">
+                {selectedRowIds.size.toLocaleString("en-IN")} selected
+              </span>
+              <button
+                type="button"
+                className="cursor-pointer text-primary transition-colors duration-200 hover:underline"
+                onClick={clearSelection}
+              >
+                Clear
+              </button>
+              <span className="text-muted-foreground/50" aria-hidden>
+                ·
+              </span>
+              <span>Export uses selected rows</span>
+            </div>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              Drag column headers or row handles to reorder
+              {persistingColumns ? " · saving column order…" : ""}.
+            </p>
+          )}
         </div>
       </div>
 
@@ -435,29 +642,57 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
               <table className="w-full min-w-[640px] text-left text-sm">
                 <thead>
                   <tr className={CRM_TABLE_HEAD_ROW}>
+                    <th className={cn(CRM_TABLE_HEAD_CELL, "w-10 px-2")}>
+                      <input
+                        type="checkbox"
+                        className="size-3.5 cursor-pointer accent-primary"
+                        checked={allPageSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = somePageSelected && !allPageSelected;
+                        }}
+                        onChange={toggleSelectAllPage}
+                        aria-label="Select all rows on this page"
+                        disabled={pageRowIds.length === 0}
+                      />
+                    </th>
+                    <th className={cn(CRM_TABLE_HEAD_CELL, "w-8 px-1")} aria-label="Reorder" />
                     {columns.length === 0 ? (
                       <th className={CRM_TABLE_HEAD_CELL}>Results</th>
                     ) : (
                       columns.map((col) => {
                         const active = sortKey === col.key;
                         return (
-                          <th key={col.key} className={CRM_TABLE_HEAD_CELL}>
-                            <button
-                              type="button"
-                              className="inline-flex cursor-pointer items-center gap-1 transition-colors duration-200 hover:text-foreground"
-                              onClick={() => toggleSort(col.key)}
-                            >
-                              <span>{col.label}</span>
-                              {active ? (
-                                sortDir === "asc" ? (
-                                  <ArrowUp className="size-3.5" />
+                          <th
+                            key={col.key}
+                            className={CRM_TABLE_HEAD_CELL}
+                            draggable
+                            onDragStart={() => setDragColKey(col.key)}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => onDropColumn(col.key)}
+                            onDragEnd={() => setDragColKey(null)}
+                          >
+                            <div className="flex items-center gap-1">
+                              <GripVertical
+                                className="size-3.5 shrink-0 cursor-grab text-muted-foreground/70 active:cursor-grabbing"
+                                aria-hidden
+                              />
+                              <button
+                                type="button"
+                                className="inline-flex cursor-pointer items-center gap-1 transition-colors duration-200 hover:text-foreground"
+                                onClick={() => toggleSort(col.key)}
+                              >
+                                <span>{col.label}</span>
+                                {active ? (
+                                  sortDir === "asc" ? (
+                                    <ArrowUp className="size-3.5" />
+                                  ) : (
+                                    <ArrowDown className="size-3.5" />
+                                  )
                                 ) : (
-                                  <ArrowDown className="size-3.5" />
-                                )
-                              ) : (
-                                <ArrowUpDown className="size-3.5 opacity-40" />
-                              )}
-                            </button>
+                                  <ArrowUpDown className="size-3.5 opacity-40" />
+                                )}
+                              </button>
+                            </div>
                           </th>
                         );
                       })
@@ -468,7 +703,7 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={Math.max(columns.length, 1)}
+                        colSpan={Math.max(columns.length, 1) + 2}
                         className="px-4 py-10 text-center text-muted-foreground"
                       >
                         Loading report…
@@ -477,7 +712,7 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
                   ) : !run || filteredRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={Math.max(columns.length, 1)}
+                        colSpan={Math.max(columns.length, 1) + 2}
                         className="px-4 py-10 text-center text-muted-foreground"
                       >
                         No records found.
@@ -486,15 +721,24 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
                   ) : (
                     paged.pageRows.map((row, idx) => {
                       const absoluteIndex = (paged.page - 1) * pageSize + idx;
+                      const rowId = reportRowId(row, absoluteIndex);
                       const href = report
                         ? reportRecordHref(report.primary_module, row)
                         : null;
                       const detailsOpen = showDetails || expandedRows.has(absoluteIndex);
                       return (
                         <FragmentRow
-                          key={absoluteIndex}
+                          key={rowId}
                           columns={columns}
                           row={row}
+                          rowId={rowId}
+                          selected={selectedRowIds.has(rowId)}
+                          onToggleSelected={() => toggleRowSelected(rowId)}
+                          draggable
+                          onDragStart={() => setDragRowId(rowId)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => onDropRow(rowId)}
+                          onDragEnd={() => setDragRowId(null)}
                           moduleKey={report?.primary_module}
                           detailsOpen={detailsOpen}
                           href={href}
@@ -627,6 +871,14 @@ export function ReportViewPage({ reportId }: { reportId: string }) {
 function FragmentRow({
   columns,
   row,
+  rowId,
+  selected,
+  onToggleSelected,
+  draggable,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   moduleKey,
   detailsOpen,
   href,
@@ -635,6 +887,14 @@ function FragmentRow({
 }: {
   columns: { key: string; label: string }[];
   row: Record<string, unknown>;
+  rowId: string;
+  selected: boolean;
+  onToggleSelected: () => void;
+  draggable?: boolean;
+  onDragStart?: () => void;
+  onDragOver?: (e: DragEvent) => void;
+  onDrop?: () => void;
+  onDragEnd?: () => void;
   moduleKey?: string;
   detailsOpen: boolean;
   href: string | null;
@@ -643,7 +903,37 @@ function FragmentRow({
 }) {
   return (
     <>
-      <tr className="border-b border-border/50 transition-colors duration-200 last:border-0 hover:bg-accent/30">
+      <tr
+        className={cn(
+          "border-b border-border/50 transition-colors duration-200 last:border-0 hover:bg-accent/30",
+          selected && "bg-sky-50/80",
+        )}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        data-row-id={rowId}
+      >
+        <td className="px-2 py-2.5">
+          <input
+            type="checkbox"
+            className="size-3.5 cursor-pointer accent-primary"
+            checked={selected}
+            onChange={onToggleSelected}
+            aria-label="Select row"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </td>
+        <td className="px-1 py-2.5">
+          <span
+            className="inline-flex cursor-grab text-muted-foreground/70 active:cursor-grabbing"
+            title="Drag to reorder row"
+            aria-hidden
+          >
+            <GripVertical className="size-3.5" />
+          </span>
+        </td>
         {columns.map((col, colIdx) => (
           <td
             key={col.key}
@@ -679,7 +969,7 @@ function FragmentRow({
       </tr>
       {detailsOpen ? (
         <tr className="border-b border-border/50 bg-muted/20">
-          <td colSpan={Math.max(columns.length, 1)} className="px-4 py-3">
+          <td colSpan={Math.max(columns.length, 1) + 2} className="px-4 py-3">
             <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {columns.map((col) => (
                 <div key={`d-${col.key}`} className="min-w-0">

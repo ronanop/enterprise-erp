@@ -589,6 +589,23 @@ class ScmHandoffService:
                 vendor_name = vendor_name_by_id.get(order.vendor_id)
             else:
                 vendor_name = self._vendor_display_name(ctx, order.vendor_id)
+            lines: list[dict] = []
+            for ln in getattr(order, "lines", None) or []:
+                if getattr(ln, "is_deleted", False):
+                    continue
+                status = str(getattr(ln, "status", None) or "").strip().lower()
+                if status == "cancelled":
+                    continue
+                qty = float(getattr(ln, "quantity", 0) or 0)
+                if qty <= 0:
+                    continue
+                lines.append(
+                    {
+                        "product_name": (getattr(ln, "product_name", None) or "").strip()
+                        or None,
+                        "quantity": round(qty, 4),
+                    }
+                )
             out.append(
                 {
                     "id": order.id,
@@ -598,7 +615,10 @@ class ScmHandoffService:
                     "company_po_number": order.company_po_number,
                     "status": order.status,
                     "fulfillment_stage": getattr(order, "fulfillment_stage", None),
+                    "source_of_supply": (getattr(order, "source_of_supply", None) or "").strip()
+                    or None,
                     "total_qty": self._order_total_qty(order),
+                    "lines": lines,
                 }
             )
         return out
@@ -1069,8 +1089,8 @@ class ScmHandoffService:
         return items
 
     def hold_ovf(self, ctx: TenantContext, ovf_id: UUID, *, remark: str) -> dict:
-        """Request a hold. The OVF stays open until a Hold approver accepts it."""
-        self._crm.request_scm_hold(ctx, ovf_id, remark=remark)
+        """Park the OVF on hold. Queue status stays Hold until a PO is created."""
+        self._crm.set_scm_on_hold(ctx, ovf_id, on_hold=True, remark=remark)
         return self.get_ovf_preview(ctx, ovf_id)
 
     def _ensure_can_decide_step(self, ctx: TenantContext, step_key: str, message: str) -> None:
@@ -1573,12 +1593,14 @@ class ScmHandoffService:
                         )
                     tax_rate = float(raw.get("tax_rate") or 0)
                     product = product_map[(product_name or "").strip().lower() or "scm line item"]
+                    description = str(raw.get("description") or "").strip() or None
                     line_payloads.append(
                         {
                             "line_number": idx,
                             "product_id": product.id,
                             "product_code": scm_line_product_code(product),
                             "product_name": product_name[:255],
+                            "description": description[:4000] if description else None,
                             "quantity": qty,
                             "uom_id": getattr(product, "uom_id", None) or uom_id,
                             "unit_cost": unit_cost,
@@ -1646,12 +1668,14 @@ class ScmHandoffService:
                     )
                 tax_rate = float(raw.get("tax_rate") or 0)
                 product = product_map[(product_name or "").strip().lower() or "scm line item"]
+                description = str(raw.get("description") or "").strip() or None
                 line_payloads.append(
                     {
                         "line_number": idx,
                         "product_id": product.id,
                         "product_code": scm_line_product_code(product),
                         "product_name": product_name[:255],
+                        "description": description[:4000] if description else None,
                         "quantity": qty,
                         "uom_id": getattr(product, "uom_id", None) or uom_id,
                         "unit_cost": unit_cost,
@@ -2229,6 +2253,65 @@ class ScmHandoffService:
             getattr(order, "source_module", None) == self.SOURCE_MODULE
             and getattr(order, "source_document_type", None) == self.SOURCE_DOC_TYPE
         )
+
+    def connect_existing_po_to_ovf(
+        self,
+        ctx: TenantContext,
+        *,
+        order_id: UUID,
+        ovf_id: UUID,
+    ) -> ProcOrderHeader:
+        """Attach a later SCM-queue OVF to a PO that was created without one."""
+        order = self._order_service.get_order(ctx, order_id)
+        if order is None:
+            raise NotFoundException("Purchase order not found")
+        if order.status == OrderStatus.CANCELLED.value:
+            raise ConflictException("Cancelled purchase orders cannot be connected to an OVF")
+        if self._is_ovf_sourced(order) and order.source_document_id is not None:
+            raise ConflictException("This purchase order is already connected to an OVF")
+
+        shared = self._crm.list_shared_ovfs(ctx, None)
+        ovf = next((row for row in shared if row.id == ovf_id), None)
+        if ovf is None:
+            raise ConflictException("Select an OVF that is currently in the SCM queue")
+        if (
+            order.company_id is not None
+            and getattr(ovf, "company_id", None) is not None
+            and order.company_id != ovf.company_id
+        ):
+            raise ConflictException(
+                "This OVF belongs to a different company than the purchase order"
+            )
+
+        handoff = self._crm.get_handoff(ctx, ovf_id)
+        updated = self._orders.update_order(
+            ctx,
+            order.id,
+            source_module=self.SOURCE_MODULE,
+            source_document_type=self.SOURCE_DOC_TYPE,
+            source_document_id=ovf_id,
+        )
+        if updated is None:
+            raise ConflictException("Failed to connect purchase order to OVF")
+        customer = (
+            (handoff.get("customer_name") or handoff.get("account_name") or "")
+            or (getattr(ovf, "customer_name", None) or "")
+        )
+        set_stored_customer_name(updated, str(customer).strip() or None)
+        self._audit.log_entity_change(
+            tenant_id=ctx.tenant_id,
+            entity_name="proc_order_header",
+            entity_id=updated.id,
+            operation="connect_po_to_ovf",
+            performed_by=ctx.user_id,
+            new_value={
+                "ovf_id": str(ovf_id),
+                "ovf_no": getattr(ovf, "ovf_no", None),
+                "company_po_number": updated.company_po_number,
+            },
+        )
+        linked = self._order_service.get_order(ctx, updated.id)
+        return linked if linked is not None else updated
 
     def _sales_pack_linked_to_service_po(
         self,
@@ -2901,43 +2984,70 @@ class ScmHandoffService:
             workflow_status=WorkflowStatus.CANCELLED.value,
         )
 
-    def _is_issued_unsent_po(self, order: ProcOrderHeader) -> bool:
-        """Issued PO that has not yet been marked sent to the vendor."""
-        if order.status != OrderStatus.SENT.value:
+    def _order_has_recorded_grn(self, order: ProcOrderHeader) -> bool:
+        """True once any non-reversed GRN receipt batch exists for this PO."""
+        stmt = (
+            select(ProcOrderReceiptBatch.id)
+            .where(
+                ProcOrderReceiptBatch.order_header_id == order.id,
+                ProcOrderReceiptBatch.is_deleted.is_(False),
+                func.lower(func.coalesce(ProcOrderReceiptBatch.reversal_status, "posted"))
+                != "reversed",
+            )
+            .limit(1)
+        )
+        return self._db.scalar(stmt) is not None
+
+    def _is_issued_without_grn(self, order: ProcOrderHeader) -> bool:
+        """Issued / open PO that has not recorded a GRN yet (dispatch wave alone does not count)."""
+        status = (order.status or "").strip().lower()
+        if status in {
+            OrderStatus.PARTIALLY_RECEIVED.value,
+            OrderStatus.RECEIVED.value,
+            OrderStatus.CLOSED.value,
+        }:
             return False
-        if getattr(order, "po_sent_to_vendor_at", None) is not None:
+        if status not in {
+            OrderStatus.SENT.value,
+            OrderStatus.APPROVED.value,
+            "ordered",
+        }:
             return False
-        stage = (getattr(order, "fulfillment_stage", None) or "").strip().lower()
-        return stage in {"", "awaiting_vendor_send"}
+        return not self._order_has_recorded_grn(order)
+
+    def _can_reopen_actor(self, ctx: TenantContext) -> bool:
+        """Module admin, Accept PO (manager), or Management step owners."""
+        return self._approvers.can_decide_stage(
+            ctx, "accept_po"
+        ) or self._approvers.can_decide_stage(ctx, "management")
 
     def reopen_finalize_approval(
         self, ctx: TenantContext, order_id: UUID
     ) -> ProcOrderHeader:
-        """Admin/Management reopen: pending, cancelled, or issued PO not yet sent to vendor."""
+        """Accept PO / Management / admin: pending, cancelled, or issued PO with no GRN."""
         order = self._order_service.get_order(ctx, order_id)
         if not self._is_scm_finalizable(order):
             raise InvalidDocumentState(
                 "Only CRM OVF or inventory-initiated POs can be reopened for edit"
             )
         pending = order.status == OrderStatus.SUBMITTED.value
-        issued_unsent = self._is_issued_unsent_po(order)
+        issued_open = self._is_issued_without_grn(order)
         cancelled = order.status == OrderStatus.CANCELLED.value
-        if not pending and not issued_unsent and not cancelled:
-            if getattr(order, "po_sent_to_vendor_at", None) is not None:
+        if not pending and not issued_open and not cancelled:
+            if self._order_has_recorded_grn(order):
                 raise InvalidDocumentState(
-                    "This PO was already sent to the vendor and cannot be reopened"
+                    "This PO already has a GRN and cannot be reopened"
                 )
             raise InvalidDocumentState(
-                "Only a pending approval request, a cancelled PO, or an issued PO not yet sent to the vendor can be reopened"
+                "Only a pending approval request, a cancelled PO, or an issued PO with no GRN can be reopened"
             )
-        if pending:
-            stage = getattr(order, "scm_approval_stage", None) or "accept_po"
-            self._ensure_can_decide_stage(ctx, stage)
-        else:
-            # Cancelled or issued-unsent: only module admin or Management may reopen.
-            if not self._approvers.can_decide_stage(ctx, "management"):
+        if not self._can_reopen_actor(ctx):
+            if pending:
+                stage = getattr(order, "scm_approval_stage", None) or "accept_po"
+                self._ensure_can_decide_stage(ctx, stage)
+            else:
                 raise ForbiddenException(
-                    "Only admin or Management can reopen this purchase order"
+                    "Only Accept PO, Management, or admin can reopen this purchase order"
                 )
         # Always restart Accept PO → Management after the PO is re-edited.
         return self._return_submitted_po_to_draft(
@@ -3114,15 +3224,8 @@ class ScmHandoffService:
         # Cache Service internal POs go straight to Projects PO Queue (manual Create Project).
         if order_kind == ORDER_KIND_INTERNAL_SERVICE:
             self._share_internal_service_po_to_projects(ctx, order)
-        # Non-CRM inventory POs still get the best-effort vendor issue mail.
-        # CRM OVF / vendor_service POs use the fulfillment "Send PO to vendor" step instead.
-        elif not self._is_ovf_sourced(order) and order_kind != ORDER_KIND_VENDOR_SERVICE:
-            self._notify_vendor_po_issued(
-                ctx,
-                order,
-                po_pdf_base64=po_pdf_base64,
-                po_pdf_filename=po_pdf_filename,
-            )
+        # Do not email vendor or customer on issue — only Accept PO / Management
+        # in-house mails are sent (request_finalize_approval / accept-po-approval).
         return order
 
     def _share_internal_service_po_to_projects(
@@ -3197,47 +3300,9 @@ class ScmHandoffService:
         po_pdf_base64: str | None = None,
         po_pdf_filename: str | None = None,
     ) -> None:
-        """Email the vendor master contact with the issued PO PDF (best-effort)."""
-        try:
-            vendor = self._master.get_vendor(ctx, order.vendor_id)
-        except Exception:  # noqa: BLE001
-            return
-        to_address = (getattr(vendor, "email", None) or "").strip()
-        if not to_address:
-            return
-        vendor_name = (getattr(vendor, "vendor_name", None) or "").strip() or "Vendor"
-        attachments = self._po_print_email_attachments(
-            ctx,
-            order.id,
-            po_pdf_base64=po_pdf_base64,
-            po_pdf_filename=po_pdf_filename,
-            exclude_draft=True,
-        )
-        customer_ref = None
-        if self._is_ovf_sourced(order) and order.source_document_id is not None:
-            try:
-                meta = self._crm.get_ovf_display_meta(ctx, [order.source_document_id])
-                customer_ref = (meta.get(order.source_document_id) or {}).get("customer_name")
-            except Exception:  # noqa: BLE001
-                customer_ref = None
-        try:
-            from modules.procurement.service.proc_email_notification_service import (
-                ProcEmailNotificationService,
-            )
-
-            ProcEmailNotificationService(self._db).notify_vendor_po_issued(
-                tenant_id=ctx.tenant_id,
-                to_address=to_address,
-                vendor_name=str(vendor_name),
-                po_number=self._po_label(order),
-                document_date=str(order.document_date or "") or None,
-                customer_reference=customer_ref,
-                order_id=order.id,
-                created_by=ctx.user_id,
-                attachments=attachments or None,
-            )
-        except Exception:  # noqa: BLE001
-            pass
+        """Vendor issue mail is disabled — Accept PO / Management only."""
+        _ = (ctx, order, po_pdf_base64, po_pdf_filename)
+        return
 
     def list_vendor_pos(self, ctx: TenantContext, company_id: UUID | None = None) -> list[dict]:
         cid = self._scope.resolve_list_company_id(ctx, company_id)
@@ -3878,6 +3943,17 @@ class ScmHandoffService:
                     docs.extend(self.list_ovf_attachments(ctx, source_id))
             except Exception:
                 pass
+        for linked in getattr(order, "linked_ovf_ids", None) or []:
+            try:
+                linked_id = linked if isinstance(linked, UUID) else UUID(str(linked))
+            except (TypeError, ValueError):
+                continue
+            if source_id is not None and linked_id == source_id:
+                continue
+            try:
+                docs.extend(self.list_ovf_attachments(ctx, linked_id))
+            except Exception:
+                pass
         docs.extend(self.list_po_attachments(ctx, order_id))
         return docs
 
@@ -4369,6 +4445,22 @@ class ScmHandoffService:
         batch.reversal_reason = reason_text[:2000]
         batch.updated_by = ctx.user_id
         batch.updated_at = now
+        from modules.procurement.models.grn_doc_split import ProcGrnDocSplit
+
+        splits = (
+            self._db.query(ProcGrnDocSplit)
+            .filter(
+                ProcGrnDocSplit.receipt_batch_id == batch.id,
+                ProcGrnDocSplit.is_deleted.is_(False),
+            )
+            .all()
+        )
+        for split in splits:
+            split.is_deleted = True
+            split.deleted_at = now
+            split.deleted_by = ctx.user_id
+            split.updated_by = ctx.user_id
+            split.updated_at = now
 
         self._apply_inventory_reversal(ctx, order=order, batch=batch, reason=reason_text, now=now)
         self._rewind_fulfillment_after_grn_reversal(order)

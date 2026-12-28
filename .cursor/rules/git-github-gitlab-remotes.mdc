@@ -1,53 +1,46 @@
 ---
-description: GitHub origin primary; push all three GitHub remotes; GitLab on demand
+description: GitLab origin primary; always push to both GitLab and GitHub
 alwaysApply: true
 ---
 
-# Git remotes — GitHub primary, GitLab on demand
+# Git remotes — always push to GitLab and GitHub
 
 ## Remotes
 
 | Remote | URL | Role |
 |--------|-----|------|
-| `origin` | `https://github.com/ronanop/enterprise-erp.git` | **Primary** — fetch + default push |
-| `iconnectplus` | `https://github.com/Moksh-CacheDigitech/iConnectPlus.git` | Always-synced mirror |
-| `iconnectplus-erp` | `https://github.com/moksh-sharma/iConnectPlus-ERP.git` | Always-synced mirror |
-| `gitlab` | `https://172.16.200.77/cachedigitech/cache-erp-vapt-31-aug.git` | Mirror — only on explicit request |
+| `origin` | `git@172.16.200.77:iconnectplus/enterprise-erp.git` | **Primary** (GitLab) — fetch; Coolify deploys from here |
+| `github` | `https://github.com/ronanop/enterprise-erp.git` | Always-synced GitHub copy |
+| `iconnectplus` | `https://github.com/Moksh-CacheDigitech/iConnectPlus.git` | Mirror — only on explicit request |
+| `iconnectplus-erp` | `https://github.com/moksh-sharma/iConnectPlus-ERP.git` | Mirror — only on explicit request |
 
-GitHub `origin` is the source of truth for **content**. Sync **code/refs only** to mirrors — never sync collaborators, teams, or other GitHub repo settings.
+GitLab `origin` is the source of truth for **content**. Sync **code/refs only** — never sync collaborators, teams, or other repo settings.
 
 ## When the user asks to push / push to git
 
 1. Commit on the current branch as usual.
-2. Push the current branch tip to all three GitHub remotes (no history rewrite):
+2. Push the current branch tip to both GitLab and GitHub (no history rewrite):
 
 ```powershell
 git push origin HEAD:main
+```
+
+`origin` is configured locally with push URLs for both GitLab and GitHub. If that setup is missing, also run `git push github HEAD:main`.
+
+3. Confirm both remotes show the same commit with `git ls-remote origin refs/heads/main` and `git ls-remote github refs/heads/main`. Report any failed push.
+
+GitLab uses SSH. If the push fails, ask the user to check their GitLab SSH key.
+
+## When the user asks to sync iconnectplus / iconnectplus-erp
+
+```powershell
 git push iconnectplus HEAD:main
 git push iconnectplus-erp HEAD:main
 ```
 
-3. Do **not** push GitLab unless explicitly asked.
-
-## When the user asks to sync iconnectplus / iconnectplus-erp / keep remotes synced
-
-Same three pushes as above.
-
-## When the user asks to sync gitlab
-
-```bash
-git push origin HEAD
-git push gitlab HEAD:<branch> --force-with-lease
-```
-
-Prefer matching branch names.
-
-This GitLab host uses a self-signed cert. Local repo already has `http.https://172.16.200.77/.sslVerify=false`. Auth requires a GitLab username + PAT; ask the user if push fails.
-
 ## Do not
 
-- Sync collaborators / GitHub settings onto mirrors
-- Auto-sync GitLab on every GitHub push
+- Sync collaborators / repo settings onto other remotes
 - Treat mirrors as primary fetch when the user said "push to git"
-- Sync mirrors → origin unless the user explicitly asks
+- Sync other remotes → origin unless the user explicitly asks
 - Rewrite commit authors / force-push rewritten history unless the user explicitly asks

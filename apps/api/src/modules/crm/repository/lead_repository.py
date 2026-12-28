@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmLead
 from modules.crm.repository.base import CrmScopedRepository, utcnow
+from modules.crm.service.list_filters import apply_list_filters
 from modules.foundation.domain.value_objects import TenantContext
 
 
@@ -35,7 +36,11 @@ class LeadRepository(CrmScopedRepository):
         created_by: UUID | None = None,
         *,
         accessible_account_ids: list[UUID] | None = None,
+        tagged_presales_employee_id: UUID | None = None,
+        include_all_presales_tagged: bool = False,
+        north_member_employee_ids: list[UUID] | None = None,
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -50,23 +55,39 @@ class LeadRepository(CrmScopedRepository):
             stmt = stmt.where(CrmLead.company_account_id == company_account_id)
         if owner_employee_id is not None:
             stmt = stmt.where(CrmLead.owner_employee_id == owner_employee_id)
-        # Visibility: own rows and/or every lead on accounts the user can access.
-        if created_by is not None and accessible_account_ids is not None:
-            if accessible_account_ids:
-                stmt = stmt.where(
-                    or_(
-                        CrmLead.created_by == created_by,
-                        CrmLead.company_account_id.in_(accessible_account_ids),
-                    )
+        # Visibility: own rows and/or every lead on accounts the user can access,
+        # plus Pre-Sales-tagged rows / Presales Head / North Team lead scope.
+        visibility_clauses = []
+        if created_by is not None:
+            visibility_clauses.append(CrmLead.created_by == created_by)
+        if accessible_account_ids:
+            visibility_clauses.append(CrmLead.company_account_id.in_(accessible_account_ids))
+        if tagged_presales_employee_id is not None:
+            visibility_clauses.append(CrmLead.presales_owner_id == tagged_presales_employee_id)
+        if include_all_presales_tagged:
+            visibility_clauses.append(
+                or_(
+                    CrmLead.presales_owner_id.is_not(None),
+                    CrmLead.presales_call_by_product.is_not(None),
                 )
-            else:
-                stmt = stmt.where(CrmLead.created_by == created_by)
-        elif created_by is not None:
-            stmt = stmt.where(CrmLead.created_by == created_by)
-        elif accessible_account_ids is not None:
-            if not accessible_account_ids:
+            )
+        if north_member_employee_ids:
+            visibility_clauses.append(
+                or_(
+                    CrmLead.owner_employee_id.in_(north_member_employee_ids),
+                    CrmLead.assign_to_id.in_(north_member_employee_ids),
+                )
+            )
+        if (
+            created_by is not None
+            or accessible_account_ids is not None
+            or tagged_presales_employee_id is not None
+            or include_all_presales_tagged
+            or north_member_employee_ids is not None
+        ):
+            if not visibility_clauses:
                 return []
-            stmt = stmt.where(CrmLead.company_account_id.in_(accessible_account_ids))
+            stmt = stmt.where(or_(*visibility_clauses))
         needle = (q or "").strip()
         if needle:
             pattern = f"%{_escape_like(needle)}%"
@@ -82,6 +103,7 @@ class LeadRepository(CrmScopedRepository):
                     CrmLead.dr_number.ilike(pattern, escape="\\"),
                 )
             )
+        stmt = apply_list_filters(stmt, CrmLead, filters)
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmLead.created_at.desc())
         if offset is not None:
@@ -103,6 +125,23 @@ class LeadRepository(CrmScopedRepository):
             (CrmLead.company_id == company_id if company_id is not None else true()),
             CrmLead.is_deleted.is_(False),
             CrmLead.id.in_(lead_ids),
+        )
+        stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
+        return list(self.db.scalars(stmt).all())
+
+    def list_by_converted_opportunity_ids(
+        self,
+        ctx: TenantContext,
+        company_id: UUID | None,
+        opportunity_ids: list[UUID],
+    ) -> list[CrmLead]:
+        """Load converted leads linked back to opportunities for report joins."""
+        if not opportunity_ids:
+            return []
+        stmt = select(CrmLead).where(
+            (CrmLead.company_id == company_id if company_id is not None else true()),
+            CrmLead.is_deleted.is_(False),
+            CrmLead.converted_opportunity_id.in_(opportunity_ids),
         )
         stmt = self.apply_crm_filter(stmt, CrmLead, ctx, branch_scoped=True)
         return list(self.db.scalars(stmt).all())

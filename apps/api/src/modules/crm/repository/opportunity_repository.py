@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from modules.crm.models import CrmOpportunity
 from modules.crm.repository.base import CrmScopedRepository, utcnow
+from modules.crm.service.list_filters import apply_list_filters
 from modules.foundation.domain.value_objects import TenantContext
 
 
@@ -34,6 +35,7 @@ class OpportunityRepository(CrmScopedRepository):
         opportunity_ids: list[UUID] | None = None,
         company_account_id: UUID | None = None,
         q: str | None = None,
+        filters: list | None = None,
         offset: int | None = None,
         limit: int | None = None,
     ):
@@ -57,6 +59,7 @@ class OpportunityRepository(CrmScopedRepository):
                     CrmOpportunity.project_title.ilike(pattern, escape="\\"),
                 )
             )
+        stmt = apply_list_filters(stmt, CrmOpportunity, filters)
         stmt = self.apply_crm_filter(stmt, CrmOpportunity, ctx, branch_scoped=True)
         stmt = stmt.order_by(CrmOpportunity.created_at.desc())
         if offset is not None:

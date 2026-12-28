@@ -7,6 +7,7 @@ import {
   FileDown,
   FolderKanban,
   Handshake,
+  Landmark,
   Package,
   RefreshCw,
   Users,
@@ -21,7 +22,9 @@ import { InvoiceGenerationTaskDialog } from "@/components/procurement/invoice-ge
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
+import { publishPendingMyJobs } from "@/hooks/use-pending-my-jobs";
 import { isErpAdmin } from "@/lib/module-access";
 import { cn } from "@/lib/utils";
 import {
@@ -34,6 +37,7 @@ import {
   acceptScmOvfCharges,
   acceptScmOvfHold,
   acceptScmPoApproval,
+  downloadInvoiceJobSplitDoc,
   finalizeScmOrder,
   rejectScmFinalizeApproval,
   rejectScmOvfCharges,
@@ -56,6 +60,7 @@ const MODULE_ICONS: Record<string, LucideIcon> = {
   crm: Handshake,
   projects: FolderKanban,
   hr: Users,
+  finance: Landmark,
   procurement: Package,
 };
 
@@ -120,6 +125,7 @@ export function PlatformMyJobsPage() {
         currentUserId: user?.id ?? null,
       });
       setSections(data);
+      publishPendingMyJobs(data);
     } catch (err) {
       setSections([]);
       setError(err instanceof Error ? err.message : "Failed to load My Jobs");
@@ -172,6 +178,31 @@ export function PlatformMyJobsPage() {
         err instanceof Error && err.message.trim()
           ? err.message
           : "Failed to download GRN PDF",
+      );
+    } finally {
+      setPdfBusyKey(null);
+    }
+  }
+
+  async function onDownloadVendorInvoice(job: PlatformMyJobRow, index = 0) {
+    if (!job.invoiceTaskId || !job.vendorInvoiceSplitId) return;
+    const key = `vinv-${job.id}-${index}`;
+    setPdfBusyKey(key);
+    setPdfError(null);
+    try {
+      const name = job.vendorInvoiceFileNames?.[index] || "vendor-invoice";
+      await downloadInvoiceJobSplitDoc(
+        job.invoiceTaskId,
+        job.vendorInvoiceSplitId,
+        "invoice",
+        name,
+        index,
+      );
+    } catch (err) {
+      setPdfError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "Failed to download vendor invoice",
       );
     } finally {
       setPdfBusyKey(null);
@@ -251,6 +282,13 @@ export function PlatformMyJobsPage() {
       setActionError("Choose at least one file to attach.");
       return;
     }
+    if (outcome === "approved" && job.actionKind === "crm_attach") {
+      const sizeError = crmUploadSizeError(attachFiles);
+      if (sizeError) {
+        setActionError(sizeError);
+        return;
+      }
+    }
     setDeciding(true);
     setActionError(null);
     setBusyJobId(job.id);
@@ -261,7 +299,6 @@ export function PlatformMyJobsPage() {
           | {
               files: Array<{ file_name: string; content_base64: string; content_type: string }>;
               file_name: string;
-              content_base64: string;
               content_type: string;
             }
           | undefined;
@@ -277,7 +314,6 @@ export function PlatformMyJobsPage() {
             files: encoded,
             file_name: encoded[0].file_name,
             content_type: encoded[0].content_type,
-            content_base64: encoded[0].content_base64,
           };
         }
         await decideMyJob(job.crmTaskId, outcome, remark.trim() || undefined, extras);
@@ -725,6 +761,11 @@ export function PlatformMyJobsPage() {
                           >
                             <td className="px-4 py-3 font-medium text-foreground sm:px-5">
                               <div>{job.title}</div>
+                              {job.vendorInvoiceNumber ? (
+                                <p className="mt-0.5 text-[11px] font-normal tabular-nums text-muted-foreground">
+                                  Vendor invoice {job.vendorInvoiceNumber}
+                                </p>
+                              ) : null}
                               {job.requestedByName ? (
                                 <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
                                   Requested by {job.requestedByName}
@@ -804,6 +845,29 @@ export function PlatformMyJobsPage() {
                                         {grnBusy ? "GRN…" : "GRN PDF"}
                                       </Button>
                                     ) : null}
+                                    {(job.vendorInvoiceFileNames || []).map((name, index) => {
+                                      const busy = pdfBusyKey === `vinv-${job.id}-${index}`;
+                                      return (
+                                        <Button
+                                          key={`${job.id}-vinv-${index}`}
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 cursor-pointer gap-1 px-2 text-xs transition-colors duration-200"
+                                          disabled={Boolean(pdfBusyKey)}
+                                          title={name || "Vendor invoice from procurement"}
+                                          aria-label={name || "Download vendor invoice"}
+                                          onClick={() => void onDownloadVendorInvoice(job, index)}
+                                        >
+                                          <FileDown className="size-3.5" aria-hidden />
+                                          {busy
+                                            ? "Invoice…"
+                                            : (job.vendorInvoiceFileNames || []).length > 1
+                                              ? `Invoice ${index + 1}`
+                                              : "Vendor invoice"}
+                                        </Button>
+                                      );
+                                    })}
                                   </span>
                                 ) : null}
                               </div>

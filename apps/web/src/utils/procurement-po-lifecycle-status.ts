@@ -62,11 +62,23 @@ export function poNeedsDraftWatermark(order: PoLifecycleInput): boolean {
 }
 
 export function isIssuedPoAwaitingVendorSend(order: PoLifecycleInput): boolean {
+  return isIssuedPoReopenable(order, false);
+}
+
+/** Issued / open PO that can still be reopened (no GRN recorded yet). */
+export function isIssuedPoReopenable(
+  order: PoLifecycleInput,
+  hasRecordedGrn: boolean,
+): boolean {
   const status = (order.status || "").trim().toLowerCase();
+  if (status === "partially_received" || status === "received" || status === "closed") {
+    return false;
+  }
   if (status !== "sent" && status !== "ordered" && status !== "approved") return false;
-  if (order.po_sent_to_vendor_at) return false;
-  const stage = (order.fulfillment_stage || "").trim().toLowerCase();
-  return stage === "" || stage === "awaiting_vendor_send";
+  if (hasRecordedGrn) return false;
+  const grn = (order.grn_status || "").trim().toLowerCase();
+  if (grn === "partial" || grn === "closed" || grn === "done") return false;
+  return true;
 }
 
 export function poLifecycleBadgeClass(label: PoLifecycleStatus): string {

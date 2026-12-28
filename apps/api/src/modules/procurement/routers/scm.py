@@ -4,14 +4,14 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from core.exceptions import AppException, ValidationException
+from core.exceptions import AppException, ForbiddenException, ValidationException
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from database.session import get_db
 from modules.crm.schemas import AttachmentResponse
-from modules.foundation.dependencies import require_permission
+from modules.foundation.dependencies import get_tenant_context, require_permission
 from modules.foundation.domain.value_objects import TenantContext
 from modules.procurement.schemas import (
     OrderResponse,
@@ -24,6 +24,7 @@ from modules.procurement.schemas import (
     ScmCommercialAttachmentCreate,
     ScmCommercialAttachmentSummary,
     ScmCreateInventoryPoRequest,
+    ScmConnectPoToOvfRequest,
     ScmCreatePoFromOvfRequest,
     ScmCorrespondenceDeliveryResponse,
     ScmCorrespondenceTemplateResponse,
@@ -52,6 +53,7 @@ from modules.procurement.schemas import (
     ScmFulfillmentSendToVendorRequest,
     ScmFulfillmentStateResponse,
     ScmFulfillmentVendorResponseRequest,
+    ScmDispatchGrnRequest,
     ScmVendorDispatchCreateRequest,
     ScmInventoryConsumeUnitsRequest,
     ScmDeliveryChallanUpsertRequest,
@@ -363,7 +365,7 @@ def hold_scm_ovf(
     row = ScmHandoffService(db).hold_ovf(ctx, ovf_id, remark=body.remark)
     db.commit()
     return APIResponse(
-        message="Hold request sent to the Hold approvers",
+        message="OVF placed on hold until a purchase order is created",
         data=ScmOvfPreviewResponse.model_validate(row),
     )
 
@@ -596,6 +598,26 @@ def create_po_from_ovf(
     return APIResponse(
         message="Vendor purchase order created from OVF",
         data=OrderResponse.model_validate(row),
+    )
+
+
+@scm_router.post(
+    "/orders/{order_id}/connect-ovf",
+    response_model=APIResponse[OrderResponse],
+)
+def connect_po_to_ovf(
+    order_id: UUID,
+    body: ScmConnectPoToOvfRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[OrderResponse]:
+    row = ScmHandoffService(db).connect_existing_po_to_ovf(
+        ctx, order_id=order_id, ovf_id=body.ovf_id
+    )
+    db.commit()
+    return APIResponse(
+        message="Purchase order connected to OVF",
+        data=OrderService(db).get_order_response(ctx, row.id),
     )
 
 
@@ -865,6 +887,33 @@ def create_scm_vendor_dispatch(
 
 
 @scm_router.post(
+    "/orders/{order_id}/fulfillment/vendor-dispatches/{dispatch_id}/grn",
+    response_model=APIResponse[ScmFulfillmentStateResponse],
+)
+def record_scm_dispatch_grn(
+    order_id: UUID,
+    dispatch_id: UUID,
+    body: ScmDispatchGrnRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("procurement.grn:update"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ScmFulfillmentStateResponse]:
+    row = ScmFulfillmentService(db).record_dispatch_grn(
+        ctx,
+        order_id,
+        dispatch_id,
+        lines=[ln.model_dump() for ln in body.lines],
+        dispatch_date=body.dispatch_date,
+        lr_awb_number=body.lr_awb_number,
+        attachment_refs=body.attachment_refs,
+    )
+    db.commit()
+    return APIResponse(
+        message="GRN recorded",
+        data=ScmFulfillmentStateResponse.model_validate(row),
+    )
+
+
+@scm_router.post(
     "/orders/{order_id}/fulfillment/customer-delivery",
     response_model=APIResponse[ScmFulfillmentStateResponse],
 )
@@ -1129,7 +1178,7 @@ def list_invoice_generation_tasks(
         message="Invoice generation tasks retrieved",
         data=[
             ProcInvoiceGenerationTaskResponse.model_validate(payload)
-            for payload in service.serialize_many(ctx, rows)
+            for payload in service.serialize_many(ctx, rows, lite=True)
         ],
     )
 
@@ -1139,12 +1188,13 @@ def list_invoice_generation_tasks(
     response_model=APIResponse[list[ProcInvoiceGenerationTaskResponse]],
 )
 def list_my_invoice_generation_tasks(
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     status: str | None = Query(default="pending"),
 ) -> APIResponse[list[ProcInvoiceGenerationTaskResponse]]:
     service = ProcInvoiceGenerationTaskService(db)
     rows = service.list_my_tasks(ctx, status=status)
+    db.commit()
     return APIResponse(
         message="Invoice generation tasks retrieved",
         data=[
@@ -1195,6 +1245,90 @@ def list_invoice_generation_tasks_for_order(
     )
 
 
+@scm_router.get(
+    "/invoice-generation-tasks/{task_id}",
+    response_model=APIResponse[ProcInvoiceGenerationTaskResponse],
+)
+def get_invoice_generation_task(
+    task_id: UUID,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+) -> APIResponse[ProcInvoiceGenerationTaskResponse]:
+    """Assigned Accounts user (no Procurement module) may open their own job."""
+    service = ProcInvoiceGenerationTaskService(db)
+    row = service.get_for_actor(ctx, task_id)
+    return APIResponse(
+        message="Invoice generation task retrieved",
+        data=ProcInvoiceGenerationTaskResponse.model_validate(service.serialize(ctx, row)),
+    )
+
+
+@scm_router.get("/invoice-generation-tasks/{task_id}/source-documents/{attachment_id}")
+def download_invoice_job_source_document(
+    task_id: UUID,
+    attachment_id: UUID,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+    download: Annotated[bool, Query(description="Force download instead of inline view")] = True,
+):
+    from io import BytesIO
+
+    from fastapi.responses import StreamingResponse
+    from shared.upload_safety import content_disposition_type
+
+    path, file_name, content_type, external_url, content = ProcInvoiceGenerationTaskService(
+        db
+    ).source_attachment(ctx, task_id, attachment_id)
+    if external_url:
+        return RedirectResponse(url=external_url, status_code=status.HTTP_302_FOUND)
+    media = content_type or "application/octet-stream"
+    disposition = (
+        "attachment"
+        if download
+        else content_disposition_type(file_name, content_type)
+    )
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if content is not None:
+        return StreamingResponse(
+            BytesIO(content),
+            media_type=media,
+            headers={
+                **headers,
+                "Content-Disposition": f'{disposition}; filename="{file_name}"',
+            },
+        )
+    assert path is not None
+    return FileResponse(
+        path=path,
+        filename=file_name,
+        media_type=media,
+        content_disposition_type=disposition,
+        headers=headers,
+    )
+
+
+@scm_router.get("/invoice-generation-tasks/{task_id}/grn-docs/{split_id}/{kind}")
+def download_invoice_job_grn_doc(
+    task_id: UUID,
+    split_id: UUID,
+    kind: str,
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
+    db: Annotated[Session, Depends(get_db)],
+    index: Annotated[int, Query(ge=0)] = 0,
+) -> Response:
+    if kind not in {"invoice", "dc", "billing"}:
+        raise ValidationException("Document kind must be invoice, dc, or billing")
+    name, raw = ProcInvoiceGenerationTaskService(db).split_attachment(
+        ctx, task_id, split_id, kind, index
+    )
+    safe_name = name.replace('"', "")
+    return Response(
+        content=raw,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
+
+
 @scm_router.post(
     "/invoice-generation-tasks/{task_id}/submit",
     response_model=APIResponse[ProcInvoiceGenerationTaskResponse],
@@ -1202,7 +1336,7 @@ def list_invoice_generation_tasks_for_order(
 def submit_invoice_generation_task(
     task_id: UUID,
     body: ProcInvoiceGenerationTaskSubmitRequest,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[ProcInvoiceGenerationTaskResponse]:
     service = ProcInvoiceGenerationTaskService(db)
@@ -1216,6 +1350,7 @@ def submit_invoice_generation_task(
         file_name=body.file_name,
         content_base64=body.content_base64,
         content_type=body.content_type,
+        splits=body.splits,
     )
     db.commit()
     return APIResponse(
@@ -1230,7 +1365,7 @@ def submit_invoice_generation_task(
 )
 async def submit_invoice_generation_task_upload(
     task_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
     invoice_number: Annotated[str, Form(min_length=1, max_length=80)],
     invoice_date: Annotated[date, Form()],
@@ -1665,9 +1800,11 @@ def create_po_from_inventory(
 )
 def list_order_receipt_batches(
     order_id: UUID,
-    ctx: Annotated[TenantContext, Depends(require_permission("procurement.order:read"))],
+    ctx: Annotated[TenantContext, Depends(get_tenant_context)],
     db: Annotated[Session, Depends(get_db)],
 ) -> APIResponse[list[ScmReceiptBatchResponse]]:
+    if not ProcInvoiceGenerationTaskService(db).can_view_order_documents(ctx, order_id):
+        raise ForbiddenException("Missing permission: procurement.order:read")
     try:
         rows = ScmHandoffService(db).list_receipt_batches(ctx, order_id)
         validated: list[ScmReceiptBatchResponse] = []

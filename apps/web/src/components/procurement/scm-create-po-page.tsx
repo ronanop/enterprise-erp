@@ -75,6 +75,7 @@ import { fileToBase64 } from "@/services/sales-crm-service";
 import {
   buildPoTaxesFromBuckets,
   downloadPurchaseOrderPdf,
+  poPdfProductAndDescription,
   type PurchaseOrderPdfInput,
 } from "@/utils/purchase-order-pdf";
 import { ensureScmOvfPdfAttached } from "@/utils/scm-ovf-pdf-attach";
@@ -85,7 +86,9 @@ import {
   findVendorAddressEntryByState,
   formatVendorPdfAddress,
   matchVendorByDistributor,
+  matchVendorForPlanRow,
   vendorHasSupplyState,
+  vendorPickerDetail,
   vendorMissingSupplyStateMessage,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
@@ -785,6 +788,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
   const orderIdParam = (searchParams.get("orderId") || "").trim();
   const distributorParam = searchParams.get("distributor");
   const distributorStateParam = normalizeIndianState(searchParams.get("state"));
+  const vendorIdParam = (searchParams.get("vendorId") || "").trim();
   const combineOvfIds = useMemo(() => {
     const raw = (searchParams.get("combine") || "").trim();
     if (!raw) return [] as string[];
@@ -1106,48 +1110,58 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const location =
         COMPANY_LOCATIONS.find((loc) => loc.id === "kailash-colony") ?? COMPANY_LOCATIONS[0];
       setForm((current) => {
+        const draftVendor = draftOrder
+          ? vendorRows.find((row) => row.id === draftOrder.vendor_id) || null
+          : null;
         const keepVendor =
           Boolean(current.vendorId) &&
           vendorRows.some(
             (row) => row.id === current.vendorId && vendorHasSupplyState(row),
           );
-        // Only auto-link when the master already has State (GST place of supply).
-        const matched = keepVendor
-          ? null
-          : (() => {
-              const hit = matchVendorByDistributor(vendorRows, selectedDistributor);
-              return hit && vendorHasSupplyState(hit) ? hit : null;
-            })();
+        // Prefer the vendor already saved on the draft; otherwise auto-link
+        // only when the master already has State (GST place of supply).
+        const matched =
+          draftVendor && vendorHasSupplyState(draftVendor)
+            ? draftVendor
+            : keepVendor
+              ? null
+              : (() => {
+                  const hit = matchVendorForPlanRow(vendorRows, {
+                    vendorId: vendorIdParam,
+                    name: selectedDistributor,
+                    state: distributorStateParam,
+                  });
+                  return hit && vendorHasSupplyState(hit) ? hit : null;
+                })();
         const matchedEntry =
           (matched
             ? findVendorAddressEntryByState(matched, distributorStateParam)?.entry
             : null) || matched?.addressEntries?.[0];
-        const addressFields = keepVendor
+        const addressFields = matched
+          ? (() => {
+              const fields = applyVendorAddressFields(
+                matchedEntry,
+                matched.taxNumber || "",
+              );
+              const fromMaster = fields.sourceOfSupply;
+              const fromParam = normalizeIndianState(distributorStateParam);
+              const masterStates = vendorSupplyStates(matched);
+              const paramOk =
+                fromParam &&
+                masterStates.some(
+                  (state) => state.toLowerCase() === fromParam.toLowerCase(),
+                );
+              return {
+                ...fields,
+                sourceOfSupply: paramOk ? fromParam : fromMaster,
+              };
+            })()
+          : keepVendor
           ? {
             vendorAddress: current.vendorAddress || "",
             vendorGstNumber: current.vendorGstNumber || "",
             sourceOfSupply: current.sourceOfSupply || "",
           }
-          : matched
-            ? (() => {
-                const fields = applyVendorAddressFields(
-                  matchedEntry,
-                  matched.taxNumber || "",
-                );
-                const fromMaster = fields.sourceOfSupply;
-                const fromParam = normalizeIndianState(distributorStateParam);
-                const masterStates = vendorSupplyStates(matched);
-                const paramOk =
-                  fromParam &&
-                  masterStates.some(
-                    (state) => state.toLowerCase() === fromParam.toLowerCase(),
-                  );
-                return {
-                  ...fields,
-                  // Prefer a State that exists on the vendor address book.
-                  sourceOfSupply: paramOk ? fromParam : fromMaster,
-                };
-              })()
             : {
               vendorAddress: "",
               vendorGstNumber: "",
@@ -1182,19 +1196,31 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
             : defaultShippingOptionId(selectedLocation);
         return {
           // Auto-select when distributor matches a vendor; otherwise leave blank for SCM.
-          vendorId: keepVendor ? current.vendorId : matched?.id || "",
-          vendorName: keepVendor ? current.vendorName : matched?.label || distributorHint,
+          vendorId: draftOrder?.vendor_id || (keepVendor ? current.vendorId : matched?.id || ""),
+          vendorName:
+            draftVendor?.label ||
+            (keepVendor ? current.vendorName : matched?.label || distributorHint),
           ...addressFields,
+          sourceOfSupply:
+            normalizeIndianState(draftOrder?.source_of_supply || "") ||
+            addressFields.sourceOfSupply,
           destinationOfSupply: selectedLocation.gstState,
           companyLocationId: selectedLocation.id,
           shippingAddressId: shipId,
           companyAddress: current.companyAddress || formatEntityAddress(selectedLocation),
-          billingAddress: formatEntityAddress(selectedLocation),
-          shippingAddress: formatShippingAddress(
-            selectedLocation.addressHeader,
-            shipId,
-          ),
-          purchaseDate: current.purchaseDate || todayIso(),
+          billingAddress:
+            (draftOrder?.billing_address || "").trim() ||
+            formatEntityAddress(selectedLocation),
+          shippingAddress:
+            (draftOrder?.shipping_address || "").trim() ||
+            formatShippingAddress(
+              selectedLocation.addressHeader,
+              shipId,
+            ),
+          purchaseDate:
+            toDateInputValue(draftOrder?.document_date) ||
+            current.purchaseDate ||
+            todayIso(),
           deliveryDate:
             current.deliveryDate ||
             toDateInputValue(draftOrder?.customer_promised_delivery_date) ||
@@ -1394,6 +1420,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
     remainderFromStock,
     distributorParam,
     distributorStateParam,
+    vendorIdParam,
     combineOvfIds,
     orderIdParam,
   ]);
@@ -2137,7 +2164,16 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       clearOvfPoRemainderProducts(ovfId);
       if (needsApproval) {
         await ensureScmOvfPdfAttached(ovfId).catch(() => null);
-        const poPdf = await buildScmPoPrintPdfAttachment(order.id);
+        const poPdf = await buildScmPoPrintPdfAttachment(order.id, {
+          lines: poLines.map((ln) => ({
+            product_name: ln.product_name,
+            description: ln.description,
+            quantity: ln.qty,
+            unit_cost: ln.unit_price,
+            rate_currency: ln.rate_currency,
+            tax_rate: ln.tax_rate,
+          })),
+        });
         await requestScmFinalizeApproval(order.id, {
           po_pdf_base64: poPdf?.base64 ?? null,
           po_pdf_filename: poPdf?.filename ?? null,
@@ -2172,14 +2208,15 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
       const pdfLines = lines
         .map((row) => {
           const usd = isUsdLine(row);
+          const { partNo, description, hsnSac } = poPdfProductAndDescription(
+            row.partNumber,
+            row.itemDetails,
+            row.description,
+          );
           return {
-            partNo: (row.partNumber || row.itemDetails || "").trim() || "-",
-            description:
-              (row.description || "").trim() ||
-              resolveVendorItemDescription(row.itemDetails) ||
-              (row.itemDetails || row.partNumber || "").trim() ||
-              "-",
-            hsnCode: row.hsnCode?.trim() || undefined,
+            partNo,
+            description,
+            hsnCode: row.hsnCode?.trim() || hsnSac || undefined,
             qty: toNumber(row.qty),
             unitPriceInr: usd
               ? toNumber(row.rate)
@@ -2525,6 +2562,7 @@ export function ScmCreatePoPage({ ovfId }: { ovfId: string }) {
                           .map((row) => (
                             <option key={row.id} value={row.id}>
                               {row.label}
+                              {vendorPickerDetail(row) ? ` — ${vendorPickerDetail(row)}` : ""}
                             </option>
                           ))}
                       </FinanceSelect>

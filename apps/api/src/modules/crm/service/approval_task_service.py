@@ -65,7 +65,7 @@ _ACTION_LABELS = {
     "provide_sow_attachment": "Attach SOW",
     "approve_po_finance": "Approve customer PO (Finance)",
     "approve_po_terms": "Approve customer PO (Legal)",
-    "approve_po": "Approve customer PO (Management)",
+    "approve_po": "Approve customer PO (legacy Management)",
     "approve_internally": "Approve quote internally",
     "approve": "Approve OVF",
     "approve_cloud_discount": "Approve cloud discount",
@@ -759,6 +759,8 @@ class ApprovalTaskService:
                     comments=remark,
                     record_url=record_url,
                     created_by=ctx.user_id,
+                    entity_type=task.entity_type,
+                    entity_id=task.entity_id,
                 )
 
             # Attachment / provide-* tasks: notify the assignee who submitted work.
@@ -780,6 +782,8 @@ class ApprovalTaskService:
                     comments=remark,
                     record_url=record_url,
                     created_by=ctx.user_id,
+                    entity_type=task.entity_type,
+                    entity_id=task.entity_id,
                 )
         except Exception:  # noqa: BLE001
             pass

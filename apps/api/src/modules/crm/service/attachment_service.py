@@ -107,6 +107,9 @@ class AttachmentService:
         self._visibility = CrmRecordVisibility(db)
 
     def list_for_entity(self, ctx: TenantContext, entity_type: str, entity_id: UUID):
+        if (entity_type or "").strip().lower() == "company":
+            # Company-account documents (e.g. NDAs) follow company account visibility.
+            self._parent_scope_after_access(ctx, "company", entity_id)
         return self._repo.list_for_entity(ctx, entity_type, entity_id)
 
     def list_by_category(
@@ -134,7 +137,9 @@ class AttachmentService:
         return download.path, download.file_name, download.content_type
 
     def resolve_download(self, ctx: TenantContext, row_id: UUID) -> AttachmentDownload:
-        row = self.get(ctx, row_id)
+        return self.download_from_row(self.get(ctx, row_id))
+
+    def download_from_row(self, row) -> AttachmentDownload:
         stored = (row.file_path or "").strip()
         if object_storage.is_object_uri(stored):
             try:
@@ -192,7 +197,7 @@ class AttachmentService:
         not re-fail with ``Company scope mismatch`` after the parent is accessible.
         """
         et = (entity_type or "").strip().lower()
-        if et in {"lead", "opportunity", "quote", "ovf"}:
+        if et in {"lead", "opportunity", "quote", "ovf", "company"}:
             company_id_from_parent, branch_id_from_parent = self._parent_scope_after_access(
                 ctx, et, entity_id
             )
@@ -248,6 +253,16 @@ class AttachmentService:
                     CrmOvf.is_deleted.is_(False),
                 )
             )
+        if entity_type == "company":
+            from modules.crm.models.company import CrmCompany
+
+            return self._db.scalar(
+                select(CrmCompany).where(
+                    CrmCompany.id == entity_id,
+                    CrmCompany.tenant_id == ctx.tenant_id,
+                    CrmCompany.is_deleted.is_(False),
+                )
+            )
         return None
 
     def _parent_scope_after_access(
@@ -264,6 +279,8 @@ class AttachmentService:
             self._visibility.ensure_quote_access(ctx, row)
         elif entity_type == "ovf":
             self._visibility.ensure_ovf_access(ctx, row)
+        elif entity_type == "company":
+            self._visibility.ensure_company_access(ctx, row)
         return row.company_id, row.branch_id
 
     def create(
@@ -428,9 +445,69 @@ class AttachmentService:
                 record_title=record_title,
                 record_url=entity_record_url(entity_type, entity_id),
                 created_by=ctx.user_id,
+                entity_type=entity_type,
+                entity_id=entity_id,
             )
         except Exception:  # noqa: BLE001
             pass
+
+    def admin_delete(self, ctx: TenantContext, row_id: UUID) -> None:
+        """User-initiated soft delete; CRM module admin only."""
+        from modules.crm.service.crm_module_admin import CrmModuleAdminService
+
+        CrmModuleAdminService(self._db).ensure_admin(ctx)
+        row = self.get(ctx, row_id)
+        entity_type, entity_id = row.entity_type, row.entity_id
+        category, file_name = row.category, row.file_name
+        self.delete(ctx, row_id)
+        if entity_type == "opportunity" and category in _OUTLOOK_ONLY_CATEGORIES:
+            self._reopen_vendor_quote_step(ctx, entity_id, file_name)
+
+    def _reopen_vendor_quote_step(
+        self, ctx: TenantContext, opportunity_id: UUID, file_name: str
+    ) -> None:
+        """Send a quote-ready opportunity back to Attach Vendor Quotation once none remain."""
+        from sqlalchemy import select
+
+        from modules.crm.models import CrmQuote
+        from modules.crm.repository.base import utcnow
+        from modules.crm.service.blueprint_service import log_state_history
+
+        if self.opportunity_has_vendor_quote(ctx, opportunity_id):
+            return
+        opp = self._load_parent_row(ctx, "opportunity", opportunity_id)
+        if opp is None or opp.blueprint_state != "quote_ready" or opp.locked:
+            return
+        has_quote = self._db.scalar(
+            select(CrmQuote.id)
+            .where(
+                CrmQuote.tenant_id == ctx.tenant_id,
+                CrmQuote.opportunity_id == opportunity_id,
+                CrmQuote.is_deleted.is_(False),
+            )
+            .limit(1)
+        )
+        if has_quote is not None:
+            return
+        opp.blueprint_state = "oem_pending"
+        opp.oem_quote_attached = False
+        opp.oem_quotation_received = False
+        opp.updated_at = utcnow()
+        opp.updated_by = ctx.user_id
+        opp.version = int(opp.version or 1) + 1
+        self._db.flush()
+        log_state_history(
+            self._db,
+            ctx,
+            company_id=opp.company_id,
+            branch_id=opp.branch_id,
+            entity_type="opportunity",
+            entity_id=opportunity_id,
+            from_state="quote_ready",
+            to_state="oem_pending",
+            action="delete_oem_quote",
+            remark=f"Vendor quotation deleted: {file_name}",
+        )
 
     def delete(self, ctx: TenantContext, row_id: UUID) -> None:
         row = self.get(ctx, row_id)

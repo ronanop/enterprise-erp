@@ -253,8 +253,7 @@ export function DeliveryStatusOutcomeDialog({
             {outcome === "Delivered" ? (
               <>
                 <p className="text-xs text-muted-foreground">
-                  Delivered date is assigned automatically when you save. Customer is emailed the
-                  outcome.
+                  Delivered date is assigned automatically when you save. The customer is not emailed.
                 </p>
                 {form?.deliveryMode === "hand" ? (
                   <div className="space-y-1">

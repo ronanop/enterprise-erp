@@ -212,10 +212,9 @@ class CrmRecordVisibility:
             is not None
         )
 
-    def can_access_company(self, ctx: TenantContext, company: CrmCompany) -> bool:
+    def has_true_company_access(self, ctx: TenantContext, company: CrmCompany) -> bool:
+        """Account owner / creator / explicit grant — not My Jobs or Pre-Sales tags."""
         if self.is_admin(ctx):
-            return True
-        if self.is_my_jobs_actor():
             return True
         if ctx.user_id is None:
             return False
@@ -224,12 +223,167 @@ class CrmRecordVisibility:
         employee_id = self.current_employee_id(ctx)
         if employee_id is not None and company.account_owner_id == employee_id:
             return True
-        if self.has_company_access_grant(ctx, company.id):
+        return self.has_company_access_grant(ctx, company.id)
+
+    def is_presales_head(self, ctx: TenantContext) -> bool:
+        """Presales Head (e.g. Mrinay) — sees all Pre-Sales-tagged leads/opps."""
+        if ctx.user_id is None:
+            return False
+        from modules.crm.models.team_group import CrmTeamGroup, CrmTeamGroupMember
+
+        # Dedicated Presales Head group code, or role=head on any presales_* group.
+        hit = self._db.scalar(
+            select(CrmTeamGroupMember.id)
+            .join(CrmTeamGroup, CrmTeamGroup.id == CrmTeamGroupMember.group_id)
+            .where(
+                CrmTeamGroupMember.tenant_id == ctx.tenant_id,
+                CrmTeamGroupMember.user_id == ctx.user_id,
+                CrmTeamGroupMember.is_deleted.is_(False),
+                CrmTeamGroup.is_deleted.is_(False),
+                CrmTeamGroup.is_active.is_(True),
+                (
+                    (CrmTeamGroup.code == "presales_head")
+                    | (
+                        (CrmTeamGroup.code.like("presales%"))
+                        & (CrmTeamGroupMember.role == "head")
+                    )
+                ),
+            )
+            .limit(1)
+        )
+        return hit is not None
+
+    def is_team_group_lead(self, ctx: TenantContext, *, group_code: str) -> bool:
+        if ctx.user_id is None:
+            return False
+        from modules.crm.models.team_group import CrmTeamGroup, CrmTeamGroupMember
+
+        hit = self._db.scalar(
+            select(CrmTeamGroup.id)
+            .outerjoin(
+                CrmTeamGroupMember,
+                (CrmTeamGroupMember.group_id == CrmTeamGroup.id)
+                & (CrmTeamGroupMember.is_deleted.is_(False))
+                & (CrmTeamGroupMember.user_id == ctx.user_id),
+            )
+            .where(
+                CrmTeamGroup.tenant_id == ctx.tenant_id,
+                CrmTeamGroup.code == group_code,
+                CrmTeamGroup.is_deleted.is_(False),
+                CrmTeamGroup.is_active.is_(True),
+                (
+                    (CrmTeamGroup.lead_user_id == ctx.user_id)
+                    | (
+                        (CrmTeamGroupMember.id.is_not(None))
+                        & (CrmTeamGroupMember.role.in_(("lead", "head")))
+                    )
+                ),
+            )
+            .limit(1)
+        )
+        return hit is not None
+
+    def team_member_employee_ids(self, ctx: TenantContext, *, group_code: str) -> set[UUID]:
+        from modules.crm.models.team_group import CrmTeamGroup, CrmTeamGroupMember
+
+        rows = self._db.execute(
+            select(CrmTeamGroupMember.employee_id, CrmTeamGroupMember.user_id)
+            .join(CrmTeamGroup, CrmTeamGroup.id == CrmTeamGroupMember.group_id)
+            .where(
+                CrmTeamGroup.tenant_id == ctx.tenant_id,
+                CrmTeamGroup.code == group_code,
+                CrmTeamGroup.is_deleted.is_(False),
+                CrmTeamGroupMember.is_deleted.is_(False),
+            )
+        ).all()
+        out: set[UUID] = set()
+        for employee_id, user_id in rows:
+            if employee_id is not None:
+                out.add(employee_id)
+            elif user_id is not None:
+                emp = self._db.scalar(
+                    select(MasterEmployee.id).where(
+                        MasterEmployee.tenant_id == ctx.tenant_id,
+                        MasterEmployee.user_id == user_id,
+                        MasterEmployee.is_deleted.is_(False),
+                    )
+                )
+                if emp is not None:
+                    out.add(emp)
+        return out
+
+    def _presales_contact_user_ids_on_lead(self, lead: CrmLead) -> set[UUID]:
+        import json
+
+        raw = getattr(lead, "presales_call_by_product", None)
+        if not raw:
+            return set()
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return set()
+        if not isinstance(data, dict):
+            return set()
+        ids: set[UUID] = set()
+        for entry in data.values():
+            if not isinstance(entry, dict):
+                continue
+            raw_uid = str(entry.get("contact_user_id") or "").strip()
+            if not raw_uid:
+                continue
+            try:
+                ids.add(UUID(raw_uid))
+            except ValueError:
+                continue
+        return ids
+
+    def is_presales_tagged_on_lead(self, ctx: TenantContext, lead: CrmLead) -> bool:
+        if ctx.user_id is None:
+            return False
+        if ctx.user_id in self._presales_contact_user_ids_on_lead(lead):
             return True
-        # Default task owner with a pending My Jobs row under this sales account.
-        if self.has_pending_approval_on_sales_account(ctx, company.id):
+        employee_id = self.current_employee_id(ctx)
+        if employee_id is not None and lead.presales_owner_id == employee_id:
             return True
-        # Visible if the user created or is assigned a lead/opportunity under this account.
+        return False
+
+    def lead_has_any_presales_tag(self, lead: CrmLead) -> bool:
+        if lead.presales_owner_id is not None:
+            return True
+        return bool(self._presales_contact_user_ids_on_lead(lead))
+
+    def is_presales_tagged_on_opportunity(self, ctx: TenantContext, opp: CrmOpportunity) -> bool:
+        if ctx.user_id is None:
+            return False
+        employee_id = self.current_employee_id(ctx)
+        if employee_id is not None and getattr(opp, "presales_owner_id", None) == employee_id:
+            return True
+        if opp.lead_id is None:
+            return False
+        lead = self._db.scalar(
+            select(CrmLead).where(
+                CrmLead.id == opp.lead_id,
+                CrmLead.is_deleted.is_(False),
+                CrmLead.tenant_id == ctx.tenant_id,
+            )
+        )
+        return lead is not None and self.is_presales_tagged_on_lead(ctx, lead)
+
+    def can_access_company(self, ctx: TenantContext, company: CrmCompany) -> bool:
+        if self.is_admin(ctx):
+            return True
+        if self.is_my_jobs_actor():
+            return True
+        if ctx.user_id is None:
+            return False
+        if self.has_true_company_access(ctx, company):
+            return True
+        # Team leads (North / Presales Head) can open accounts where their members work.
+        if self.is_presales_head(ctx) or self.is_team_group_lead(ctx, group_code="north"):
+            return True
+        employee_id = self.current_employee_id(ctx)
+        # Visible if the user created or is sales-assigned a lead/opportunity under this account.
+        # Pre-Sales tags and pending My Jobs do NOT unlock the whole account.
         lead_filters = [
             CrmLead.company_account_id == company.id,
             CrmLead.is_deleted.is_(False),
@@ -319,8 +473,28 @@ class CrmRecordVisibility:
             return
         if self._is_assigned_employee(ctx, lead.assign_to_id):
             return
-        if self.can_access_company_account_id(ctx, lead.company_account_id):
+        # Tagged Pre-Sales contact / Presales Owner — this lead only (not whole account).
+        if self.is_presales_tagged_on_lead(ctx, lead):
             return
+        # Presales Head sees every Pre-Sales-tagged lead for workload tracking.
+        if self.is_presales_head(ctx) and self.lead_has_any_presales_tag(lead):
+            return
+        # North Team lead sees leads owned by North members.
+        if self.is_team_group_lead(ctx, group_code="north"):
+            north_emps = self.team_member_employee_ids(ctx, group_code="north")
+            if lead.owner_employee_id in north_emps or lead.assign_to_id in north_emps:
+                return
+        # True account grant / owner / creator — full account visibility.
+        if lead.company_account_id is not None:
+            company = self._db.scalar(
+                select(CrmCompany).where(
+                    CrmCompany.id == lead.company_account_id,
+                    CrmCompany.is_deleted.is_(False),
+                    CrmCompany.tenant_id == ctx.tenant_id,
+                )
+            )
+            if company is not None and self.has_true_company_access(ctx, company):
+                return
         if lead.converted_opportunity_id is not None:
             opp = self._db.scalar(
                 select(CrmOpportunity).where(
@@ -333,12 +507,9 @@ class CrmRecordVisibility:
                 return
         if self.has_pending_approval_on(ctx, entity_type="lead", entity_id=lead.id):
             return
-        # Org-company My Jobs (any entity) still unlocks the lead for Default owners.
-        if lead.company_id is not None and self.has_pending_approval_for_org_company(
-            ctx, lead.company_id
-        ):
-            return
-        raise ForbiddenException("You can only access leads on accounts you own or were granted")
+        raise ForbiddenException(
+            "You can only access leads you own, were tagged on, or hold an account grant for"
+        )
 
     def can_access_opportunity(self, ctx: TenantContext, opp: CrmOpportunity) -> bool:
         if self.is_admin(ctx):
@@ -351,12 +522,35 @@ class CrmRecordVisibility:
             return True
         if self._is_assigned_employee(ctx, opp.owner_employee_id):
             return True
-        if self.can_access_company_account_id(ctx, opp.company_account_id):
+        if self.is_presales_tagged_on_opportunity(ctx, opp):
             return True
-        if opp.company_id is not None and self.has_pending_approval_for_org_company(
-            ctx, opp.company_id
-        ):
-            return True
+        if self.is_presales_head(ctx):
+            if getattr(opp, "presales_owner_id", None) is not None:
+                return True
+            if opp.lead_id is not None:
+                lead = self._db.scalar(
+                    select(CrmLead).where(
+                        CrmLead.id == opp.lead_id,
+                        CrmLead.is_deleted.is_(False),
+                        CrmLead.tenant_id == ctx.tenant_id,
+                    )
+                )
+                if lead is not None and self.lead_has_any_presales_tag(lead):
+                    return True
+        if self.is_team_group_lead(ctx, group_code="north"):
+            north_emps = self.team_member_employee_ids(ctx, group_code="north")
+            if opp.owner_employee_id in north_emps:
+                return True
+        if opp.company_account_id is not None:
+            company = self._db.scalar(
+                select(CrmCompany).where(
+                    CrmCompany.id == opp.company_account_id,
+                    CrmCompany.is_deleted.is_(False),
+                    CrmCompany.tenant_id == ctx.tenant_id,
+                )
+            )
+            if company is not None and self.has_true_company_access(ctx, company):
+                return True
         if opp.lead_id is not None:
             lead = self._db.scalar(
                 select(CrmLead).where(
@@ -371,7 +565,7 @@ class CrmRecordVisibility:
                 return True
             if lead is not None and self._is_assigned_employee(ctx, lead.assign_to_id):
                 return True
-            if lead is not None and self.can_access_company_account_id(ctx, lead.company_account_id):
+            if lead is not None and self.is_presales_tagged_on_lead(ctx, lead):
                 return True
         if self.has_pending_approval_on(ctx, entity_type="opportunity", entity_id=opp.id):
             return True
@@ -484,33 +678,32 @@ class CrmRecordVisibility:
         if ctx.user_id is None:
             return []
         employee_id = self.current_employee_id(ctx)
-        # Opportunities the user created or owns.
+        # Opportunities the user created or owns (sales) or is Presales Owner on.
+        owned_clause = (CrmOpportunity.created_by == ctx.user_id)
+        if employee_id is not None:
+            owned_clause = (
+                (CrmOpportunity.created_by == ctx.user_id)
+                | (CrmOpportunity.owner_employee_id == employee_id)
+                | (CrmOpportunity.presales_owner_id == employee_id)
+            )
         owned_or_created = list(
             self._db.scalars(
                 select(CrmOpportunity.id).where(
                     CrmOpportunity.company_id == company_id,
                     CrmOpportunity.is_deleted.is_(False),
-                    (
-                        (CrmOpportunity.created_by == ctx.user_id)
-                        if employee_id is None
-                        else (
-                            (CrmOpportunity.created_by == ctx.user_id)
-                            | (CrmOpportunity.owner_employee_id == employee_id)
-                        )
-                    ),
+                    owned_clause,
                 )
             ).all()
         )
-        # Opportunities from leads the user created or is assigned.
-        lead_owner_clause = (
-            (CrmLead.created_by == ctx.user_id)
-            if employee_id is None
-            else (
+        # Opportunities from leads the user created, is assigned, or is Presales-tagged on.
+        lead_owner_clause = (CrmLead.created_by == ctx.user_id)
+        if employee_id is not None:
+            lead_owner_clause = (
                 (CrmLead.created_by == ctx.user_id)
                 | (CrmLead.owner_employee_id == employee_id)
                 | (CrmLead.assign_to_id == employee_id)
+                | (CrmLead.presales_owner_id == employee_id)
             )
-        )
         from_leads = list(
             self._db.scalars(
                 select(CrmOpportunity.id)
@@ -523,6 +716,38 @@ class CrmRecordVisibility:
                 )
             ).all()
         )
+        # Presales Head: every opportunity that carries a Pre-Sales tag.
+        from_presales_head: list[UUID] = []
+        if self.is_presales_head(ctx):
+            from_presales_head = list(
+                self._db.scalars(
+                    select(CrmOpportunity.id)
+                    .outerjoin(CrmLead, CrmLead.id == CrmOpportunity.lead_id)
+                    .where(
+                        CrmOpportunity.company_id == company_id,
+                        CrmOpportunity.is_deleted.is_(False),
+                        (
+                            CrmOpportunity.presales_owner_id.is_not(None)
+                            | CrmLead.presales_owner_id.is_not(None)
+                            | CrmLead.presales_call_by_product.is_not(None)
+                        ),
+                    )
+                ).all()
+            )
+        # North Team lead: opportunities owned by North members.
+        from_north: list[UUID] = []
+        if self.is_team_group_lead(ctx, group_code="north"):
+            north_emps = list(self.team_member_employee_ids(ctx, group_code="north"))
+            if north_emps:
+                from_north = list(
+                    self._db.scalars(
+                        select(CrmOpportunity.id).where(
+                            CrmOpportunity.company_id == company_id,
+                            CrmOpportunity.is_deleted.is_(False),
+                            CrmOpportunity.owner_employee_id.in_(north_emps),
+                        )
+                    ).all()
+                )
         # Full visibility on sales accounts the user can access (owner / grant / creator).
         accessible_accounts = self.company_account_ids_for_user(ctx, company_id) or []
         from_accounts: list[UUID] = []
@@ -549,7 +774,16 @@ class CrmRecordVisibility:
                 )
             ).all()
         )
-        return list({*owned_or_created, *from_leads, *from_accounts, *approval_ids})
+        return list(
+            {
+                *owned_or_created,
+                *from_leads,
+                *from_presales_head,
+                *from_north,
+                *from_accounts,
+                *approval_ids,
+            }
+        )
 
     def filter_quote_scope(
         self, ctx: TenantContext, company_id: UUID

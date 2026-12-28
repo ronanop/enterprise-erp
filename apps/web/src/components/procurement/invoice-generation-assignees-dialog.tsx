@@ -87,7 +87,7 @@ export function InvoiceGenerationAssigneesDialog({
     <ConfirmDialog
       open={open}
       title="Send invoice generation request"
-      description="Choose who should fill invoice details in My Jobs. Only the users you select receive the request and email — not every Invoice generation approver."
+      description="Choose who should fill invoice details in Finance → My Jobs. They do not need Procurement access. Only the users you select receive the request."
       confirmLabel={
         selected.length > 1
           ? `Send to ${selected.length} users`
@@ -128,7 +128,8 @@ export function InvoiceGenerationAssigneesDialog({
           />
         ) : null}
         <p className="text-[11px] text-muted-foreground">
-          List comes from Approvers → Invoice generation. Select one or more.
+          List comes from Approvers → Invoice generation. Recipients see this only in
+          their My Jobs — not in the Procurement department.
         </p>
       </div>
     </ConfirmDialog>

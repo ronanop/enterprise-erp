@@ -15,7 +15,11 @@ import {
 import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/crm-table-sort";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
+import { VendorQuoteDeleteButton } from "@/components/crm/sales/vendor-quote-delete-button";
 import { PageHeader } from "@/components/layout/page-header";
+import { useAuthUser } from "@/hooks/use-auth-user";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
+import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { ApiClientError } from "@/services/api-client";
@@ -70,6 +74,11 @@ export function DocumentRegistryListPage({
   companyAccountId?: string;
   embedded?: boolean;
 }) {
+  const { recordHref } = useCrmReturnNav();
+  const { user, adminModuleKeys } = useAuthUser();
+  const showDelete =
+    category === "oem_quote" && isCrmModuleAdmin(adminModuleKeys, user?.userType);
+  const columnCount = showDelete ? 6 : 5;
   const meta = META[category];
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -128,6 +137,7 @@ export function DocumentRegistryListPage({
         return {
           id: file.id,
           attachmentId: file.id as string | null,
+          entityType: file.entity_type as string | null,
           name: file.file_name,
           opportunity: opp,
           opportunityId: file.entity_type === "opportunity" ? file.entity_id : null,
@@ -138,6 +148,7 @@ export function DocumentRegistryListPage({
     return flaggedOpps.map((opp) => ({
       id: opp.id,
       attachmentId: null as string | null,
+      entityType: null as string | null,
       name: `${meta.label} on ${opp.opportunity_name}`,
       opportunity: opp,
       opportunityId: opp.id,
@@ -198,18 +209,23 @@ export function DocumentRegistryListPage({
                 <CrmSortableTh label="Opportunity" sortKey="opportunity" activeKey={sortBy} dir={sortDir} onSort={onSort} />
                 <CrmSortableTh label="Stage" sortKey="stage" activeKey={sortBy} dir={sortDir} onSort={onSort} />
                 <CrmSortableTh label="Size" sortKey="size" activeKey={sortBy} dir={sortDir} onSort={onSort} />
+                {showDelete ? (
+                  <th scope="col" className="px-4 py-2.5 text-right">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {loading && sorted.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={columnCount} className="px-4 py-8 text-center text-muted-foreground">
                     Loading…
                   </td>
                 </tr>
               ) : sorted.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={columnCount} className="px-4 py-8 text-center text-muted-foreground">
                     No {meta.title.toLowerCase()} documents yet.
                   </td>
                 </tr>
@@ -239,7 +255,7 @@ export function DocumentRegistryListPage({
                     <td className="px-4 py-2.5">
                       {row.opportunityId ? (
                         <Link
-                          href={`/crm/opportunities/${row.opportunityId}`}
+                          href={recordHref(`/crm/opportunities/${row.opportunityId}`, companyAccountId)}
                           className="cursor-pointer text-primary hover:underline"
                         >
                           {row.opportunity?.opportunity_name ?? row.opportunityId.slice(0, 8)}
@@ -272,6 +288,18 @@ export function DocumentRegistryListPage({
                     <td className="px-4 py-2.5 text-muted-foreground">
                       {row.size != null ? `${Math.max(1, Math.round(row.size / 1024))} KB` : "-"}
                     </td>
+                    {showDelete ? (
+                      <td className="px-4 py-2.5 text-right">
+                        {row.attachmentId ? (
+                          <VendorQuoteDeleteButton
+                            attachmentId={row.attachmentId}
+                            fileName={row.name}
+                            entityType={row.entityType}
+                            onDeleted={load}
+                          />
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}

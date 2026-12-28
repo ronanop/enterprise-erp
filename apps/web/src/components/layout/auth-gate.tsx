@@ -51,9 +51,9 @@ function buildLoginHref(pathname: string | null): string {
     if (isPublicAuthPath(path)) return "/login";
     const next = `${path}${search}`;
     if (!next.startsWith("/") || next.startsWith("//")) return "/login";
-    const loginBase =
-      path === "/admin" || path.startsWith("/admin/") ? "/admin-login" : "/login";
-    return `${loginBase}?next=${encodeURIComponent(next)}`;
+    // Always employee sign-in. Sending /admin 401s to /admin-login trapped
+    // employee-code logins in a loop after a hard navigation.
+    return `/login?next=${encodeURIComponent(next)}`;
   }
   return "/login";
 }

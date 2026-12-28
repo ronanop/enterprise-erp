@@ -14,6 +14,8 @@ import {
   customerPartyFromQuote,
   downloadQuotePdf,
   exportQuotePdf,
+  hasAddressDetail,
+  joinAddressParts,
   sellerFromQuoteEntity,
 } from "@/lib/crm/export-quote-pdf";
 import { nextCloneCompanyName } from "@/lib/crm/company-clone-name";
@@ -198,12 +200,16 @@ export async function downloadCompanyExport(company: Company) {
   });
 }
 
-export async function cloneLeadRecord(lead: SalesLead, router: ReturnType<typeof useRouter>) {
+export async function cloneLeadRecord(
+  lead: SalesLead,
+  router: ReturnType<typeof useRouter>,
+  recordHref: (href: string) => string = (href) => href,
+) {
   if (!lead.company_account_id) {
     throw new ApiClientError("Lead must belong to a company account to clone", 409);
   }
   const cloned = await createLeadFromCompany(lead.company_account_id, salesLeadToCreateInput(lead));
-  router.push(`/crm/leads/${cloned.id}`);
+  router.push(recordHref(`/crm/leads/${cloned.id}`));
 }
 
 export function printLeadPreview(lead: SalesLead, companyName?: string | null) {
@@ -217,6 +223,7 @@ export function downloadLeadExport(lead: SalesLead, companyName?: string | null)
 export async function cloneOpportunityRecord(
   opportunity: Opportunity,
   router: ReturnType<typeof useRouter>,
+  recordHref: (href: string) => string = (href) => href,
 ) {
   const pipelines = await listPipelines();
   const pipeline = pipelines[0];
@@ -233,7 +240,7 @@ export async function cloneOpportunityRecord(
     probability_percent: opportunity.probability_percent,
     current_stage: "qualification",
   });
-  router.push(`/crm/opportunities/${cloned.id}`);
+  router.push(recordHref(`/crm/opportunities/${cloned.id}`));
 }
 
 export function printOpportunityPreview(input: OpportunityExportInput | Opportunity) {
@@ -248,6 +255,7 @@ export async function cloneQuoteRecord(
   quote: Quote,
   lines: QuoteLine[],
   router: ReturnType<typeof useRouter>,
+  recordHref: (href: string) => string = (href) => href,
 ) {
   const cloned = await createQuote({
     opportunity_id: quote.opportunity_id,
@@ -284,14 +292,12 @@ export async function cloneQuoteRecord(
       gst_pct: line.gst_pct,
     });
   }
-  router.push(`/crm/quotes/${cloned.id}`);
+  router.push(recordHref(`/crm/quotes/${cloned.id}`));
 }
 
 function joinLeadAddress(lead: SalesLead): string {
-  return [lead.street, lead.city, lead.state, lead.zip, lead.country]
-    .map((part) => (part || "").trim())
-    .filter(Boolean)
-    .join(", ");
+  const parts = [lead.street, lead.city, lead.state, lead.zip, lead.country];
+  return hasAddressDetail(parts) ? joinAddressParts(parts) : "";
 }
 
 function customerNameFromLead(lead: SalesLead): string {

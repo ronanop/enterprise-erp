@@ -1210,6 +1210,21 @@ class OvfService:
             if (row.blueprint_state or "").strip().lower() in self._ACTIVE_OVF_STATES
         ]
 
+    # Fields that remain writable after share-to-SCM (order tracking + distributor margins).
+    _POST_SCM_TRACKING_KEYS = frozenset(
+        {
+            "distributor_margins",
+            "so_number",
+            "edd_warehouse",
+            "edd_customer",
+            "invoice_submitted_at",
+            "full_payment_received",
+            "payment_received_date",
+            "payment_delay_days",
+            "version",
+        }
+    )
+
     def _assert_crm_header_editable(self, ovf: CrmOvf) -> None:
         sales_blueprint_engine.assert_not_locked(ovf)
         state = (ovf.blueprint_state or "").strip().lower()
@@ -1221,10 +1236,42 @@ class OvfService:
 
     def update(self, ctx: TenantContext, ovf_id: UUID, **fields) -> CrmOvf:
         ovf = self.get(ctx, ovf_id)
-        self._assert_crm_header_editable(ovf)
+        tracking_only = bool(fields) and set(fields.keys()).issubset(self._POST_SCM_TRACKING_KEYS)
+        if tracking_only and ovf.shared_to_scm and not ovf.deal_won:
+            # Post-SCM order tracking / distributor margins stay editable.
+            pass
+        elif tracking_only and not ovf.shared_to_scm:
+            # Distributor margins may be edited on draft before share.
+            sales_blueprint_engine.assert_not_locked(ovf)
+        else:
+            self._assert_crm_header_editable(ovf)
 
         # Freight is written only via Ask SCM / SCM charges — ignore Sales payload.
         fields.pop("freight", None)
+
+        # Keep payment ageing in sync when invoice / payment flags change.
+        if "payment_delay_days" not in fields and (
+            "invoice_submitted_at" in fields
+            or "full_payment_received" in fields
+            or "payment_received_date" in fields
+        ):
+            from datetime import date as date_cls
+
+            paid = fields.get("full_payment_received", ovf.full_payment_received)
+            if paid:
+                fields["payment_delay_days"] = 0
+            else:
+                inv = fields.get("invoice_submitted_at", ovf.invoice_submitted_at)
+                inv_date = None
+                if inv is not None:
+                    inv_date = inv.date() if hasattr(inv, "date") else None
+                    if inv_date is None and isinstance(inv, str) and inv[:10]:
+                        try:
+                            inv_date = date_cls.fromisoformat(inv[:10])
+                        except ValueError:
+                            inv_date = None
+                if inv_date is not None:
+                    fields["payment_delay_days"] = max(0, (date_cls.today() - inv_date).days)
         if "custom_fields" in fields:
             from modules.crm.service.crm_settings_service import CrmSettingsService
 

@@ -134,11 +134,10 @@ export type PoValidationStage = {
   decided_at: string | null;
 };
 
-/** Finance (tax & commercials) → Legal (terms) → Management sign-off. */
+/** Finance (tax & commercials) → Legal (terms). Legal unlocks Create OVF. */
 export type PoValidation = {
   finance: PoValidationStage;
   legal: PoValidationStage;
-  management: PoValidationStage;
 };
 
 export type BlueprintState = {
@@ -341,6 +340,7 @@ export async function listCompanies(scope: "mine" | "all" = "mine"): Promise<Com
 export async function listCompaniesPaged(params?: {
   scope?: "mine" | "all";
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: Company[]; hasMore: boolean; page: number }> {
@@ -349,6 +349,7 @@ export async function listCompaniesPaged(params?: {
   const res = await resourceService.list<Company>(CRM_COMPANIES_API, {
     scope: params?.scope ?? "mine",
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });
@@ -521,6 +522,11 @@ export type LeadCreateFromCompanyInput = {
   presales_call_contact_name?: string | null;
   /** JSON map of product type → { aligned, contact_name }. */
   presales_call_by_product?: string | null;
+  lead_type?: string | null;
+  bid_type?: string | null;
+  tender_id?: string | null;
+  submission_due_date?: string | null;
+  emd_amount?: number | null;
   custom_fields?: Record<string, unknown> | null;
 };
 
@@ -831,6 +837,11 @@ export type SalesLead = {
   lost_reason?: string | null;
   converted_opportunity_id: string | null;
   presales_owner_id?: string | null;
+  lead_type?: string | null;
+  bid_type?: string | null;
+  tender_id?: string | null;
+  submission_due_date?: string | null;
+  emd_amount?: number | null;
   custom_fields?: Record<string, unknown> | null;
   version: number;
 };
@@ -853,6 +864,7 @@ export async function listSalesLeads(companyAccountId?: string): Promise<SalesLe
 export async function listSalesLeadsPaged(params?: {
   companyAccountId?: string;
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: SalesLead[]; hasMore: boolean; page: number }> {
@@ -861,6 +873,7 @@ export async function listSalesLeadsPaged(params?: {
   const res = await resourceService.list<SalesLead>(CRM_LEADS_API, {
     company_account_id: params?.companyAccountId,
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });
@@ -1021,6 +1034,7 @@ export async function listOpportunities(params?: {
 export async function listOpportunitiesPaged(params?: {
   company_account_id?: string;
   q?: string;
+  filters?: string;
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: Opportunity[]; hasMore: boolean; page: number }> {
@@ -1029,6 +1043,7 @@ export async function listOpportunitiesPaged(params?: {
   const res = await resourceService.list<Opportunity>(CRM_OPPORTUNITIES_API, {
     company_account_id: params?.company_account_id,
     q: params?.q?.trim() || undefined,
+    filters: params?.filters || undefined,
     page,
     page_size: pageSize,
   });
@@ -1244,6 +1259,8 @@ export type Quote = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;
@@ -1272,6 +1289,8 @@ export type Quote = {
   custom_fields?: Record<string, unknown> | null;
   version: number;
   created_at?: string | null;
+  /** When the current version (Vn) was opened; PDF Date uses this over created_at. */
+  revision_date?: string | null;
 };
 
 export type QuoteFormInput = {
@@ -1292,6 +1311,8 @@ export type QuoteFormInput = {
   amc_warranty?: string | null;
   amc_start_date?: string | null;
   amc_end_date?: string | null;
+  warranty?: string | null;
+  warranty_end_date?: string | null;
   billing_street?: string | null;
   billing_city?: string | null;
   billing_state?: string | null;
@@ -1435,6 +1456,7 @@ export type QuoteRevisionRow = {
   snapshotted_at?: string | null;
   remark?: string | null;
   has_print_payload?: boolean;
+  is_rejected?: boolean;
 };
 
 export type QuoteRevisionPrintPayload = {
@@ -1523,6 +1545,13 @@ export async function applyQuoteAction(
 
 export const CRM_OVF_API = "/crm/ovf";
 
+export type OvfDistributorMarginRow = {
+  name: string;
+  margin_pct?: number | null;
+  margin_amount?: number | null;
+  notes?: string | null;
+};
+
 export type Ovf = {
   id: string;
   company_id: string;
@@ -1600,6 +1629,11 @@ export type Ovf = {
   freight_medium?: string | null;
   freight_weight_kg?: number | null;
   freight_insurance?: boolean;
+  distributor_margins?: OvfDistributorMarginRow[];
+  so_number?: string | null;
+  edd_warehouse?: string | null;
+  edd_customer?: string | null;
+  payment_delay_days?: number | null;
   /** One row per customer PO + ship-to (1:1) under this OVF. */
   customer_pos?: OvfCustomerPo[];
   custom_fields?: Record<string, unknown> | null;
@@ -1711,6 +1745,13 @@ export type OvfFormInput = {
   negotiation_remark?: string | null;
   early_payment_discount_pct?: number | null;
   custom_fields?: Record<string, unknown> | null;
+  distributor_margins?: OvfDistributorMarginRow[];
+  so_number?: string | null;
+  edd_warehouse?: string | null;
+  edd_customer?: string | null;
+  invoice_submitted_at?: string | null;
+  full_payment_received?: boolean;
+  payment_delay_days?: number | null;
 };
 
 export type OvfLine = {
@@ -2069,6 +2110,50 @@ export async function replaceApprovalStepOwners(
   );
 }
 
+export type CrmTeamGroupMember = {
+  id: string;
+  group_id: string;
+  user_id: string;
+  employee_id?: string | null;
+  role: string;
+};
+
+export type CrmTeamGroup = {
+  id: string;
+  code: string;
+  name: string;
+  lead_user_id?: string | null;
+  is_active: boolean;
+  members: CrmTeamGroupMember[];
+};
+
+export async function listCrmTeamGroups(): Promise<CrmTeamGroup[]> {
+  const res = await apiClient<CrmTeamGroup[]>("/crm/team-groups");
+  return asArray(res.data);
+}
+
+export async function ensureCrmTeamGroups(): Promise<CrmTeamGroup[]> {
+  return unwrap(
+    await apiClient<CrmTeamGroup[]>("/crm/team-groups/ensure-defaults", { method: "POST" }),
+  );
+}
+
+export async function addCrmTeamGroupMember(
+  groupId: string,
+  body: { user_id: string; employee_id?: string | null; role?: string },
+): Promise<CrmTeamGroupMember> {
+  return unwrap(
+    await apiClient<CrmTeamGroupMember>(`/crm/team-groups/${groupId}/members`, {
+      method: "POST",
+      body,
+    }),
+  );
+}
+
+export async function removeCrmTeamGroupMember(groupId: string, memberId: string): Promise<void> {
+  await apiClient(`/crm/team-groups/${groupId}/members/${memberId}`, { method: "DELETE" });
+}
+
 export type OvfFreightRequestInput = {
   medium?: "air" | "road" | "sea" | "courier" | null;
   weight_kg?: number | null;
@@ -2166,6 +2251,7 @@ export type Attachment = {
   uploaded_by: string | null;
   company_id: string;
   branch_id: string;
+  created_at?: string | null;
 };
 
 export type AttachmentFormInput = {

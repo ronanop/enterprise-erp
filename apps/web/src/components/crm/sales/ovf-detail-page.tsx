@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ClipboardCheck, IndianRupee, MapPin, RefreshCw, Trophy } from "lucide-react";
 
-import { companySectionBackHref } from "@/lib/crm/company-workspace-href";
+import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 
 import {
   CrmDetailGrid,
@@ -20,6 +20,8 @@ import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
 import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
+import { OvfDistributorMarginSection } from "@/components/crm/sales/ovf-distributor-margin-section";
+import { OvfOrderTrackingSection } from "@/components/crm/sales/ovf-order-tracking-section";
 import { OvfStockSuggestions } from "@/components/crm/sales/ovf-stock-suggestions";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
 import {
@@ -148,8 +150,8 @@ function resolveOvfVendorQuoteAttachments(
 
 export function OvfDetailPage({ ovfId }: { ovfId: string }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const companyFromQuery = searchParams.get("company");
+  const { companyFromQuery, recordHref, preserveHref, backHref: contextualBackHref } =
+    useCrmReturnNav();
   const [ovf, setOvf] = useState<Ovf | null>(null);
   const [blueprint, setBlueprint] = useState<BlueprintState | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -299,8 +301,8 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
   }
 
   const backHref = useMemo(
-    () => companySectionBackHref("ovf", companyFromQuery, "/crm/ovf"),
-    [companyFromQuery],
+    () => contextualBackHref("ovf", "/crm/ovf"),
+    [contextualBackHref],
   );
 
   if (loading && !ovf) {
@@ -450,7 +452,7 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
         actions={
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {blueprint.state === "draft" && !blueprint.locked ? (
-              <CrmDetailEditLink href={`/crm/ovf/${ovf.id}/edit`} />
+              <CrmDetailEditLink href={preserveHref(`/crm/ovf/${ovf.id}/edit`)} />
             ) : null}
             <CrmRecordActionsMenu
               entityType="ovf"
@@ -461,7 +463,7 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
               cloneDisabled={blueprint.state !== "rejected_scm"}
               onClone={async () => {
                 const cloned = await cloneOvfRecord(ovf.id);
-                router.push(`/crm/ovf/${cloned.id}/edit`);
+                router.push(preserveHref(`/crm/ovf/${cloned.id}/edit`));
               }}
               onPrintPreview={onPrintPreview}
               onExport={onExport}
@@ -471,7 +473,7 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
                   companyFromQuery
                     ? backHref
                     : opportunity
-                      ? `/crm/opportunities/${opportunity.id}`
+                      ? recordHref(`/crm/opportunities/${opportunity.id}`)
                       : "/crm/ovf",
                 )
               }
@@ -484,7 +486,7 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
         <p className="text-xs text-muted-foreground">
           For opportunity{" "}
           <Link
-            href={`/crm/opportunities/${opportunity.id}`}
+            href={recordHref(`/crm/opportunities/${opportunity.id}`)}
             className="cursor-pointer font-medium text-primary underline underline-offset-2"
           >
             {opportunity.opportunity_name}
@@ -641,6 +643,12 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
       </CrmSection>
 
       <OvfStockSuggestions ovf={ovf} />
+
+      <OvfDistributorMarginSection ovf={ovf} onSaved={(row) => setOvf(row)} />
+
+      {ovf.shared_to_scm ? (
+        <OvfOrderTrackingSection ovf={ovf} onSaved={(row) => setOvf(row)} />
+      ) : null}
 
       <OvfOrderLinesSection
         customerRows={customerRows}

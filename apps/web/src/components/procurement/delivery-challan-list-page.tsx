@@ -8,16 +8,16 @@ import { useRouter } from "next/navigation";
 import { FileDown, FileText, Receipt, RefreshCw, Truck } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { BillingInvoiceSplitsDialog } from "@/components/procurement/billing-invoice-splits-dialog";
 import { InvoiceGenerationAssigneesDialog } from "@/components/procurement/invoice-generation-assignees-dialog";
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   createInvoiceGenerationTasks,
-  getInvoiceGenerationTaskForBatch,
-  getPurchaseOrder,
   listInvoiceGenerationTasks,
-  listInvoiceGenerationTasksForOrder,
+  listPurchaseOrders,
+  peekPurchaseOrdersFromCache,
   listOrderReceiptBatches,
   listProcurementInventory,
   listScmDeliveryChallans,
@@ -25,7 +25,9 @@ import {
   listReceiptBatchAttachments,
   openReceiptBatchAttachment,
   pickVendorInvoiceAttachment,
+  type ProcGrnDocSplit,
   type ProcInvoiceGenerationTask,
+  type ProcOrder,
   type ProcurementInventoryRow,
   type ReceiptBatchAttachment,
 } from "@/services/procurement-service";
@@ -97,6 +99,8 @@ type BillingInvoiceReadyMap = Record<
     receiptBatchId?: string;
     attachmentId?: string;
     attachmentFileName?: string;
+    taskId?: string;
+    documentSplits?: ProcGrnDocSplit[];
   }
 >;
 
@@ -167,6 +171,19 @@ function looksLikeUuid(value: string): boolean {
   );
 }
 
+function billingSplitInvoiceLabel(splits: ProcGrnDocSplit[] | undefined): string {
+  const numbers = [
+    ...new Set(
+      (splits || [])
+        .map((split) => (split.billing_invoice_number || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (numbers.length === 0) return "";
+  if (numbers.length === 1) return numbers[0]!;
+  return `${numbers[0]} +${numbers.length - 1}`;
+}
+
 function formatBillingQty(value: number | undefined): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return "-";
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 1e4) / 1e4);
@@ -178,6 +195,59 @@ function formatBillingAmount(value: number | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+function positiveAmount(value: unknown): number | undefined {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** Customer OVF sale totals when present; otherwise the PO’s own amount/tax/total. */
+function billingAmountsFromOrder(order: {
+  customer_total?: number;
+  customer_tax_amount?: number;
+  customer_total_with_tax?: number;
+  subtotal_amount?: number;
+  tax_amount?: number;
+  total_amount?: number;
+  vendor_total?: number;
+  vendor_tax_amount?: number;
+  vendor_total_with_tax?: number;
+}): { amount?: number; tax?: number; total?: number } {
+  const customerAmount = positiveAmount(order.customer_total);
+  const customerTax = positiveAmount(order.customer_tax_amount);
+  const customerTotal = positiveAmount(order.customer_total_with_tax);
+  if (customerAmount != null || customerTotal != null) {
+    const amount =
+      customerAmount ??
+      (customerTotal != null && customerTax != null
+        ? Math.max(0, customerTotal - customerTax)
+        : customerTotal);
+    const total =
+      customerTotal ??
+      (amount != null ? amount + (customerTax ?? 0) : undefined);
+    const tax =
+      customerTax ??
+      (total != null && amount != null ? Math.max(0, total - amount) : undefined);
+    return { amount, tax, total };
+  }
+
+  const poTax =
+    positiveAmount(order.tax_amount) ?? positiveAmount(order.vendor_tax_amount);
+  const poTotal =
+    positiveAmount(order.total_amount) ??
+    positiveAmount(order.vendor_total_with_tax) ??
+    positiveAmount(order.vendor_total);
+  const poAmount =
+    positiveAmount(order.subtotal_amount) ??
+    (poTotal != null && poTax != null ? Math.max(0, poTotal - poTax) : poTotal);
+  return {
+    amount: poAmount,
+    tax:
+      poTax ??
+      (poTotal != null && poAmount != null ? Math.max(0, poTotal - poAmount) : undefined),
+    total: poTotal ?? (poAmount != null ? poAmount + (poTax ?? 0) : undefined),
+  };
 }
 
 /** Prefer a completed task that has invoice fields over a newer pending re-bill. */
@@ -333,6 +403,98 @@ function collapseBillingQueueRows(
   return [...groups.values()];
 }
 
+function quantityFromItemsSummary(summary: string | undefined): number | undefined {
+  const parsed = [...(summary || "").matchAll(/\((\d+(?:\.\d+)?)\)/g)].map((m) => Number(m[1]));
+  const sum = parsed.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+  return sum > 0 ? sum : undefined;
+}
+
+function groupInvoiceTasksByOrder(
+  tasks: ProcInvoiceGenerationTask[],
+): Map<string, ProcInvoiceGenerationTask[]> {
+  const map = new Map<string, ProcInvoiceGenerationTask[]>();
+  for (const task of tasks) {
+    const orderId = String(task.order_header_id || "").trim();
+    if (!orderId) continue;
+    const list = map.get(orderId) ?? [];
+    list.push(task);
+    map.set(orderId, list);
+  }
+  return map;
+}
+
+function enrichBillingMeta(
+  meta: BillingInvoiceReadyMap[string],
+  row: PendingGrnChallan,
+  customerTotals?: { amount?: number; tax?: number; total?: number },
+): BillingInvoiceReadyMap[string] {
+  const next = { ...meta };
+  if (customerTotals?.amount != null) next.customerAmount = customerTotals.amount;
+  if (customerTotals?.tax != null) next.customerTaxAmount = customerTotals.tax;
+  if (customerTotals?.total != null) next.customerTotalAmount = customerTotals.total;
+  if (next.customerAmount == null && next.amount != null && next.amount > 0) {
+    next.customerAmount = next.amount;
+  }
+  if (
+    next.customerTotalAmount == null &&
+    next.customerAmount != null &&
+    next.customerTaxAmount != null
+  ) {
+    next.customerTotalAmount = next.customerAmount + next.customerTaxAmount;
+  }
+  if (!next.itemsSummary && row.itemsSummary?.trim()) {
+    next.itemsSummary = stripQuoteTag(row.itemsSummary);
+  }
+  if (!next.grnNumber && row.grnNumber?.trim() && row.grnNumber !== "-") {
+    next.grnNumber = row.grnNumber.trim();
+  }
+  if (next.quantity == null || next.quantity <= 0) {
+    const fromSummary = quantityFromItemsSummary(next.itemsSummary || row.itemsSummary);
+    if (fromSummary) next.quantity = fromSummary;
+  }
+  const batchId = row.batchKey?.trim() || "";
+  if (!next.receiptBatchId && looksLikeUuid(batchId)) {
+    next.receiptBatchId = batchId;
+  }
+  return next;
+}
+
+function readinessFromLocalRows(rows: PendingGrnChallan[]): BillingInvoiceReadyMap {
+  const readiness: BillingInvoiceReadyMap = {};
+  for (const row of rows) {
+    const invoiceNumber = (row.docNumber || "").trim();
+    readiness[row.id] = enrichBillingMeta(
+      {
+        ready: Boolean(invoiceNumber && invoiceNumber !== "-"),
+        invoiceNumber: invoiceNumber && invoiceNumber !== "-" ? invoiceNumber : undefined,
+        invoiceDate: (row.docDate || "").trim() || undefined,
+        itemsSummary: stripQuoteTag(row.itemsSummary) || undefined,
+        quantity: quantityFromItemsSummary(row.itemsSummary),
+      },
+      row,
+    );
+  }
+  return readiness;
+}
+
+function readinessFromInvoiceTasks(
+  rows: PendingGrnChallan[],
+  tasksByOrder: Map<string, ProcInvoiceGenerationTask[]>,
+  customerTotalsByOrder?: Map<string, { amount?: number; tax?: number; total?: number }>,
+): BillingInvoiceReadyMap {
+  const readiness: BillingInvoiceReadyMap = {};
+  for (const row of rows) {
+    const orderId = row.orderId?.trim() || "";
+    const task = pickInvoiceTaskForRow(row, tasksByOrder.get(orderId) || []);
+    readiness[row.id] = enrichBillingMeta(
+      taskBillingMeta(task),
+      row,
+      orderId ? customerTotalsByOrder?.get(orderId) : undefined,
+    );
+  }
+  return readiness;
+}
+
 function taskBillingMeta(task: ProcInvoiceGenerationTask | null): BillingInvoiceReadyMap[string] {
   if (!task) return { ready: false };
   const qty =
@@ -361,6 +523,8 @@ function taskBillingMeta(task: ProcInvoiceGenerationTask | null): BillingInvoice
     grnNumber: task.grn_number?.trim() || undefined,
     status: task.status,
     receiptBatchId: receiptBatchId && looksLikeUuid(receiptBatchId) ? receiptBatchId : undefined,
+    taskId: task.id,
+    documentSplits: task.document_splits || [],
   };
 }
 
@@ -562,9 +726,27 @@ function enrichQueueRowsWithGeneratedGrns(
 
 export function DeliveryChallanListPage() {
   const [tab, setTab] = useState<QueueTab>("delivery_challan");
-  const [pendingBilling, setPendingBilling] = useState<PendingGrnChallan[]>([]);
-  const [pendingDc, setPendingDc] = useState<PendingGrnChallan[]>([]);
-  const [billingInvoiceReady, setBillingInvoiceReady] = useState<BillingInvoiceReadyMap>({});
+  const [pendingBilling, setPendingBilling] = useState<PendingGrnChallan[]>(() => {
+    try {
+      return listDeliveryChallanQueueByKind("billing");
+    } catch {
+      return [];
+    }
+  });
+  const [pendingDc, setPendingDc] = useState<PendingGrnChallan[]>(() => {
+    try {
+      return listDeliveryChallanQueueByKind("delivery_challan");
+    } catch {
+      return [];
+    }
+  });
+  const [billingInvoiceReady, setBillingInvoiceReady] = useState<BillingInvoiceReadyMap>(() => {
+    try {
+      return readinessFromLocalRows(listDeliveryChallanQueueByKind("billing"));
+    } catch {
+      return {};
+    }
+  });
   const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -572,6 +754,7 @@ export function DeliveryChallanListPage() {
   const [invoiceAssigneesOpen, setInvoiceAssigneesOpen] = useState(false);
   const [pendingInvoiceChallan, setPendingInvoiceChallan] =
     useState<DeliveryChallanRecord | null>(null);
+  const [billingDetailRow, setBillingDetailRow] = useState<PendingGrnChallan | null>(null);
 
   async function onDownloadPdf(challan: DeliveryChallanRecord) {
     setPdfBusyId(challan.id);
@@ -653,9 +836,24 @@ export function DeliveryChallanListPage() {
   const load = useCallback(async () => {
     // Tenant-wide invoice tasks are the shared source of truth for Billing.
     // localStorage alone only shows rows on the browser that queued billing.
+    const tasksPromise = listInvoiceGenerationTasks({ limit: 500 });
+    const dcPromise = (async () => {
+      try {
+        const remote = await listScmDeliveryChallans("delivery_challan");
+        for (const row of remote) {
+          hydrateLocalChallanFromApi(row);
+        }
+      } catch {
+        /* keep local DC queue if the shared list is unavailable */
+      }
+    })();
+    const inventoryPromise = listProcurementInventory().catch(() => null);
+    const ordersPromise = listPurchaseOrders({ includeCommercial: true }).catch(() => null);
+
     let apiBillingRows: PendingGrnChallan[] = [];
+    let openTasks: ProcInvoiceGenerationTask[] = [];
     try {
-      const openTasks = await listInvoiceGenerationTasks({ limit: 500 });
+      openTasks = await tasksPromise;
       syncBillingQueueFromInvoiceTasks(openTasks);
       apiBillingRows = billingQueueRowsFromInvoiceTasks(openTasks);
     } catch (err) {
@@ -670,165 +868,107 @@ export function DeliveryChallanListPage() {
       );
     }
 
-    try {
-      const remote = await listScmDeliveryChallans("delivery_challan");
-      for (const row of remote) {
-        hydrateLocalChallanFromApi(row);
-      }
-    } catch {
-      /* keep local DC queue if the shared list is unavailable */
-    }
-
     const localBilling = listDeliveryChallanQueueByKind("billing");
-    const billing = mergeBillingQueueWithApiRows(localBilling, apiBillingRows);
-    const dc = listDeliveryChallanQueueByKind("delivery_challan");
-    setPendingBilling(billing);
-    setPendingDc(dc);
+    let nextBilling = mergeBillingQueueWithApiRows(localBilling, apiBillingRows);
+    let nextDc = listDeliveryChallanQueueByKind("delivery_challan");
+    setPendingBilling(nextBilling);
+    setPendingDc(nextDc);
 
-    let nextBilling = billing;
-    let nextDc = dc;
-    try {
-      const inventory = await listProcurementInventory();
-      nextBilling = enrichQueueRowsWithGeneratedGrns(billing, inventory);
-      nextDc = enrichQueueRowsWithGeneratedGrns(dc, inventory);
-      setPendingBilling(nextBilling);
-      setPendingDc(nextDc);
-    } catch {
-      /* keep local queue rows if inventory is unavailable */
-    }
-
-    const billingRowsForMeta = nextBilling.filter(
-      (r) => !r.status || r.status === "pending" || r.status === "saved",
-    );
-    const readiness: BillingInvoiceReadyMap = {};
-    const orderIds = [
-      ...new Set(
-        [...billingRowsForMeta, ...nextDc]
-          .map((row) => row.orderId?.trim())
-          .filter((id): id is string => Boolean(id) && looksLikeUuid(id)),
-      ),
-    ];
-    const tasksByOrder = new Map<string, ProcInvoiceGenerationTask[]>();
+    const tasksByOrder = groupInvoiceTasksByOrder(openTasks);
     const customerTotalsByOrder = new Map<
       string,
       { amount?: number; tax?: number; total?: number }
     >();
+    const paintBillingMeta = (rows: PendingGrnChallan[]) => {
+      const billingRows = rows.filter(
+        (r) => !r.status || r.status === "pending" || r.status === "saved",
+      );
+      setBillingInvoiceReady(
+        readinessFromInvoiceTasks(billingRows, tasksByOrder, customerTotalsByOrder),
+      );
+      return billingRows;
+    };
+    let billingRowsForMeta = paintBillingMeta(nextBilling);
     const customerNameByOrder = new Map<string, string>();
-    await Promise.all(
-      orderIds.map(async (orderId) => {
-        try {
-          const tasks = await listInvoiceGenerationTasksForOrder(orderId);
-          tasksByOrder.set(orderId, tasks);
-        } catch {
-          tasksByOrder.set(orderId, []);
-        }
-        try {
-          const order = await getPurchaseOrder(orderId, { includeCommercial: true });
-          const customerName = (order.customer_name || "").trim();
-          if (customerName) customerNameByOrder.set(orderId, customerName);
-          const amount = Number(order.customer_total);
-          const tax = Number(order.customer_tax_amount);
-          const total = Number(order.customer_total_with_tax);
-          customerTotalsByOrder.set(orderId, {
-            amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
-            tax: Number.isFinite(tax) && tax > 0 ? tax : undefined,
-            total:
-              Number.isFinite(total) && total > 0
-                ? total
-                : Number.isFinite(amount) && amount > 0
-                  ? amount + (Number.isFinite(tax) && tax > 0 ? tax : 0)
-                  : undefined,
-          });
-        } catch {
-          /* customer totals optional when PO commercial is unavailable */
-        }
-      }),
+
+    const billingOrderIds = new Set(
+      billingRowsForMeta
+        .map((row) => row.orderId?.trim())
+        .filter((id): id is string => Boolean(id) && looksLikeUuid(id)),
     );
-    if (customerNameByOrder.size > 0) {
+    const applyOrderTotals = (orders: ProcOrder[]) => {
+      for (const order of orders) {
+        const orderId = String(order.id || "").trim();
+        if (!billingOrderIds.has(orderId)) continue;
+        const customerName = (order.customer_name || "").trim();
+        if (customerName) customerNameByOrder.set(orderId, customerName);
+        customerTotalsByOrder.set(orderId, billingAmountsFromOrder(order));
+      }
+      setPendingBilling((rows) => {
+        billingRowsForMeta = paintBillingMeta(rows);
+        return rows;
+      });
+    };
+    const patchNamesFromOrders = (orders: ProcOrder[]) => {
+      applyOrderTotals(orders);
+      if (customerNameByOrder.size === 0) return;
       for (const [orderId, name] of customerNameByOrder) {
         patchCustomerNameForOrder(orderId, name);
       }
-      nextBilling = nextBilling.map((row) => {
-        const name = customerNameByOrder.get(row.orderId);
-        return name ? { ...row, customerName: name } : row;
-      });
-      nextDc = nextDc.map((row) => {
-        const name = customerNameByOrder.get(row.orderId);
-        return name ? { ...row, customerName: name } : row;
-      });
-      setPendingBilling(nextBilling);
-      setPendingDc(nextDc);
+      setPendingBilling((rows) =>
+        rows.map((row) => {
+          const name = customerNameByOrder.get(row.orderId);
+          return name ? { ...row, customerName: name } : row;
+        }),
+      );
+      setPendingDc((rows) =>
+        rows.map((row) => {
+          const name = customerNameByOrder.get(row.orderId);
+          return name ? { ...row, customerName: name } : row;
+        }),
+      );
+    };
+    const cachedOrders = peekPurchaseOrdersFromCache();
+    if (cachedOrders && cachedOrders.length > 0) {
+      patchNamesFromOrders(cachedOrders);
     }
 
-    await Promise.all(
-      billingRowsForMeta.map(async (row) => {
-        const orderId = row.orderId?.trim() || "";
-        let task = pickInvoiceTaskForRow(row, tasksByOrder.get(orderId) || []);
-        const batchId = row.batchKey?.trim() || "";
-        if (!task && looksLikeUuid(batchId)) {
-          try {
-            task = await getInvoiceGenerationTaskForBatch(batchId);
-          } catch {
-            task = null;
-          }
-        }
-        // Skip auto-create: invoice tasks need an explicit Invoice generation recipient pick.
-        const meta = taskBillingMeta(task);
-        const customerTotals = orderId ? customerTotalsByOrder.get(orderId) : undefined;
-        if (customerTotals?.amount != null) meta.customerAmount = customerTotals.amount;
-        if (customerTotals?.tax != null) meta.customerTaxAmount = customerTotals.tax;
-        if (customerTotals?.total != null) meta.customerTotalAmount = customerTotals.total;
-        if (!meta.itemsSummary && row.itemsSummary?.trim()) {
-          meta.itemsSummary = stripQuoteTag(row.itemsSummary);
-        }
-        if (!meta.grnNumber && row.grnNumber?.trim() && row.grnNumber !== "-") {
-          meta.grnNumber = row.grnNumber.trim();
-        }
-        const companyPo = (task?.purchase_order_number || "").trim();
-        if (companyPo && companyPo !== (row.purchaseOrderNumber || "").trim()) {
-          patchPendingGrnChallan(row.orderId, row.batchKey, "billing", {
-            purchaseOrderNumber: companyPo,
-          });
-        }
-        if (
-          (meta.quantity == null || meta.quantity <= 0) &&
-          meta.itemsSummary
-        ) {
-          const parsed = [...meta.itemsSummary.matchAll(/\((\d+(?:\.\d+)?)\)/g)].map(
-            (m) => Number(m[1]),
-          );
-          const sum = parsed.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
-          if (sum > 0) meta.quantity = sum;
-        }
-        if (!meta.receiptBatchId && looksLikeUuid(batchId)) {
-          meta.receiptBatchId = batchId;
-        }
-        if (meta.ready && meta.receiptBatchId && !meta.attachmentId) {
-          try {
-            const attachments = await listReceiptBatchAttachments(meta.receiptBatchId);
-            const file = pickInvoiceAttachment(attachments);
-            if (file?.id) {
-              meta.attachmentId = String(file.id);
-              meta.attachmentFileName = file.file_name || undefined;
-            }
-          } catch {
-            /* attachment optional until Accounts file is readable */
-          }
-        }
-        readiness[row.id] = meta;
-        if (meta.ready && (meta.invoiceNumber || meta.invoiceDate)) {
-          patchPendingGrnChallan(row.orderId, row.batchKey, "billing", {
-            docNumber: meta.invoiceNumber || row.docNumber,
-            docDate: meta.invoiceDate || row.docDate,
-          });
-          // Surface the PO on Delivery Status so Set dispatch can start from Billing.
-          ensureBillingDispatchChallan(row, meta);
-        }
-      }),
-    );
-    setBillingInvoiceReady(readiness);
-    // Re-read after task sync / company-PO patches / dispatch challan ensures.
-    setPendingBilling(listDeliveryChallanQueueByKind("billing"));
+    for (const row of billingRowsForMeta) {
+      const meta = readinessFromInvoiceTasks(
+        [row],
+        tasksByOrder,
+        customerTotalsByOrder,
+      )[row.id];
+      if (!meta) continue;
+      const companyPo = (
+        pickInvoiceTaskForRow(row, tasksByOrder.get(row.orderId?.trim() || "") || [])
+          ?.purchase_order_number || ""
+      ).trim();
+      if (companyPo && companyPo !== (row.purchaseOrderNumber || "").trim()) {
+        patchPendingGrnChallan(row.orderId, row.batchKey, "billing", {
+          purchaseOrderNumber: companyPo,
+        });
+      }
+      if (meta.ready && (meta.invoiceNumber || meta.invoiceDate)) {
+        patchPendingGrnChallan(row.orderId, row.batchKey, "billing", {
+          docNumber: meta.invoiceNumber || row.docNumber,
+          docDate: meta.invoiceDate || row.docDate,
+        });
+        ensureBillingDispatchChallan(row, meta);
+      }
+    }
+
+    void dcPromise.then(() => {
+      setPendingDc(listDeliveryChallanQueueByKind("delivery_challan"));
+    });
+    void inventoryPromise.then((inventory) => {
+      if (!inventory) return;
+      setPendingBilling((rows) => enrichQueueRowsWithGeneratedGrns(rows, inventory));
+      setPendingDc((rows) => enrichQueueRowsWithGeneratedGrns(rows, inventory));
+    });
+    void ordersPromise.then((orders) => {
+      if (orders && orders.length > 0) patchNamesFromOrders(orders);
+    });
   }, []);
 
   useEffect(() => {
@@ -1063,6 +1203,17 @@ export function DeliveryChallanListPage() {
         emptyLabel={
           tab === "billing" ? "No billing documents." : "No delivery challans."
         }
+        onOpenBillingDetail={setBillingDetailRow}
+      />
+
+      <BillingInvoiceSplitsDialog
+        open={Boolean(billingDetailRow)}
+        row={billingDetailRow}
+        taskId={billingDetailRow ? billingInvoiceReady[billingDetailRow.id]?.taskId : undefined}
+        splits={
+          billingDetailRow ? billingInvoiceReady[billingDetailRow.id]?.documentSplits : undefined
+        }
+        onClose={() => setBillingDetailRow(null)}
       />
 
       <InvoiceGenerationAssigneesDialog
@@ -1096,6 +1247,7 @@ function PendingGrnQueueCard({
   onDownloadPdf,
   onDownloadBillingPdf,
   onCreateInvoice,
+  onOpenBillingDetail,
 }: {
   label: string;
   rows: PendingGrnChallan[];
@@ -1110,6 +1262,7 @@ function PendingGrnQueueCard({
     meta: BillingInvoiceReadyMap[string] | undefined,
   ) => void | Promise<void>;
   onCreateInvoice: (challan: DeliveryChallanRecord) => void | Promise<void>;
+  onOpenBillingDetail?: (row: PendingGrnChallan) => void;
 }) {
   const router = useRouter();
 
@@ -1175,6 +1328,7 @@ function PendingGrnQueueCard({
                         : pendingGrnChallanHref(row);
                   // Prefer API task meta over local queue — pending re-bills can blank docNumber.
                   const displayInvoiceNumber =
+                    billingSplitInvoiceLabel(invoiceMeta?.documentSplits) ||
                     (invoiceMeta?.invoiceNumber || "").trim() ||
                     ((row.docNumber || "").trim() !== "-"
                       ? (row.docNumber || "").trim()
@@ -1212,30 +1366,30 @@ function PendingGrnQueueCard({
                       key={row.id}
                       className={cn(
                         procurementUi.tr,
-                        canOpen
+                        isBilling || canOpen
                           ? "cursor-pointer"
                           : "cursor-default opacity-95",
                       )}
-                      role={canOpen ? "link" : undefined}
-                      tabIndex={canOpen ? 0 : undefined}
+                      role={isBilling || canOpen ? "link" : undefined}
+                      tabIndex={isBilling || canOpen ? 0 : undefined}
                       onClick={() => {
-                        if (!canOpen) return;
                         if (isBilling) {
-                          goBillingDispatch();
+                          onOpenBillingDetail?.(row);
                           return;
                         }
+                        if (!canOpen) return;
                         router.push(href);
                       }}
                       onKeyDown={(e) => {
-                        if (!canOpen) return;
-                        if (e.key === "Enter" || e.key === " ") {
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        if (isBilling) {
                           e.preventDefault();
-                          if (isBilling) {
-                            goBillingDispatch();
-                            return;
-                          }
-                          router.push(href);
+                          onOpenBillingDetail?.(row);
+                          return;
                         }
+                        if (!canOpen) return;
+                        e.preventDefault();
+                        router.push(href);
                       }}
                     >
                       {isBilling ? (

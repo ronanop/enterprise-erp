@@ -39,6 +39,13 @@ _SHELL_OPEN = (
 )
 _SHELL_CLOSE = "</div>"
 
+# Shown on every lead / deal / BOQ mail so recipients can identify the account.
+_PARTY_ITEMS = (
+    "<li><strong>Customer Name:</strong> {{customer_name}}</li>"
+    "<li><strong>Company Name:</strong> {{company_name}}</li>"
+)
+_PARTY_BLOCK = "<ul>" + _PARTY_ITEMS + "</ul>"
+
 # template_code -> (name, subject_template, body_template)
 CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
     "crm.email.admin.lead_created": (
@@ -50,6 +57,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<strong>{{lead_name}}</strong> ({{lead_code}}) for "
         + "<strong>{{company_name}}</strong>.</p>"
         + "<ul>"
+        + _PARTY_ITEMS
         + "<li><strong>Owner:</strong> {{owner_name}}</li>"
         + "<li><strong>Expected value:</strong> {{expected_value}}</li>"
         + "<li><strong>Source:</strong> {{lead_source}}</li>"
@@ -90,7 +98,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "successfully <strong>Won</strong>:</p>"
         + "<ul>"
         + "<li><strong>Opportunity Name:</strong> {{opportunity_name}}</li>"
-        + "<li><strong>Customer Name:</strong> {{customer_name}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Salesperson:</strong> {{salesperson_name}}</li>"
         + "<li><strong>Final Value:</strong> {{final_value}}</li>"
         + "</ul>"
@@ -107,7 +115,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>The following opportunity has been marked as <strong>Lost</strong>:</p>"
         + "<ul>"
         + "<li><strong>Project Name:</strong> {{opportunity_name}}</li>"
-        + "<li><strong>Customer Name:</strong> {{customer_name}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Salesperson:</strong> {{salesperson_name}}</li>"
         + "<li><strong>Reason for Loss:</strong> {{loss_reason}}</li>"
         + "</ul>"
@@ -122,6 +130,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Hello {{owner_name}},</p>"
         + "<p><strong>{{entity_label}}</strong> <em>{{record_title}}</em> has been "
         + "<strong>{{approval_status}}</strong> by {{approver_name}}.</p>"
+        + _PARTY_BLOCK
         + "<p><strong>Comments:</strong> {{comments}}</p>"
         + '<p><a href="{{record_url}}">Open record</a></p>'
         + _SIGNATURE_HTML
@@ -134,6 +143,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Hello {{owner_name}},</p>"
         + "<p><strong>{{actor_name}}</strong> submitted "
         + "<strong>{{document_type}}</strong> on {{record_title}}.</p>"
+        + _PARTY_BLOCK
         + '<p><a href="{{record_url}}">Review submission</a></p>'
         + _SIGNATURE_HTML
         + _SHELL_CLOSE,
@@ -146,7 +156,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Your opportunity has been successfully <strong>Won</strong>:</p>"
         + "<ul>"
         + "<li><strong>Opportunity Name:</strong> {{opportunity_name}}</li>"
-        + "<li><strong>Customer Name:</strong> {{customer_name}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Final Value:</strong> {{final_value}}</li>"
         + "</ul>"
         + '<p><a href="{{record_url}}">Open opportunity</a></p>'
@@ -161,7 +171,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Your opportunity has been marked as <strong>Lost</strong>:</p>"
         + "<ul>"
         + "<li><strong>Project Name:</strong> {{opportunity_name}}</li>"
-        + "<li><strong>Customer Name:</strong> {{customer_name}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Reason for Loss:</strong> {{loss_reason}}</li>"
         + "</ul>"
         + '<p><a href="{{record_url}}">Open opportunity</a></p>'
@@ -177,6 +187,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<strong>{{task_title}}</strong> on {{entity_label}} "
         + "<em>{{record_title}}</em>.</p>"
         + "<ul>"
+        + _PARTY_ITEMS
         + "<li><strong>Assigned by:</strong> {{assigner_name}}</li>"
         + "<li><strong>Priority:</strong> {{priority}}</li>"
         + "<li><strong>Time to submit:</strong> {{time_allowed}}</li>"
@@ -194,6 +205,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>Dear {{assignee_name}},</p>"
         + "<p>Your <strong>{{document_type}}</strong> for "
         + "<em>{{record_title}}</em> was <strong>{{approval_status}}</strong>.</p>"
+        + _PARTY_BLOCK
         + "<p><strong>Remarks:</strong> {{comments}}</p>"
         + '<p><a href="{{record_url}}">Open record</a></p>'
         + _SIGNATURE_HTML
@@ -207,7 +219,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<p>This is a reminder to follow up on:</p>"
         + "<ul>"
         + "<li><strong>Project / Lead:</strong> {{record_title}}</li>"
-        + "<li><strong>Customer:</strong> {{customer_name}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Stage:</strong> {{stage}}</li>"
         + "<li><strong>Idle days:</strong> {{days_idle}}</li>"
         + "</ul>"
@@ -226,6 +238,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<ul>"
         + "<li><strong>Type:</strong> {{approval_type}}</li>"
         + "<li><strong>Record:</strong> {{record_title}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Requested by:</strong> {{requested_by_name}}</li>"
         + "<li><strong>Remarks:</strong> {{remarks}}</li>"
         + "<li><strong>Time to submit:</strong> {{time_allowed}}</li>"
@@ -245,6 +258,7 @@ CRM_EMAIL_TEMPLATES: dict[str, tuple[str, str, str]] = {
         + "<ul>"
         + "<li><strong>Type:</strong> {{approval_type}}</li>"
         + "<li><strong>Record:</strong> {{record_title}}</li>"
+        + _PARTY_ITEMS
         + "<li><strong>Due by:</strong> {{due_at_label}}</li>"
         + "<li><strong>Details:</strong> {{remarks}}</li>"
         + "</ul>"
@@ -276,6 +290,123 @@ def _user_label(user: SecUser | None) -> str:
     if user is None:
         return "—"
     return (user.display_name or user.email or "—").strip() or "—"
+
+
+def _clean_label(value: object | None) -> str:
+    return str(value or "").strip()
+
+
+def _person_name(first: object | None, last: object | None) -> str:
+    return " ".join(part for part in (_clean_label(first), _clean_label(last)) if part)
+
+
+def _row_alive(row: object | None) -> bool:
+    return row is not None and not bool(getattr(row, "is_deleted", False))
+
+
+def _party_from_lead_and_account(*, lead: object | None, account: object | None) -> dict[str, str]:
+    """Customer = end customer (sell-through) or lead contact; Company = sales account."""
+    company = ""
+    if account is not None:
+        company = _clean_label(getattr(account, "customer_name", None))
+    if not company and lead is not None:
+        company = _clean_label(getattr(lead, "company_name", None))
+
+    customer = ""
+    if lead is not None:
+        end_customer = _clean_label(getattr(lead, "end_customer_name", None))
+        contact = _person_name(
+            getattr(lead, "first_name", None),
+            getattr(lead, "last_name", None),
+        )
+        if end_customer and end_customer.lower() != company.lower():
+            customer = end_customer
+        else:
+            customer = contact or end_customer
+    if not customer and account is not None:
+        customer = _person_name(
+            getattr(account, "first_name", None),
+            getattr(account, "last_name", None),
+        ) or _clean_label(getattr(account, "customer_name", None))
+
+    return {
+        "customer_name": customer or "—",
+        "company_name": company or "—",
+    }
+
+
+def resolve_sales_party_names(
+    db: Session,
+    entity_type: str | None,
+    entity_id: UUID | None,
+) -> dict[str, str]:
+    """Look up customer + company names for a CRM lead/deal email."""
+    empty = {"customer_name": "—", "company_name": "—"}
+    kind = (entity_type or "").strip().lower()
+    if entity_id is None or not kind:
+        return empty
+
+    from modules.crm.models.company import CrmCompany
+    from modules.crm.models.lead import CrmLead
+    from modules.crm.models.opportunity import CrmOpportunity
+    from modules.crm.models.ovf import CrmOvf
+    from modules.crm.models.quote import CrmQuote
+
+    lead = None
+    opportunity = None
+    account = None
+    fallback_customer = ""
+    fallback_company = ""
+
+    if kind == "lead":
+        lead = db.get(CrmLead, entity_id)
+        if not _row_alive(lead):
+            return empty
+    elif kind == "opportunity":
+        opportunity = db.get(CrmOpportunity, entity_id)
+        if not _row_alive(opportunity):
+            return empty
+    elif kind == "quote":
+        quote = db.get(CrmQuote, entity_id)
+        if not _row_alive(quote):
+            return empty
+        opportunity = db.get(CrmOpportunity, quote.opportunity_id)
+        if quote.company_account_id is not None:
+            account = db.get(CrmCompany, quote.company_account_id)
+        fallback_customer = _clean_label(quote.account_name)
+        fallback_company = fallback_customer
+    elif kind == "ovf":
+        ovf = db.get(CrmOvf, entity_id)
+        if not _row_alive(ovf):
+            return empty
+        opportunity = db.get(CrmOpportunity, ovf.opportunity_id)
+        if ovf.company_account_id is not None:
+            account = db.get(CrmCompany, ovf.company_account_id)
+        fallback_customer = _clean_label(ovf.customer_name)
+        fallback_company = _clean_label(ovf.account_name) or fallback_customer
+    else:
+        return empty
+
+    if opportunity is not None and not _row_alive(opportunity):
+        opportunity = None
+    if opportunity is not None:
+        if opportunity.lead_id is not None:
+            lead = db.get(CrmLead, opportunity.lead_id)
+            if not _row_alive(lead):
+                lead = None
+        if account is None and opportunity.company_account_id is not None:
+            account = db.get(CrmCompany, opportunity.company_account_id)
+    if lead is not None and account is None and getattr(lead, "company_account_id", None) is not None:
+        account = db.get(CrmCompany, lead.company_account_id)
+    if not _row_alive(account):
+        account = None
+
+    party = _party_from_lead_and_account(lead=lead, account=account)
+    if party["customer_name"] == "—" and fallback_customer:
+        party["customer_name"] = fallback_customer
+    if party["company_name"] == "—" and fallback_company:
+        party["company_name"] = fallback_company
+    return party
 
 
 def _format_due_at_label(due_at: datetime | None) -> str:
@@ -391,6 +522,10 @@ class CrmEmailNotificationService:
         try:
             tpl = self._ensure_template(tenant_id, template_code, created_by)
             enriched = dict(payload)
+            if not _clean_label(enriched.get("customer_name")):
+                enriched["customer_name"] = "—"
+            if not _clean_label(enriched.get("company_name")):
+                enriched["company_name"] = "—"
             # Stamp rendered subject so Deliveries UI can show it without re-render.
             if not enriched.get("_subject"):
                 enriched["_subject"] = render_template(tpl.subject_template, enriched) or template_code
@@ -429,6 +564,21 @@ class CrmEmailNotificationService:
             return (fallback or "").strip() or "—"
         return (row.customer_name or fallback or "—").strip() or "—"
 
+    def _party_names(
+        self,
+        entity_type: str | None,
+        entity_id: UUID | None,
+        *,
+        customer_name: str | None = None,
+        company_name: str | None = None,
+    ) -> dict[str, str]:
+        party = resolve_sales_party_names(self._db, entity_type, entity_id)
+        if party["customer_name"] == "—" and _clean_label(customer_name):
+            party["customer_name"] = _clean_label(customer_name)
+        if party["company_name"] == "—" and _clean_label(company_name):
+            party["company_name"] = _clean_label(company_name)
+        return party
+
     # ── Admin: lead created ─────────────────────────────────────────────
 
     def notify_admins_lead_created(
@@ -445,10 +595,12 @@ class CrmEmailNotificationService:
         created_by: UUID | None,
     ) -> int:
         actor = self._get_user(tenant_id, created_by)
+        party = self._party_names("lead", lead_id, company_name=company_name)
         payload = {
             "lead_code": lead_code,
             "lead_name": lead_name or lead_code,
-            "company_name": company_name or "—",
+            "customer_name": party["customer_name"],
+            "company_name": party["company_name"] if party["company_name"] != "—" else (company_name or "—"),
             "owner_name": owner_name or "—",
             "expected_value": _fmt_money(expected_value),
             "lead_source": lead_source or "—",
@@ -482,9 +634,16 @@ class CrmEmailNotificationService:
         owner_employee_id: UUID | None,
         created_by: UUID | None,
     ) -> int:
+        party = self._party_names(
+            "opportunity",
+            opportunity_id,
+            customer_name=customer_name,
+            company_name=customer_name,
+        )
         payload = {
             "opportunity_name": opportunity_name or "Opportunity",
-            "customer_name": customer_name or "—",
+            "customer_name": party["customer_name"],
+            "company_name": party["company_name"],
             "salesperson_name": salesperson_name or "—",
             "final_value": _fmt_money(final_value),
             "record_url": _frontend_url(f"/crm/opportunities/{opportunity_id}"),
@@ -530,9 +689,16 @@ class CrmEmailNotificationService:
         owner_employee_id: UUID | None,
         created_by: UUID | None,
     ) -> int:
+        party = self._party_names(
+            "opportunity",
+            opportunity_id,
+            customer_name=customer_name,
+            company_name=customer_name,
+        )
         payload = {
             "opportunity_name": opportunity_name or "Opportunity",
-            "customer_name": customer_name or "—",
+            "customer_name": party["customer_name"],
+            "company_name": party["company_name"],
             "salesperson_name": salesperson_name or "—",
             "loss_reason": (loss_reason or "").strip() or "—",
             "record_url": _frontend_url(f"/crm/opportunities/{opportunity_id}"),
@@ -578,7 +744,10 @@ class CrmEmailNotificationService:
         comments: str | None,
         record_url: str,
         created_by: UUID | None,
+        entity_type: str | None = None,
+        entity_id: UUID | None = None,
     ) -> bool:
+        party = self._party_names(entity_type, entity_id)
         return self._send(
             tenant_id=tenant_id,
             template_code="crm.email.owner.approval_result",
@@ -591,6 +760,8 @@ class CrmEmailNotificationService:
                 "approval_status": approval_status,
                 "approver_name": approver_name or "—",
                 "comments": (comments or "").strip() or "—",
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "record_url": record_url,
             },
             created_by=created_by,
@@ -608,12 +779,15 @@ class CrmEmailNotificationService:
         record_title: str,
         record_url: str,
         created_by: UUID | None,
+        entity_type: str | None = None,
+        entity_id: UUID | None = None,
     ) -> bool:
         owner_uid = self._owner_user_id(tenant_id, owner_employee_id)
         if owner_uid is None:
             return False
         owner = self._get_user(tenant_id, owner_uid)
         actor = self._get_user(tenant_id, actor_user_id)
+        party = self._party_names(entity_type, entity_id)
         return self._send(
             tenant_id=tenant_id,
             template_code="crm.email.owner.document_submitted",
@@ -624,6 +798,8 @@ class CrmEmailNotificationService:
                 "actor_name": _user_label(actor),
                 "document_type": document_type,
                 "record_title": record_title,
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "record_url": record_url,
             },
             created_by=created_by,
@@ -648,7 +824,6 @@ class CrmEmailNotificationService:
         due_at: datetime | None = None,
         created_at: datetime | None = None,
     ) -> int:
-        del entity_id  # reserved for future deep-links by entity
         if assignee_user_id is None or is_admin_copy:
             return 0
         assignee = self._get_user(tenant_id, assignee_user_id)
@@ -666,6 +841,7 @@ class CrmEmailNotificationService:
         mail_attachments = attachments if use_approver else None
         due_at_label = _format_due_at_label(due_at)
         time_allowed = _format_time_allowed(due_at=due_at, created_at=created_at)
+        party = self._party_names(entity_type, entity_id)
 
         sent = 0
         if use_approver:
@@ -677,6 +853,8 @@ class CrmEmailNotificationService:
                 payload={
                     "approval_type": task_title,
                     "record_title": task_title,
+                    "customer_name": party["customer_name"],
+                    "company_name": party["company_name"],
                     "requested_by_name": _user_label(assigner),
                     "remarks": (remarks or "").strip() or "—",
                     "due_at_label": due_at_label,
@@ -699,6 +877,8 @@ class CrmEmailNotificationService:
                 "task_title": task_title,
                 "entity_label": entity_label,
                 "record_title": task_title,
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "assigner_name": _user_label(assigner),
                 "priority": priority or "normal",
                 "due_at_label": due_at_label,
@@ -721,8 +901,11 @@ class CrmEmailNotificationService:
         comments: str | None,
         record_url: str,
         created_by: UUID | None,
+        entity_type: str | None = None,
+        entity_id: UUID | None = None,
     ) -> bool:
         user = self._get_user(tenant_id, recipient_user_id)
+        party = self._party_names(entity_type, entity_id)
         return self._send(
             tenant_id=tenant_id,
             template_code="crm.email.assignee.submission_result",
@@ -734,6 +917,8 @@ class CrmEmailNotificationService:
                 "record_title": record_title,
                 "approval_status": approval_status,
                 "comments": (comments or "").strip() or "—",
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "record_url": record_url,
             },
             created_by=created_by,
@@ -750,8 +935,11 @@ class CrmEmailNotificationService:
         remarks: str,
         record_url: str,
         created_by: UUID | None = None,
+        entity_type: str | None = None,
+        entity_id: UUID | None = None,
     ) -> bool:
         user = self._get_user(tenant_id, recipient_user_id)
+        party = self._party_names(entity_type, entity_id)
         return self._send(
             tenant_id=tenant_id,
             template_code="crm.email.approver.sla_breach",
@@ -761,6 +949,8 @@ class CrmEmailNotificationService:
                 "recipient_name": _user_label(user),
                 "approval_type": approval_type,
                 "record_title": record_title,
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "due_at_label": due_at_label or "—",
                 "remarks": (remarks or "").strip() or "—",
                 "record_url": record_url,
@@ -779,8 +969,17 @@ class CrmEmailNotificationService:
         days_idle: int,
         record_url: str,
         created_by: UUID | None = None,
+        entity_type: str | None = None,
+        entity_id: UUID | None = None,
+        company_name: str | None = None,
     ) -> bool:
         user = self._get_user(tenant_id, recipient_user_id)
+        party = self._party_names(
+            entity_type,
+            entity_id,
+            customer_name=customer_name,
+            company_name=company_name or customer_name,
+        )
         return self._send(
             tenant_id=tenant_id,
             template_code="crm.email.assignee.followup",
@@ -789,7 +988,8 @@ class CrmEmailNotificationService:
             payload={
                 "assignee_name": _user_label(user),
                 "record_title": record_title,
-                "customer_name": customer_name or "—",
+                "customer_name": party["customer_name"],
+                "company_name": party["company_name"],
                 "stage": stage or "—",
                 "days_idle": str(days_idle),
                 "record_url": record_url,

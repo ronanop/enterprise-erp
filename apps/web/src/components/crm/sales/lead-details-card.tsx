@@ -21,9 +21,10 @@ import { useCrmSettingsEffective } from "@/hooks/use-crm-settings";
 import { isEventLeadSourceLabel, isMultiTierLeadSourceLabel } from "@/lib/crm/company-lead-sources";
 import { pageSectionVisible } from "@/lib/crm/crm-settings-ui";
 import {
+  channelsForProductType,
   displayLeadSourcingChannels,
-  leadNeedsHardwareSourcing,
   leadNeedsServiceSourcing,
+  leadSourcingProductTypes,
   parseLeadSourcingChannels,
 } from "@/lib/crm/lead-sourcing-channels";
 import { parseLeadProductTypes } from "@/lib/crm/lead-product-options";
@@ -173,7 +174,7 @@ export function LeadDetailsCard({
     .trim();
   const productTypes = parseLeadProductTypes(lead.product_type);
   const sourcingChannels = parseLeadSourcingChannels(lead.deal_type);
-  const showHardwareSourcing = leadNeedsHardwareSourcing(productTypes);
+  const sourcingProductTypes = leadSourcingProductTypes(productTypes);
   const showServiceSourcing = leadNeedsServiceSourcing(productTypes);
 
   return (
@@ -237,23 +238,23 @@ export function LeadDetailsCard({
                 }
               />
 
-              {showHardwareSourcing ? (
-                <LeadReadOnlyField
-                  label="Hardware Sourcing Channel *"
-                  value={
-                    sourcingChannels.hardware && sourcingChannels.hardware.length > 0
-                      ? sourcingChannels.hardware.join(", ")
-                      : "-"
-                  }
-                />
-              ) : null}
+              {sourcingProductTypes.map((productType) => {
+                const selected = channelsForProductType(sourcingChannels, productType);
+                return (
+                  <LeadReadOnlyField
+                    key={productType}
+                    label={`${productType} Sourcing Channel *`}
+                    value={selected.length > 0 ? selected.join(", ") : "-"}
+                  />
+                );
+              })}
               {showServiceSourcing ? (
                 <LeadReadOnlyField
-                  label="Service Sourcing Channel *"
+                  label="Service Delivery Channel *"
                   value={textOrDash(sourcingChannels.service)}
                 />
               ) : null}
-              {!showHardwareSourcing && !showServiceSourcing ? (
+              {sourcingProductTypes.length === 0 && !showServiceSourcing ? (
                 <LeadReadOnlyField
                   label="Sourcing Channel"
                   value={displayLeadSourcingChannels(lead.deal_type, lead.product_type)}

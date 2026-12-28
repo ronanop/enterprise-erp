@@ -65,6 +65,8 @@ export function ReportBuilderPage({
   ]);
   const [appliedFilters, setAppliedFilters] = useState<CrmReportFilter[]>([]);
   const [dragKey, setDragKey] = useState<string | null>(null);
+  const [lastToggledKey, setLastToggledKey] = useState<string | null>(null);
+  const [orderSelectedKeys, setOrderSelectedKeys] = useState<Set<string>>(() => new Set());
 
   const [preview, setPreview] = useState<CrmReportRunResult | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -83,6 +85,14 @@ export function ReportBuilderPage({
   }, [availableColumns, columnSearch]);
 
   const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
+
+  useEffect(() => {
+    setOrderSelectedKeys((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((k) => selectedSet.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectedSet]);
 
   const filteredKeys = useMemo(
     () => filteredColumns.map((c) => c.key),
@@ -209,10 +219,26 @@ export function ReportBuilderPage({
     return () => window.clearTimeout(timer);
   }, [loadingMeta, primaryModule, selectedKeys, appliedFilters, executePreview]);
 
-  function toggleColumn(key: string) {
+  function toggleColumn(key: string, opts?: { shiftKey?: boolean }) {
+    if (opts?.shiftKey && lastToggledKey && filteredKeys.includes(lastToggledKey)) {
+      const from = filteredKeys.indexOf(lastToggledKey);
+      const to = filteredKeys.indexOf(key);
+      if (from >= 0 && to >= 0) {
+        const [start, end] = from < to ? [from, to] : [to, from];
+        const range = filteredKeys.slice(start, end + 1);
+        setSelectedKeys((prev) => {
+          const next = new Set(prev);
+          for (const k of range) next.add(k);
+          return availableColumns.map((c) => c.key).filter((k) => next.has(k));
+        });
+        setLastToggledKey(key);
+        return;
+      }
+    }
     setSelectedKeys((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
+    setLastToggledKey(key);
   }
 
   function selectAllVisible() {
@@ -235,14 +261,47 @@ export function ReportBuilderPage({
   function moveSelected(fromKey: string, toKey: string) {
     if (fromKey === toKey) return;
     setSelectedKeys((prev) => {
-      const from = prev.indexOf(fromKey);
-      const to = prev.indexOf(toKey);
-      if (from < 0 || to < 0) return prev;
-      const next = [...prev];
-      next.splice(from, 1);
-      next.splice(to, 0, fromKey);
+      const moving =
+        orderSelectedKeys.has(fromKey) && orderSelectedKeys.size > 1
+          ? prev.filter((k) => orderSelectedKeys.has(k))
+          : [fromKey];
+      if (moving.length <= 1) {
+        const from = prev.indexOf(fromKey);
+        const to = prev.indexOf(toKey);
+        if (from < 0 || to < 0) return prev;
+        const next = [...prev];
+        next.splice(from, 1);
+        next.splice(to, 0, fromKey);
+        return next;
+      }
+      const movingSet = new Set(moving);
+      const rest = prev.filter((k) => !movingSet.has(k));
+      let insertAt = rest.indexOf(toKey);
+      if (insertAt < 0) {
+        insertAt = prev.slice(0, prev.indexOf(toKey)).filter((k) => !movingSet.has(k)).length;
+      }
+      return [...rest.slice(0, insertAt), ...moving, ...rest.slice(insertAt)];
+    });
+  }
+
+  function toggleOrderSelected(key: string, opts?: { shiftKey?: boolean }) {
+    setOrderSelectedKeys((prev) => {
+      if (opts?.shiftKey && lastToggledKey && selectedKeys.includes(lastToggledKey)) {
+        const from = selectedKeys.indexOf(lastToggledKey);
+        const to = selectedKeys.indexOf(key);
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from];
+          const next = new Set(prev);
+          for (const k of selectedKeys.slice(start, end + 1)) next.add(k);
+          return next;
+        }
+      }
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
+    setLastToggledKey(key);
   }
 
   async function onSave() {
@@ -396,7 +455,11 @@ export function ReportBuilderPage({
                               type="checkbox"
                               className="mt-0.5 size-3.5 cursor-pointer accent-primary"
                               checked={checked}
-                              onChange={() => toggleColumn(col.key)}
+                              onChange={(e) =>
+                                toggleColumn(col.key, {
+                                  shiftKey: (e.nativeEvent as MouseEvent).shiftKey,
+                                })
+                              }
                             />
                             <span className="min-w-0 leading-snug">
                               <span className="block font-medium text-foreground">
@@ -419,7 +482,7 @@ export function ReportBuilderPage({
               <div className="border-b border-border/70 px-4 py-3">
                 <h2 className={CRM_SECTION_TITLE}>Selected order</h2>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Drag to set Excel / preview column order.
+                  Drag to reorder. Multi-select (click / Shift+click) then drag as a block.
                 </p>
               </div>
               <ul className="erp-scroll max-h-[min(280px,35vh)] space-y-1 overflow-y-auto p-3">
@@ -428,23 +491,42 @@ export function ReportBuilderPage({
                     Select columns above.
                   </li>
                 ) : (
-                  selectedColumnMeta.map((col) => (
-                    <li
-                      key={col.key}
-                      draggable
-                      onDragStart={() => setDragKey(col.key)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragKey) moveSelected(dragKey, col.key);
-                        setDragKey(null);
-                      }}
-                      onDragEnd={() => setDragKey(null)}
-                      className="flex cursor-grab items-center gap-2 rounded-lg border border-border/60 bg-background/80 px-2 py-1.5 text-sm active:cursor-grabbing"
-                    >
-                      <GripVertical className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 truncate font-medium">{col.label}</span>
-                    </li>
-                  ))
+                  selectedColumnMeta.map((col) => {
+                    const orderSelected = orderSelectedKeys.has(col.key);
+                    return (
+                      <li
+                        key={col.key}
+                        draggable
+                        onDragStart={() => setDragKey(col.key)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (dragKey) moveSelected(dragKey, col.key);
+                          setDragKey(null);
+                        }}
+                        onDragEnd={() => setDragKey(null)}
+                        className={`flex cursor-grab items-center gap-2 rounded-lg border px-2 py-1.5 text-sm active:cursor-grabbing ${
+                          orderSelected
+                            ? "border-primary/40 bg-primary/5"
+                            : "border-border/60 bg-background/80"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-3.5 cursor-pointer accent-primary"
+                          checked={orderSelected}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            toggleOrderSelected(col.key, {
+                              shiftKey: (e.nativeEvent as MouseEvent).shiftKey,
+                            });
+                          }}
+                          aria-label={`Select ${col.label} for reorder`}
+                        />
+                        <GripVertical className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 truncate font-medium">{col.label}</span>
+                      </li>
+                    );
+                  })
                 )}
               </ul>
               <p className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">

@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  buildUpstreamAuthHeaders,
+  upstreamApiBase,
+} from "@/lib/upstream-api-proxy";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
-
-function upstreamBase(): string {
-  const explicit = process.env.API_INTERNAL_URL?.trim();
-  if (explicit) return explicit.replace(/\/+$/, "");
-  const publicApi = process.env.NEXT_PUBLIC_API_URL?.trim() || "";
-  if (publicApi && !publicApi.startsWith("/")) {
-    return publicApi.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
 
 /**
  * Saved-report run bypasses Next's ~30s rewrite proxy (same as POST /crm/reports/run).
@@ -24,15 +19,10 @@ export async function GET(
   const { reportId } = await ctx.params;
   const qs = req.nextUrl.searchParams.toString();
   const url =
-    `${upstreamBase()}/api/v1/crm/reports/saved/${encodeURIComponent(reportId)}/run` +
+    `${upstreamApiBase()}/api/v1/crm/reports/saved/${encodeURIComponent(reportId)}/run` +
     (qs ? `?${qs}` : "");
 
-  const headers = new Headers();
-  const auth = req.headers.get("authorization");
-  const cookie = req.headers.get("cookie");
-  if (auth) headers.set("authorization", auth);
-  if (cookie) headers.set("cookie", cookie);
-  headers.set("accept", "application/json");
+  const headers = buildUpstreamAuthHeaders(req);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 160_000);

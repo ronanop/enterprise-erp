@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Copy, Eye, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Eye, Paperclip, Plus, Trash2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { DocumentPreviewContent } from "@/components/hr/shared/document-preview-content";
@@ -21,6 +21,7 @@ import {
 import { procurementUi } from "@/components/procurement/procurement-ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { assertSafeUploadFile } from "@/lib/safe-attachment";
 import { cn } from "@/lib/utils";
 import { ApiClientError, formatApiError } from "@/services/api-client";
 import {
@@ -28,13 +29,17 @@ import {
   createVendorOption,
   getPurchaseOrder,
   listProcurementInventory,
+  listScmPoAttachments,
   listVendorOptions,
   peekNextCompanyPoNumber,
   requestScmFinalizeApproval,
   resolveVendorOrgScope,
+  uploadScmPoAttachment,
   type ProcurementInventoryRow,
+  type ScmCommercialAttachment,
   type VendorOption,
 } from "@/services/procurement-service";
+import { fileToBase64 } from "@/services/sales-crm-service";
 import { normalizeIndianState } from "@/utils/indian-states";
 import {
   COMPANY_PO_LOCATIONS,
@@ -56,10 +61,20 @@ import {
   purchaseOrderPdfInputFromOrder,
 } from "@/utils/purchase-order-pdf";
 import {
+  clearManualCreatePoScratch,
+  clearManualCreatePoScratchFlow,
+  manualCreatePoScratchKey,
+  readManualCreatePoScratch,
+  writeManualCreatePoScratch,
+  type ManualCreatePoScratch,
+} from "@/utils/manual-create-po-scratch";
+import {
   findVendorAddressEntryByState,
   vendorAddressForState,
   vendorHasSupplyState,
+  vendorLabelWithStates,
   vendorMissingSupplyStateMessage,
+  vendorPickerDetail,
   vendorSupplyStates,
 } from "@/utils/vendor-oem-match";
 
@@ -72,7 +87,7 @@ type PoLineDraft = {
   description: string;
   hsnSac: string;
   quantity: number;
-  unitCost: number;
+  unitCost: string;
   taxPercentage: string;
   fromStock?: boolean;
 };
@@ -158,6 +173,30 @@ function newCustomShippingId(): string {
   return `${CUSTOM_SHIPPING_ID_PREFIX}${Date.now().toString(36)}`;
 }
 
+function parseStoredPoLine(rawName: string, storedDescription?: string | null): {
+  productName: string;
+  description: string;
+  hsnSac: string;
+} {
+  let rest = (rawName || "").trim();
+  let hsnSac = "";
+  const hsnMatch = rest.match(/\s*\|\s*HSN\s+(.+)$/i);
+  if (hsnMatch) {
+    hsnSac = hsnMatch[1].trim();
+    rest = rest.slice(0, hsnMatch.index).trim();
+  }
+  const stored = (storedDescription || "").trim();
+  const dashIdx = rest.indexOf(" - ");
+  if (dashIdx >= 0) {
+    return {
+      productName: rest.slice(0, dashIdx).trim(),
+      description: stored || rest.slice(dashIdx + 3).trim(),
+      hsnSac,
+    };
+  }
+  return { productName: rest, description: stored, hsnSac };
+}
+
 function newLine(): PoLineDraft {
   return {
     id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -165,7 +204,7 @@ function newLine(): PoLineDraft {
     description: "",
     hsnSac: "",
     quantity: 0,
-    unitCost: 0,
+    unitCost: "",
     taxPercentage: "18",
   };
 }
@@ -173,6 +212,17 @@ function newLine(): PoLineDraft {
 function toNumber(value: string): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+function parseMoneyDraft(raw: string): string | null {
+  const value = raw.trim();
+  if (value === "") return "";
+  if (!/^\d*\.?\d*$/.test(value)) return null;
+  return value;
+}
+
+function moneyValue(value: string | number): number {
+  return Math.max(0, toNumber(String(value)));
 }
 
 export function ProcurementManualCreatePoPage() {
@@ -233,6 +283,40 @@ export function ProcurementManualCreatePoPage() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfPreviewDataUrl, setPdfPreviewDataUrl] = useState<string | null>(null);
   const [draftDialogOpen, setDraftDialogOpen] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [savedAttachments, setSavedAttachments] = useState<ScmCommercialAttachment[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<File[]>([]);
+  const attachInputRef = useRef<HTMLInputElement>(null);
+  const skipScratchSaveRef = useRef(false);
+  const hydratedScratchRef = useRef(false);
+  const scratchKey = manualCreatePoScratchKey({
+    fromInventory,
+    orderId: orderIdParam,
+  });
+
+  function applyManualCreatePoScratch(scratch: ManualCreatePoScratch) {
+    setVendorId(scratch.vendorId);
+    setVendorSupplyState(scratch.vendorSupplyState);
+    setEntityCode(scratch.entityCode);
+    setBillingAddress(scratch.billingAddress);
+    setShippingAddressId(scratch.shippingAddressId);
+    setShippingAddress(scratch.shippingAddress);
+    setPoShippingExtras(scratch.poShippingExtras);
+    setCustomShippingDraft(emptyCustomShippingDraft(scratch.customShippingDraft));
+    setDocumentDate(scratch.documentDate);
+    setPaymentTerms(scratch.paymentTerms);
+    setCustomerName(scratch.customerName);
+    setVendorEdd(scratch.vendorEdd);
+    setFreightAmount(scratch.freightAmount);
+    setFreightTaxable(scratch.freightTaxable);
+    setSelectedKeys(new Set(scratch.selectedKeys));
+    setPoLines(
+      scratch.poLines.length > 0
+        ? scratch.poLines.map((line) => ({ ...line }))
+        : [newLine()],
+    );
+    setPendingAttachments(scratch.pendingAttachments);
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -254,7 +338,8 @@ export function ProcurementManualCreatePoPage() {
           throw new Error("Only a draft purchase order can be re-edited.");
         }
         setVendorId(order.vendor_id || "");
-        setEntityCode((order.entity_code || "CDT").trim().toUpperCase() || "CDT");
+        const nextEntity = (order.entity_code || "CDT").trim().toUpperCase() || "CDT";
+        setEntityCode(nextEntity);
         setDocumentDate(
           (order.document_date || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
         );
@@ -262,29 +347,113 @@ export function ProcurementManualCreatePoPage() {
         setCustomerName((order.customer_name || "").trim());
         setVendorEdd((order.expected_delivery_date || "").slice(0, 10));
         setNextPo((order.company_po_number || order.document_number || "").trim());
+        setVendorSupplyState(normalizeIndianState(order.source_of_supply || "") || "");
+        setFreightAmount(
+          order.freight_amount != null ? String(order.freight_amount) : "0",
+        );
+        setFreightTaxable(Number(order.freight_tax_rate || 0) > 0);
+        const location = companyPoLocationByEntityCode(nextEntity);
+        const savedBilling = (order.billing_address || "").trim();
+        const savedShipping = (order.shipping_address || "").trim();
+        setBillingAddress(
+          savedBilling || formatCompanyBillingAddress(location),
+        );
+        if (savedShipping) {
+          const presets = shippingOptionsForLocation(location);
+          const matchedPreset = presets.find(
+            (row) =>
+              stripGstPanFromAddress(row.address).trim() ===
+              stripGstPanFromAddress(savedShipping).trim(),
+          );
+          if (matchedPreset) {
+            setShippingAddressId(matchedPreset.id);
+            setShippingAddress(matchedPreset.address);
+          } else {
+            const extraId = newCustomShippingId();
+            setPoShippingExtras((current) => [
+              ...current.filter((row) => row.address !== savedShipping),
+              { id: extraId, address: savedShipping },
+            ]);
+            setShippingAddressId(extraId);
+            setShippingAddress(savedShipping);
+          }
+        } else {
+          const shipId = defaultShippingIdForLocation(location);
+          setShippingAddressId(shipId);
+          setShippingAddress(
+            formatCompanyShippingAddress(location.addressHeader, shipId),
+          );
+        }
         const mapped = (order.lines || [])
           .filter((ln) => Number(ln.quantity) > 0)
-          .map((ln) => ({
-            id: ln.id,
-            productName: (ln.product_name || "").trim(),
-            description: (ln.description || "").trim(),
-            hsnSac: "",
-            quantity: Number(ln.quantity) || 0,
-            unitCost: Number(ln.unit_cost) || 0,
-            taxPercentage: String(Math.round(Number(ln.tax_rate) || 18)),
-          }));
+          .map((ln) => {
+            const parsed = parseStoredPoLine(
+              (ln.product_name || "").trim(),
+              ln.description,
+            );
+            return {
+              id: ln.id,
+              productName: parsed.productName,
+              description: parsed.description,
+              hsnSac: parsed.hsnSac,
+              quantity: Number(ln.quantity) || 0,
+              unitCost:
+                Number(ln.unit_cost) > 0 ? String(Number(ln.unit_cost)) : "",
+              taxPercentage: String(Math.round(Number(ln.tax_rate) || 18)),
+            };
+          });
         setPoLines(mapped.length > 0 ? mapped : [newLine()]);
+        const docs = await listScmPoAttachments(orderIdParam).catch(
+          () => [] as ScmCommercialAttachment[],
+        );
+        setSavedAttachments(docs);
       }
+      const scratch = readManualCreatePoScratch(
+        manualCreatePoScratchKey({ fromInventory, orderId: orderIdParam }),
+      );
+      if (scratch) applyManualCreatePoScratch(scratch);
     } catch (err) {
       setError(formatApiError(err, "Failed to load vendors"));
     } finally {
       setLoading(false);
+      hydratedScratchRef.current = true;
     }
   }, [fromInventory, orderIdParam]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const scratchSnapshotRef = useRef<ManualCreatePoScratch | null>(null);
+  scratchSnapshotRef.current = {
+    vendorId,
+    vendorSupplyState,
+    entityCode,
+    billingAddress,
+    shippingAddressId,
+    shippingAddress,
+    poShippingExtras,
+    customShippingDraft,
+    documentDate,
+    paymentTerms,
+    customerName,
+    vendorEdd,
+    freightAmount,
+    freightTaxable,
+    selectedKeys: [...selectedKeys],
+    poLines,
+    pendingAttachments,
+  };
+
+  useEffect(() => {
+    skipScratchSaveRef.current = false;
+    return () => {
+      if (skipScratchSaveRef.current) return;
+      if (!hydratedScratchRef.current) return;
+      const snapshot = scratchSnapshotRef.current;
+      if (snapshot) writeManualCreatePoScratch(scratchKey, snapshot);
+    };
+  }, [scratchKey]);
 
   useEffect(() => {
     const names = new Set<string>();
@@ -377,6 +546,7 @@ export function ProcurementManualCreatePoPage() {
     stockRows.every((row, index) => selectedKeys.has(stockRowKey(row, index)));
 
   useEffect(() => {
+    if (orderIdParam) return;
     const byProduct = new Map<string, { quantity: number; unitCost: number }>();
     stockRows.forEach((row, index) => {
       const key = stockRowKey(row, index);
@@ -395,7 +565,7 @@ export function ProcurementManualCreatePoPage() {
         description: "From inventory stock",
         hsnSac: "",
         quantity: data.quantity,
-        unitCost: data.unitCost,
+        unitCost: data.unitCost > 0 ? String(data.unitCost) : "",
         taxPercentage: "18",
         fromStock: true,
       }),
@@ -405,9 +575,9 @@ export function ProcurementManualCreatePoPage() {
       if (stockDerived.length === 0) {
         return manual.length > 0 ? manual : [newLine()];
       }
-      return [...stockDerived, ...manual.filter((line) => (line.productName || "").trim() || line.description || line.unitCost > 0 || line.quantity !== 1)];
+      return [...stockDerived, ...manual.filter((line) => (line.productName || "").trim() || line.description || moneyValue(line.unitCost) > 0 || line.quantity !== 1)];
     });
-  }, [selectedKeys, stockRows]);
+  }, [orderIdParam, selectedKeys, stockRows]);
 
   function togglePoGrnGroup(group: {
     productName: string;
@@ -448,14 +618,15 @@ export function ProcurementManualCreatePoPage() {
   }, [companyLocation, poShippingExtras]);
   const showShippingDropdown = true;
 
-  useEffect(() => {
-    const location = companyPoLocationByEntityCode(entityCode);
+  function applyEntityLocation(nextEntity: string) {
+    const location = companyPoLocationByEntityCode(nextEntity);
     const shipId = defaultShippingIdForLocation(location);
+    setEntityCode(nextEntity);
     setBillingAddress(formatCompanyBillingAddress(location));
     setShippingAddressId(shipId);
     setShippingAddress(formatCompanyShippingAddress(location.addressHeader, shipId));
     setShippingMenuOpen(false);
-  }, [entityCode]);
+  }
 
   useEffect(() => {
     if (!shippingMenuOpen) return;
@@ -558,7 +729,7 @@ export function ProcurementManualCreatePoPage() {
     () =>
       poLines.reduce((sum, line) => {
         if (!(line.productName || "").trim()) return sum;
-        return sum + Math.max(0, line.quantity) * Math.max(0, line.unitCost);
+        return sum + Math.max(0, line.quantity) * moneyValue(line.unitCost);
       }, 0),
     [poLines],
   );
@@ -567,7 +738,7 @@ export function ProcurementManualCreatePoPage() {
     () =>
       poLines.reduce((sum, line) => {
         if (!(line.productName || "").trim()) return sum;
-        const amount = Math.max(0, line.quantity) * Math.max(0, line.unitCost);
+        const amount = Math.max(0, line.quantity) * moneyValue(line.unitCost);
         return sum + (amount * toNumber(line.taxPercentage)) / 100;
       }, 0),
     [poLines],
@@ -582,7 +753,7 @@ export function ProcurementManualCreatePoPage() {
     const buckets = poLines
       .filter((line) => (line.productName || "").trim())
       .map((line) => ({
-        taxableAmount: Math.max(0, line.quantity) * Math.max(0, line.unitCost),
+        taxableAmount: Math.max(0, line.quantity) * moneyValue(line.unitCost),
         taxPct: toNumber(line.taxPercentage),
       }));
     if (freightTaxable && freight > 0) {
@@ -692,7 +863,7 @@ export function ProcurementManualCreatePoPage() {
         description: (line.description || "").trim() || null,
         hsn_code: (line.hsnSac || "").trim() || null,
         quantity: Math.max(0, line.quantity),
-        unit_cost: Math.max(0, line.unitCost),
+        unit_cost: moneyValue(line.unitCost),
         tax_rate: toNumber(line.taxPercentage),
       }));
     if (previewLines.length === 0) {
@@ -781,6 +952,10 @@ export function ProcurementManualCreatePoPage() {
       setError("Customer name is required.");
       return;
     }
+    if (savedAttachments.length + pendingAttachments.length === 0) {
+      setError("Attach at least one document before saving this purchase order.");
+      return;
+    }
     const stateError = vendorMissingSupplyStateMessage(selectedVendor, {
       supplyStateOnForm: vendorSupplyState,
     });
@@ -804,6 +979,7 @@ export function ProcurementManualCreatePoPage() {
     const importLineIds: string[] = [];
     const lines: Array<{
       product_name: string;
+      description?: string | null;
       quantity: number;
       unit_cost: number;
       tax_rate: number;
@@ -814,9 +990,7 @@ export function ProcurementManualCreatePoPage() {
       if (!product) continue;
       const description = (line.description || "").trim();
       const hsn = (line.hsnSac || "").trim();
-      let productName = description
-        ? `${product} - ${description}`.slice(0, 255)
-        : product;
+      let productName = product;
       if (hsn) {
         productName = `${productName} | HSN ${hsn}`.slice(0, 255);
       }
@@ -834,13 +1008,14 @@ export function ProcurementManualCreatePoPage() {
           else if (row.import_line_id) importLineIds.push(row.import_line_id);
         }
         if (consume.length === 0 && available.length === 0) continue;
-        const stockUnitCost = Math.max(0, line.unitCost);
+        const stockUnitCost = moneyValue(line.unitCost);
         if (stockUnitCost <= 0) {
           setError(`Line '${product}' needs a rate greater than 0.`);
           return;
         }
         lines.push({
           product_name: productName,
+          description: description || null,
           quantity: consume.length > 0 ? consume.length : qty,
           unit_cost: stockUnitCost,
           tax_rate: taxRate,
@@ -850,13 +1025,14 @@ export function ProcurementManualCreatePoPage() {
 
       const quantity = Math.max(0, line.quantity);
       if (quantity <= 0) continue;
-      const unitCost = Math.max(0, line.unitCost);
+      const unitCost = moneyValue(line.unitCost);
       if (unitCost <= 0) {
         setError(`Line '${product}' needs a rate greater than 0.`);
         return;
       }
       lines.push({
         product_name: productName,
+        description: description || null,
         quantity,
         unit_cost: unitCost,
         tax_rate: taxRate,
@@ -874,6 +1050,7 @@ export function ProcurementManualCreatePoPage() {
 
     setBusy(true);
     setError(null);
+    setSaveNotice(null);
     try {
       const order = await createPoFromInventory({
         vendor_id: vendorId,
@@ -893,11 +1070,64 @@ export function ProcurementManualCreatePoPage() {
         shipping_address: stripGstPanFromAddress(shippingAddress.trim()),
         customer_name: customerName.trim(),
       });
+      const branchId = orgScope?.branch_id || order.branch_id || "";
+      if (pendingAttachments.length > 0) {
+        if (!branchId) {
+          throw new Error("Select a branch in your session before attaching documents.");
+        }
+        for (const file of pendingAttachments) {
+          await uploadScmPoAttachment(order.id, {
+            file_name: file.name,
+            content_base64: await fileToBase64(file),
+            content_type: file.type || "application/octet-stream",
+            branch_id: branchId,
+            company_id: orgScope?.company_id || order.company_id || null,
+            category: "other",
+            remarks: file.name,
+          });
+        }
+        setPendingAttachments([]);
+        const docs = await listScmPoAttachments(order.id).catch(
+          () => [] as ScmCommercialAttachment[],
+        );
+        setSavedAttachments(docs);
+      }
       if (mode === "draft") {
-        router.replace(`/procurement/orders/${order.id}`);
+        const qs = new URLSearchParams();
+        qs.set("orderId", order.id);
+        if (fromInventory) qs.set("from", "inventory");
+        const snapshot = scratchSnapshotRef.current;
+        if (snapshot) {
+          writeManualCreatePoScratch(
+            manualCreatePoScratchKey({ fromInventory, orderId: order.id }),
+            { ...snapshot, pendingAttachments: [] },
+          );
+        }
+        skipScratchSaveRef.current = true;
+        clearManualCreatePoScratch(
+          manualCreatePoScratchKey({ fromInventory, orderId: null }),
+        );
+        if (orderIdParam !== order.id) {
+          router.replace(`/procurement/orders/create?${qs.toString()}`);
+        }
+        setSaveNotice("Draft saved. The form stays at this stage so you can continue editing.");
+        setBusy(false);
         return;
       }
-      const poPdf = await buildScmPoPrintPdfAttachment(order.id);
+      skipScratchSaveRef.current = true;
+      clearManualCreatePoScratchFlow({ fromInventory, orderId: order.id });
+      clearManualCreatePoScratch(
+        manualCreatePoScratchKey({ fromInventory, orderId: orderIdParam }),
+      );
+      const poPdf = await buildScmPoPrintPdfAttachment(order.id, {
+        lines: lines.map((ln) => ({
+          product_name: ln.product_name,
+          description: ln.description,
+          quantity: ln.quantity,
+          unit_cost: ln.unit_cost,
+          tax_rate: ln.tax_rate,
+        })),
+      });
       await requestScmFinalizeApproval(order.id, {
         po_pdf_base64: poPdf?.base64 ?? null,
         po_pdf_filename: poPdf?.filename ?? null,
@@ -924,6 +1154,11 @@ export function ProcurementManualCreatePoPage() {
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      ) : null}
+      {saveNotice ? (
+        <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-foreground">
+          {saveNotice}
         </div>
       ) : null}
 
@@ -998,7 +1233,9 @@ export function ProcurementManualCreatePoPage() {
                   const hasState = vendorHasSupplyState(v);
                   return (
                     <option key={v.id} value={v.id} disabled={!hasState}>
-                      {hasState ? v.label : `${v.label} (State not defined)`}
+                      {hasState
+                        ? `${v.label}${vendorPickerDetail(v) ? ` — ${vendorPickerDetail(v)}` : ""}`
+                        : vendorLabelWithStates(v)}
                     </option>
                   );
                 })}
@@ -1108,7 +1345,7 @@ export function ProcurementManualCreatePoPage() {
           <FinanceField label="Entity">
             <FinanceSelect
               value={entityCode}
-              onChange={(e) => setEntityCode(e.target.value)}
+              onChange={(e) => applyEntityLocation(e.target.value)}
               disabled={busy || loading}
             >
               {COMPANY_PO_LOCATIONS.map((opt) => (
@@ -1303,11 +1540,13 @@ export function ProcurementManualCreatePoPage() {
                     <Input
                       className="ml-auto h-8 w-28 text-right tabular-nums"
                       inputMode="decimal"
-                      value={String(line.unitCost)}
+                      value={line.unitCost}
                       disabled={busy}
-                      onChange={(e) =>
-                        updatePoLine(line.id, { unitCost: toNumber(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        const next = parseMoneyDraft(e.target.value);
+                        if (next === null) return;
+                        updatePoLine(line.id, { unitCost: next });
+                      }}
                     />
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -1325,7 +1564,7 @@ export function ProcurementManualCreatePoPage() {
                     </FinanceSelect>
                   </td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {(line.quantity * line.unitCost).toFixed(2)}
+                    {(line.quantity * moneyValue(line.unitCost)).toFixed(2)}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-0.5">
@@ -1415,6 +1654,92 @@ export function ProcurementManualCreatePoPage() {
         </div>
       </section>
 
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Attach document *</h2>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              At least one supporting document is required to save a draft or send for approval.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="cursor-pointer gap-1.5 transition-colors duration-200"
+            disabled={busy || loading}
+            onClick={() => attachInputRef.current?.click()}
+          >
+            <Paperclip className="size-3.5" aria-hidden />
+            Attach document
+          </Button>
+          <input
+            ref={attachInputRef}
+            type="file"
+            className="hidden"
+            multiple
+            onChange={(e) => {
+              const files = Array.from(e.target.files || []);
+              e.target.value = "";
+              if (files.length === 0) return;
+              try {
+                for (const file of files) assertSafeUploadFile(file);
+              } catch (err) {
+                setError(
+                  err instanceof Error && err.message.trim()
+                    ? err.message
+                    : "This file type cannot be attached.",
+                );
+                return;
+              }
+              setPendingAttachments((current) => [...current, ...files]);
+              setError(null);
+            }}
+          />
+        </div>
+        {savedAttachments.length + pendingAttachments.length === 0 ? (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+            No document attached yet. Attach a file before Draft PO or Send for admin approval.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {savedAttachments.map((doc) => (
+              <li
+                key={doc.id}
+                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-xs"
+              >
+                <span className="min-w-0 truncate font-medium text-foreground">
+                  {doc.file_name}
+                </span>
+                <span className="shrink-0 text-muted-foreground">Saved</span>
+              </li>
+            ))}
+            {pendingAttachments.map((file, index) => (
+              <li
+                key={`${file.name}-${file.size}-${index}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background px-3 py-2 text-xs"
+              >
+                <span className="min-w-0 truncate font-medium text-foreground">{file.name}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 cursor-pointer px-2 text-muted-foreground transition-colors duration-200 hover:text-destructive"
+                  disabled={busy}
+                  onClick={() =>
+                    setPendingAttachments((current) =>
+                      current.filter((_, idx) => idx !== index),
+                    )
+                  }
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <div className="flex flex-wrap justify-end gap-2">
         <Link
           href={backHref}
@@ -1444,7 +1769,14 @@ export function ProcurementManualCreatePoPage() {
           type="button"
           variant="outline"
           className="cursor-pointer border-slate-300 bg-white text-slate-800 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-900"
-          disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
+          disabled={
+            busy ||
+            loading ||
+            pdfBusy ||
+            !vendorId ||
+            vendorStateMissing ||
+            savedAttachments.length + pendingAttachments.length === 0
+          }
           onClick={() => {
             setError(null);
             setDraftDialogOpen(true);
@@ -1460,7 +1792,14 @@ export function ProcurementManualCreatePoPage() {
         <Button
           type="button"
           className="cursor-pointer transition-colors duration-200"
-          disabled={busy || loading || pdfBusy || !vendorId || vendorStateMissing}
+          disabled={
+            busy ||
+            loading ||
+            pdfBusy ||
+            !vendorId ||
+            vendorStateMissing ||
+            savedAttachments.length + pendingAttachments.length === 0
+          }
           onClick={() => void onCreatePo("finalize")}
           title={
             vendorStateMissing

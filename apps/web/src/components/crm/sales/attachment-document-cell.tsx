@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Download, Eye, Trash2 } from "lucide-react";
 
 import { RowActionsItem, RowActionsMenu } from "@/components/ui/row-actions-menu";
+import { useAuthUser } from "@/hooks/use-auth-user";
+import { isCrmModuleAdmin } from "@/lib/crm/crm-module-access";
 import { cn } from "@/lib/utils";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -19,6 +21,8 @@ export function AttachmentDocumentCell({
   row: { attachmentId: string | null; name: string };
   onChanged?: () => void | Promise<void>;
 }) {
+  const { user, adminModuleKeys } = useAuthUser();
+  const canDelete = isCrmModuleAdmin(adminModuleKeys, user?.userType);
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -48,6 +52,7 @@ export function AttachmentDocumentCell({
   }
 
   async function onDelete() {
+    if (!canDelete) return;
     setMenuOpen(false);
     if (!window.confirm(`Delete "${row.name}"? This cannot be undone.`)) return;
     setBusy(true);
@@ -86,10 +91,12 @@ export function AttachmentDocumentCell({
             <Download className="size-3.5 text-muted-foreground" />
             Download
           </RowActionsItem>
-          <RowActionsItem destructive onClick={() => void onDelete()}>
-            <Trash2 className="size-3.5" />
-            Delete
-          </RowActionsItem>
+          {canDelete ? (
+            <RowActionsItem destructive onClick={() => void onDelete()}>
+              <Trash2 className="size-3.5" />
+              Delete
+            </RowActionsItem>
+          ) : null}
         </RowActionsMenu>
       </div>
     </div>

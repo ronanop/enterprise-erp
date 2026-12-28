@@ -6,6 +6,7 @@ from modules.procurement.models.customer_delivery import ProcCustomerDelivery
 from modules.procurement.models.delivery_challan import ProcDeliveryChallan
 from modules.procurement.models.obligation_settlement import ProcObligationSettlement
 from modules.procurement.models.grn import ProcGrnHeader, ProcGrnLine
+from modules.procurement.models.grn_doc_split import ProcGrnDocSplit
 from modules.procurement.models.inventory_adjustment import ProcInventoryStockAdjustment
 from modules.procurement.models.inventory_import import ProcInventoryImportLine
 from modules.procurement.models.inventory_item import ProcInventoryItem
@@ -49,6 +50,7 @@ __all__ = [
     "ProcObligationSettlement",
     "ProcGrnHeader",
     "ProcGrnLine",
+    "ProcGrnDocSplit",
     "ProcInventoryImportLine",
     "ProcInventoryItem",
     "ProcInventoryStockAdjustment",

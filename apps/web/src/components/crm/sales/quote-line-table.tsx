@@ -19,6 +19,15 @@ import {
 
 const LINE_TYPES = ["hardware", "software", "services"];
 
+/** Margin earned per unit (sell − cost). */
+function lineMarginPerUnit(line: QuoteLine): number {
+  return (Number(line.unit_sell) || 0) - (Number(line.unit_cost) || 0);
+}
+
+function lineMarginTotal(line: QuoteLine): number {
+  return lineMarginPerUnit(line) * (Number(line.qty) || 0);
+}
+
 type Draft = {
   product_name: string;
   item_code: string;
@@ -99,6 +108,10 @@ export function QuoteLineTable({
 
   const linesTotal = useMemo(
     () => lines.reduce((sum, line) => sum + (Number(line.line_total) || 0), 0),
+    [lines],
+  );
+  const marginTotal = useMemo(
+    () => lines.reduce((sum, line) => sum + lineMarginTotal(line), 0),
     [lines],
   );
   const resolvedGrandTotal = useMemo(() => {
@@ -270,7 +283,7 @@ export function QuoteLineTable({
       >
         <div className="min-w-0">
           <div className="erp-scroll overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
+            <table className="w-full min-w-[1160px] text-left text-sm">
               <thead>
                 <tr className={CRM_TABLE_HEAD_ROW}>
                   <th className="px-3 py-2">#</th>
@@ -281,6 +294,8 @@ export function QuoteLineTable({
                   <th className="px-3 py-2">Qty</th>
                   <th className="px-3 py-2">Unit Price</th>
                   <th className="px-3 py-2">Margin %</th>
+                  <th className="px-3 py-2 text-right">Margin / Unit</th>
+                  <th className="px-3 py-2 text-right">Total Margin</th>
                   <th className="px-3 py-2">GST %</th>
                   <th className="px-3 py-2">Line Total</th>
                   {!readOnly ? <th className="px-3 py-2" /> : null}
@@ -289,7 +304,7 @@ export function QuoteLineTable({
               <tbody>
                 {lines.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
+                    <td colSpan={12} className="px-3 py-8 text-center text-muted-foreground">
                       No lines yet.
                     </td>
                   </tr>
@@ -298,7 +313,7 @@ export function QuoteLineTable({
                     editingId === line.id ? (
                       <tr key={line.id} className="border-b border-border/50 bg-muted/20 align-top">
                         <td className="px-3 py-2 font-mono text-xs">{line.line_no}</td>
-                        <td className="px-3 py-2" colSpan={10}>
+                        <td className="px-3 py-2" colSpan={12}>
                           <div className="space-y-2">
                             <div className="grid gap-2 sm:grid-cols-4">
                               <Input
@@ -367,7 +382,16 @@ export function QuoteLineTable({
                         <td className="px-3 py-2">{line.qty}</td>
                         <td className="px-3 py-2">{formatInrPrecise(line.unit_cost)}</td>
                         <td className="px-3 py-2">
-                          {quoteLineMarkupPct(line.unit_cost, line.unit_sell, line.margin_pct)}%
+                          {Number(
+                            Number(quoteLineMarkupPct(line.unit_cost, line.unit_sell, line.margin_pct)).toFixed(2),
+                          )}
+                          %
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatInrPrecise(lineMarginPerUnit(line))}
+                        </td>
+                        <td className="px-3 py-2 text-right font-medium tabular-nums">
+                          {formatInrPrecise(lineMarginTotal(line))}
                         </td>
                         <td className="px-3 py-2">{line.gst_pct}%</td>
                         <td className="px-3 py-2 font-medium">{formatInrPrecise(line.line_total)}</td>
@@ -399,6 +423,13 @@ export function QuoteLineTable({
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 px-4 py-3">
+            <span className="text-[13px] font-medium text-foreground">Total Margin</span>
+            <Input
+              readOnly
+              tabIndex={-1}
+              value={formatInrPrecise(marginTotal)}
+              className="mr-4 h-9 w-44 cursor-default rounded-[4px] border-border bg-muted/40 text-right text-[13px] font-semibold tabular-nums shadow-none"
+            />
             <span className="text-[13px] font-medium text-foreground">Grand Total</span>
             <Input
               readOnly
