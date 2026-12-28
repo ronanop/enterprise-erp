@@ -16,7 +16,11 @@ import {
   type PresalesCallByProduct,
   type PresalesCallProductEntry,
 } from "@/lib/crm/lead-presales-call";
-import { isCloudLeadProductType, parseLeadProductTypes } from "@/lib/crm/lead-product-options";
+import {
+  isCloudLeadProductType,
+  isServicesOnlyLeadProductType,
+  parseLeadProductTypes,
+} from "@/lib/crm/lead-product-options";
 import { ApiClientError } from "@/services/api-client";
 import {
   listCrmMemberOptions,
@@ -155,6 +159,9 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
   const rows = presalesRowsForProductTypes(productTypes, byProduct);
   const ready = isPresalesCallReadyForProducts(productTypes, byProduct);
   const canEdit = lead.blueprint_state === "open";
+  const servicesOnly = isServicesOnlyLeadProductType(lead.product_type);
+  const docLabel = servicesOnly ? "SOW" : "BOQ / SOW";
+  const docPhrase = servicesOnly ? "SOW" : "BOQ and SOW";
 
   function setProductEntry(productType: string, patch: Partial<PresalesCallProductEntry>) {
     setByProduct((prev) => ({
@@ -214,7 +221,7 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
   return (
     <CrmSection title="PreSales Call Alignment" icon={PhoneCall}>
       <p className="mb-3 text-sm text-muted-foreground">
-        Align PreSales for each selected product type before BOQ and SOW attachment is routed to My
+        Align PreSales for each selected product type before {docPhrase} attachment is routed to My
         Jobs for the selected contact only.
       </p>
       {productTypes.length === 0 ? (
@@ -273,12 +280,12 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
       {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
       {ready ? (
         <p className="mt-3 text-sm text-emerald-700">
-          PreSales aligned for all product types — BOQ / SOW attachment My Jobs go to the selected
+          PreSales aligned for all product types — {docLabel} attachment My Jobs go to the selected
           contacts only.
         </p>
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">
-          Select a PreSales contact for every product type to unlock BOQ and SOW.
+          Select a PreSales contact for every product type to unlock {docPhrase}.
         </p>
       )}
       {canEdit ? (
@@ -290,7 +297,7 @@ export function LeadPresalesCallSection({ lead, onSaved }: LeadPresalesCallSecti
             disabled={saving || productTypes.length === 0}
             onClick={() => void onSave()}
           >
-            {saving ? "Saving…" : ready ? "Update PreSales alignment" : "Save & continue to BOQ / SOW"}
+            {saving ? "Saving…" : ready ? "Update PreSales alignment" : `Save & continue to ${docLabel}`}
           </Button>
         </div>
       ) : null}

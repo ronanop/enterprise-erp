@@ -57,6 +57,7 @@ import {
   formatLeadProductTypes,
   formatLeadSubProductCategories,
   isCloudLeadProductType,
+  isServicesOnlyLeadProductType,
   parseLeadProductTypes,
   parseLeadSubProductCategories,
   subProductOptionsForTypes,
@@ -562,7 +563,8 @@ export function LeadFormPage({
         deal_type: formatLeadSourcingChannels(channels, types),
         // SOW My Jobs only when Services is selected.
         requires_sow: types.includes("Services"),
-        requires_boq: !cloudSelected,
+        requires_boq:
+          !cloudSelected && !isServicesOnlyLeadProductType(formatLeadProductTypes(types)),
       };
     });
   }
@@ -830,7 +832,10 @@ export function LeadFormPage({
         sub_product_other: emptyToNull(form.sub_product_other),
         salutation: emptyToNull(form.salutation),
         notes: emptyToNull(form.notes),
-        requires_boq: Boolean(form.requires_boq) && !isCloudProduct,
+        requires_boq:
+          Boolean(form.requires_boq) &&
+          !isCloudProduct &&
+          !isServicesOnlyLeadProductType(form.product_type),
         requires_sow: selectedProductTypes.includes("Services"),
         distributor_department: null,
         custom_fields: Object.keys(customFields).length > 0 ? customFields : null,

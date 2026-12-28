@@ -216,3 +216,13 @@ export function subProductOptionsForTypes(productTypes: readonly string[]): read
 export function isCloudLeadProductType(productType: string | null | undefined): boolean {
   return parseLeadProductTypes(productType).includes("Cloud");
 }
+
+/** Services-only leads need an SOW and no BOQ. Mirrors backend token parsing. */
+export function isServicesOnlyLeadProductType(productType: string | null | undefined): boolean {
+  const tokens = (productType ?? "")
+    .replaceAll("&", ",")
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => token === "services");
+}

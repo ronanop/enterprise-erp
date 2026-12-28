@@ -27,7 +27,7 @@ import {
   leadSourcingProductTypes,
   parseLeadSourcingChannels,
 } from "@/lib/crm/lead-sourcing-channels";
-import { parseLeadProductTypes } from "@/lib/crm/lead-product-options";
+import { isServicesOnlyLeadProductType, parseLeadProductTypes } from "@/lib/crm/lead-product-options";
 import {
   parseDistributorPartnerRows,
   parseOemPartnerRows,
@@ -173,6 +173,8 @@ export function LeadDetailsCard({
     .join(" ")
     .trim();
   const productTypes = parseLeadProductTypes(lead.product_type);
+  // Older Services-only deals that already attached a BOQ keep showing it.
+  const hideBoq = isServicesOnlyLeadProductType(lead.product_type) && !lead.boq_attached;
   const sourcingChannels = parseLeadSourcingChannels(lead.deal_type);
   const sourcingProductTypes = leadSourcingProductTypes(productTypes);
   const showServiceSourcing = leadNeedsServiceSourcing(productTypes);
@@ -367,18 +369,20 @@ export function LeadDetailsCard({
       ) : null}
 
       {showBoqSow ? (
-        <CrmSection title="BOQ & SOW Requirements" icon={Package}>
+        <CrmSection title={hideBoq ? "SOW Requirements" : "BOQ & SOW Requirements"} icon={Package}>
           <div className="grid gap-x-10 gap-y-3 md:grid-cols-2">
-            <LeadReadOnlyField
-              label="BOQ required"
-              value={
-                lead.requires_boq
-                  ? lead.boq_attached
-                    ? "Yes — attached"
-                    : "Yes — awaiting attachment"
-                  : "No"
-              }
-            />
+            {hideBoq ? null : (
+              <LeadReadOnlyField
+                label="BOQ required"
+                value={
+                  lead.requires_boq
+                    ? lead.boq_attached
+                      ? "Yes — attached"
+                      : "Yes — awaiting attachment"
+                    : "No"
+                }
+              />
+            )}
             <LeadReadOnlyField
               label="SOW required"
               value={

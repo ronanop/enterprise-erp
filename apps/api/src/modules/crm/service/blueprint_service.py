@@ -637,7 +637,9 @@ class OpportunityBlueprintService:
         for legacy in ("attach_boq", "attach_sow", "send_boq_approval", "send_sow_approval"):
             actions = [action for action in actions if action != legacy]
 
-        if opp.boq_attached or opp.boq_approved:
+        from modules.crm.domain.product_types import entity_is_services_only
+
+        if opp.boq_attached or opp.boq_approved or entity_is_services_only(opp):
             actions = [action for action in actions if action != "send_boq_for_attachment"]
         if opp.sow_attached or opp.sow_approved:
             actions = [action for action in actions if action != "send_sow_for_attachment"]
@@ -667,9 +669,16 @@ class OpportunityBlueprintService:
         if not opp.boq_approved and not opp.sow_approved:
             return allowed
 
+        from modules.crm.domain.product_types import entity_is_services_only
+
         actions = list(allowed)
 
-        if opp.sow_approved and not opp.boq_attached and "send_boq_for_attachment" not in actions:
+        if (
+            opp.sow_approved
+            and not opp.boq_attached
+            and "send_boq_for_attachment" not in actions
+            and not entity_is_services_only(opp)
+        ):
             actions.append("send_boq_for_attachment")
         if opp.boq_approved and not opp.sow_attached and "send_sow_for_attachment" not in actions:
             actions.append("send_sow_for_attachment")

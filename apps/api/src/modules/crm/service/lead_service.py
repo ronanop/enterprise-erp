@@ -752,12 +752,15 @@ class LeadService:
     def _apply_sales_doc_requirements(self, ctx: TenantContext, lead: CrmLead | None) -> bool:
         """Derive BOQ/SOW requirements from product mix + tenant CRM Settings.
 
-        - Non-cloud sales leads always require BOQ.
+        - Non-cloud sales leads require BOQ unless Services is the only product type.
         - SOW is required when Services is in product_type and
           policies.sow_required_when_services (default True).
         Returns True when flags changed.
         """
-        from modules.crm.domain.product_types import product_type_includes_services
+        from modules.crm.domain.product_types import (
+            product_type_includes_services,
+            product_type_is_services_only,
+        )
         from modules.crm.service.crm_settings_service import CrmSettingsService
 
         if lead is None:
@@ -772,7 +775,7 @@ class LeadService:
             return changed
 
         effective = CrmSettingsService(self._db).get_effective(ctx, require_erp_admin=False)
-        want_boq = True
+        want_boq = not product_type_is_services_only(lead.product_type)
         services = product_type_includes_services(lead.product_type)
         policy_sow = CrmSettingsService.policy_flag(effective, "sow_required_when_services", True)
         want_sow = bool(
@@ -866,7 +869,17 @@ class LeadService:
         from modules.crm.service.approval_step_owner_service import ApprovalStepOwnerService
         from modules.crm.service.approval_task_service import ApprovalTaskService
 
+        from modules.crm.domain.product_types import product_type_is_services_only
+
         lead = self.get(ctx, lead_id)
+        # Services-only leads created before the SOW-only rule may still carry BOQ.
+        if (
+            lead.blueprint_state == "open"
+            and lead.requires_boq
+            and product_type_is_services_only(lead.product_type)
+        ):
+            lead.requires_boq = False
+            self._db.flush()
         tasks = ApprovalTaskService(self._db)
         owners = ApprovalStepOwnerService(self._db)
         pending = tasks.list(
@@ -922,8 +935,9 @@ class LeadService:
                 # Both: share with Pre-Sales (step + tagged) and Project team.
                 return _merge_unique(step_owners + tagged + project_owners)
             if action == "provide_sow_attachment":
-                # Service-only path: SOW team (sow_attachment owners).
-                return _merge_unique(step_owners)
+                # Service-only path: SOW team (sow_attachment owners), else the
+                # PreSales contact selected on the lead.
+                return _merge_unique(step_owners) or _merge_unique(tagged)
             # Hardware-only (or BOQ path): Pre-Sales owners + tagged PreSales contacts.
             return _merge_unique(step_owners + tagged)
 
@@ -1006,7 +1020,15 @@ class LeadService:
 
     def maybe_auto_convert_after_docs(self, ctx: TenantContext, lead_id: UUID) -> CrmLead:
         """Convert open sales leads once PreSales call + required BOQ/SOW are done."""
+        from modules.crm.domain.product_types import product_type_is_services_only
+
         lead = self.get(ctx, lead_id)
+        if (
+            lead.blueprint_state == "open"
+            and lead.requires_boq
+            and product_type_is_services_only(lead.product_type)
+        ):
+            lead = self._sync_lead_doc_requests(ctx, lead_id)
         if (
             lead.company_account_id is not None
             and lead.blueprint_state == "open"
@@ -1092,10 +1114,15 @@ class LeadService:
         from modules.crm.repository.opportunity_repository import OpportunityRepository
         from modules.crm.service.attachment_service import AttachmentService
 
+        from modules.crm.domain.product_types import product_type_is_services_only
+
         attachments = AttachmentService(self._db)
         rows = attachments.list_for_entity(ctx, "lead", lead.id)
+        services_only = product_type_is_services_only(lead.product_type)
+        categories = {"sow"} if services_only else {"boq", "sow"}
+        boq_attached = bool(lead.boq_attached) and not services_only
         for row in rows:
-            if row.category not in {"boq", "sow"}:
+            if row.category not in categories:
                 continue
             attachments.create(
                 ctx,
@@ -1109,7 +1136,7 @@ class LeadService:
                 content_type=row.content_type,
             )
         flags: dict = {}
-        if lead.boq_attached:
+        if boq_attached:
             flags["boq_attached"] = True
             flags["boq_approved"] = False
         if lead.sow_attached:
@@ -1118,7 +1145,7 @@ class LeadService:
         if flags:
             # After lead attach, opportunity must go through BOQ/SOW approval My Jobs
             # (same path as opportunity provide_* → _auto_raise_doc_approval).
-            if lead.boq_attached:
+            if boq_attached:
                 flags["blueprint_state"] = "boq_approval"
             else:
                 flags["blueprint_state"] = "sow_approval"
@@ -1130,7 +1157,7 @@ class LeadService:
             opp = self._db.get(CrmOpportunity, opportunity_id)
             if opp is not None:
                 blueprint = OpportunityBlueprintService(self._db)
-                if lead.boq_attached:
+                if boq_attached:
                     blueprint._auto_raise_doc_approval(ctx, opp, doc="boq")
                 if lead.sow_attached:
                     blueprint._auto_raise_doc_approval(ctx, opp, doc="sow")
@@ -1239,6 +1266,10 @@ class LeadService:
                     f"Lead is in blueprint state '{lead.blueprint_state}'; only an 'open' "
                     "sales lead can be converted"
                 )
+            from modules.crm.domain.product_types import product_type_is_services_only
+
+            if lead.requires_boq and product_type_is_services_only(lead.product_type):
+                lead = self._sync_lead_doc_requests(ctx, lead_id)
             if not self._presales_call_ready(lead):
                 raise ConflictException(
                     "Confirm PreSales call alignment (Yes + contact person) before converting "
