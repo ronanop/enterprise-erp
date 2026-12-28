@@ -929,6 +929,40 @@ class QuoteService:
         ]
 
     # -- blueprint / approval workflow ---------------------------------
+    @staticmethod
+    def is_rejected_draft(quote: CrmQuote) -> bool:
+        return (
+            str(quote.quote_stage or "") == "draft"
+            and str(getattr(quote, "approval_status", "") or "") == "rejected"
+        )
+
+    @classmethod
+    def blueprint_actions(cls, quote: CrmQuote) -> list[str]:
+        """Quote transitions offered in the UI for the quote's current state."""
+        if quote.locked:
+            return []
+        stage = str(quote.quote_stage or "")
+        revision = max(1, int(getattr(quote, "quote_revision", 1) or 1))
+        # V1 that already cleared internal approval / customer send must not show
+        # Send for Approval again (e.g. legacy negotiation stage or draft resets).
+        # V2+ draft after negotiate correctly re-offers send_for_approval.
+        v1_already_approved = revision <= 1 and (
+            str(getattr(quote, "approval_status", "") or "") == "approved"
+            or stage in {"approved_internal", "sent_to_customer", "negotiation", "follow_up", "accepted"}
+        )
+        rejected = cls.is_rejected_draft(quote)
+        return [
+            action
+            for action in sales_blueprint_engine.allowed_actions("quote", quote.quote_stage)
+            if action != "approve_internally"
+            and not (action == "send_for_approval" and v1_already_approved)
+            and not (action == "revise_rejected" and not rejected)
+            # Edit button owns revise-from-approved; keep Transitions free of Negotiate there.
+            and not (action == "negotiate" and stage == "approved_internal")
+            # Follow-up retired from quote Transitions (Create Quote Vn / Deal Won / Lost).
+            and action != "follow_up"
+        ]
+
     def send_for_approval(
         self,
         ctx: TenantContext,
@@ -1058,6 +1092,8 @@ class QuoteService:
             row = self._repo.update(ctx, quote_id, quote_stage=next_state, valid_until=payload.get("valid_until") or quote.valid_until)
             self._log(ctx, quote, quote.quote_stage, next_state, "send_to_customer", payload.get("remark"))
             return row
+        if action == "revise_rejected":
+            return self._revise_rejected(ctx, quote, payload)
         if action in {"negotiate", "follow_up", "accept", "lost"}:
             return self._customer_action(ctx, quote_id, action, payload)
         raise ConflictException(f"Unsupported quote blueprint action '{action}'")
@@ -1133,6 +1169,7 @@ class QuoteService:
                     "snapshotted_at": snap.created_at,
                     "remark": snap.remark,
                     "has_print_payload": bool(payload and payload.get("lines") is not None),
+                    "is_rejected": self._snapshot_rejected(payload),
                 }
             )
         current_rev = max(1, int(quote.quote_revision or 1))
@@ -1150,6 +1187,7 @@ class QuoteService:
                     "snapshotted_at": None,
                     "remark": None,
                     "has_print_payload": True,
+                    "is_rejected": self.is_rejected_draft(quote),
                 }
             )
         else:
@@ -1161,6 +1199,7 @@ class QuoteService:
                     row["total_margin_amount"] = live["total_margin_amount"]
                     row["is_current"] = True
                     row["has_print_payload"] = True
+                    row["is_rejected"] = self.is_rejected_draft(quote)
                     break
 
         rows.sort(key=lambda item: int(item["revision_no"]))
@@ -1282,8 +1321,14 @@ class QuoteService:
                 source_line_id=source_line_id,
             )
 
+        prior_rejected = self._snapshot_rejected(payload)
         restored_stage = str(header.get("quote_stage") or "")
-        if restored_stage not in (approved_stages - {"accepted"}):
+        restored_approval = "approved"
+        if prior_rejected:
+            # A version Management rejected must come back rejected, never approved.
+            restored_stage = "draft"
+            restored_approval = "rejected"
+        elif restored_stage not in (approved_stages - {"accepted"}):
             # Prefer customer-facing stage when known; otherwise post-approval internal.
             restored_stage = "approved_internal"
         valid_until = quote.valid_until
@@ -1298,7 +1343,7 @@ class QuoteService:
             "quote_no": self._quote_no_for_revision(quote, prior_rev) or quote.quote_no,
             "quote_revision": prior_rev,
             "quote_stage": restored_stage,
-            "approval_status": "approved",
+            "approval_status": restored_approval,
             "locked": False,
             "freight": Decimal(str(header.get("freight") or quote.freight or 0)),
             "valid_until": valid_until,
@@ -1333,7 +1378,7 @@ class QuoteService:
             from_state,
             restored_stage,
             "discard_current_revision",
-            f"Discarded V{current_rev}; restored approved V{prior_rev}",
+            f"Discarded V{current_rev}; restored {restored_approval} V{prior_rev}",
         )
         return row
 
@@ -1352,8 +1397,13 @@ class QuoteService:
         revision_date = issued_at.isoformat() if issued_at else None
 
         snap = self._revisions.get_for_revision(ctx, quote_id, rev)
+        if is_current and self.is_rejected_draft(quote):
+            # The frozen copy predates any edits made after the rejection.
+            snap = None
         if snap is not None:
             payload = snap.payload_json if isinstance(snap.payload_json, dict) else None
+            if not is_current and self._snapshot_rejected(payload):
+                raise ConflictException(f"V{rev} was rejected by Management and cannot be printed.")
             if payload and isinstance(payload.get("quote"), dict) and isinstance(payload.get("lines"), list):
                 header = dict(payload["quote"])
                 header["quote_revision"] = rev
@@ -1508,6 +1558,58 @@ class QuoteService:
             remark=remark,
             payload_json=payload_json,
         )
+
+    @staticmethod
+    def _snapshot_rejected(payload: dict[str, Any] | None) -> bool:
+        return bool(payload and payload.get("rejected_internally"))
+
+    def _revise_rejected(self, ctx: TenantContext, quote: CrmQuote, payload: dict[str, Any]) -> CrmQuote:
+        """Keep the rejected version on record and open the next version as a draft."""
+        sales_blueprint_engine.assert_not_locked(quote)
+        if not self.is_rejected_draft(quote):
+            raise ConflictException(
+                "A new version can be opened from draft only after Management rejects this quote."
+            )
+        next_state = sales_blueprint_engine.transition("quote", quote.quote_stage, "revise_rejected")
+        quote_id = quote.id
+        current_rev = max(1, int(quote.quote_revision or 1))
+        remark = payload.get("remark")
+
+        self._recompute(ctx, quote_id)
+        quote = self.get(ctx, quote_id)
+        snap = self._revisions.get_for_revision(ctx, quote_id, current_rev)
+        frozen = snap.payload_json if snap is not None and isinstance(snap.payload_json, dict) else None
+        if not (frozen and isinstance(frozen.get("quote"), dict) and isinstance(frozen.get("lines"), list)):
+            self._snapshot_revision(ctx, quote, remark=remark)
+            snap = self._revisions.get_for_revision(ctx, quote_id, current_rev)
+            frozen = dict(snap.payload_json or {})
+        # Preserve what Management reviewed; edits made since then carry into the next version.
+        self._revisions.upsert_snapshot(
+            ctx,
+            quote_id=quote_id,
+            company_id=quote.company_id,
+            branch_id=quote.branch_id,
+            revision_no=current_rev,
+            avg_margin_pct=snap.avg_margin_pct,
+            grand_total=snap.grand_total,
+            total_margin_amount=snap.total_margin_amount,
+            remark=remark,
+            payload_json={**frozen, "rejected_internally": True},
+        )
+
+        next_rev = current_rev + 1
+        updates: dict[str, Any] = {
+            "quote_revision": next_rev,
+            "quote_stage": next_state,
+            "approval_status": "not_required",
+            "locked": False,
+        }
+        next_no = self._quote_no_for_revision(quote, next_rev)
+        if next_no:
+            updates["quote_no"] = next_no
+        row = self._repo.update(ctx, quote_id, **updates)
+        self._log(ctx, quote, "draft", next_state, "revise_rejected", remark)
+        return row
 
     def _customer_action(self, ctx: TenantContext, quote_id: UUID, action: str, payload: dict[str, Any]) -> CrmQuote:
         quote = self.get(ctx, quote_id)

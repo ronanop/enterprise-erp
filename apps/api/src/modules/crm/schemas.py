@@ -1705,6 +1705,7 @@ class QuoteRevisionRow(BaseModel):
     snapshotted_at: datetime | None = None
     remark: str | None = None
     has_print_payload: bool = False
+    is_rejected: bool = False
 
 
 class QuoteRevisionPrintPayload(BaseModel):

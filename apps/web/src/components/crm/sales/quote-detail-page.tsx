@@ -306,7 +306,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
         });
       } else if (action === "approve_internally") {
         await approveQuoteInternally(quoteId, { remark: payload.remark });
-      } else if (action === "negotiate") {
+      } else if (action === "negotiate" || action === "revise_rejected") {
         await applyQuoteAction(quoteId, action, payload);
         router.push(preserveHref(`/crm/quotes/${quoteId}/edit`));
         return;
@@ -428,6 +428,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     !blueprint.locked;
   const createOvfActions = canCreateOvf ? ["create_ovf"] : [];
   const revisionNo = Math.max(1, Number(quote.quote_revision) || 1);
+  const rejectedDraft = quote.quote_stage === "draft" && quote.approval_status === "rejected";
   const createOvfLabels: Record<string, string> = {
     ...(canCreateOvf
       ? {
@@ -437,10 +438,13 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
             : "Create OVF",
       }
       : {}),
-    ...(revisionNo > 1
-      ? { send_for_approval: `Send V${revisionNo} for Approval` }
-      : {}),
+    ...(rejectedDraft
+      ? { send_for_approval: `Resend V${revisionNo} for Approval` }
+      : revisionNo > 1
+        ? { send_for_approval: `Send V${revisionNo} for Approval` }
+        : {}),
     negotiate: `Create Quote V${revisionNo + 1}`,
+    revise_rejected: `Create Quote V${revisionNo + 1}`,
     accept: "Deal Won",
     lost: "Deal Lost",
   };
@@ -461,9 +465,11 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   // V1 already sent/approved must not re-offer Send for Approval. After
   // negotiate, quote_revision >= 2 and draft correctly shows the action again.
   // Frozen snapshots set snapshotted_at; the live draft stub must leave it null
-  // so brand-new V1 drafts still show Send for Approval.
+  // so brand-new V1 drafts still show Send for Approval. A rejected V1 keeps its
+  // submission snapshot but was never approved, so it can be resent.
   const v1AlreadyApproved =
     revisionNo <= 1 &&
+    !rejectedDraft &&
     (quote.approval_status === "approved" ||
       quote.approval_status === "pending" ||
       ["internal_approval", "approved_internal", "sent_to_customer", "negotiation", "follow_up", "accepted"].includes(
@@ -488,8 +494,8 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   function canDownloadRevision(row: QuoteRevisionRow): boolean {
     // Current version: only after internal approval (or later customer stages).
     if (row.is_current) return isQuoteApproved(quote);
-    // Prior versions exist only after negotiate from an approved/sent quote.
-    return Boolean(row.snapshotted_at);
+    // Prior versions exist after negotiate from an approved/sent quote, or after a rejection.
+    return Boolean(row.snapshotted_at) && !row.is_rejected;
   }
 
   function canRemoveCurrentRevision(row: QuoteRevisionRow): boolean {
@@ -503,9 +509,14 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
   async function onRemoveCurrentRevision() {
     if (!quote) return;
     const currentRev = Math.max(1, Number(quote.quote_revision) || 1);
+    const priorRev = currentRev - 1;
+    const priorRejected = revisions.some((row) => row.revision_no === priorRev && row.is_rejected);
+    const priorLabel = priorRejected ? `rejected V${priorRev}` : `approved V${priorRev}`;
     if (
       !window.confirm(
-        `Remove V${currentRev} and restore approved V${currentRev - 1}? Create Quote V${currentRev}, Deal Won, and Deal Lost will return.`,
+        priorRejected
+          ? `Remove V${currentRev} and restore ${priorLabel}?`
+          : `Remove V${currentRev} and restore ${priorLabel}? Create Quote V${currentRev}, Deal Won, and Deal Lost will return.`,
       )
     ) {
       return;
@@ -516,7 +527,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
     try {
       await discardQuoteCurrentRevision(quoteId);
       setBanner({
-        text: `V${currentRev} removed. Restored approved V${currentRev - 1}.`,
+        text: `V${currentRev} removed. Restored ${priorLabel}.`,
         tone: "success",
       });
       await load();
@@ -710,6 +721,11 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
                             Current
                           </span>
                         ) : null}
+                        {row.is_rejected ? (
+                          <span className="text-[10px] font-semibold tracking-wide text-destructive uppercase">
+                            Rejected
+                          </span>
+                        ) : null}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
@@ -747,7 +763,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
                             className="h-7 cursor-pointer gap-1.5 px-2.5 text-[0.8rem] text-destructive transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
                             disabled={removingCurrentRevision || busy}
                             onClick={() => void onRemoveCurrentRevision()}
-                            aria-label={`Remove current quote V${row.revision_no} and restore previous approved version`}
+                            aria-label={`Remove current quote V${row.revision_no} and restore previous version`}
                           >
                             <Trash2 className="size-3.5" />
                             {removingCurrentRevision ? "…" : "Remove"}

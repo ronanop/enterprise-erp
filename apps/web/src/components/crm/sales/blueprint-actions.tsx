@@ -251,6 +251,12 @@ const ACTION_CONFIG: Record<string, ActionConfig> = {
     fields: [REMARK_FIELD_ALT],
     description: "Freezes this version and opens the next quote draft for re-approval.",
   },
+  revise_rejected: {
+    label: "Create Quote Version",
+    fields: [REMARK_FIELD_ALT],
+    description:
+      "Keeps the rejected version on record and opens the next quote draft for re-approval.",
+  },
   follow_up: { label: "Move to Follow-up", fields: [REMARK_FIELD_ALT] },
   accept: {
     label: "Deal Won",
@@ -300,7 +306,12 @@ const ATTACH_ACTIONS = new Set([
 const OEM_QUOTE_ACTIONS = new Set(["attach_oem_quote"]);
 
 
-const QUOTE_FLOW_ACTIONS = new Set(["send_to_customer", "negotiate", "follow_up"]);
+const QUOTE_FLOW_ACTIONS = new Set([
+  "send_to_customer",
+  "negotiate",
+  "revise_rejected",
+  "follow_up",
+]);
 
 const WON_ACTIONS = new Set(["accept", "deal_won"]);
 
@@ -844,7 +855,7 @@ export function BlueprintActions({
       if (action === "send_sow_approval") return 5;
       if (action === "deal_reg") return 6;
       if (action === "send_to_customer") return 7;
-      if (action === "negotiate") return 8;
+      if (action === "negotiate" || action === "revise_rejected") return 8;
       if (action === "accept") return 9;
       if (action === "follow_up") return 10;
       if (action === "attach_po") return 11;

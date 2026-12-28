@@ -155,6 +155,8 @@ _TRANSITIONS: dict[str, dict[str, dict[str, str]]] = {
         # the quote is locked in ``internal_approval``.
         "draft": {
             "send_for_approval": "internal_approval",
+            # Only offered after Management rejects this version (QuoteService gates it).
+            "revise_rejected": "draft",
             "lost": "lost",
         },
         "internal_approval": {

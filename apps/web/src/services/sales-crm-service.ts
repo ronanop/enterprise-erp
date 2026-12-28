@@ -1456,6 +1456,7 @@ export type QuoteRevisionRow = {
   snapshotted_at?: string | null;
   remark?: string | null;
   has_print_payload?: boolean;
+  is_rejected?: boolean;
 };
 
 export type QuoteRevisionPrintPayload = {
