@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 
 import {
+  emptyIutWave,
   emptyTypeQtyLine,
+  isIutWaveLocked,
+  isMaterialReceivedViaIut,
+  IutReceivedBadge,
+  iutWavesToStored,
+  iutWavesTotals,
+  iutWavesValid,
+  materialReceivedBadgeTitle,
+  parseIutWaveDrafts,
   parseTypeQtyLines,
   resolvedMaterialType,
   serializeTypeQtyLines,
+  withIutWaveTotals,
+  type IutWaveDraft,
   type TypeQtyLineDraft,
 } from "@/components/projects/material-type-qty-lines";
 import { MATERIAL_TYPE_OTHERS } from "@/components/projects/projects-domain";
@@ -89,6 +100,179 @@ function IutYesNoToggle({
   );
 }
 
+type IutWaveEdit =
+  | { kind: "add" }
+  | { kind: "remove"; waveIndex: number }
+  | { kind: "quantity"; waveIndex: number; value: string }
+  | { kind: "site"; waveIndex: number; value: string };
+
+/** Apply one edit; transferred waves are locked and the wave total stays ≤ cap. */
+function editIutWaves(
+  waves: IutWaveDraft[],
+  edit: IutWaveEdit,
+  cap: number,
+): IutWaveDraft[] {
+  if (edit.kind === "add") return [...waves, emptyIutWave(waves.length + 1)];
+  const target = waves[edit.waveIndex];
+  if (!target || isIutWaveLocked(target)) return waves;
+  if (edit.kind === "remove") return waves.filter((_, i) => i !== edit.waveIndex);
+  if (edit.kind === "site") {
+    return waves.map((wave, i) =>
+      i === edit.waveIndex ? { ...wave, dest_site_name: edit.value } : wave,
+    );
+  }
+  const raw = edit.value.trim();
+  let quantity = "";
+  if (raw !== "") {
+    let n = Number(raw);
+    if (!Number.isFinite(n)) return waves;
+    n = Math.max(0, Math.trunc(n));
+    const others = waves.reduce(
+      (sum, wave, i) => (i === edit.waveIndex ? sum : sum + qtyNumber(wave.quantity)),
+      0,
+    );
+    n = cap > 0 ? Math.min(n, Math.max(0, cap - others)) : 0;
+    quantity = String(n);
+  }
+  return waves.map((wave, i) => (i === edit.waveIndex ? { ...wave, quantity } : wave));
+}
+
+function IutWavesPanel({
+  waves,
+  cap,
+  editable,
+  oldSite,
+  projectOptions,
+  label,
+  onEdit,
+}: {
+  waves: IutWaveDraft[];
+  cap: number;
+  editable: boolean;
+  oldSite: string;
+  projectOptions: SearchableSelectOption[];
+  label: string;
+  onEdit: (edit: IutWaveEdit) => void;
+}) {
+  const totals = iutWavesTotals(waves);
+  const remaining = Math.max(0, cap - totals.planned);
+  return (
+    <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-2">
+      {waves.length > 0 ? (
+        <table className="w-full text-left text-[12px]">
+          <thead className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="px-2 py-1 font-semibold">Wave</th>
+              <th className="px-2 py-1 font-semibold">IUT qty</th>
+              <th className="px-2 py-1 font-semibold">New site</th>
+              <th className="px-2 py-1 font-semibold">Date</th>
+              <th className="px-2 py-1 font-semibold">Status</th>
+              <th className="px-2 py-1" />
+            </tr>
+          </thead>
+          <tbody>
+            {waves.map((wave, waveIndex) => {
+              const locked = isIutWaveLocked(wave);
+              const canEdit = editable && !locked;
+              const others = totals.planned - qtyNumber(wave.quantity);
+              const maxQty = Math.max(0, cap - others);
+              return (
+                <tr key={`iut-wave-${wave.wave_no}`} className="border-t border-border/40">
+                  <td className="whitespace-nowrap px-2 py-1.5 font-medium">
+                    Wave {wave.wave_no}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">
+                    {canEdit ? (
+                      <Input
+                        type="number"
+                        min={1}
+                        max={maxQty > 0 ? maxQty : undefined}
+                        step={1}
+                        className="h-8 w-20 cursor-pointer"
+                        value={wave.quantity}
+                        placeholder="Qty"
+                        onChange={(e) =>
+                          onEdit({ kind: "quantity", waveIndex, value: e.target.value })
+                        }
+                        aria-label={`IUT wave ${wave.wave_no} quantity for ${label}`}
+                      />
+                    ) : (
+                      <span className="font-medium">{qtyNumber(wave.quantity) || "—"}</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5">
+                    {canEdit ? (
+                      <SearchableSelect
+                        className="w-52"
+                        value={wave.dest_site_name}
+                        options={projectOptions}
+                        placeholder="Select project…"
+                        searchPlaceholder="Search projects…"
+                        allowCustomValue
+                        onChange={(next) => onEdit({ kind: "site", waveIndex, value: next })}
+                      />
+                    ) : (
+                      <span className="font-medium text-foreground">
+                        {wave.dest_site_name || "—"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-muted-foreground">
+                    {wave.transfer_date || "—"}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5">
+                    {locked ? (
+                      <span className="text-emerald-700">Transferred</span>
+                    ) : (
+                      <span className="text-amber-700">Pending — moves on Save</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right">
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => onEdit({ kind: "remove", waveIndex })}
+                        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Remove IUT wave ${wave.wave_no}`}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <span className="text-xs text-muted-foreground">
+          Remaining{" "}
+          <span
+            className={cn(
+              "font-semibold tabular-nums",
+              remaining > 0 ? "text-amber-700" : "text-emerald-700",
+            )}
+          >
+            {remaining}
+          </span>{" "}
+          of {cap} SCM qty stays at {oldSite || "the original site"}
+        </span>
+        {editable && remaining > 0 ? (
+          <button
+            type="button"
+            onClick={() => onEdit({ kind: "add" })}
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-card px-2.5 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted"
+          >
+            <Plus className="size-3.5" />
+            Add transfer wave
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function materialScmCap(line: TypeQtyLineDraft): number {
   if (!line.date.trim()) return 0;
   const n = Number(line.quantity);
@@ -98,25 +282,6 @@ function materialScmCap(line: TypeQtyLineDraft): number {
 function materialTotalQty(line: TypeQtyLineDraft): number {
   const n = Number(line.quantity);
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
-}
-
-function materialIutSplit(line: TypeQtyLineDraft): {
-  oldQty: number;
-  newQty: number;
-  oldSite: string;
-} {
-  const cap = materialScmCap(line);
-  const oldSite =
-    (line.iut_original_site_name.trim() || line.site_name.trim() || "").trim();
-  let newQty = Number(line.iut_quantity);
-  if (!Number.isFinite(newQty)) newQty = 0;
-  newQty = Math.max(0, Math.trunc(newQty));
-  if (cap > 0) newQty = Math.min(newQty, cap);
-  return {
-    oldQty: Math.max(0, cap - newQty),
-    newQty,
-    oldSite,
-  };
 }
 
 function activeMaterialRows(
@@ -215,6 +380,8 @@ export type CloudPoDeliveryDraft = {
   /** Server stamps — preserved round-trip so transfers stay idempotent. */
   iut_transferred_quantity: string;
   iut_transfer_dest_project_id: string;
+  /** Wave-wise transfers; iut_quantity / iut_new_site_name hold their totals. */
+  iut_waves: IutWaveDraft[];
   /** Set on destination lines received via IUT from another project. */
   iut_received_from_project_id: string;
   iut_received_from_site: string;
@@ -277,16 +444,7 @@ export function iutReceivedBadgeTitle(
   return from ? `Received via IUT from ${from}` : "Received via IUT";
 }
 
-export function IutReceivedBadge({ title }: { title: string }) {
-  return (
-    <span
-      className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
-      title={title}
-    >
-      IUT
-    </span>
-  );
-}
+export { IutReceivedBadge };
 
 function qtyNumber(value: string | number | null | undefined): number {
   const n = typeof value === "number" ? value : Number(String(value ?? "").trim());
@@ -618,6 +776,7 @@ function emptyDraft(): CloudPoDeliveryDraft {
     iut_quantity: "",
     iut_transferred_quantity: "",
     iut_transfer_dest_project_id: "",
+    iut_waves: [],
     iut_received_from_project_id: "",
     iut_received_from_site: "",
   };
@@ -687,16 +846,42 @@ export function cloudPoLinesIutFullyAnswered(lines: CloudPoDeliveryDraft[]): boo
   if (lines.length === 0) return true;
   return lines.every((line) => {
     if (line.iut_done === "true") {
-      if (!line.iut_new_site_name.trim()) return false;
-      const cap = lineIutCapQty(line);
-      const iutQty = qtyNumber(line.iut_quantity);
-      if (iutQty < 1) return false;
-      if (cap > 0 && iutQty > cap) return false;
-      if (cap <= 0) return false;
-      return true;
+      return iutWavesValid(line.iut_waves, lineIutCapQty(line));
     }
     return line.iut_done === "false";
   });
+}
+
+/** Lines that would still keep delivered qty at this site (cancel needs none). */
+export function iutPendingRemainingLabels(
+  drafts: CloudPoDeliveryDraft[],
+  materials: Array<{ category: string; raw: string | undefined }>,
+): string[] {
+  const plannedFor = (iutDone: string, waves: IutWaveDraft[], cap: number) =>
+    iutDone === "true"
+      ? Math.min(
+          cap,
+          iutWavesTotals(waves.filter((wave) => wave.dest_site_name.trim())).planned,
+        )
+      : 0;
+  const out: string[] = [];
+  for (const line of drafts) {
+    const cap = lineIutCapQty(line);
+    if (cap <= 0) continue;
+    const left = cap - plannedFor(line.iut_done, line.iut_waves, cap);
+    if (left > 0) out.push(`${line.line_type || "PO line"} (${left} remaining)`);
+  }
+  for (const { category, raw } of materials) {
+    for (const line of parseTypeQtyLines(raw)) {
+      const cap = materialScmCap(line);
+      if (cap <= 0) continue;
+      const left = cap - plannedFor(line.iut_done, line.iut_waves, cap);
+      if (left > 0) {
+        out.push(`${category} · ${resolvedMaterialType(line)} (${left} remaining)`);
+      }
+    }
+  }
+  return out;
 }
 
 /** True when every line answered No (IUT skip). */
@@ -823,6 +1008,7 @@ export function draftsFromCloudPoLines(
             : "",
         iut_transfer_dest_project_id:
           line.iut_transfer_dest_project_id?.trim() || "",
+        iut_waves: parseIutWaveDrafts(line.iut_waves, line),
         iut_received_from_project_id:
           line.iut_received_from_project_id?.trim() || "",
         iut_received_from_site: line.iut_received_from_site?.trim() || "",
@@ -1005,6 +1191,7 @@ export function parseCloudPoDeliveryDrafts(raw: string | undefined): CloudPoDeli
           typeof row.iut_transfer_dest_project_id === "string"
             ? row.iut_transfer_dest_project_id
             : "",
+        iut_waves: parseIutWaveDrafts(row.iut_waves, row),
         iut_received_from_project_id:
           typeof row.iut_received_from_project_id === "string"
             ? row.iut_received_from_project_id
@@ -1108,9 +1295,12 @@ export function draftsToCloudPoLines(lines: CloudPoDeliveryDraft[]): CloudPoLine
     const iutNo = line.iut_done === "false";
     const originalSite =
       line.iut_original_site_name.trim() || line.site_name.trim() || null;
-    const newSite = line.iut_new_site_name.trim() || null;
+    const waveTotals = iutWavesTotals(line.iut_waves);
+    const hasWaves = line.iut_waves.length > 0;
+    const newSite =
+      (hasWaves ? waveTotals.sites : line.iut_new_site_name.trim()) || null;
     const iutCap = agg.delivered > 0 ? agg.delivered : 0;
-    let iutQty = qtyNumber(line.iut_quantity);
+    let iutQty = hasWaves ? waveTotals.planned : qtyNumber(line.iut_quantity);
     if (iutYes && iutCap > 0) iutQty = Math.min(Math.max(iutQty, 0), iutCap);
     else if (iutYes) iutQty = 0;
 
@@ -1143,6 +1333,7 @@ export function draftsToCloudPoLines(lines: CloudPoDeliveryDraft[]): CloudPoLine
       })(),
       iut_transfer_dest_project_id:
         line.iut_transfer_dest_project_id.trim() || null,
+      iut_waves: iutYes ? iutWavesToStored(line.iut_waves) : null,
       iut_received_from_project_id:
         line.iut_received_from_project_id.trim() || null,
       iut_received_from_site: line.iut_received_from_site.trim() || null,
@@ -1534,21 +1725,24 @@ export function CloudPoDeliveryLinesEditor({
       if (nextDone === "true") {
         const original =
           line.iut_original_site_name.trim() || line.site_name.trim();
-        return {
+        return withIutWaveTotals({
           ...line,
           iut_done: "true",
           iut_yes_at: line.iut_yes_at.trim() || new Date().toISOString(),
           iut_original_site_name: original,
           site_name: original || line.site_name,
-        };
+          iut_waves: line.iut_waves.length > 0 ? line.iut_waves : [emptyIutWave(1)],
+        });
       }
       if (nextDone === "false") {
+        if (iutWavesTotals(line.iut_waves).transferred > 0) return line;
         return {
           ...line,
           iut_done: "false",
           iut_yes_at: "",
           iut_new_site_name: "",
           iut_quantity: "",
+          iut_waves: [],
           site_name: line.iut_original_site_name.trim() || line.site_name,
           iut_original_site_name: "",
         };
@@ -1558,29 +1752,16 @@ export function CloudPoDeliveryLinesEditor({
     commit(next);
   }
 
-  function updateIutNewSite(lineIndex: number, nextSite: string) {
+  function editPoIutWaves(lineIndex: number, edit: IutWaveEdit) {
     if (disabled || readOnlyDelivered || !isIut) return;
-    const next = lines.map((line, i) => {
-      if (i !== lineIndex) return line;
-      return { ...line, iut_new_site_name: nextSite };
-    });
-    commit(next);
-  }
-
-  function updateIutQuantity(lineIndex: number, nextValue: string) {
-    if (disabled || readOnlyDelivered || !isIut) return;
-    const next = lines.map((line, i) => {
-      if (i !== lineIndex) return line;
-      const cap = lineIutCapQty(line);
-      const raw = nextValue.trim();
-      if (raw === "") return { ...line, iut_quantity: "" };
-      let n = Number(raw);
-      if (!Number.isFinite(n)) return line;
-      n = Math.max(0, Math.trunc(n));
-      if (cap > 0) n = Math.min(n, cap);
-      else n = 0;
-      return { ...line, iut_quantity: String(n) };
-    });
+    const next = lines.map((line, i) =>
+      i === lineIndex
+        ? withIutWaveTotals({
+            ...line,
+            iut_waves: editIutWaves(line.iut_waves, edit, lineIutCapQty(line)),
+          })
+        : line,
+    );
     commit(next);
   }
 
@@ -1614,21 +1795,24 @@ export function CloudPoDeliveryLinesEditor({
           line.site_name.trim() ||
           defaultMaterialSite;
         if (nextDone === "true") {
-          return {
+          return withIutWaveTotals({
             ...line,
             iut_done: "true",
             iut_yes_at: line.iut_yes_at.trim() || new Date().toISOString(),
             iut_original_site_name: original,
             site_name: original || line.site_name,
-          };
+            iut_waves: line.iut_waves.length > 0 ? line.iut_waves : [emptyIutWave(1)],
+          });
         }
         if (nextDone === "false") {
+          if (iutWavesTotals(line.iut_waves).transferred > 0) return line;
           return {
             ...line,
             iut_done: "false",
             iut_yes_at: "",
             iut_new_site_name: "",
             iut_quantity: "",
+            iut_waves: [],
             site_name: line.iut_original_site_name.trim() || line.site_name || defaultMaterialSite,
             iut_original_site_name: "",
           };
@@ -1638,68 +1822,61 @@ export function CloudPoDeliveryLinesEditor({
     );
   }
 
-  function updateMaterialIutNewSite(
+  function editMaterialIutWaves(
     kind: IutMaterialKind,
     lineIndex: number,
-    nextSite: string,
+    edit: IutWaveEdit,
   ) {
     if (disabled || readOnlyDelivered || !isIut) return;
     commitMaterials(kind, (drafts) =>
       drafts.map((line, i) =>
-        i === lineIndex ? { ...line, iut_new_site_name: nextSite } : line,
+        i === lineIndex
+          ? withIutWaveTotals({
+              ...line,
+              iut_waves: editIutWaves(line.iut_waves, edit, materialScmCap(line)),
+            })
+          : line,
       ),
-    );
-  }
-
-  function updateMaterialIutQuantity(
-    kind: IutMaterialKind,
-    lineIndex: number,
-    nextValue: string,
-  ) {
-    if (disabled || readOnlyDelivered || !isIut) return;
-    commitMaterials(kind, (drafts) =>
-      drafts.map((line, i) => {
-        if (i !== lineIndex) return line;
-        const cap = materialScmCap(line);
-        const raw = nextValue.trim();
-        if (raw === "") return { ...line, iut_quantity: "" };
-        let n = Number(raw);
-        if (!Number.isFinite(n)) return line;
-        n = Math.max(0, Math.trunc(n));
-        if (cap > 0) n = Math.min(n, cap);
-        else n = 0;
-        return { ...line, iut_quantity: String(n) };
-      }),
     );
   }
 
   function markAllIutNo() {
     if (disabled || readOnlyDelivered || !isIut) return;
-    const next = lines.map((line) => ({
-      ...line,
-      iut_done: "false",
-      iut_yes_at: "",
-      iut_new_site_name: "",
-      iut_quantity: "",
-      site_name: line.iut_original_site_name.trim() || line.site_name,
-      iut_original_site_name: "",
-    }));
-    commit(next);
-    if (materials && onMaterialsChange) {
-      const clearMaterial = (raw: string) =>
-        serializeTypeQtyLines(
-          parseTypeQtyLines(raw).map((line) => ({
+    const next = lines.map((line) =>
+      iutWavesTotals(line.iut_waves).transferred > 0
+        ? line
+        : {
             ...line,
             iut_done: "false",
             iut_yes_at: "",
             iut_new_site_name: "",
             iut_quantity: "",
-            site_name:
-              line.iut_original_site_name.trim() ||
-              line.site_name.trim() ||
-              defaultMaterialSite,
+            iut_waves: [],
+            site_name: line.iut_original_site_name.trim() || line.site_name,
             iut_original_site_name: "",
-          })),
+          },
+    );
+    commit(next);
+    if (materials && onMaterialsChange) {
+      const clearMaterial = (raw: string) =>
+        serializeTypeQtyLines(
+          parseTypeQtyLines(raw).map((line) =>
+            iutWavesTotals(line.iut_waves).transferred > 0
+              ? line
+              : {
+                  ...line,
+                  iut_done: "false",
+                  iut_yes_at: "",
+                  iut_new_site_name: "",
+                  iut_quantity: "",
+                  iut_waves: [],
+                  site_name:
+                    line.iut_original_site_name.trim() ||
+                    line.site_name.trim() ||
+                    defaultMaterialSite,
+                  iut_original_site_name: "",
+                },
+          ),
         );
       onMaterialsChange({
         ...materials,
@@ -1730,9 +1907,10 @@ export function CloudPoDeliveryLinesEditor({
               Mark all No (skip IUT)
             </button>
             <p className="text-xs text-muted-foreground">
-              Yes requires a transfer qty (at most SCM qty) and new site.
-              Remaining of SCM qty stays on the original site. Cable / socket /
-              lugs use the same IUT columns. All No skips IUT.
+              Yes opens transfer waves: each wave moves a qty to a new site. Add
+              more waves to send the remaining SCM qty to other sites; whatever is
+              left stays on the original site. Transferred waves are locked. Cable /
+              socket / lugs work the same way. All No skips IUT.
             </p>
           </div>
         ) : null}
@@ -1750,16 +1928,13 @@ export function CloudPoDeliveryLinesEditor({
                 </th>
                 <th className="whitespace-nowrap px-3 py-2 font-semibold">IUT</th>
                 <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                  IUT qty
-                </th>
-                <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                  New site
+                  IUT total
                 </th>
                 <th className="whitespace-nowrap px-3 py-2 font-semibold">
                   Remaining
                 </th>
                 <th className="whitespace-nowrap px-3 py-2 font-semibold">
-                  Yes date
+                  Waves
                 </th>
                 <th className="whitespace-nowrap px-3 py-2 font-semibold">PO</th>
               </tr>
@@ -1769,18 +1944,20 @@ export function CloudPoDeliveryLinesEditor({
                 const qty = lineTotalQty(line);
                 const scmQty = lineScmDeliveredQty(line);
                 const iutCap = lineIutCapQty(line);
-                const split = iutSiteQtySplit(line);
                 const currentSite =
                   line.iut_done === "true"
                     ? line.iut_original_site_name || line.site_name
                     : line.site_name;
-                const yesDate = line.iut_yes_at
-                  ? String(line.iut_yes_at).slice(0, 10)
-                  : "—";
+                const iutYes = line.iut_done === "true";
+                const waveTotals = iutWavesTotals(line.iut_waves);
+                const remaining = Math.max(0, iutCap - waveTotals.planned);
                 return (
+                  <Fragment key={`iut-po-${line.line_type}-${index}`}>
                   <tr
-                    key={`iut-po-${line.line_type}-${index}`}
-                    className="border-b border-border/40 last:border-0"
+                    className={cn(
+                      "border-b border-border/40",
+                      iutYes && "border-b-0",
+                    )}
                   >
                     <td className="whitespace-nowrap px-3 py-2 font-medium">
                       <span className="inline-flex items-center gap-1.5">
@@ -1820,89 +1997,71 @@ export function CloudPoDeliveryLinesEditor({
                         />
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {line.iut_done === "true" ? (
-                        readOnlyDelivered || disabled ? (
-                          <span className="tabular-nums font-medium">
-                            {split.newQty > 0 ? split.newQty : "—"}
-                          </span>
-                        ) : (
-                          <Input
-                            type="number"
-                            min={1}
-                            max={iutCap > 0 ? iutCap : undefined}
-                            step={1}
-                            className="h-8 w-20 cursor-pointer"
-                            value={line.iut_quantity}
-                            placeholder="Qty"
-                            onChange={(e) =>
-                              updateIutQuantity(index, e.target.value)
-                            }
-                            aria-label={`IUT quantity for ${line.line_type || "line"}`}
-                          />
-                        )
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums font-medium">
+                      {iutYes && waveTotals.planned > 0 ? waveTotals.planned : "—"}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {line.iut_done === "true" ? (
-                        readOnlyDelivered || disabled ? (
-                          <span className="font-medium text-foreground">
-                            {line.iut_new_site_name || "—"}
-                          </span>
-                        ) : (
-                          <SearchableSelect
-                            className="w-52"
-                            value={line.iut_new_site_name}
-                            options={iutProjectOptions}
-                            placeholder="Select project…"
-                            searchPlaceholder="Search projects…"
-                            allowCustomValue
-                            disabled={disabled || readOnlyDelivered}
-                            onChange={(next) => updateIutNewSite(index, next)}
-                          />
-                        )
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
+                    <td
+                      className={cn(
+                        "whitespace-nowrap px-3 py-2 tabular-nums",
+                        iutYes && remaining > 0 ? "font-medium text-amber-700" : "text-muted-foreground",
                       )}
+                    >
+                      {iutYes && iutCap > 0 ? remaining : "—"}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                      {line.iut_done === "true" && iutCap > 0
-                        ? `${split.oldQty} @ ${split.oldSite || "old site"}`
-                        : "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                      {line.iut_done === "true" ? yesDate : "—"}
+                      {iutYes && line.iut_waves.length > 0 ? line.iut_waves.length : "—"}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-muted-foreground">
                       {line.customer_po_number || "—"}
                     </td>
                   </tr>
+                  {iutYes ? (
+                    <tr className="border-b border-border/40">
+                      <td colSpan={9} className="px-3 pb-3 pt-0">
+                        <IutWavesPanel
+                          waves={line.iut_waves}
+                          cap={iutCap}
+                          editable={!disabled && !readOnlyDelivered}
+                          oldSite={currentSite}
+                          projectOptions={iutProjectOptions}
+                          label={line.line_type || "line"}
+                          onEdit={(edit) => editPoIutWaves(index, edit)}
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 );
               })}
               {materialGroups.flatMap((group) =>
                 group.rows.map(({ line, index }) => {
                   const qty = materialTotalQty(line);
                   const scmQty = materialScmCap(line);
-                  const split = materialIutSplit(line);
                   const currentSite =
                     line.iut_done === "true"
                       ? line.iut_original_site_name ||
                       line.site_name ||
                       defaultMaterialSite
                       : line.site_name || defaultMaterialSite;
-                  const yesDate = line.iut_yes_at
-                    ? String(line.iut_yes_at).slice(0, 10)
-                    : "—";
                   const typeLabel = `${group.category} · ${resolvedMaterialType(line)}`;
+                  const iutYes = line.iut_done === "true";
+                  const waveTotals = iutWavesTotals(line.iut_waves);
+                  const remaining = Math.max(0, scmQty - waveTotals.planned);
                   return (
+                    <Fragment key={`iut-${group.kind}-${index}-${typeLabel}`}>
                     <tr
-                      key={`iut-${group.kind}-${index}-${typeLabel}`}
-                      className="border-b border-border/40 last:border-0"
+                      className={cn(
+                        "border-b border-border/40",
+                        iutYes && "border-b-0",
+                      )}
                     >
                       <td className="whitespace-nowrap px-3 py-2 font-medium">
-                        {typeLabel}
+                        <span className="inline-flex items-center gap-1.5">
+                          {typeLabel}
+                          {isMaterialReceivedViaIut(line) ? (
+                            <IutReceivedBadge title={materialReceivedBadgeTitle(line)} />
+                          ) : null}
+                        </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                         {qty > 0 ? qty : "—"}
@@ -1932,71 +2091,42 @@ export function CloudPoDeliveryLinesEditor({
                           />
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        {line.iut_done === "true" ? (
-                          readOnlyDelivered || disabled ? (
-                            <span className="tabular-nums font-medium">
-                              {split.newQty > 0 ? split.newQty : "—"}
-                            </span>
-                          ) : (
-                            <Input
-                              type="number"
-                              min={1}
-                              max={scmQty > 0 ? scmQty : undefined}
-                              step={1}
-                              className="h-8 w-20 cursor-pointer"
-                              value={line.iut_quantity}
-                              placeholder="Qty"
-                              onChange={(e) =>
-                                updateMaterialIutQuantity(
-                                  group.kind,
-                                  index,
-                                  e.target.value,
-                                )
-                              }
-                              aria-label={`IUT quantity for ${typeLabel}`}
-                            />
-                          )
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums font-medium">
+                        {iutYes && waveTotals.planned > 0 ? waveTotals.planned : "—"}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        {line.iut_done === "true" ? (
-                          readOnlyDelivered || disabled ? (
-                            <span className="font-medium text-foreground">
-                              {line.iut_new_site_name || "—"}
-                            </span>
-                          ) : (
-                            <SearchableSelect
-                              className="w-52"
-                              value={line.iut_new_site_name}
-                              options={iutProjectOptions}
-                              placeholder="Select project…"
-                              searchPlaceholder="Search projects…"
-                              allowCustomValue
-                              disabled={disabled || readOnlyDelivered}
-                              onChange={(next) =>
-                                updateMaterialIutNewSite(group.kind, index, next)
-                              }
-                            />
-                          )
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
+                      <td
+                        className={cn(
+                          "whitespace-nowrap px-3 py-2 tabular-nums",
+                          iutYes && remaining > 0 ? "font-medium text-amber-700" : "text-muted-foreground",
                         )}
+                      >
+                        {iutYes && scmQty > 0 ? remaining : "—"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                        {line.iut_done === "true" && scmQty > 0
-                          ? `${split.oldQty} @ ${split.oldSite || "old site"}`
-                          : "—"}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                        {line.iut_done === "true" ? yesDate : "—"}
+                        {iutYes && line.iut_waves.length > 0 ? line.iut_waves.length : "—"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
                         —
                       </td>
                     </tr>
+                    {iutYes ? (
+                      <tr className="border-b border-border/40">
+                        <td colSpan={9} className="px-3 pb-3 pt-0">
+                          <IutWavesPanel
+                            waves={line.iut_waves}
+                            cap={scmQty}
+                            editable={!disabled && !readOnlyDelivered}
+                            oldSite={currentSite}
+                            projectOptions={iutProjectOptions}
+                            label={typeLabel}
+                            onEdit={(edit) =>
+                              editMaterialIutWaves(group.kind, index, edit)
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
                   );
                 }),
               )}

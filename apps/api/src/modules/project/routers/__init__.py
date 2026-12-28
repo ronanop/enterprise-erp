@@ -70,6 +70,7 @@ from modules.project.schemas import (
     ResourcePlanUpdate,
     SiteInstallationAdvanceRequest,
     SiteInstallationBlueprintResponse,
+    SiteInstallationCancelRequest,
     SiteInstallationCreate,
     SiteInstallationFollowUpRequest,
     SiteInstallationFollowUpResponse,
@@ -77,6 +78,8 @@ from modules.project.schemas import (
     SiteStageAttachmentResponse,
     SiteStageAttachmentUpload,
     SiteStageFollowUpItem,
+    SiteStageSkipRequest,
+    SiteStageUnskipRequest,
     SiteInstallationResponse,
     SiteInstallationUpdate,
     TaskAssignmentCreate,
@@ -1059,6 +1062,58 @@ def advance_site_installation(
     return APIResponse(
         message="Advanced",
         data=SiteInstallationService(db).advance(ctx, project_id, body.action),
+    )
+
+
+@site_installations_router.post(
+    "/by-project/{project_id}/cancel",
+    response_model=APIResponse[SiteInstallationResponse],
+)
+def cancel_site_installation(
+    project_id: UUID,
+    body: SiteInstallationCancelRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("project.project:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(
+        message="Project cancelled",
+        data=SiteInstallationService(db).cancel_project(
+            ctx, project_id, **extract_update_fields(body)
+        ),
+    )
+
+
+@site_installations_router.post(
+    "/by-project/{project_id}/skip-stage",
+    response_model=APIResponse[SiteInstallationResponse],
+)
+def skip_site_installation_stage(
+    project_id: UUID,
+    body: SiteStageSkipRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("project.project:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(
+        message="Step skipped",
+        data=SiteInstallationService(db).skip_stage(
+            ctx, project_id, body.stage, body.reason
+        ),
+    )
+
+
+@site_installations_router.post(
+    "/by-project/{project_id}/unskip-stage",
+    response_model=APIResponse[SiteInstallationResponse],
+)
+def unskip_site_installation_stage(
+    project_id: UUID,
+    body: SiteStageUnskipRequest,
+    ctx: Annotated[TenantContext, Depends(require_permission("project.project:update"))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return APIResponse(
+        message="Step restored",
+        data=SiteInstallationService(db).unskip_stage(ctx, project_id, body.stage),
     )
 
 

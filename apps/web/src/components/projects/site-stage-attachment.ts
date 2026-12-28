@@ -11,6 +11,7 @@ export const STAGE_PROGRESS_OPTIONS = [
 export type StageAttachmentField =
   | "survey_attachment_name"
   | "scm_attachment_name"
+  | "iut_attachment_name"
   | "onsite_attachment_name"
   | "onsite_delivery_attachment_name"
   | "material_handover_attachment_name"
@@ -20,6 +21,7 @@ export type StageAttachmentField =
 export type StageProgressField =
   | "survey_progress_status"
   | "scm_progress_status"
+  | "iut_progress_status"
   | "onsite_progress_status"
   | "onsite_delivery_progress_status"
   | "material_handover_progress_status"
@@ -29,6 +31,7 @@ export type StageProgressField =
 export type StageRemarksField =
   | "survey_remarks"
   | "scm_remarks"
+  | "iut_remarks"
   | "onsite_remarks"
   | "onsite_delivery_remarks"
   | "material_handover_remarks"
@@ -142,6 +145,8 @@ export function stageProgressLabel(status: string | null | undefined): string {
       return "Partial completed";
     case "in_progress":
       return "In progress";
+    case "skipped":
+      return "Skipped";
     default:
       return "-";
   }
@@ -158,5 +163,7 @@ export function isProgressCompleteForAdvance(
 export function isProgressUnlockStatus(
   status: string | null | undefined,
 ): boolean {
-  return status === "completed" || status === "partial_completed";
+  return (
+    status === "completed" || status === "partial_completed" || status === "skipped"
+  );
 }

@@ -7,6 +7,7 @@ import {
   cloudPoLinesIutFullyAnswered,
   draftsFromCloudPoLines,
   draftsToCloudPoLines,
+  iutPendingRemainingLabels,
   parseCloudPoDeliveryDrafts,
   serializeCloudPoDeliveryDrafts,
 } from "@/components/projects/cloud-po-delivery-lines";
@@ -37,6 +38,7 @@ import {
 } from "@/components/projects/site-intake-summary";
 import {
   advanceSiteInstallation,
+  cancelProjectWithIut,
   getProject,
   getSiteInstallationByProject,
   updateSiteInstallationByProject,
@@ -47,7 +49,9 @@ import {
 } from "@/components/projects/site-stage-assignments";
 import {
   isProgressCompleteForAdvance,
+  stageAttachmentSection,
   stageClosingSections,
+  stageRemarksSection,
 } from "@/components/projects/site-stage-attachment";
 import { useSiteStageFormReadOnlyMeta } from "@/components/projects/site-stage-form-read-only-context";
 import { SiteStageExportButton } from "@/components/projects/site-stage-export-button";
@@ -67,7 +71,14 @@ const EMPTY: FormValues = {
   iut_remarks: "",
 };
 
-export function SiteIutFormPage({ projectId }: { projectId: string }) {
+export function SiteIutFormPage({
+  projectId,
+  cancelMode = false,
+}: {
+  projectId: string;
+  /** Admin cancelling the project: Save transfers material, then marks it cancelled. */
+  cancelMode?: boolean;
+}) {
   const stageFormMeta = useSiteStageFormReadOnlyMeta();
 
   const load = useCallback(async () => {
@@ -130,15 +141,15 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
   }, []);
 
   const formatTransfersNotice = useCallback(
-    (transfers: Array<{ line_label?: string; quantity?: number; dest_project_name?: string }> | null | undefined) => {
+    (transfers: Array<{ kind?: string; line_label?: string; quantity?: number; dest_project_name?: string }> | null | undefined) => {
       if (!transfers?.length) return null;
       const details = transfers
         .map(
           (t) =>
-            `${t.line_label || "PO"} × ${t.quantity ?? 0} → ${t.dest_project_name || "destination"}`,
+            `${t.line_label || "PO"} × ${t.quantity ?? 0} → ${t.dest_project_name || "destination"} (${t.kind === "po" ? "SCM" : "Survey"})`,
         )
         .join("; ");
-      return `Moved to destination SCM: ${details}`;
+      return `Moved to destination: ${details}`;
     },
     [],
   );
@@ -146,6 +157,34 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
   const onSave = useCallback(
     async (v: FormValues) => {
       const payload = linesPayload(v);
+
+      if (cancelMode) {
+        const pending = iutPendingRemainingLabels(payload.drafts, [
+          { category: "Cable", raw: v.cable_lines },
+          { category: "Industrial Socket", raw: v.socket_lines },
+          { category: "Lugs", raw: v.lug_lines },
+        ]);
+        if (pending.length > 0) {
+          throw new Error(
+            `Transfer the full quantity of every line before cancelling. Still at this site: ${pending.join(", ")}.`,
+          );
+        }
+        const confirmed = window.confirm(
+          "Cancel this project? All quantity will move to the selected sites (PO lines to their SCM, cable/socket/lugs to their Survey), and the project will be ended and marked Cancelled. This cannot be undone.",
+        );
+        if (!confirmed) {
+          throw new Error("Cancellation aborted. Nothing was saved.");
+        }
+        await cancelProjectWithIut(projectId, {
+          cloud_po_lines: payload.cloud_po_lines,
+          cable_lines: payload.cable_lines,
+          industrial_socket_lines: payload.industrial_socket_lines,
+          lug_lines: payload.lug_lines,
+          iut_attachment_name: orNull(v.iut_attachment_name),
+          iut_remarks: orNull(v.iut_remarks),
+        });
+        return `/projects/projects/${projectId}`;
+      }
       const materialsAnswered =
         materialLinesIutFullyAnswered(v.cable_lines) &&
         materialLinesIutFullyAnswered(v.socket_lines) &&
@@ -155,7 +194,7 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
 
       if (isProgressCompleteForAdvance(v.iut_progress_status) && !answered) {
         throw new Error(
-          "Answer IUT Yes/No for every PO and material line before marking Completed. Yes lines need a transfer quantity (at most SCM qty) and new site name. Use Mark all No to skip.",
+          "Answer IUT Yes/No for every PO and material line before marking Completed. Each transfer wave on a Yes line needs a quantity and new site, and all waves together cannot exceed the SCM qty. Use Mark all No to skip.",
         );
       }
 
@@ -180,13 +219,13 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
         notice: moved || "Saved",
       };
     },
-    [formatTransfersNotice, linesPayload, projectId],
+    [cancelMode, formatTransfersNotice, linesPayload, projectId],
   );
 
   const sections = useMemo<FormSection[]>(
     () => [
       intakeSummarySection(),
-      stageOwnerBannerSection(),
+      ...(cancelMode ? [] : [stageOwnerBannerSection()]),
       {
         title: "Inter-Unit Transfer",
         subtitle:
@@ -208,15 +247,37 @@ export function SiteIutFormPage({ projectId }: { projectId: string }) {
           },
         ],
       },
-      ...stageClosingSections(
-        "iut_progress_status",
-        "iut_attachment_name",
-        "iut_remarks",
-        "IUT",
-      ),
+      ...(cancelMode
+        ? [
+            stageAttachmentSection("iut_attachment_name", "the cancellation"),
+            stageRemarksSection("iut_remarks"),
+          ]
+        : stageClosingSections(
+            "iut_progress_status",
+            "iut_attachment_name",
+            "iut_remarks",
+            "IUT",
+          )),
     ],
-    [],
+    [cancelMode],
   );
+
+  if (cancelMode) {
+    return (
+      <ProjectsRecordForm
+        title="Cancel project - IUT"
+        description="Mark Yes and add transfer waves (quantity and new site each) until Remaining is 0 on every line. On Save the material is transferred, and this project is ended and marked Cancelled."
+        backHref={`/projects/projects/${projectId}`}
+        backLabel="Back to project"
+        submitLabel="Transfer & cancel project"
+        sections={sections}
+        emptyValues={EMPTY}
+        load={load}
+        onSave={onSave}
+        attachmentProjectId={projectId}
+      />
+    );
+  }
 
   return (
     <ProjectsRecordForm

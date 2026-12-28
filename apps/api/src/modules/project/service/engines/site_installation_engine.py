@@ -129,8 +129,9 @@ ACTION_LABELS: dict[str, str] = {
 }
 
 
-# Partial completed unlocks next-owner assignment; only Completed closes My Jobs.
-PROGRESS_UNLOCK_STATUSES = frozenset({"partial_completed", "completed"})
+# Partial completed unlocks next-owner assignment; Completed or Skipped closes My Jobs.
+PROGRESS_SKIPPED_STATUS = "skipped"
+PROGRESS_UNLOCK_STATUSES = frozenset({"partial_completed", "completed", PROGRESS_SKIPPED_STATUS})
 PROGRESS_COMPLETED_STATUS = "completed"
 
 ASSIGNABLE_STAGE_ORDER: list[str] = [
@@ -186,9 +187,30 @@ def is_stage_progress_done(record: Any, stage: str) -> bool:
     return is_stage_progress_unlocked(record, stage)
 
 
+def is_stage_skipped(record: Any, stage: str) -> bool:
+    return stage_progress_status(record, stage) == PROGRESS_SKIPPED_STATUS
+
+
 def is_stage_assignee_completed(record: Any, stage: str) -> bool:
-    """Only Completed counts as done for My Jobs / read-only."""
-    return stage_progress_status(record, stage) == PROGRESS_COMPLETED_STATUS
+    """Completed or Skipped counts as done for My Jobs / read-only."""
+    return stage_progress_status(record, stage) in {
+        PROGRESS_COMPLETED_STATUS,
+        PROGRESS_SKIPPED_STATUS,
+    }
+
+
+def next_unskipped_stage(record: Any, stage: str) -> str:
+    """First assignable stage at or after ``stage`` that is not skipped.
+
+    Never moves to Completed on its own: if every remaining step is skipped the
+    workflow stays on ``stage`` so project completion still runs through its gates.
+    """
+    if stage not in ASSIGNABLE_STAGE_ORDER:
+        return stage
+    for candidate in ASSIGNABLE_STAGE_ORDER[ASSIGNABLE_STAGE_ORDER.index(stage):]:
+        if not is_stage_skipped(record, candidate):
+            return candidate
+    return stage
 
 
 def is_stage_unlocked_by_progress(record: Any, stage: str) -> bool:
@@ -203,6 +225,8 @@ def assignee_work_status(record: Any, assigned_stage: str, current_stage: str) -
     SCM and Onsite Delivery stay ``in_progress`` while PO remaining qty > 0,
     matching Partial-completed open behaviour even if progress/workflow advanced early.
     """
+    if is_stage_skipped(record, assigned_stage):
+        return "skipped"
     qty_keeps_open = False
     if assigned_stage == SiteWorkflowStage.SCM.value:
         qty_keeps_open = cloud_po_lines_have_scm_remaining(record)
@@ -369,6 +393,7 @@ PROGRESS_STATUS_LABELS: dict[str, str] = {
     "completed": "Completed",
     "partial_completed": "Partial completed",
     "in_progress": "In progress",
+    "skipped": "Skipped",
 }
 
 STAGE_FORM_SEGMENTS: dict[str, str] = {
@@ -982,6 +1007,120 @@ def _parse_iut_quantity(raw: Any) -> int | None:
     return n if n >= 0 else None
 
 
+def iut_waves_for_line(line: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalized IUT transfer waves; legacy single-transfer lines become wave 1."""
+    waves: list[dict[str, Any]] = []
+    raw = line.get("iut_waves")
+    if isinstance(raw, list) and raw:
+        for item in raw:
+            if hasattr(item, "model_dump"):
+                item = item.model_dump(mode="json")
+            if not isinstance(item, dict):
+                continue
+            waves.append(
+                {
+                    "quantity": _parse_iut_quantity(item.get("quantity")) or 0,
+                    "dest_site_name": str(item.get("dest_site_name") or "").strip()
+                    or None,
+                    "transfer_date": str(item.get("transfer_date") or "").strip()[:10]
+                    or None,
+                    "transferred_quantity": _parse_iut_quantity(
+                        item.get("transferred_quantity")
+                    )
+                    or 0,
+                    "dest_project_id": str(item.get("dest_project_id") or "").strip()
+                    or None,
+                }
+            )
+    elif _iut_done_is_yes(line.get("iut_done")):
+        qty = _parse_iut_quantity(line.get("iut_quantity")) or 0
+        transferred = _parse_iut_quantity(line.get("iut_transferred_quantity")) or 0
+        if qty > 0 or transferred > 0:
+            waves.append(
+                {
+                    "quantity": max(qty, transferred),
+                    "dest_site_name": str(line.get("iut_new_site_name") or "").strip()
+                    or None,
+                    "transfer_date": str(line.get("iut_yes_at") or "").strip()[:10]
+                    or None,
+                    "transferred_quantity": transferred,
+                    "dest_project_id": str(
+                        line.get("iut_transfer_dest_project_id") or ""
+                    ).strip()
+                    or None,
+                }
+            )
+    kept = [w for w in waves if w["quantity"] > 0 or w["transferred_quantity"] > 0]
+    for index, wave in enumerate(kept, start=1):
+        wave["wave_no"] = index
+        wave["quantity"] = max(wave["quantity"], wave["transferred_quantity"])
+    return kept
+
+
+def cap_iut_waves(waves: list[dict[str, Any]], cap: int) -> list[dict[str, Any]]:
+    """Trim draft wave qty so the total never exceeds cap (transferred qty is kept)."""
+    if cap <= 0:
+        return waves
+    remaining = cap
+    out: list[dict[str, Any]] = []
+    for wave in waves:
+        next_wave = dict(wave)
+        allowed = max(remaining, next_wave["transferred_quantity"])
+        next_wave["quantity"] = min(next_wave["quantity"], allowed)
+        remaining = max(0, remaining - next_wave["quantity"])
+        out.append(next_wave)
+    return out
+
+
+def sync_iut_totals_from_waves(
+    line: dict[str, Any], waves: list[dict[str, Any]], *, material: bool = False
+) -> None:
+    """Keep legacy single-transfer fields as totals of the waves."""
+    if not waves:
+        line["iut_waves"] = None
+        line["iut_quantity"] = None
+        line["iut_new_site_name"] = None
+        if not material:
+            line["iut_transfer_dest_project_id"] = None
+        return
+    stored = []
+    for wave in waves:
+        row = {
+            "wave_no": wave["wave_no"],
+            "quantity": wave["quantity"],
+            "dest_site_name": wave["dest_site_name"],
+            "transfer_date": wave["transfer_date"],
+            "transferred_quantity": wave["transferred_quantity"] or None,
+        }
+        if not material:
+            row["dest_project_id"] = wave.get("dest_project_id")
+        stored.append(row)
+    line["iut_waves"] = stored
+    line["iut_quantity"] = sum(w["quantity"] for w in waves) or None
+    names: list[str] = []
+    for wave in waves:
+        name = wave["dest_site_name"]
+        if name and name not in names:
+            names.append(name)
+    line["iut_new_site_name"] = ", ".join(names) or None
+    transferred = sum(w["transferred_quantity"] for w in waves)
+    line["iut_transferred_quantity"] = transferred or None
+    if not material:
+        dest_ids = [w["dest_project_id"] for w in waves if w.get("dest_project_id")]
+        line["iut_transfer_dest_project_id"] = dest_ids[-1] if dest_ids else None
+
+
+def _iut_line_gate_issues(line: dict[str, Any], cap: int) -> tuple[bool, bool]:
+    """(missing_site, bad_qty) for an IUT Yes line."""
+    waves = iut_waves_for_line(line)
+    if not waves:
+        return False, True
+    missing_site = any(not w["dest_site_name"] for w in waves)
+    total = sum(w["quantity"] for w in waves)
+    bad_qty = any(w["quantity"] < 1 for w in waves) or cap <= 0 or total > cap
+    return missing_site, bad_qty
+
+
 def apply_iut_site_overwrites(
     lines: list[Any] | None,
     *,
@@ -1019,9 +1158,8 @@ def apply_iut_site_overwrites(
                 if material
                 else _line_iut_cap_qty(next_line)
             )
-            iut_qty = _parse_iut_quantity(next_line.get("iut_quantity"))
-            if iut_qty is not None:
-                next_line["iut_quantity"] = min(iut_qty, cap) if cap > 0 else iut_qty
+            waves = cap_iut_waves(iut_waves_for_line(next_line), cap)
+            sync_iut_totals_from_waves(next_line, waves, material=material)
             next_line["iut_done"] = True
             if not str(next_line.get("iut_yes_at") or "").strip():
                 next_line["iut_yes_at"] = stamp
@@ -1029,6 +1167,7 @@ def apply_iut_site_overwrites(
             next_line["iut_done"] = False
             next_line["iut_new_site_name"] = None
             next_line["iut_quantity"] = None
+            next_line["iut_waves"] = None
             next_line["iut_original_site_name"] = None
             next_line["iut_yes_at"] = None
         result.append(next_line)
@@ -1061,15 +1200,11 @@ def _assert_material_iut_gates(record: Any) -> None:
                 continue
             raw = line.get("iut_done")
             if _iut_done_is_yes(raw):
-                new_site = str(line.get("iut_new_site_name") or "").strip()
-                if not new_site:
-                    missing_site += 1
-                cap = _material_iut_cap_qty(line)
-                iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
-                if iut_qty is None or iut_qty < 1:
-                    bad_qty += 1
-                elif cap <= 0 or iut_qty > cap:
-                    bad_qty += 1
+                site_issue, qty_issue = _iut_line_gate_issues(
+                    line, _material_iut_cap_qty(line)
+                )
+                missing_site += int(site_issue)
+                bad_qty += int(qty_issue)
                 continue
             if _iut_done_is_no(raw):
                 continue
@@ -1080,12 +1215,12 @@ def _assert_material_iut_gates(record: Any) -> None:
             )
         if missing_site:
             raise InvalidSiteInstallationState(
-                f"New site name is required for every {label} line marked IUT Yes"
+                f"New site is required for every IUT wave on {label} lines marked Yes"
             )
         if bad_qty:
             raise InvalidSiteInstallationState(
-                f"{label} IUT Yes requires a transfer quantity of at least 1 "
-                "and at most the SCM delivered quantity"
+                f"{label} IUT Yes needs at least one wave; each wave needs qty of at "
+                "least 1 and the wave total cannot exceed the SCM delivered quantity"
             )
 
 
@@ -1106,15 +1241,11 @@ def _assert_iut_gates(record: Any) -> None:
                 continue
             raw = line.get("iut_done")
             if _iut_done_is_yes(raw):
-                new_site = str(line.get("iut_new_site_name") or "").strip()
-                if not new_site:
-                    missing_site += 1
-                cap = _line_iut_cap_qty(line)
-                iut_qty = _parse_iut_quantity(line.get("iut_quantity"))
-                if iut_qty is None or iut_qty < 1:
-                    bad_qty += 1
-                elif cap <= 0 or iut_qty > cap:
-                    bad_qty += 1
+                site_issue, qty_issue = _iut_line_gate_issues(
+                    line, _line_iut_cap_qty(line)
+                )
+                missing_site += int(site_issue)
+                bad_qty += int(qty_issue)
                 continue
             if _iut_done_is_no(raw):
                 continue
@@ -1125,11 +1256,12 @@ def _assert_iut_gates(record: Any) -> None:
         )
     if missing_site:
         raise InvalidSiteInstallationState(
-            "New site name is required for every PO line marked IUT Yes"
+            "New site is required for every IUT wave on PO lines marked Yes"
         )
     if bad_qty:
         raise InvalidSiteInstallationState(
-            "IUT Yes requires a transfer quantity of at least 1 and at most the SCM delivered quantity"
+            "IUT Yes needs at least one wave; each wave needs qty of at least 1 and "
+            "the wave total cannot exceed the SCM delivered quantity"
         )
     _assert_material_iut_gates(record)
 
@@ -1373,6 +1505,14 @@ def blueprint_state(record: Any) -> dict[str, Any]:
         assignee_val = getattr(record, field, None)
         if assignee_val is None and s == SiteWorkflowStage.ONSITE_DELIVERY.value:
             assignee_val = getattr(record, "onsite_assignee_employee_id", None)
+        skips = getattr(record, "stage_skips", None)
+        skip_info = (
+            skips.get(s)
+            if isinstance(skips, dict) and progress_val == PROGRESS_SKIPPED_STATUS
+            else None
+        )
+        if not isinstance(skip_info, dict):
+            skip_info = {}
         assignments.append(
             {
                 "stage": s,
@@ -1388,6 +1528,8 @@ def blueprint_state(record: Any) -> dict[str, Any]:
                 "remarks": getattr(record, remarks_field, None) if remarks_field else None,
                 "assigned_date": _stage_date_value(record, STAGE_DATE_FIELDS[s][0]),
                 "completed_date": _stage_date_value(record, STAGE_DATE_FIELDS[s][1]),
+                "skip_reason": skip_info.get("reason"),
+                "skipped_at": skip_info.get("skipped_at"),
             }
         )
     return {

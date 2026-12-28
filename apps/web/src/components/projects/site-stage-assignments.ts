@@ -79,15 +79,17 @@ export function progressAllowsNextStageAssignment(
   progressStatus: string | null | undefined,
 ): boolean {
   return (
-    progressStatus === "completed" || progressStatus === "partial_completed"
+    progressStatus === "completed" ||
+    progressStatus === "partial_completed" ||
+    progressStatus === "skipped"
   );
 }
 
-/** Only Completed closes the step for My Jobs / read-only. */
+/** Completed or Skipped closes the step for My Jobs / read-only. */
 export function progressMarksStageCompleted(
   progressStatus: string | null | undefined,
 ): boolean {
-  return progressStatus === "completed";
+  return progressStatus === "completed" || progressStatus === "skipped";
 }
 
 type StageAssignmentRow = {

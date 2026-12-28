@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Cloud,
   FolderKanban,
   Package,
   RefreshCw,
   ShoppingCart,
+  XCircle,
 } from "lucide-react";
 
 import { FinanceStatusBadge } from "@/components/finance/finance-status-badge";
@@ -19,6 +21,11 @@ import {
   iutReceivedBadgeTitle,
   remainingQty,
 } from "@/components/projects/cloud-po-delivery-lines";
+import {
+  isMaterialReceivedViaIut,
+  linesFromMaterial,
+  resolvedMaterialType,
+} from "@/components/projects/material-type-qty-lines";
 import {
   projectStatusBadgeValue,
   projectTypeLabel,
@@ -41,6 +48,7 @@ import {
 import { ProjectExcelExportButton } from "@/components/projects/site-stage-export-button";
 import { useProjectsLookups } from "@/components/projects/use-projects-lookups";
 import { Button } from "@/components/ui/button";
+import { useAuthUser } from "@/hooks/use-auth-user";
 import { cn } from "@/lib/utils";
 import { ApiClientError } from "@/services/api-client";
 import {
@@ -55,6 +63,15 @@ import { getPurchaseOrder } from "@/services/procurement-service";
 
 const LOOKUPS = ["employees", "customers"] as const;
 
+type IutHistoryRow = {
+  direction: "Sent" | "Received";
+  item: string;
+  quantity: number;
+  site: string;
+  date: string;
+  step: "SCM" | "Survey";
+};
+
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [site, setSite] = useState<SiteInstallation | null>(null);
@@ -63,6 +80,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { loadLookups, labels } = useProjectsLookups(LOOKUPS);
+  const { projectModuleAdmin } = useAuthUser();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +126,73 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     });
   }, [site]);
 
+  const iutHistory = useMemo<IutHistoryRow[]>(() => {
+    if (!site || !project) return [];
+    const rows: IutHistoryRow[] = [];
+    const cloud = (site.cloud_name || "").trim();
+    for (const line of draftsFromCloudPoLines(site)) {
+      const item = line.line_type || "PO line";
+      for (const wave of line.iut_waves) {
+        const moved = Number(wave.transferred_quantity) || 0;
+        if (moved > 0) {
+          rows.push({
+            direction: "Sent",
+            item,
+            quantity: moved,
+            site: wave.dest_site_name || "—",
+            date: wave.transfer_date,
+            step: "SCM",
+          });
+        }
+      }
+      if (isLineReceivedViaIut(line, project.project_name, cloud)) {
+        rows.push({
+          direction: "Received",
+          item,
+          quantity: Number(line.quantity) || 0,
+          site: line.iut_received_from_site || line.project_name || "—",
+          date: line.delivery_date,
+          step: "SCM",
+        });
+      }
+    }
+    const materials: Array<[string, SiteInstallation["cable_lines"]]> = [
+      ["Cable", site.cable_lines],
+      ["Industrial Socket", site.industrial_socket_lines],
+      ["Lugs", site.lug_lines],
+    ];
+    for (const [category, raw] of materials) {
+      if (!Array.isArray(raw) || raw.length === 0) continue;
+      for (const line of linesFromMaterial(raw)) {
+        const item = `${category} · ${resolvedMaterialType(line)}`;
+        for (const wave of line.iut_waves) {
+          const moved = Number(wave.transferred_quantity) || 0;
+          if (moved > 0) {
+            rows.push({
+              direction: "Sent",
+              item,
+              quantity: moved,
+              site: wave.dest_site_name || "—",
+              date: wave.transfer_date,
+              step: "Survey",
+            });
+          }
+        }
+        if (isMaterialReceivedViaIut(line)) {
+          rows.push({
+            direction: "Received",
+            item,
+            quantity: Number(line.quantity) || 0,
+            site: line.iut_received_from_site || "—",
+            date: line.date,
+            step: "Survey",
+          });
+        }
+      }
+    }
+    return rows.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  }, [site, project]);
+
   if (loading && !project) {
     return (
       <div className="space-y-3">
@@ -140,6 +225,12 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     companyPoNumber,
   });
   const statusBadge = projectStatusBadgeValue(project.status);
+  const canCancel =
+    projectModuleAdmin &&
+    site !== null &&
+    site.status === "active" &&
+    site.workflow_stage !== "completed" &&
+    !["completed", "closed", "cancelled"].includes(project.status);
 
   const cloudName = (site?.cloud_name || "").trim();
   const showCloudPoTable = Boolean(cloudName) || cloudPoLines.length > 0;
@@ -168,6 +259,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             Refresh
           </Button>
           <ProjectExcelExportButton projectId={project.id} />
+          {canCancel ? (
+            <Button asChild variant="destructive" size="sm" className="cursor-pointer">
+              <Link href={`/projects/projects/${project.id}/iut?mode=cancel`}>
+                <XCircle className="size-3.5" />
+                Cancel
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -342,6 +441,57 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           )}
         </ProjectsSection>
       )}
+
+      {iutHistory.length > 0 ? (
+        <ProjectsListPanel>
+          <ProjectsListToolbar
+            title="IUT transfer history"
+            subtitle="Quantity sent from and received into this project via IUT"
+            icon={ArrowLeftRight}
+            count={iutHistory.length}
+          />
+          <div className="erp-scroll overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-[13px]">
+              <thead className="border-b border-border/70 bg-muted/80 text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Direction</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Item</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Qty</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">To / from site</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Date</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Lands in</th>
+                </tr>
+              </thead>
+              <tbody>
+                {iutHistory.map((row, index) => (
+                  <tr
+                    key={`iut-history-${row.direction}-${row.item}-${index}`}
+                    className="border-b border-border/40"
+                  >
+                    <td
+                      className={cn(
+                        "whitespace-nowrap px-3 py-2 font-medium",
+                        row.direction === "Sent" ? "text-amber-700" : "text-emerald-700",
+                      )}
+                    >
+                      {row.direction}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2">{row.item}</td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">{row.quantity}</td>
+                    <td className="max-w-[200px] truncate px-3 py-2">{row.site}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {formatDate(row.date || null)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {row.step}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </ProjectsListPanel>
+      ) : null}
 
       <SiteInstallationTrackingSummary projectId={project.id} />
 

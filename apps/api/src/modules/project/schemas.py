@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +28,18 @@ class CloudPoDeliveryWave(BaseModel):
     # Per-wave MO (Onsite Delivery); same wave_no is kept in sync across PO lines.
     mo_request: bool | None = None
     mo_request_date: date | None = None
+
+
+class IutTransferWave(BaseModel):
+    """One IUT transfer of part of a line's SCM qty to another site/project."""
+
+    wave_no: int = Field(default=1, ge=1)
+    quantity: int = Field(default=0, ge=0)
+    dest_site_name: str | None = None
+    transfer_date: str | None = None
+    # Server stamps — qty already applied to the destination (idempotent).
+    transferred_quantity: int | None = Field(default=None, ge=0)
+    dest_project_id: str | None = None
 
 
 class CloudPoLine(BaseModel):
@@ -57,6 +70,8 @@ class CloudPoLine(BaseModel):
     # Cumulative qty already applied to the destination project (idempotent transfers).
     iut_transferred_quantity: int | None = Field(default=None, ge=0)
     iut_transfer_dest_project_id: str | None = None
+    # Wave-wise transfers; iut_quantity / iut_new_site_name above are their totals.
+    iut_waves: list[IutTransferWave] | None = None
     # When this line was received via IUT from another project.
     iut_received_from_project_id: str | None = None
     iut_received_from_site: str | None = None
@@ -1041,8 +1056,13 @@ class MaterialLine(BaseModel):
     iut_new_site_name: str | None = None
     iut_original_site_name: str | None = None
     iut_quantity: int | None = Field(default=None, ge=0)
-    # Survey materials stay in Survey workflow; stamp only (no dest SCM push).
+    # Survey materials move into the destination project's Survey lines (never SCM).
     iut_transferred_quantity: int | None = Field(default=None, ge=0)
+    iut_waves: list[IutTransferWave] | None = None
+    # Set on destination rows created by an IUT wave; such rows are read-only there.
+    iut_received_from_project_id: str | None = None
+    iut_received_from_site: str | None = None
+    iut_transfer_ref: str | None = None
 
 
 class SiteInstallationCreate(BaseModel):
@@ -1322,6 +1342,7 @@ class SiteInstallationResponse(OrmModel):
     cloud_name: str | None
     cloud_po_lines: list[CloudPoLine] = Field(default_factory=list)
     checkpoint_yes_at: dict[str, str] = Field(default_factory=dict)
+    stage_skips: dict[str, Any] = Field(default_factory=dict)
     site_name: str | None
     power_requirements: str | None
     rfai_request_done: bool
@@ -1464,11 +1485,14 @@ class SiteStageAssignmentBlueprint(BaseModel):
     stage: str
     label: str
     assignee_employee_id: UUID | None = None
+    assignee_name: str | None = None
     work_status: str
     progress_status: str | None = None
     remarks: str | None = None
     assigned_date: date | None = None
     completed_date: date | None = None
+    skip_reason: str | None = None
+    skipped_at: str | None = None
 
 
 class SiteInstallationBlueprintResponse(BaseModel):
@@ -1479,6 +1503,9 @@ class SiteInstallationBlueprintResponse(BaseModel):
     action_labels: dict[str, str]
     stages: list[dict[str, str]]
     stage_assignments: list[SiteStageAssignmentBlueprint] = Field(default_factory=list)
+    project_manager_employee_id: UUID | None = None
+    project_manager_name: str | None = None
+    can_skip_steps: bool = False
     terminal: bool
     includes_os: bool | None = None
     includes_bios: bool | None = None
@@ -1489,6 +1516,26 @@ class SiteInstallationBlueprintResponse(BaseModel):
 
 class SiteInstallationAdvanceRequest(BaseModel):
     action: str = Field(min_length=1, max_length=80)
+
+
+class SiteStageSkipRequest(BaseModel):
+    stage: str = Field(min_length=1, max_length=40)
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class SiteStageUnskipRequest(BaseModel):
+    stage: str = Field(min_length=1, max_length=40)
+
+
+class SiteInstallationCancelRequest(BaseModel):
+    """IUT lines saved while cancelling — Yes lines move qty to the destination project."""
+
+    cloud_po_lines: list[CloudPoLine] | None = None
+    cable_lines: list[MaterialLine] | None = None
+    industrial_socket_lines: list[MaterialLine] | None = None
+    lug_lines: list[MaterialLine] | None = None
+    iut_attachment_name: str | None = Field(default=None, max_length=255)
+    iut_remarks: str | None = None
 
 
 class CompletionCertificateResponse(BaseModel):
