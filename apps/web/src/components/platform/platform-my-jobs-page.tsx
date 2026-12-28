@@ -22,6 +22,7 @@ import { InvoiceGenerationTaskDialog } from "@/components/procurement/invoice-ge
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
 import { publishPendingMyJobs } from "@/hooks/use-pending-my-jobs";
 import { isErpAdmin } from "@/lib/module-access";
@@ -281,6 +282,13 @@ export function PlatformMyJobsPage() {
       setActionError("Choose at least one file to attach.");
       return;
     }
+    if (outcome === "approved" && job.actionKind === "crm_attach") {
+      const sizeError = crmUploadSizeError(attachFiles);
+      if (sizeError) {
+        setActionError(sizeError);
+        return;
+      }
+    }
     setDeciding(true);
     setActionError(null);
     setBusyJobId(job.id);
@@ -291,7 +299,6 @@ export function PlatformMyJobsPage() {
           | {
               files: Array<{ file_name: string; content_base64: string; content_type: string }>;
               file_name: string;
-              content_base64: string;
               content_type: string;
             }
           | undefined;
@@ -307,7 +314,6 @@ export function PlatformMyJobsPage() {
             files: encoded,
             file_name: encoded[0].file_name,
             content_type: encoded[0].content_type,
-            content_base64: encoded[0].content_base64,
           };
         }
         await decideMyJob(job.crmTaskId, outcome, remark.trim() || undefined, extras);

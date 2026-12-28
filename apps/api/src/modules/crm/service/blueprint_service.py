@@ -952,9 +952,9 @@ class OpportunityBlueprintService:
             updates["forecast_amount"] = opp.expected_revenue
             updates["won_at"] = utcnow()
         elif action == "attach_po":
-            has_file = bool(payload.get("file_name")) and bool(
-                payload.get("content_base64") or payload.get("file_path")
-            )
+            from modules.crm.service.attachment_service import iter_attachment_upload_items
+
+            has_file = bool(iter_attachment_upload_items(payload))
             if has_file:
                 self._attach(ctx, opp, payload, category="customer_po")
                 updates["customer_po_attached"] = True
@@ -1357,14 +1357,20 @@ class OpportunityBlueprintService:
             if stored_quote:
                 attachments.append(stored_quote)
 
-        po_b64 = str(payload.get("content_base64") or "").strip()
-        po_name = str(payload.get("file_name") or "").strip()
+        from modules.crm.service.attachment_service import iter_attachment_upload_items
+
+        uploads = iter_attachment_upload_items(payload)
+        po_upload = uploads[0] if uploads else {}
+        po_b64 = str(po_upload.get("content_base64") or "").strip()
+        po_name = str(po_upload.get("file_name") or "").strip()
         if po_b64 and po_name:
             attachments.append(
                 {
                     "filename": po_name,
                     "content_base64": po_b64,
-                    "content_type": str(payload.get("content_type") or "application/octet-stream"),
+                    "content_type": str(
+                        po_upload.get("content_type") or "application/octet-stream"
+                    ),
                 }
             )
         else:

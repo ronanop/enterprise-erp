@@ -18,6 +18,7 @@ import { canManageModuleUsers } from "@/lib/module-access";
 import { ApiClientError } from "@/services/api-client";
 import { respondMyJob } from "@/services/crm-deal-controls-service";
 import { Input } from "@/components/ui/input";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import { downloadOvfExportById, downloadQuoteExport } from "@/lib/crm/crm-record-actions";
 import { currentQuoteVendorQuoteAttachments } from "@/lib/crm/quote-approval-attachments";
 import { OvfFreightJobBrief } from "@/components/crm/sales/ovf-freight-job-brief";
@@ -765,6 +766,13 @@ export function MyJobsPage({
       setDecideError("Upload at least one file to complete this task.");
       return;
     }
+    if (decision.outcome === "approved" && action && ATTACHMENT_ACTIONS.has(action)) {
+      const sizeError = crmUploadSizeError(attachmentFiles);
+      if (sizeError) {
+        setDecideError(sizeError);
+        return;
+      }
+    }
 
     setDeciding(true);
     setDecideError(null);
@@ -819,7 +827,6 @@ export function MyJobsPage({
         extras.files = encoded;
         extras.file_name = encoded[0]?.file_name;
         extras.content_type = encoded[0]?.content_type;
-        extras.content_base64 = encoded[0]?.content_base64;
       }
       await decideMyJob(
         decision.task.id,

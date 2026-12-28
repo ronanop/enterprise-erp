@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/finance/journals/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthUser } from "@/hooks/use-auth-user";
+import { crmUploadSizeError } from "@/lib/crm/attachment-upload-limits";
 import {
   OUTLOOK_MAIL_ACCEPT,
   OUTLOOK_MAIL_HINT,
@@ -761,6 +762,11 @@ export function BlueprintActions({
         return;
       }
     }
+    const sizeError = crmUploadSizeError(isMultiFile ? files : file ? [file] : []);
+    if (sizeError) {
+      setError(sizeError);
+      return;
+    }
 
     let resolvedPoStageOwners: Record<PoStage, string[]> | null = null;
     if (dispatchAction === "attach_po" || dispatchAction === "send_po_approval") {
@@ -822,12 +828,12 @@ export function BlueprintActions({
             content_base64: await fileToBase64(upload),
           })),
         );
+        // File bytes travel only in `files`; repeating them doubles the request size.
         await onAction(dispatchAction, {
           ...payloadBase,
           files: encoded,
           file_name: encoded[0]?.file_name,
           content_type: encoded[0]?.content_type,
-          content_base64: encoded[0]?.content_base64,
         });
       } else {
         await onAction(dispatchAction, payloadBase);
@@ -1075,6 +1081,15 @@ export function BlueprintActions({
                         className="sr-only"
                         onChange={(e) => {
                           const selected = Array.from(e.target.files ?? []);
+                          const sizeError = crmUploadSizeError(selected);
+                          if (sizeError) {
+                            setError(sizeError);
+                            setFiles([]);
+                            setFile(null);
+                            setPoExtract(null);
+                            e.target.value = "";
+                            return;
+                          }
                           if (activeAction === "attach_oem_quote") {
                             const valid = selected.filter(isOutlookMailExportFile);
                             if (selected.length > 0 && valid.length === 0) {
@@ -1101,6 +1116,7 @@ export function BlueprintActions({
                             activeAction === "attach_po" ||
                             activeAction === "attach_contract"
                           ) {
+                            setError(null);
                             setFiles(selected);
                             setFile(selected[0] ?? null);
                             if (activeAction === "attach_po") void previewCustomerPo(selected[0]);
