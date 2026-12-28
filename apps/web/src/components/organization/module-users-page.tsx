@@ -12,8 +12,9 @@ import { CrmDefaultTaskOwnersPanel } from "@/components/crm/crm-default-task-own
 import { CrmTeamGroupsPanel } from "@/components/crm/crm-team-groups-panel";
 import { ProcurementApproversPanel } from "@/components/procurement/procurement-approvers-panel";
 import { useAuthUser } from "@/hooks/use-auth-user";
-import { canManageModuleUsers, moduleTitle } from "@/lib/module-access";
+import { canManageModuleUsers, isErpAdmin, moduleTitle } from "@/lib/module-access";
 import { formatApiError } from "@/services/api-client";
+import { grantModuleAccess, type ModuleAccessRole } from "@/services/foundation-users-service";
 import {
   addModuleMember,
   listAssignableModuleUsers,
@@ -64,10 +65,13 @@ export function ModuleUsersPage({ moduleKey }: Props) {
   const title = moduleTitle(moduleKey);
   const isService = moduleKey === "service";
   const isMarketing = moduleKey === "marketing";
+  const canAssignAdmin = isErpAdmin(user?.userType);
 
   const [members, setMembers] = useState<ModuleUserRecord[]>([]);
   const [options, setOptions] = useState<ModuleUserOption[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [selectedAccess, setSelectedAccess] = useState<ModuleAccessRole>("member");
+  const assigningAdmin = selectedAccess === "admin";
   const [selectedJobRole, setSelectedJobRole] = useState<ServiceJobRole>("service_engineer");
   const [selectedMarketingRole, setSelectedMarketingRole] =
     useState<MarketingTeamRole>("marketing_associate");
@@ -89,6 +93,7 @@ export function ModuleUsersPage({ moduleKey }: Props) {
       setMembers(memberRows);
       setOptions(assignable);
       setSelectedId("");
+      setSelectedAccess("member");
       setSelectedJobRole("service_engineer");
       setSelectedMarketingRole("marketing_associate");
     } catch (err) {
@@ -114,12 +119,16 @@ export function ModuleUsersPage({ moduleKey }: Props) {
     setSaving(true);
     setError(null);
     try {
-      await addModuleMember(
-        moduleKey,
-        selectedId,
-        isService ? selectedJobRole : undefined,
-        isMarketing ? selectedMarketingRole : undefined,
-      );
+      if (assigningAdmin) {
+        await grantModuleAccess(selectedId, moduleKey, "admin");
+      } else {
+        await addModuleMember(
+          moduleKey,
+          selectedId,
+          isService ? selectedJobRole : undefined,
+          isMarketing ? selectedMarketingRole : undefined,
+        );
+      }
       await load();
     } catch (err) {
       setError(formatApiError(err, "Could not assign user"));
@@ -209,10 +218,10 @@ export function ModuleUsersPage({ moduleKey }: Props) {
         title={isService ? "Service team" : "Users"}
         description={
           isService
-            ? "As Service Head, assign HRMS employees and set their role to Service Engineer or Field Engineer. Module admins (Service Head) are set only by the ERP admin under Organization → Users."
+            ? "As Service Head, assign HRMS employees and set their role to Service Engineer or Field Engineer. Only the ERP admin can make someone a module admin (Service Head)."
             : isMarketing
-              ? "Assign marketing team members and set their role (head, associate, video editor, designer, approval head). Module admins are set only by the ERP admin under Organization → Users."
-              : `Assign HRMS onboarded employees as users of ${title}. Assigned users see this module in their ERP menu. Module admins are set only by the ERP admin under Organization → Users.`
+              ? "Assign marketing team members and set their role (head, associate, video editor, designer, approval head). Only the ERP admin can make someone a module admin."
+              : `Assign HRMS onboarded employees as users of ${title}. Assigned users see this module in their ERP menu. Only the ERP admin can make someone a module admin.`
         }
       />
 
@@ -286,7 +295,23 @@ export function ModuleUsersPage({ moduleKey }: Props) {
                 </option>
               ))}
             </select>
-            {isService ? (
+            <label className="sr-only" htmlFor={`${moduleKey}-assign-access`}>
+              Select access
+            </label>
+            <select
+              id={`${moduleKey}-assign-access`}
+              value={selectedAccess}
+              onChange={(e) => setSelectedAccess(e.target.value as ModuleAccessRole)}
+              disabled={loading || saving}
+              className={`${selectClassName} min-w-[120px]`}
+              title={canAssignAdmin ? undefined : "Only the ERP admin can make someone a module admin"}
+            >
+              <option value="member">User</option>
+              <option value="admin" disabled={!canAssignAdmin}>
+                Admin
+              </option>
+            </select>
+            {isService && !assigningAdmin ? (
               <>
                 <label className="sr-only" htmlFor={`${moduleKey}-assign-role`}>
                   Select role
@@ -306,7 +331,7 @@ export function ModuleUsersPage({ moduleKey }: Props) {
                 </select>
               </>
             ) : null}
-            {isMarketing ? (
+            {isMarketing && !assigningAdmin ? (
               <>
                 <label className="sr-only" htmlFor={`${moduleKey}-assign-mkt-role`}>
                   Select marketing role
