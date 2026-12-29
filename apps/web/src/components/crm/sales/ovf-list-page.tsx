@@ -16,6 +16,8 @@ import { CrmListToolbar } from "@/components/crm/sales/crm-list-toolbar";
 import { CrmSortableTh, sortRows, useTableSort } from "@/components/crm/sales/crm-table-sort";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
+import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { ApiClientError } from "@/services/api-client";
 import { useCrmReturnNav } from "@/hooks/use-crm-return-nav";
 import { formatCrmCode } from "@/lib/crm/format-crm-code";
@@ -212,9 +214,15 @@ export function OvfListPage({
                       {row.customer_name?.trim() || row.account_name?.trim() || "-"}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge variant="outline" className="capitalize">
-                        {row.blueprint_state.replaceAll("_", " ")}
-                      </Badge>
+                      <SalesStageBadge
+                        label={resolveSalesStageLabel({
+                          entityType: "ovf",
+                          blueprintState: row.blueprint_state,
+                          ovf: row,
+                        })}
+                        state={row.blueprint_state}
+                        entityType="ovf"
+                      />
                     </td>
                     <td className="px-4 py-2.5 text-muted-foreground">{row.po_number ?? "-"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{row.total_margin_pct}%</td>

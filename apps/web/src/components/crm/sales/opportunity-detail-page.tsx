@@ -27,7 +27,7 @@ import { CrmEntityRejectionAlert } from "@/components/crm/sales/crm-approval-inb
 import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
 import { PoValidationChain } from "@/components/crm/sales/po-validation-chain";
 import { SalesStageBadge } from "@/components/crm/sales/sales-stage-badge";
-import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
+import { isImportedZohoDealWon, resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { CrmRecordActionsMenu } from "@/components/crm/sales/crm-record-actions-menu";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
@@ -686,8 +686,9 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                 ovfs,
               })}
               showDealWonBadge={
-                String(opp.status || "").toLowerCase() === "won" ||
-                ovfs.some((row) => Boolean(row.deal_won))
+                !isImportedZohoDealWon(opp) &&
+                (String(opp.status || "").toLowerCase() === "won" ||
+                  ovfs.some((row) => Boolean(row.deal_won)))
               }
               excludeActions={CUSTOM_ACTIONS}
               actionLabelOverrides={createOvfLabels}
@@ -860,6 +861,7 @@ export function OpportunityDetailPage({ opportunityId }: { opportunityId: string
                                   entityType: "ovf",
                                   blueprintState: o.blueprint_state,
                                   ovf: o,
+                                  opportunity: opp,
                                 })}
                                 state={o.blueprint_state}
                                 entityType="ovf"

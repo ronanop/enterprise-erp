@@ -17,7 +17,7 @@ import {
 import { ApprovalBanner } from "@/components/crm/sales/approval-banner";
 import { CrmEntityRejectionAlert } from "@/components/crm/sales/crm-approval-inbox-listener";
 import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
-import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
+import { isImportedZohoDealWon, resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { CrmDetailEditLink } from "@/components/crm/sales/crm-detail-edit-link";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
 import { OvfDistributorMarginSection } from "@/components/crm/sales/ovf-distributor-margin-section";
@@ -510,11 +510,14 @@ export function OvfDetailPage({ ovfId }: { ovfId: string }) {
           blueprintState: blueprint.state,
           locked: blueprint.locked,
           ovf,
+          opportunity,
         })}
         showDealWonBadge={
-          Boolean(ovf.deal_won) ||
-          String(opportunity?.status || "").toLowerCase() === "won" ||
-          quote?.quote_stage === "accepted"
+          !isImportedZohoDealWon(ovf) &&
+          !isImportedZohoDealWon(opportunity) &&
+          (Boolean(ovf.deal_won) ||
+            String(opportunity?.status || "").toLowerCase() === "won" ||
+            quote?.quote_stage === "accepted")
         }
         defaultValues={{
           deal_won_amount: totalSaleValue > 0 ? totalSaleValue : null,

@@ -30,7 +30,7 @@ import { ApprovalBanner } from "@/components/crm/sales/approval-banner";
 import { CrmEntityRejectionAlert } from "@/components/crm/sales/crm-approval-inbox-listener";
 import { BlueprintActions } from "@/components/crm/sales/blueprint-actions";
 import { EntityAttachmentsList } from "@/components/crm/sales/entity-attachments-list";
-import { resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
+import { isImportedZohoDealWon, resolveSalesStageLabel } from "@/lib/crm/sales-blueprint-stages";
 import { QuoteLineTable } from "@/components/crm/sales/quote-line-table";
 import { QuoteSplitPanel } from "@/components/crm/sales/quote-split-panel";
 import { PageHeader } from "@/components/layout/page-header";
@@ -682,7 +682,7 @@ export function QuoteDetailPage({ quoteId }: { quoteId: string }) {
           locked: blueprint.locked,
           quote,
         })}
-        showDealWonBadge={dealAlreadyWon}
+        showDealWonBadge={dealAlreadyWon && !isImportedZohoDealWon(opportunity)}
         excludeActions={["approve_internally"]}
         actionLabelOverrides={createOvfLabels}
         onAction={onBlueprintAction}

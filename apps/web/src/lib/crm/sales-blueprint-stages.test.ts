@@ -73,6 +73,36 @@ describe("resolveSalesStageLabel timeline parity", () => {
     ).toBe("Customer PO Attached");
   });
 
+  it("shows imported Zoho Deal Won opportunities as OVF Shared to SCM", () => {
+    expect(
+      resolveSalesStageLabel({
+        entityType: "opportunity",
+        blueprintState: "won",
+        opportunity: {
+          ...opp,
+          status: "won",
+          blueprint_state: "won",
+          custom_fields: { zoho_id: "zcrm_1", zoho_stage: "Deal Won" },
+        } as Opportunity,
+      }),
+    ).toBe("OVF Shared to SCM");
+  });
+
+  it("keeps native won opportunities on Deal Won", () => {
+    expect(
+      resolveSalesStageLabel({
+        entityType: "opportunity",
+        blueprintState: "won",
+        opportunity: {
+          ...opp,
+          status: "won",
+          blueprint_state: "won",
+          custom_fields: {},
+        } as Opportunity,
+      }),
+    ).toBe("Deal Won");
+  });
+
   it("maps lead new/open to Lead Open", () => {
     expect(resolveSalesStageLabel({ entityType: "lead", blueprintState: "new" })).toBe(
       "Lead Open",

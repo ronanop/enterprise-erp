@@ -23,6 +23,15 @@ from modules.crm.service.opportunity_timeline_service import OpportunityTimeline
 from modules.foundation.domain.value_objects import TenantContext
 
 
+def _deal_timeline_stage(opp) -> str | None:
+    cf = getattr(opp, "custom_fields", None) or {}
+    if isinstance(cf, dict) and str(cf.get("zoho_id") or "").strip():
+        stage = str(cf.get("zoho_stage") or cf.get("Stage") or "").strip().casefold()
+        if stage in {"deal won", "closed won", "closed-won"}:
+            return "OVF Shared to SCM"
+    return getattr(opp, "current_stage", None) or getattr(opp, "blueprint_state", None)
+
+
 def _as_datetime(value) -> datetime | None:
     if value is None:
         return None
@@ -79,8 +88,7 @@ class DealTimelineService:
                     "customer_name": getattr(opp, "customer_name", None)
                     or getattr(opp, "account_name", None),
                     "account_name": getattr(opp, "account_name", None),
-                    "stage": getattr(opp, "current_stage", None)
-                    or getattr(opp, "blueprint_state", None),
+                    "stage": _deal_timeline_stage(opp),
                     "status": getattr(opp, "status", None),
                     "phase": phase,
                     "timeline_status": timeline_status,

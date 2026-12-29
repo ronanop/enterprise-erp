@@ -88,6 +88,26 @@ function resolveOpportunityPoPending(opp: Opportunity): string {
   return "Quote Accepted";
 }
 
+const ZOHO_DEAL_WON_STAGES = new Set(["deal won", "closed won", "closed-won"]);
+
+function customFieldText(
+  fields: Record<string, unknown> | null | undefined,
+  key: string,
+): string {
+  if (!fields) return "";
+  return String(fields[key] ?? "").trim();
+}
+
+/** Zoho-imported Deal Won deals report as the last CRM stage, OVF Shared to SCM. */
+export function isImportedZohoDealWon(
+  record?: { custom_fields?: Record<string, unknown> | null } | null,
+): boolean {
+  const fields = record?.custom_fields;
+  if (!fields || !customFieldText(fields, "zoho_id")) return false;
+  const stage = (customFieldText(fields, "zoho_stage") || customFieldText(fields, "Stage")).toLowerCase();
+  return ZOHO_DEAL_WON_STAGES.has(stage);
+}
+
 function resolveOpportunityBlueprintState(
   state: string,
   opp: Opportunity,
@@ -140,6 +160,7 @@ function resolveUnifiedOpportunityStage(ctx: SalesStageContext): string {
   const opp = ctx.opportunity!;
   const state = ctx.blueprintState || opp.blueprint_state || "open";
 
+  if (isImportedZohoDealWon(opp)) return "OVF Shared to SCM";
   if (state === "lost" || opp.status === "lost") return "Lost Deal";
   if (state === "won" || opp.status === "won") return "Deal Won";
 
@@ -206,6 +227,9 @@ export function resolveSalesStageLabel(ctx: SalesStageContext): string {
         ctx.quote?.quote_revision,
       );
     case "ovf":
+      if (isImportedZohoDealWon(ctx.ovf) || isImportedZohoDealWon(ctx.opportunity)) {
+        return "OVF Shared to SCM";
+      }
       if (ctx.ovf) return resolveOvfStageLabel(state, ctx.ovf);
       return resolveOvfStageLabel(state, {
         blueprint_state: state,
