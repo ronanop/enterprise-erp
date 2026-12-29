@@ -244,6 +244,15 @@ def _normalize_current_state_title(title: str | None) -> str | None:
     return text
 
 
+def _imported_zoho_terminal_stage(opp) -> str | None:
+    """Zoho Deal Won is the historical close. iConnect last CRM stage is OVF Shared to SCM."""
+    cf = getattr(opp, "custom_fields", None) or {}
+    raw = str(cf.get("zoho_stage") or cf.get("Stage") or "").strip().casefold()
+    if raw in {"deal won", "closed won", "closed-won"}:
+        return "OVF Shared to SCM"
+    return None
+
+
 class OpportunityTimelineService:
     def __init__(self, db: Session) -> None:
         self._opportunities = OpportunityRepository(db)
@@ -393,7 +402,8 @@ class OpportunityTimelineService:
                 if not title or title not in _CURRENT_STATE_TITLES:
                     continue
                 current = title
-            out[opp.id] = current
+            zoho_terminal = _imported_zoho_terminal_stage(opp)
+            out[opp.id] = zoho_terminal or current
         return out
 
     def _assemble_timeline(
@@ -1073,6 +1083,10 @@ class OpportunityTimelineService:
 
     def current_milestone_title(self, ctx: TenantContext, opportunity_id: UUID) -> str | None:
         """Latest Timeline Current State title for reports / stage badges."""
+        opp = self._opportunities.get(ctx, opportunity_id)
+        zoho_terminal = _imported_zoho_terminal_stage(opp) if opp is not None else None
+        if zoho_terminal:
+            return zoho_terminal
         payload = self.timeline(ctx, opportunity_id)
         current: str | None = None
         for event in payload.get("events") or []:
