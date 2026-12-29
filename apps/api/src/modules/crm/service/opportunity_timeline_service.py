@@ -244,8 +244,74 @@ def _normalize_current_state_title(title: str | None) -> str | None:
     return text
 
 
+def _normalize_zoho_stage(raw: str | None) -> str:
+    text = (raw or "").strip().casefold()
+    text = text.replace("recieved", "received").replace("recieve", "receive")
+    for ch in "()[]{}.,:;":
+        text = text.replace(ch, " ")
+    return " ".join(text.split())
+
+
+# Zoho Deal Process stage → Opportunities report Current Stage.
+# Deal Won stays on the last iConnect stage, OVF Shared to SCM.
+_ZOHO_REPORT_STAGE: dict[str, str] = {
+    "deal won": "OVF Shared to SCM",
+    "closed won": "OVF Shared to SCM",
+    "closed-won": "OVF Shared to SCM",
+    "lost deal": "Lost Deal",
+    "deal lost": "Lost Deal",
+    "closed lost": "Lost Deal",
+    "start": "Opportunity Open",
+    "qualification": "Opportunity Open",
+    "boq received": "BOQ Attached",
+    "sow received": "SOW Attached",
+    "boq studied": "BOQ Studied",
+    "sow studied": "SOW Studied",
+    "send email to service team": "SOW Sent for Approval",
+    "pre sales team approval": "BOQ Sent for Approval",
+    "service team approval": "SOW Sent for Approval",
+    "deal registration with oem": "Deal Registration",
+    "oem quotation": "Attach Vendor Quotation",
+    "oem quotation received": "Vendor Quotation Attached",
+    "customer quote created": "Quote Created",
+    "waiting for approval internal team": "Quote Sent for Approval",
+    "quote approved internally": "Quote Approved",
+    "quote sent": "Quote Sent",
+    "quotation sent to customer": "Quote Sent",
+    "negotiation": "Quote Negotiation (new revision)",
+    "quote accepted": "Quote Accepted",
+    "po receive": "Customer PO Attached",
+    "po received": "Customer PO Attached",
+    "waiting for approval of po": "Customer PO Sent for Approval",
+    "po approved": "Customer PO Approved / OVF Ready",
+    "ovf created": "OVF Created",
+    "ovf waiting for approval": "OVF Sent for Approval",
+    "ovf approved": "OVF Approved",
+}
+
+
+def _opportunity_is_lost(opp) -> bool:
+    status = str(getattr(opp, "status", "") or "").strip().lower()
+    blueprint = str(getattr(opp, "blueprint_state", "") or "").strip().lower()
+    return status == "lost" or blueprint == "lost"
+
+
+def _imported_zoho_report_stage(opp) -> str | None:
+    """Imported Zoho deals report the mapped Zoho stage, not a later timeline event."""
+    cf = getattr(opp, "custom_fields", None) or {}
+    if not str(cf.get("zoho_id") or "").strip():
+        return None
+    raw = _normalize_zoho_stage(str(cf.get("zoho_stage") or cf.get("Stage") or ""))
+    if not raw:
+        return None
+    return _ZOHO_REPORT_STAGE.get(raw)
+
+
 def _imported_zoho_terminal_stage(opp) -> str | None:
     """Zoho Deal Won is the historical close. iConnect last CRM stage is OVF Shared to SCM."""
+    mapped = _imported_zoho_report_stage(opp)
+    if mapped == "OVF Shared to SCM":
+        return mapped
     cf = getattr(opp, "custom_fields", None) or {}
     raw = str(cf.get("zoho_stage") or cf.get("Stage") or "").strip().casefold()
     if raw in {"deal won", "closed won", "closed-won"}:
@@ -263,6 +329,13 @@ def _ovf_reached_shared_scm(ovfs) -> bool:
 
 
 def _report_terminal_stage(opp, ovfs=None) -> str | None:
+    imported = _imported_zoho_report_stage(opp)
+    if imported:
+        # Current Zoho stage is the report source of truth for imported deals,
+        # including deals whose native status is still lost.
+        return imported
+    if _opportunity_is_lost(opp):
+        return "Lost Deal"
     if _imported_zoho_terminal_stage(opp):
         return "OVF Shared to SCM"
     if _ovf_reached_shared_scm(ovfs):
@@ -420,7 +493,12 @@ class OpportunityTimelineService:
                     continue
                 current = title
             terminal = _report_terminal_stage(opp, ovfs)
-            out[opp.id] = terminal or current
+            if terminal:
+                out[opp.id] = terminal
+            elif _opportunity_is_lost(opp):
+                out[opp.id] = "Lost Deal"
+            else:
+                out[opp.id] = current
         return out
 
     def _assemble_timeline(
@@ -1107,6 +1185,8 @@ class OpportunityTimelineService:
         terminal = _report_terminal_stage(opp, ovfs) if opp is not None else None
         if terminal:
             return terminal
+        if opp is not None and _opportunity_is_lost(opp):
+            return "Lost Deal"
         payload = self.timeline(ctx, opportunity_id)
         current: str | None = None
         for event in payload.get("events") or []:

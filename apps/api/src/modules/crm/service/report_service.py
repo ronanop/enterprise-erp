@@ -57,6 +57,42 @@ _EMPLOYEE_NAME_COLUMNS = frozenset(
 _USER_NAME_COLUMNS = frozenset({"created_by", "updated_by"})
 
 
+def _is_opportunities_report_stub(opp) -> bool:
+    """Quote/OVF placeholder opportunities are not Zoho deals."""
+    cf = getattr(opp, "custom_fields", None) or {}
+    if isinstance(cf, dict) and str(cf.get("zoho_stub_for") or "").strip():
+        return True
+    if isinstance(cf, dict) and str(cf.get("zoho_absent_from_current_report") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }:
+        return True
+    for value in (
+        getattr(opp, "opportunity_code", None),
+        getattr(opp, "opportunity_name", None),
+        getattr(opp, "project_title", None),
+    ):
+        text = str(value or "").strip()
+        if text.casefold().startswith("stub for ") or text.upper().startswith("OPPSTUB"):
+            return True
+    return False
+
+
+def _is_opportunities_report_test(opp, account_label: str | None) -> bool:
+    account = str(account_label or "").strip().casefold()
+    title = str(
+        getattr(opp, "project_title", None) or getattr(opp, "opportunity_name", None) or ""
+    ).strip().casefold()
+    if account.startswith("test"):
+        return True
+    if title in {"test", "test 6", "test 7", "kjh", "mmm", "fasfa", "vb"} and (
+        not account or account.startswith("test")
+    ):
+        return True
+    return False
+
+
 def _row_get(row, key: str, default=None):
     """Read a report field from ORM models, dict payloads, or SimpleNamespace."""
     if row is None:
@@ -1288,6 +1324,8 @@ class CRMReportService:
             )
         rows: list = []
         for opp in opps:
+            if _is_opportunities_report_stub(opp):
+                continue
             lead = leads_by_id.get(str(opp.lead_id)) if getattr(opp, "lead_id", None) else None
             if lead is None:
                 lead = leads_by_opp.get(str(opp.id))
@@ -1296,6 +1334,8 @@ class CRMReportService:
             )
             account = companies.get(str(account_id)) if account_id else None
             label = self._account_label(account)
+            if _is_opportunities_report_test(opp, label):
+                continue
             sales_owner_id = self._company_sales_owner_id(account)
             contact = pick_account_contact(
                 contacts_by_account.get(str(account_id), []) if account_id else []
@@ -1325,30 +1365,43 @@ class CRMReportService:
                 lookup_name(getattr(opp_cf, "_entity_zoho_id", None), entity_tail, entity_ids),
             )
             ovf_sale, ovf_won = ovf_amounts.get(str(opp.id), (None, None))
-            expected_revenue = first_amount(
-                getattr(opp, "expected_revenue", None),
-                getattr(opp_cf, "expected_revenue", None),
-                getattr(opp_cf, "expected_amount", None),
-                getattr(lead, "expected_amount", None),
-                getattr(lead_cf, "expected_amount", None),
-                getattr(opp, "forecast_amount", None),
-                getattr(opp, "deal_won_amount", None),
-                getattr(opp_cf, "deal_won_amount", None),
-                ovf_won,
-                ovf_sale,
-                quote_amount.get(str(opp.id)),
-            )
-            deal_won_amount = first_amount(
-                getattr(opp, "deal_won_amount", None),
-                getattr(opp_cf, "deal_won_amount", None),
-                ovf_won,
-            )
-            status = str(getattr(opp, "status", "") or "").strip().lower()
-            stage = str(getattr(opp, "current_stage", "") or "").strip().lower()
-            if (deal_won_amount is None or deal_won_amount == 0) and (
-                status == "won" or stage == "won"
-            ):
-                deal_won_amount = first_amount(ovf_sale, quote_amount.get(str(opp.id)), expected_revenue)
+            raw_cf = getattr(opp, "custom_fields", None) or {}
+            imported = bool(str(raw_cf.get("zoho_id") or "").strip()) if isinstance(raw_cf, dict) else False
+            if imported:
+                expected_revenue = parse_money(
+                    raw_cf.get("Expected Business Amount")
+                    if "Expected Business Amount" in raw_cf
+                    else getattr(opp, "expected_revenue", None)
+                )
+                if "Deal Won Amount" in raw_cf:
+                    deal_won_amount = parse_money(raw_cf.get("Deal Won Amount"))
+                else:
+                    deal_won_amount = parse_money(getattr(opp, "deal_won_amount", None))
+            else:
+                expected_revenue = first_amount(
+                    getattr(opp, "expected_revenue", None),
+                    getattr(opp_cf, "expected_revenue", None),
+                    getattr(opp_cf, "expected_amount", None),
+                    getattr(lead, "expected_amount", None),
+                    getattr(lead_cf, "expected_amount", None),
+                    getattr(opp, "forecast_amount", None),
+                    getattr(opp, "deal_won_amount", None),
+                    getattr(opp_cf, "deal_won_amount", None),
+                    ovf_won,
+                    ovf_sale,
+                    quote_amount.get(str(opp.id)),
+                )
+                deal_won_amount = first_amount(
+                    getattr(opp, "deal_won_amount", None),
+                    getattr(opp_cf, "deal_won_amount", None),
+                    ovf_won,
+                )
+                status = str(getattr(opp, "status", "") or "").strip().lower()
+                stage = str(getattr(opp, "current_stage", "") or "").strip().lower()
+                if (deal_won_amount is None or deal_won_amount == 0) and (
+                    status == "won" or stage == "won"
+                ):
+                    deal_won_amount = first_amount(ovf_sale, quote_amount.get(str(opp.id)), expected_revenue)
             filled = SimpleNamespace(
                 company_account_name=first_text(label, getattr(opp_cf, "company_name", None)),
                 company_name=first_text(
@@ -1418,20 +1471,26 @@ class CRMReportService:
                     getattr(opp_cf, "requirement_type", None),
                     getattr(lead_cf, "requirement_type", None),
                 ),
-                expected_close_date=first_date(
-                    getattr(opp, "expected_close_date", None),
-                    getattr(opp_cf, "expected_close_date", None),
-                    getattr(lead, "expected_closure_date", None),
-                    getattr(lead_cf, "expected_closure_date", None),
-                    getattr(opp, "document_date", None),
+                expected_close_date=(
+                    first_date(raw_cf.get("Expected Closure Date"), raw_cf.get("Closing Date"))
+                    if imported
+                    else first_date(
+                        getattr(opp, "expected_close_date", None),
+                        getattr(opp_cf, "expected_close_date", None),
+                        getattr(lead, "expected_closure_date", None),
+                        getattr(lead_cf, "expected_closure_date", None),
+                    )
                 ),
                 expected_revenue=expected_revenue,
                 deal_won_amount=deal_won_amount,
-                committed_amount=first_amount(
-                    getattr(lead, "committed_amount", None),
-                    getattr(lead_cf, "committed_amount", None),
-                    getattr(opp_cf, "committed_amount", None),
-                    expected_revenue,
+                committed_amount=(
+                    parse_money(raw_cf.get("Committed Amount"))
+                    if imported
+                    else first_amount(
+                        getattr(lead, "committed_amount", None),
+                        getattr(lead_cf, "committed_amount", None),
+                        getattr(opp_cf, "committed_amount", None),
+                    )
                 ),
                 forecast_amount=first_amount(
                     getattr(opp, "forecast_amount", None),
@@ -1530,7 +1589,13 @@ class CRMReportService:
                 company_name=label,
             )
             sources: list = [filled]
-            if sales_owner_id is not None:
+            zoho_owner = ""
+            if imported:
+                zoho_owner = str(raw_cf.get("Deal Owner") or "").strip()
+            if zoho_owner:
+                # Imported Zoho deals keep the Zoho Deal Owner on the report.
+                sources.append(SimpleNamespace(owner_employee_id=zoho_owner))
+            elif sales_owner_id is not None:
                 # Prefer company-assigned salesperson over ISR deal owner.
                 sources.append(SimpleNamespace(owner_employee_id=sales_owner_id))
             sources.append(opp)
