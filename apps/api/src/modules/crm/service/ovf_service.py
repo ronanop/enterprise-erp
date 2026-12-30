@@ -895,7 +895,6 @@ class OvfService:
             "shipping_state": _first(
                 current.get("shipping_state"),
                 account.shipping_state if account is not None else None,
-                account.billing_state if account is not None else None,
             ),
             "shipping_country": _first(
                 current.get("shipping_country"),
@@ -930,6 +929,12 @@ class OvfService:
             "shipping_contact_person",
             "account_name",
         )
+        # PO ship-to is the OVF shipping source. Company billing state stays on
+        # the account and must not be copied onto Shipping State.
+        pos = self._pos.list_for_ovf(ctx, ovf.id)
+        if pos:
+            self._sync_header_from_pos(ctx, ovf)
+
         if not any(_first(getattr(ovf, key, None)) is None for key in snapshot_keys):
             return
 
@@ -948,7 +953,15 @@ class OvfService:
             current={key: getattr(ovf, key, None) for key in snapshot_keys},
         )
         patched = False
+        po_shipping_keys = {
+            "shipping_address",
+            "shipping_state",
+            "shipping_country",
+            "shipping_contact_person",
+        }
         for key, value in resolved.items():
+            if pos and key in po_shipping_keys:
+                continue
             if _first(getattr(ovf, key, None)) is None and value is not None:
                 setattr(ovf, key, value)
                 patched = True
